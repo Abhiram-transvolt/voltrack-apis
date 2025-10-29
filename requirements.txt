@@ -1,0 +1,68 @@
+# ===============================
+# Django & Extensions
+# ===============================
+Django==5.2
+django-celery-beat==2.8.0
+django-celery-results==2.6.0
+django-filter==25.1
+django-ninja==1.4.3
+django-import-export==4.3.7
+django-redis==5.4.0
+django-tailwind==4.2.0
+django-browser-reload==1.18.0
+django-jazzmin==2.6.0
+
+# ===============================
+# Task Queue & Channels
+# ===============================
+celery==5.5.2
+redis==6.0.0
+channels==4.3.1
+channels-redis==4.3.0
+
+# ===============================
+# Database & ORM
+# ===============================
+psycopg2==2.9.10        # PostgreSQL
+mysql-connector-python==9.3.0
+SQLAlchemy==2.0.43
+
+# ===============================
+# HTTP Requests & Env Config
+# ===============================
+requests==2.32.3
+python-dotenv==1.1.0
+python-decouple==3.8
+
+# ===============================
+# Data Analysis & Excel Export
+# ===============================
+pandas==2.2.3
+openpyxl==3.1.5
+XlsxWriter==3.2.3
+plotly==6.0.1
+
+# ===============================
+# Geospatial & Mapping
+# ===============================
+shapely==2.1.0
+geopandas==1.0.1
+GDAL==3.10.3
+geopy==2.4.1
+
+# ===============================
+# Algorithms / Math
+# ===============================
+Kalman==0.1.3
+
+# ===============================
+# Media & Markup
+# ===============================
+Pillow==10.3.0
+markdown==3.8
+
+# ===============================
+# Deployment & Packaging
+# ===============================
+gunicorn==23.0.0
+wheel==0.45.1

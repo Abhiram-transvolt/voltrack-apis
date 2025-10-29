@@ -1,0 +1,114 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Voltrack{% endblock %}</title>
+    
+    <!-- Favicons -->
+     <link rel="icon" type="image/x-icon" href="https://transvolt.in/Transvolt-Arrow%202.svg">
+    <link rel="apple-touch-icon" sizes="180x180" href="https://transvolt.in/Transvolt-Arrow%202.svg">
+    <link rel="icon" type="image/png" sizes="32x32" href="https://transvolt.in/Transvolt-Arrow%202.svg">
+    <link rel="icon" type="image/png" sizes="16x16" href="https://transvolt.in/Transvolt-Arrow%202.svg">
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Lucide Icons CDN -->
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+    
+    <!-- Additional CSS -->
+    <link rel="stylesheet" href="{% static 'dashboard/css/base.css' %}">
+    
+    {% block extra_head %}{% endblock %}
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <!-- Include Navbar Component -->
+    {% include 'dashboard/base/navbar.html' %}
+
+    <!-- Include Sidebar Component -->
+    {% include 'dashboard/base/sidebar.html' %}
+
+    <!-- Main Content -->
+    <main id="main-content" class="lg:ml-64 mt-16 min-h-screen transition-all duration-300 ease-in-out">
+        <div class="p-6">
+            <!-- Page Header -->
+        
+            <!-- Messages Section -->
+            {% if messages %}
+            <div class="mb-6">
+                {% for message in messages %}
+                <div class="{% if message.tags == 'error' %}bg-red-50 border-l-4 border-red-400 text-red-700{% elif message.tags == 'success' %}bg-green-50 border-l-4 border-green-400 text-green-700{% elif message.tags == 'warning' %}bg-yellow-50 border-l-4 border-yellow-400 text-yellow-700{% else %}bg-blue-50 border-l-4 border-blue-400 text-blue-700{% endif %} p-4 rounded-lg mb-3 flex items-center justify-between shadow-sm" id="message-{{ forloop.counter }}">
+                    <div class="flex items-center">
+                        {% if message.tags == 'error' %}
+                            <i data-lucide="alert-circle" class="w-5 h-5 mr-3 flex-shrink-0"></i>
+                        {% elif message.tags == 'success' %}
+                            <i data-lucide="check-circle" class="w-5 h-5 mr-3 flex-shrink-0"></i>
+                        {% elif message.tags == 'warning' %}
+                            <i data-lucide="alert-triangle" class="w-5 h-5 mr-3 flex-shrink-0"></i>
+                        {% else %}
+                            <i data-lucide="info" class="w-5 h-5 mr-3 flex-shrink-0"></i>
+                        {% endif %}
+                        <span class="font-medium">{{ message }}</span>
+                    </div>
+                    <button onclick="dismissMessage('message-{{ forloop.counter }}')" class="text-gray-500 hover:text-gray-700 ml-4">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+            
+            <!-- Main Content Area -->
+            <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+                {% block content %}
+                <div class="text-center py-12">
+                    <i data-lucide="box" class="w-16 h-16 text-gray-400 mx-auto mb-4"></i>
+                    <h3 class="text-lg font-medium text-gray-900 mb-2">No content yet</h3>
+                    <p class="text-gray-500">This is the base template. Add your content in child templates.</p>
+                </div>
+                {% endblock %}
+            </div>
+        </div>
+    </main>
+
+    <!-- JavaScript -->
+    <script src="{% static 'dashboard/js/sidebar.js' %}">
+    </script>
+    
+    <!-- Messages JavaScript -->
+    <script>
+        // Function to dismiss messages
+        function dismissMessage(messageId) {
+            const messageElement = document.getElementById(messageId);
+            if (messageElement) {
+                messageElement.style.opacity = '0';
+                messageElement.style.transform = 'translateX(100%)';
+                setTimeout(() => {
+                    messageElement.remove();
+                }, 300);
+            }
+        }
+        
+        // Auto-dismiss success messages after 5 seconds
+        document.addEventListener('DOMContentLoaded', function() {
+            lucide.createIcons();
+            
+            const successMessages = document.querySelectorAll('[id^="message-"]');
+            successMessages.forEach((message, index) => {
+                // Add transition styles
+                message.style.transition = 'all 0.3s ease-in-out';
+                
+                // Auto-dismiss success messages after 5 seconds
+                if (message.classList.contains('bg-green-50')) {
+                    setTimeout(() => {
+                        dismissMessage(message.id);
+                    }, 5000);
+                }
+            });
+        });
+    </script>
+    
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

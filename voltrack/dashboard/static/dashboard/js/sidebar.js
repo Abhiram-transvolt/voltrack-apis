@@ -1,0 +1,182 @@
+// Sidebar initialization: wait for DOM ready so elements are present
+document.addEventListener('DOMContentLoaded', function () {
+    // Debug: indicate the script has loaded (remove or lower verbosity in production)
+    try { console.debug && console.debug('sidebar.js: DOMContentLoaded'); } catch (e) {}
+    // Initialize Lucide icons
+    if (window.lucide && typeof lucide.createIcons === 'function') {
+        lucide.createIcons();
+    }
+
+    // Get DOM elements (null-safe)
+    const sidebarToggle = document.getElementById('sidebar-toggle');
+    const sidebar = document.getElementById('sidebar');
+    const sidebarOverlay = document.getElementById('sidebar-overlay');
+    const sidebarCollapseBtn = document.getElementById('sidebar-collapse-btn');
+    const sidebarExpandBtn = document.getElementById('sidebar-expand-btn');
+    const mainContent = document.getElementById('main-content');
+
+    // Mobile sidebar toggle functionality
+    function toggleSidebar() {
+        if (!sidebar || !sidebarOverlay) return;
+        sidebar.classList.toggle('-translate-x-full');
+        sidebarOverlay.classList.toggle('hidden');
+    }
+
+    // Desktop sidebar collapse/expand functionality
+    function toggleSidebarCollapse() {
+        if (!sidebar) return;
+        sidebar.classList.toggle('sidebar-collapsed');
+        sidebar.classList.toggle('sidebar-expanded');
+        if (mainContent) mainContent.classList.toggle('main-content-collapsed');
+
+        // Close all submenus when collapsing
+        if (sidebar.classList.contains('sidebar-collapsed')) {
+            // hide submenu elements
+            document.querySelectorAll('.submenu').forEach(menu => {
+                menu.classList.remove('show');
+                menu.classList.add('hidden');
+                menu.style.display = '';
+            });
+            // reset toggle buttons and chevrons
+            document.querySelectorAll('.menu-toggle').forEach(btn => {
+                btn.classList.remove('open');
+                try { btn.setAttribute('aria-expanded', 'false'); } catch (e) {}
+                const ch = btn.querySelector('.chevron-icon') || btn.querySelector('svg') || btn.querySelector('[data-lucide]');
+                if (ch) ch.style.transform = 'rotate(0deg)';
+            });
+        }
+
+        // Reinitialize icons (safe guard)
+        if (window.lucide && typeof lucide.createIcons === 'function') {
+            lucide.createIcons();
+        }
+    }
+
+    // Submenu toggle functionality
+    function toggleSubmenu(button) {
+        if (!sidebar || !button) return;
+        const menuId = button.getAttribute('data-menu');
+        const submenu = document.getElementById(menuId);
+        // find chevron robustly (lucide may replace <i> with <svg>)
+        const chevron = button.querySelector('.chevron-icon') || button.querySelector('svg') || button.querySelector('[data-lucide]');
+
+        // Don't open submenus if sidebar is collapsed
+        if (sidebar.classList.contains('sidebar-collapsed')) {
+            return;
+        }
+
+        // Close other open submenus and reset their toggle buttons
+        document.querySelectorAll('.menu-toggle').forEach(btn => {
+            if (btn === button) return;
+            const otherMenuId = btn.getAttribute('data-menu');
+            const otherMenu = document.getElementById(otherMenuId);
+            if (otherMenu) {
+                otherMenu.classList.remove('show');
+                otherMenu.classList.add('hidden');
+                otherMenu.style.display = '';
+            }
+            btn.classList.remove('open');
+            try { btn.setAttribute('aria-expanded', 'false'); } catch (e) {}
+            const ch = btn.querySelector('.chevron-icon') || btn.querySelector('svg') || btn.querySelector('[data-lucide]');
+            if (ch) ch.style.transform = 'rotate(0deg)';
+        });
+
+        // Toggle current submenu
+        if (!submenu) return;
+        const isOpen = button.classList.contains('open') || !submenu.classList.contains('hidden');
+        if (isOpen) {
+            // close
+            submenu.classList.add('hidden');
+            submenu.classList.remove('show');
+            submenu.style.display = '';
+            button.classList.remove('open');
+            try { button.setAttribute('aria-expanded', 'false'); } catch (e) {}
+            if (chevron) chevron.style.transform = 'rotate(0deg)';
+        } else {
+            // open
+            submenu.classList.remove('hidden');
+            submenu.classList.add('show');
+            submenu.style.display = 'block';
+            button.classList.add('open');
+            try { button.setAttribute('aria-expanded', 'true'); } catch (e) {}
+            if (chevron) chevron.style.transform = 'rotate(90deg)';
+        }
+    }
+
+    // Event listeners (null-safe)
+    if (sidebarToggle) {
+        sidebarToggle.addEventListener('click', toggleSidebar);
+        try { console.debug && console.debug('sidebar.js: sidebarToggle bound'); } catch (e) {}
+    }
+
+    if (sidebarOverlay) {
+        sidebarOverlay.addEventListener('click', toggleSidebar);
+    }
+
+    if (sidebarCollapseBtn) {
+        sidebarCollapseBtn.addEventListener('click', toggleSidebarCollapse);
+        try { console.debug && console.debug('sidebar.js: sidebarCollapseBtn bound'); } catch (e) {}
+    }
+
+    if (sidebarExpandBtn) {
+        sidebarExpandBtn.addEventListener('click', toggleSidebarCollapse);
+        try { console.debug && console.debug('sidebar.js: sidebarExpandBtn bound'); } catch (e) {}
+    }
+
+    // Add event listeners to menu toggle buttons
+    document.querySelectorAll('.menu-toggle').forEach(button => {
+        button.addEventListener('click', function () {
+            toggleSubmenu(this);
+        });
+    });
+
+    // User dropdown toggle
+    const userMenuToggle = document.getElementById('user-menu-toggle');
+    const userDropdown = document.getElementById('user-dropdown');
+
+    if (userMenuToggle && userDropdown) {
+        userMenuToggle.addEventListener('click', function (e) {
+            e.stopPropagation();
+            userDropdown.classList.toggle('hidden');
+        });
+
+        // Close dropdown when clicking outside
+        document.addEventListener('click', function (e) {
+            if (!userMenuToggle.contains(e.target)) {
+                userDropdown.classList.add('hidden');
+            }
+        });
+    }
+
+    // Handle window resize
+    window.addEventListener('resize', function () {
+        if (!sidebar || !sidebarOverlay) return;
+        if (window.innerWidth >= 1024) {
+            // Desktop view
+            sidebar.classList.remove('-translate-x-full');
+            sidebarOverlay.classList.add('hidden');
+
+            // Ensure sidebar is expanded on desktop unless explicitly collapsed
+            if (!sidebar.classList.contains('sidebar-collapsed')) {
+                sidebar.classList.add('sidebar-expanded');
+                if (mainContent) mainContent.classList.remove('main-content-collapsed');
+            }
+        } else {
+            // Mobile view - reset sidebar state
+            sidebar.classList.remove('sidebar-collapsed');
+            sidebar.classList.add('sidebar-expanded');
+            if (mainContent) mainContent.classList.remove('main-content-collapsed');
+        }
+    });
+
+    // Initialize sidebar state on load
+    if (sidebar) {
+        if (window.innerWidth >= 1024) {
+            sidebar.classList.add('sidebar-expanded');
+            sidebar.classList.remove('-translate-x-full');
+        } else {
+            sidebar.classList.remove('sidebar-collapsed');
+            sidebar.classList.add('sidebar-expanded');
+        }
+    }
+});
