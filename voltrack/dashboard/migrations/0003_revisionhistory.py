@@ -8,26 +8,75 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('dashboard', '0002_alter_userprofile_options'),
+        ("dashboard", "0002_alter_userprofile_options"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='RevisionHistory',
+            name="RevisionHistory",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('version', models.CharField(blank=True, db_index=True, help_text='Semantic version or tag', max_length=64)),
-                ('title', models.CharField(max_length=200)),
-                ('description', models.TextField(help_text='Detailed notes or list of changes')),
-                ('is_published', models.BooleanField(default=True, help_text='If false, this revision is hidden from public listing')),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('effective_date', models.DateTimeField(blank=True, help_text='When this revision became effective', null=True)),
-                ('created_by', models.ForeignKey(blank=True, help_text='User who created this revision (auto-filled from request.user in admin)', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='revision_histories', to=settings.AUTH_USER_MODEL)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                (
+                    "version",
+                    models.CharField(
+                        blank=True,
+                        db_index=True,
+                        help_text="Semantic version or tag",
+                        max_length=64,
+                    ),
+                ),
+                ("title", models.CharField(max_length=200)),
+                (
+                    "description",
+                    models.TextField(help_text="Detailed notes or list of changes"),
+                ),
+                (
+                    "is_published",
+                    models.BooleanField(
+                        default=True,
+                        help_text="If false, this revision is hidden from public listing",
+                    ),
+                ),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "effective_date",
+                    models.DateTimeField(
+                        blank=True,
+                        help_text="When this revision became effective",
+                        null=True,
+                    ),
+                ),
+                (
+                    "created_by",
+                    models.ForeignKey(
+                        blank=True,
+                        help_text="User who created this revision (auto-filled from request.user in admin)",
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="revision_histories",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
             ],
             options={
-                'ordering': ['-created_at'],
-                'indexes': [models.Index(fields=['version'], name='dashboard_r_version_60444a_idx'), models.Index(fields=['created_at'], name='dashboard_r_created_65ffb1_idx')],
+                "ordering": ["-created_at"],
+                "indexes": [
+                    models.Index(
+                        fields=["version"], name="dashboard_r_version_60444a_idx"
+                    ),
+                    models.Index(
+                        fields=["created_at"], name="dashboard_r_created_65ffb1_idx"
+                    ),
+                ],
             },
         ),
     ]

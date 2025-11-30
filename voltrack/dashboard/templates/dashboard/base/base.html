@@ -19,6 +19,8 @@
     
     <!-- Additional CSS -->
     <link rel="stylesheet" href="{% static 'dashboard/css/base.css' %}">
+    <!-- Toastr notifications CSS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.css">
     
     {% block extra_head %}{% endblock %}
 </head>
@@ -32,32 +34,12 @@
     <!-- Main Content -->
     <main id="main-content" class="lg:ml-64 mt-16 min-h-screen transition-all duration-300 ease-in-out">
         <div class="p-6">
-            <!-- Page Header -->
-        
-            <!-- Messages Section -->
-            {% if messages %}
-            <div class="mb-6">
-                {% for message in messages %}
-                <div class="{% if message.tags == 'error' %}bg-red-50 border-l-4 border-red-400 text-red-700{% elif message.tags == 'success' %}bg-green-50 border-l-4 border-green-400 text-green-700{% elif message.tags == 'warning' %}bg-yellow-50 border-l-4 border-yellow-400 text-yellow-700{% else %}bg-blue-50 border-l-4 border-blue-400 text-blue-700{% endif %} p-4 rounded-lg mb-3 flex items-center justify-between shadow-sm" id="message-{{ forloop.counter }}">
-                    <div class="flex items-center">
-                        {% if message.tags == 'error' %}
-                            <i data-lucide="alert-circle" class="w-5 h-5 mr-3 flex-shrink-0"></i>
-                        {% elif message.tags == 'success' %}
-                            <i data-lucide="check-circle" class="w-5 h-5 mr-3 flex-shrink-0"></i>
-                        {% elif message.tags == 'warning' %}
-                            <i data-lucide="alert-triangle" class="w-5 h-5 mr-3 flex-shrink-0"></i>
-                        {% else %}
-                            <i data-lucide="info" class="w-5 h-5 mr-3 flex-shrink-0"></i>
-                        {% endif %}
-                        <span class="font-medium">{{ message }}</span>
-                    </div>
-                    <button onclick="dismissMessage('message-{{ forloop.counter }}')" class="text-gray-500 hover:text-gray-700 ml-4">
-                        <i data-lucide="x" class="w-4 h-4"></i>
-                    </button>
-                </div>
-                {% endfor %}
-            </div>
-            {% endif %}
+            <!-- Breadcrumb Navigation -->
+            {% block breadcrumb_block %}
+                {% include 'dashboard/base/breadcrumb.html' %}
+            {% endblock %}
+            
+            <!-- Messages are displayed via Toastr toasts (see scripts at the end of the page) -->
             
             <!-- Main Content Area -->
             <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
@@ -71,6 +53,9 @@
             </div>
         </div>
     </main>
+
+    <!-- Live Toast Notification System -->
+    {% include 'livenotif/base.html' %}
 
     <!-- JavaScript -->
     <script src="{% static 'dashboard/js/sidebar.js' %}">
@@ -109,6 +94,51 @@
         });
     </script>
     
+    <!-- jQuery + Toastr (for admin-style toasts) -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.js"></script>
+    <script>
+        // Initialize Toastr and display Django messages as toast notifications
+        document.addEventListener('DOMContentLoaded', function() {
+            // Default toastr options
+            if (typeof toastr !== 'undefined') {
+                toastr.options = {
+                    "closeButton": true,
+                    "debug": false,
+                    "newestOnTop": true,
+                    "progressBar": true,
+                    "positionClass": "toast-top-right",
+                    "preventDuplicates": true,
+                    "timeOut": "5000",
+                };
+            }
+
+            // Render Django messages via toastr
+            {% if messages %}
+                {% for message in messages %}
+                    (function() {
+                        var text = "{{ message|escapejs }}";
+                        var tags = "{{ message.tags }}";
+                        // prefer toastr where available
+                        if (typeof toastr !== 'undefined') {
+                            if (tags.indexOf('error') !== -1) {
+                                toastr.error(text);
+                            } else if (tags.indexOf('warning') !== -1) {
+                                toastr.warning(text);
+                            } else if (tags.indexOf('success') !== -1) {
+                                toastr.success(text);
+                            } else {
+                                toastr.info(text);
+                            }
+                        } else {
+                            // fallback: simple alert
+                            console.log(tags + ': ' + text);
+                        }
+                    })();
+                {% endfor %}
+            {% endif %}
+        });
+    </script>
     {% block extra_js %}{% endblock %}
 </body>
 </html>

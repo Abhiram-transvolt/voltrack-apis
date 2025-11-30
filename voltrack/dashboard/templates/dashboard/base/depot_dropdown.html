@@ -1,0 +1,72 @@
+<!-- Depot Dropdown -->
+<div class="relative">
+    <button id="depot-btn"
+        class="flex items-center gap-2 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 transition">
+        <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+
+        <span id="selected-depot" class="font-medium">Select Depot</span>
+
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+        </svg>
+    </button>
+
+    <!-- Dropdown List -->
+    <div id="depot-dropdown"
+        class="absolute right-0 mt-2 w-48 bg-white border border-gray-200 rounded-lg shadow-lg hidden z-50">
+        <div class="py-2">
+            {% for depot in depots %}
+            <button
+                class="depot-item block w-full text-left px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition"
+                data-depot="{{ depot }}">
+                {{ depot }}
+            </button>
+            {% endfor %}
+        </div>
+    </div>
+    <script>
+        // Toggle dropdown
+        const depotBtn = document.getElementById("depot-btn");
+        const depotDropdown = document.getElementById("depot-dropdown");
+        const selectedDepot = document.getElementById("selected-depot");
+
+        depotBtn.addEventListener("click", () => {
+            depotDropdown.classList.toggle("hidden");
+        });
+
+        // Click outside closes dropdown
+        document.addEventListener("click", (e) => {
+            if (!depotBtn.contains(e.target) && !depotDropdown.contains(e.target)) {
+                depotDropdown.classList.add("hidden");
+            }
+        });
+
+        // When clicking a depot option
+        document.querySelectorAll(".depot-item").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const depot = btn.dataset.depot;
+                selectedDepot.textContent = depot;
+
+                depotDropdown.classList.add("hidden");
+
+                // OPTIONAL: Store selected depot in localStorage
+                localStorage.setItem("selectedDepot", depot);
+
+                // OPTIONAL: Trigger custom event for refreshing data
+                document.dispatchEvent(new CustomEvent("depotChanged", { detail: depot }));
+            });
+        });
+
+        // Load depot from localStorage
+        const storedDepot = localStorage.getItem("selectedDepot");
+        if (storedDepot) {
+            selectedDepot.textContent = storedDepot;
+        }
+    </script>
+
+</div>

@@ -1,0 +1,370 @@
+<!-- livetracker/templates/livetracker/all.html -->
+{% extends "livetracker/base.html" %}
+{% load static %}
+{% block title %}LiveTracker — All Vehicles{% endblock %}
+
+{% block content %}
+<div class="flex h-full">
+  <!-- Sidebar (Hidden on mobile) -->
+  <aside
+    class="hidden md:flex w-[280px] md:w-[300px] lg:w-[320px] xl:w-[340px] bg-white border-r border-slate-200 shadow-sm flex-col overflow-hidden">
+    
+    <!-- Back to Dashboard Link -->
+    <div class="p-3 border-b border-slate-200 bg-gradient-to-r from-gray-50 to-white">
+      <a href="{% url 'dashboard:dashboard' %}" target="_blank"
+         class="flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all duration-200 group">
+        <i data-lucide="arrow-left" class="w-4 h-4 group-hover:scale-110 transition-transform"></i>
+        <span class="font-medium">Back to Dashboard</span>
+      </a>
+    </div>
+
+    <!-- Header with Search -->
+    <div class="p-4 border-b border-slate-200 bg-gradient-to-r from-blue-50 to-white">
+      <!-- Search Input with Clear Button -->
+       <!-- Search Input with Clear Button (Left Side) -->
+<div class="mb-3">
+ <div class="flex items-center gap-2 w-full border border-slate-300 rounded-lg px-3 py-2 bg-white">
+
+    <!-- Clear Button (hidden until typing) -->
+      <i data-lucide="search" class="w-4 h-4 text-slate-400"></i>
+   
+
+    <!-- Input -->
+    <input 
+      type="text" 
+      id="sidebarSearchInput" 
+      placeholder="Search vehicles..."
+      class="flex-1 text-sm focus:outline-none"
+    />
+
+    <!-- Search Icon (Right) -->
+   
+     <button 
+      id="clearSearchBtn"
+      class="text-slate-400 hover:text-slate-600 hidden"
+      title="Clear search"
+    >
+      <i data-lucide="x" class="w-4 h-4"></i>
+    </button>
+
+  </div>
+
+</div>
+
+<!-- Filter Buttons Grid -->
+<div class="grid grid-cols-3 gap-2 mb-3">
+
+  <!-- All -->
+  <button id="filterAll"
+    class="flex items-center justify-center gap-1.5 p-2 rounded-lg bg-slate-100 text-slate-700 
+           border border-slate-300 hover:bg-slate-200 transition-all duration-200"
+    data-filter="all" title="All Vehicles">
+      <i data-lucide="receipt-text" class="w-5 h-5"></i>
+      <span id="countAll" class="text-[14px] font-semibold text-slate-700">(0)</span>
+  </button>
+
+  <!-- Charging -->
+  <button id="filterCharging"
+    class="flex items-center justify-center gap-1.5 p-2 rounded-lg bg-white text-green-600 
+           border border-green-200 hover:bg-green-50 transition-all duration-200"
+    data-filter="charging" title="Charging">
+      <i data-lucide="battery-charging" class="w-5 h-5"></i>
+      <span id="countCharging" class="text-[14px] font-semibold text-green-700">(0)</span>
+  </button>
+
+  <!-- Moving -->
+  <button id="filterMoving"
+    class="flex items-center justify-center gap-1.5 p-2 rounded-lg bg-white text-blue-600 
+           border border-blue-200 hover:bg-blue-50 transition-all duration-200"
+    data-filter="moving" title="Moving">
+      <i data-lucide="truck-electric" class="w-5 h-5"></i>
+      <span id="countMoving" class="text-[14px] font-semibold text-blue-700">(0)</span>
+  </button>
+
+  <!-- Stopped -->
+  <button id="filterStopped"
+    class="flex items-center justify-center gap-1.5 p-2 rounded-lg bg-white text-red-600 
+           border border-red-200 hover:bg-red-50 transition-all duration-200"
+    data-filter="stopped" title="Stopped">
+      <i data-lucide="octagon-minus" class="w-5 h-5"></i>
+      <span id="countStopped" class="text-[14px] font-semibold text-red-700">(0)</span>
+  </button>
+
+  <!-- Low SOC -->
+  <button id="filterLowSoc"
+    class="flex items-center justify-center gap-1.5 p-2 rounded-lg bg-white text-orange-600 
+           border border-orange-200 hover:bg-orange-50 transition-all duration-200"
+    data-filter="lowsoc" title="Low SOC (<30%)">
+      <i data-lucide="battery-low" class="w-5 h-5"></i>
+      <span id="countLowSoc" class="text-[14px] font-semibold text-orange-700">(0)</span>
+  </button>
+
+  <!-- Refresh -->
+  <button id="refreshBtn"
+    class="flex items-center justify-center gap-1.5 p-2 rounded-lg text-slate-700 
+          transition-all duration-200"
+    title="Refresh">
+      <i data-lucide="refresh-cw" class="w-5 h-5"></i>
+  </button>
+
+</div>
+
+
+</div>
+
+    <!-- Vehicle List -->
+    <div class="flex-1 overflow-y-auto bg-slate-50">
+      <div id="vehicleList" class="p-3 space-y-2">
+        <!-- Compact vehicle cards will be populated by JS -->
+      </div>
+      <div id="vehicle-list-message" class="p-4 text-center text-slate-500"></div>
+    </div>
+
+  </aside>
+
+  <!-- Map area -->
+  <main class="flex-1 relative">
+    <div id="map" class="absolute inset-0"></div>
+
+    <!-- Mobile Sidebar Overlay -->
+    <div id="mobileSidebar" class="md:hidden fixed inset-0 bg-black/50 backdrop-blur-sm z-[9998] hidden">
+      <aside
+        class="absolute left-0 top-0 bottom-0 w-[280px] bg-white shadow-2xl flex flex-col overflow-hidden transform transition-transform duration-300">
+        
+        <!-- Mobile Header -->
+        <div
+          class="p-4 border-b border-slate-200 bg-gradient-to-r from-blue-50 to-white flex items-center justify-between">
+          <h2 class="font-semibold text-slate-800">Fleet Dashboard</h2>
+          <button id="closeMobileSidebar" class="p-2 hover:bg-slate-100 rounded-lg transition-colors">
+            <i data-lucide="x" class="w-5 h-5 text-slate-600"></i>
+          </button>
+        </div>
+        
+        <!-- Back to Dashboard Link (Mobile) -->
+        <div class="p-3 border-b border-slate-200 bg-gradient-to-r from-gray-50 to-white">
+          <a href="{% url 'dashboard:dashboard' %}" 
+             class="flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all duration-200 group">
+            <i data-lucide="arrow-left" class="w-4 h-4 group-hover:scale-110 transition-transform"></i>
+            <span class="font-medium">Back to Dashboard</span>
+          </a>
+        </div>
+        
+        <div class="flex-1 overflow-y-auto bg-slate-50">
+          <div id="mobileVehicleList" class="p-3 space-y-2">
+            <!-- Synced with main vehicle list -->
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Mobile Menu Toggle -->
+    <button id="mobileMenuToggle"
+      class="md:hidden absolute top-4 left-4 z-[1000] p-3 bg-white hover:bg-gray-50 border border-gray-200 rounded-lg shadow-lg transition-all duration-200">
+      <i data-lucide="menu" class="w-5 h-5 text-gray-700"></i>
+    </button>
+
+    <!-- Top-left controls -->
+    <div class="absolute top-4 left-16 md:left-4 z-[1000] flex gap-2">
+      <button id="backBtn"
+        class="hidden px-4 py-2 bg-white hover:bg-gray-50 border border-gray-200 rounded-lg shadow-lg transition-all duration-200 flex items-center gap-2 text-sm font-medium text-gray-700">
+        <i data-lucide="arrow-left" class="w-4 h-4"></i>
+        <span>Back</span>
+      </button>
+      <button id="modeToggle"
+        class="px-4 py-2 bg-white hover:bg-gray-50 border border-gray-200 rounded-lg shadow-lg transition-all duration-200 flex items-center gap-2 text-sm font-medium text-gray-700">
+        <i data-lucide="map-pin" class="w-4 h-4"></i>
+        <span>All Vehicles</span>
+      </button>
+      <button id="geofenceToggle"
+        class="px-3 py-2 md:px-4 bg-green-50 hover:bg-green-100 border border-green-200 rounded-lg shadow-lg transition-all duration-200 flex items-center gap-1.5 md:gap-2 text-xs md:text-sm font-medium text-green-700">
+        <i data-lucide="eye-off" class="w-3.5 h-3.5 md:w-4 md:h-4"></i>
+        <span class="hidden sm:inline">Hide Geofences</span>
+        <span class="sm:hidden">GF</span>
+      </button>
+    </div>
+
+    <!-- Direction Legend (Top Right) -->
+    <div class="absolute top-4 right-4 z-[1000] bg-white rounded-lg shadow-lg border border-slate-200 overflow-hidden">
+      <!-- Header -->
+      <div class="px-3 py-2 bg-gradient-to-r from-slate-50 to-slate-100 border-b border-slate-200">
+        <div class="flex items-center gap-2">
+          <i data-lucide="compass" class="w-4 h-4 text-slate-600"></i>
+          <span class="text-xs font-semibold text-slate-700">Route Direction</span>
+        </div>
+      </div>
+      
+      <!-- Legend Items -->
+      <div class="p-3 space-y-2">
+        <!-- Blue Arrow - Dhar to Dhule -->
+        <div class="flex items-center gap-3">
+          <div class="flex items-center justify-center w-10 h-10 bg-blue-50 rounded-lg border border-blue-200">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="12" cy="12" r="10" fill="white" fill-opacity="0.9" stroke="#3b82f6" stroke-width="1.5"/>
+              <path d="M12 5L12 19M12 5L8 9M12 5L16 9" 
+                    stroke="#3b82f6" 
+                    stroke-width="2.5" 
+                    stroke-linecap="round" 
+                    stroke-linejoin="round"
+                    fill="none"/>
+            </svg>
+          </div>
+          <div class="flex-1">
+            <div class="text-xs font-semibold text-slate-800">Dhar → Dhule</div>
+            <div class="text-[10px] text-slate-500">Southward</div>
+          </div>
+        </div>
+        
+        <!-- Green Arrow - Dhule to Dhar -->
+        <div class="flex items-center gap-3">
+          <div class="flex items-center justify-center w-10 h-10 bg-green-50 rounded-lg border border-green-200">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="12" cy="12" r="10" fill="white" fill-opacity="0.9" stroke="#10b981" stroke-width="1.5"/>
+              <path d="M12 5L12 19M12 5L8 9M12 5L16 9" 
+                    stroke="#10b981" 
+                    stroke-width="2.5" 
+                    stroke-linecap="round" 
+                    stroke-linejoin="round"
+                    fill="none"/>
+            </svg>
+          </div>
+          <div class="flex-1">
+            <div class="text-xs font-semibold text-slate-800">Dhule → Dhar</div>
+            <div class="text-[10px] text-slate-500">Northward</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom-right mini player (hidden in all mode) -->
+    <div id="miniPlayer" class="hidden absolute bottom-4 right-4 bg-white rounded-lg shadow-lg p-2">
+      <!-- content injected by playback.js when single vehicle view is active -->
+    </div>
+
+    <!-- Quick Analytics Panel (appears when vehicle selected) -->
+    <div id="quickAnalytics"
+      class="hidden fixed top-20 left-[280px] md:left-[300px] lg:left-[320px] xl:left-[340px] w-[280px] lg:w-[320px] xl:w-[340px] bg-white rounded-lg shadow-2xl border-2 border-blue-500 z-[10000] transform -translate-x-full opacity-0 transition-all duration-300 ease-out">
+      <!-- Header -->
+      <div class="p-3 border-b border-gray-200 bg-gradient-to-r from-blue-50 to-indigo-50">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <i data-lucide="activity" class="w-4 h-4 text-blue-600"></i>
+            <div>
+              <h3 class="font-semibold text-sm text-blue-900">Quick Analytics</h3>
+              <p id="selectedVehicleName" class="text-xs text-blue-700 font-medium"></p>
+            </div>
+          </div>
+          <button id="closeQuickAnalytics"
+    class="p-1 rounded hover:bg-gray-100 transition">
+    <i data-lucide="x" class="w-4 h-4 stroke-black stroke-[3]"></i>
+</button>
+        </div>
+      </div>
+
+      <!-- Content -->
+      <div class="p-3 space-y-2">
+        <!-- Status -->
+        <div class="flex items-center justify-between p-2 bg-gray-50 rounded-lg">
+          <div class="flex items-center gap-2 text-gray-600">
+            <i data-lucide="activity" class="w-3.5 h-3.5"></i>
+            <span class="text-xs">Status</span>
+          </div>
+          <span id="quickStatus" class="text-xs font-semibold text-gray-900">--</span>
+        </div>
+
+        <!-- Battery Temp -->
+        <div class="flex items-center justify-between p-2 bg-gray-50 rounded-lg">
+          <div class="flex items-center gap-2 text-gray-600">
+            <i data-lucide="thermometer" class="w-3.5 h-3.5"></i>
+            <span class="text-xs">Battery Temp</span>
+          </div>
+          <span id="quickBatteryTemp" class="text-xs font-semibold text-gray-900">--</span>
+        </div>
+
+        <!-- Current Odometer -->
+        <div class="flex items-center justify-between p-2 bg-gray-50 rounded-lg">
+          <div class="flex items-center gap-2 text-gray-600">
+            <i data-lucide="gauge-circle" class="w-3.5 h-3.5"></i>
+            <span class="text-xs">Odometer</span>
+          </div>
+          <span id="quickCurrentOdo" class="text-xs font-semibold text-gray-900">--</span>
+        </div>
+
+        <!-- Distance Today -->
+        <div class="flex items-center justify-between p-2 bg-green-50 rounded-lg border border-green-200">
+          <div class="flex items-center gap-2 text-green-700">
+            <i data-lucide="map" class="w-3.5 h-3.5"></i>
+            <span class="text-xs font-medium">KM Today</span>
+          </div>
+          <span id="quickDistanceCovered" class="text-xs font-bold text-green-900">--</span>
+        </div>
+
+        <!-- Location -->
+        <div class="p-2 bg-gray-50 rounded-lg">
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <div class="flex items-center gap-2 text-gray-600">
+              <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+              <span class="text-xs font-medium">Location</span>
+            </div>
+            <button id="copyCoordinates"
+              class="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded transition-all duration-200"
+              title="Copy coordinates">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+          <div class="text-xs text-gray-700 leading-relaxed">
+            <div id="quickAddress">Loading address...</div>
+          </div>
+          <!-- Hidden elements to store coordinates -->
+          <span id="quickLatitude" class="hidden">--</span>
+          <span id="quickLongitude" class="hidden">--</span>
+        </div>
+
+        <!-- Last Update -->
+        <div class="flex items-center justify-between p-2 bg-gray-50 rounded-lg">
+          <div class="flex items-center gap-2 text-gray-600">
+            <i data-lucide="clock" class="w-3.5 h-3.5"></i>
+            <span class="text-xs">Last Updated</span>
+          </div>
+          <span id="quickLastUpdate" class="text-xs font-semibold text-gray-900">--</span>
+        </div>
+      </div>
+
+      <!-- Footer Actions -->
+      <div class="p-3 border-t border-gray-200 bg-gray-50">
+        <button id="viewFullAnalytics"
+          class="w-full bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-lg text-xs font-medium transition-all duration-200 flex items-center justify-center gap-1.5">
+          <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
+          <span>Full Analytics</span>
+        </button>
+      </div>
+    </div>
+  </main>
+  <style>
+    /* Refresh button spin animation */
+    @keyframes spin {
+      from {
+        transform: rotate(0deg);
+      }
+      to {
+        transform: rotate(360deg);
+      }
+    }
+  </style>
+
+  <script>
+  const input = document.getElementById('sidebarSearchInput');
+  const clearBtn = document.getElementById('clearSearchBtn');
+
+  input.addEventListener('input', () => {
+    clearBtn.classList.toggle('hidden', input.value.trim() === '');
+  });
+
+  clearBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    input.value = '';
+    clearBtn.classList.add('hidden');
+    input.focus();
+  });
+</script>
+</div>
+{% endblock %}

@@ -6,13 +6,18 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('dashboard', '0003_revisionhistory'),
+        ("dashboard", "0003_revisionhistory"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='revisionhistory',
-            name='created_by_email',
-            field=models.EmailField(blank=True, help_text='Email of the user who created this revision (auto-filled)', max_length=254, null=True),
+            model_name="revisionhistory",
+            name="created_by_email",
+            field=models.EmailField(
+                blank=True,
+                help_text="Email of the user who created this revision (auto-filled)",
+                max_length=254,
+                null=True,
+            ),
         ),
     ]

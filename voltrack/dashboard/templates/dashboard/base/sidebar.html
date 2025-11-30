@@ -86,17 +86,18 @@
 
                 <!-- Live Tracker -->
                 <li>
-                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm text-gray-700 rounded-md hover:bg-blue-50 hover:text-blue-700 transition-colors menu-toggle" data-menu="live-menu">
-                        <div class="flex items-center">
-                            <i data-lucide="map-pin" class="w-4 h-4 mr-3"></i>
-                            <span class="truncate">Live Tracker</span>
-                        </div>
-                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon"></i>
-                    </button>
-                    <ul id="live-menu" class="hidden ml-6 mt-1 space-y-1 submenu">
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="zap" class="w-3.5 h-3.5 mr-2"></i><span>Route Replay</span></a></li>
-                    </ul>
+                    <a href="{% url 'livetracker:all' %}" target="_blank" class="flex items-center px-2 py-2 text-sm rounded-md transition-colors {% if 'livetracker' in request.path %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" {% if 'livetracker' in request.path %}aria-current="page"{% endif %}>
+                        <i data-lucide="map-pinned" class="w-4 h-4 mr-3"></i>
+                        <span class="truncate">IPLT Livetracker</span>
+                    </a>
                 </li>
+                <li>
+                    <a href="{% url 'roster:assignment_page' %}" class="flex items-center px-2 py-2 text-sm rounded-md transition-colors {% if 'roster' in request.path %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" {% if 'roster' in request.path %}aria-current="page"{% endif %}>
+                        <i data-lucide="clipboard-list" class="w-4 h-4 mr-3"></i>
+                        <span class="truncate">LiveTracker Roster</span>
+                    </a>
+                </li>
+               
 
                 <!-- Feedback -->
                 <li>
@@ -117,6 +118,12 @@
                     <a href="{{ revision_url }}" class="flex items-center px-2 py-2 text-sm rounded-md transition-colors {% if request.path == revision_url %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" {% if request.path == revision_url %}aria-current="page"{% endif %}>
                         <i data-lucide="file-text" class="w-4 h-4 mr-3"></i>
                         <span class="truncate">Revision History</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="{% url 'dashboard:vehicle_list' %}" class="flex items-center px-2 py-2 text-sm rounded-md transition-colors {% if 'vehicles' in request.path %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" {% if 'vehicles' in request.path %}aria-current="page"{% endif %}>
+                        <i data-lucide="car" class="w-4 h-4 mr-3"></i>
+                        <span class="truncate">Vehicle Type Master</span>
                     </a>
                 </li>
 

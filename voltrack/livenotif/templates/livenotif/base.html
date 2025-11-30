@@ -1,0 +1,199 @@
+<!-- Live Toast Notification System -->
+<div class="fixed bottom-4 right-4 space-y-4 z-[99999]" id="livetracker-toast-container">
+    <!-- Toasts will be dynamically injected here -->
+</div>
+
+<script>
+// Live Toast Manager
+class LiveToastManager {
+    constructor() {
+        this.container = document.getElementById('livetracker-toast-container');
+        this.toasts = new Map();
+        this.pollInterval = 10000; // Poll every 10 seconds
+        this.init();
+    }
+
+    init() {
+        this.loadToasts();
+        setInterval(() => this.loadToasts(), this.pollInterval);
+    }
+
+    async loadToasts() {
+        try {
+            const response = await fetch('/livenotif/api/toasts/');
+            const data = await response.json();
+            
+            data.toasts.forEach(toast => {
+                if (!this.toasts.has(toast.id)) {
+                    this.showToast(toast);
+                }
+            });
+        } catch (error) {
+            console.error('Error loading toasts:', error);
+        }
+    }
+
+    showToast(toast) {
+        const toastEl = this.createToastElement(toast);
+        this.container.appendChild(toastEl);
+        this.toasts.set(toast.id, toastEl);
+        
+        // Animate in
+        setTimeout(() => {
+            toastEl.classList.remove('translate-x-10', 'opacity-0');
+            toastEl.classList.add('translate-x-0', 'opacity-100');
+        }, 100);
+        
+        // Auto-dismiss normal severity after 15 seconds
+        if (toast.severity === 'normal') {
+            setTimeout(() => this.handleIgnore(toast.id), 15000);
+        }
+    }
+
+    createToastElement(toast) {
+        const div = document.createElement('div');
+        div.setAttribute('data-toast-id', toast.id);
+        
+        let bgColor = 'bg-blue-500';
+        let textColor = 'text-white';
+        let icon = 'ℹ️';
+        
+        if (toast.severity === 'high') {
+            bgColor = 'bg-red-600';
+            icon = '🚨';
+        } else if (toast.severity === 'medium') {
+            bgColor = 'bg-amber-500';
+            textColor = 'text-black';
+            icon = '⚠️';
+        }
+        
+        div.className = `
+            lt-toast 
+            transform translate-x-10 opacity-0 transition-all duration-300
+            p-4 rounded-xl shadow-lg ${textColor} w-80 ${bgColor}
+        `;
+        
+        div.innerHTML = `
+            <div class="flex items-center gap-2 mb-2">
+                <span class="text-xl">${icon}</span>
+                <h2 class="font-semibold text-lg">${this.escapeHtml(toast.title)}</h2>
+            </div>
+            <p class="text-sm mb-4">${this.escapeHtml(toast.message)}</p>
+            <div class="flex justify-end gap-2">
+                <button
+                    class="lt-ignore px-3 py-1 rounded-md bg-gray-200 text-black text-sm hover:bg-gray-300 transition"
+                    onclick="liveToastManager.handleIgnore(${toast.id})"
+                >
+                    Ignore
+                </button>
+                <button
+                    class="lt-action px-3 py-1 rounded-md bg-black/30 ${textColor} text-sm hover:bg-black/40 transition"
+                    onclick="liveToastManager.handleAction(${toast.id})"
+                >
+                    Action
+                </button>
+            </div>
+        `;
+        
+        return div;
+    }
+
+    async handleIgnore(toastId) {
+        await this.logAction(toastId, 'ignored');
+        this.dismissToast(toastId);
+    }
+
+    async handleAction(toastId) {
+        await this.logAction(toastId, 'action');
+        this.dismissToast(toastId);
+        // You can add custom action logic here
+        console.log('Action taken for toast:', toastId);
+    }
+
+    async logAction(toastId, action) {
+        try {
+            await fetch('/livenotif/api/log/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': this.getCookie('csrftoken')
+                },
+                body: JSON.stringify({
+                    toast_id: toastId,
+                    action: action
+                })
+            });
+        } catch (error) {
+            console.error('Error logging action:', error);
+        }
+    }
+
+    dismissToast(toastId) {
+        const toastEl = this.toasts.get(toastId);
+        if (toastEl) {
+            toastEl.classList.add('translate-x-10', 'opacity-0');
+            setTimeout(() => {
+                toastEl.remove();
+                this.toasts.delete(toastId);
+            }, 300);
+        }
+    }
+
+    getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== '') {
+            const cookies = document.cookie.split(';');
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+
+    escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    // Manual trigger for testing
+    triggerTestToast(severity = 'normal') {
+        const testToasts = {
+            high: {
+                id: 9999,
+                title: 'Critical Alert',
+                message: 'System error detected! Immediate action required.',
+                severity: 'high'
+            },
+            medium: {
+                id: 9998,
+                title: 'Warning Notice',
+                message: 'Your session will expire in 5 minutes.',
+                severity: 'medium'
+            },
+            normal: {
+                id: 9997,
+                title: 'Information',
+                message: 'New vehicle added to the system successfully.',
+                severity: 'normal'
+            }
+        };
+        
+        this.showToast(testToasts[severity]);
+    }
+}
+
+// Initialize toast manager when DOM is ready
+let liveToastManager;
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+        liveToastManager = new LiveToastManager();
+    });
+} else {
+    liveToastManager = new LiveToastManager();
+}
+</script>

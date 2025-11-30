@@ -14,7 +14,7 @@ def bullet_list(value):
     - Returns safe HTML string containing a <ul class="list-disc pl-6">...
     """
     if not value:
-        return ''
+        return ""
 
     try:
         lines = [line.strip() for line in str(value).splitlines() if line.strip()]
@@ -24,5 +24,5 @@ def bullet_list(value):
     if not lines:
         return escape(value)
 
-    items = ''.join(f"<li>{escape(line)}</li>" for line in lines)
+    items = "".join(f"<li>{escape(line)}</li>" for line in lines)
     return mark_safe(f'<ul class="list-disc pl-6">{items}</ul>')

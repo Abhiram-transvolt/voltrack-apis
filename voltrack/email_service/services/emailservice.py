@@ -11,101 +11,80 @@ class CNSEmailService:
     """
     Service class for sending password reset OTP emails through CNS (Cloud Notification Service)
     """
-    
+
     def __init__(self):
-        self.access_key = getattr(settings, 'CNS_ACCESS_KEY', None)
-        self.base_url = getattr(settings, 'CNS_BASE_URL')
+        self.access_key = getattr(settings, "CNS_ACCESS_KEY", None)
+        self.base_url = getattr(settings, "CNS_BASE_URL")
         self.email_endpoint = f"{self.base_url}/email/send/"
-        
+
         if not self.access_key:
             logger.warning("CNS_ACCESS_KEY not configured in settings")
-    
+
     def _make_request(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """
         Make HTTP POST request to CNS service
-        
+
         Args:
             payload: Email data to send
-            
+
         Returns:
             Dict containing response from CNS service
         """
-        headers = {
-            'Content-Type': 'application/json',
-            'X-Access-Key': self.access_key
-        }
-        
+        headers = {"Content-Type": "application/json", "X-Access-Key": self.access_key}
+
         try:
             response = requests.post(
-                self.email_endpoint,
-                json=payload,
-                headers=headers,
-                timeout=30
+                self.email_endpoint, json=payload, headers=headers, timeout=30
             )
-            
+
             # Parse response
             response_data = response.json()
-            
+
             if response.status_code == 200:
-                logger.info(f"Email sent successfully. Email ID: {response_data.get('email_id')}")
-                return {
-                    'success': True,
-                    'data': response_data
-                }
+                logger.info(
+                    f"Email sent successfully. Email ID: {response_data.get('email_id')}"
+                )
+                return {"success": True, "data": response_data}
             else:
                 logger.error(f"CNS API error: {response_data}")
                 return {
-                    'success': False,
-                    'error': response_data.get('error', 'Unknown error'),
-                    'details': response_data.get('details', '')
+                    "success": False,
+                    "error": response_data.get("error", "Unknown error"),
+                    "details": response_data.get("details", ""),
                 }
-                
+
         except requests.exceptions.RequestException as e:
             logger.error(f"Network error while sending email: {str(e)}")
-            return {
-                'success': False,
-                'error': 'Network error',
-                'details': str(e)
-            }
+            return {"success": False, "error": "Network error", "details": str(e)}
         except json.JSONDecodeError as e:
             logger.error(f"Invalid JSON response from CNS: {str(e)}")
             return {
-                'success': False,
-                'error': 'Invalid response format',
-                'details': str(e)
+                "success": False,
+                "error": "Invalid response format",
+                "details": str(e),
             }
         except Exception as e:
             logger.error(f"Unexpected error while sending email: {str(e)}")
-            return {
-                'success': False,
-                'error': 'Unexpected error',
-                'details': str(e)
-            }
-    
+            return {"success": False, "error": "Unexpected error", "details": str(e)}
+
     def send_password_reset_otp(self, recipient: str, otp_code: str) -> Dict[str, Any]:
         """
         Send password reset OTP email
-        
+
         Args:
             recipient: Recipient email address
             otp_code: OTP code to send
-            
+
         Returns:
             Dict with success status and response data
         """
         if not self.access_key:
-            return {
-                'success': False,
-                'error': 'CNS access key not configured'
-            }
-        
+            return {"success": False, "error": "CNS access key not configured"}
+
         if not recipient:
-            return {
-                'success': False,
-                'error': 'Recipient email cannot be empty'
-            }
-        
-        subject = 'Password Reset - VolTrack'
+            return {"success": False, "error": "Recipient email cannot be empty"}
+
+        subject = "Password Reset - VolTrack"
         content = f"""
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
                 <h2 style="color: #dc2626;">Password Reset Request</h2>
@@ -117,40 +96,30 @@ class CNSEmailService:
                 <p>If you didn't request a password reset, please secure your account immediately.</p>
             </div>
         """
-        
+
         # Prepare payload
-        payload = {
-            'recipients': [recipient],
-            'subject': subject,
-            'content': content
-        }
-        
+        payload = {"recipients": [recipient], "subject": subject, "content": content}
+
         return self._make_request(payload)
-    
+
     def send_change_password_otp(self, recipient: str, otp_code: str) -> Dict[str, Any]:
         """
         Send change password OTP email
-        
+
         Args:
             recipient: Recipient email address
             otp_code: OTP code to send
-            
+
         Returns:
             Dict with success status and response data
         """
         if not self.access_key:
-            return {
-                'success': False,
-                'error': 'CNS access key not configured'
-            }
-        
+            return {"success": False, "error": "CNS access key not configured"}
+
         if not recipient:
-            return {
-                'success': False,
-                'error': 'Recipient email cannot be empty'
-            }
-        
-        subject = 'Password Change Verification - VolTrack'
+            return {"success": False, "error": "Recipient email cannot be empty"}
+
+        subject = "Password Change Verification - VolTrack"
         content = f"""
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
                 <h2 style="color: #2563eb;">Password Change Verification</h2>
@@ -162,14 +131,10 @@ class CNSEmailService:
                 <p>If you didn't request a password change, please secure your account immediately.</p>
             </div>
         """
-        
+
         # Prepare payload
-        payload = {
-            'recipients': [recipient],
-            'subject': subject,
-            'content': content
-        }
-        
+        payload = {"recipients": [recipient], "subject": subject, "content": content}
+
         return self._make_request(payload)
 
 

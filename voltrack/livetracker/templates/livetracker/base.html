@@ -1,0 +1,394 @@
+<!-- livetracker/templates/livetracker/base.html -->
+{% load static %}
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>{% block title %}LiveTracker{% endblock %}</title>
+    <!-- Favicons -->
+     <link rel="icon" type="image/x-icon" href="https://transvolt.in/Transvolt-Arrow%202.svg">
+    <link rel="apple-touch-icon" sizes="180x180" href="https://transvolt.in/Transvolt-Arrow%202.svg">
+    <link rel="icon" type="image/png" sizes="32x32" href="https://transvolt.in/Transvolt-Arrow%202.svg">
+    <link rel="icon" type="image/png" sizes="16x16" href="https://transvolt.in/Transvolt-Arrow%202.svg">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Toastr Notifications -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.css">
+
+  <!-- jQuery (required for Toastr) -->
+  <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Lottie Animation for Loading -->
+  <script src="https://unpkg.com/@lottiefiles/dotlottie-wc@0.8.5/dist/dotlottie-wc.js" type="module"></script>
+
+  <style>
+    /* ============================================
+       ESSENTIAL CSS (No Tailwind equivalent)
+       ============================================ */
+
+    /* Full height layout */
+    html,
+    body,
+    #app {
+      height: 100%;
+      margin: 0;
+    }
+
+    /* CSS Variables for responsive sidebar widths */
+    :root {
+      --sidebar-width: 280px;
+      --sidebar-gap: 0.75rem;
+      --analytics-width: 280px;
+    }
+
+    @media (min-width: 768px) {
+      :root {
+        --sidebar-width: 300px;
+        --analytics-width: 300px;
+        --sidebar-gap: 1rem;
+      }
+    }
+
+    @media (min-width: 1024px) {
+      :root {
+        --sidebar-width: 320px;
+        --analytics-width: 320px;
+        --sidebar-gap: 1.25rem;
+      }
+    }
+
+    @media (min-width: 1280px) {
+      :root {
+        --sidebar-width: 340px;
+        --analytics-width: 340px;
+        --sidebar-gap: 1.5rem;
+      }
+    }
+
+    /* Quick Analytics Panel - Responsive positioning */
+    #quickAnalytics {
+      left: calc(var(--sidebar-width) + var(--sidebar-gap));
+      width: var(--analytics-width);
+      max-height: calc(100vh - 6rem);
+      overflow-y: auto;
+    }
+
+    @media (max-width: 768px) {
+      #quickAnalytics {
+        left: 50% !important;
+        transform: translateX(-50%) !important;
+        width: calc(100vw - 2rem) !important;
+        max-width: 380px !important;
+      }
+    }
+
+    /* Playback Controls - Responsive positioning */
+    #playbackControls {
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 2rem);
+      max-width: 80rem;
+    }
+
+    @media (min-width: 1280px) {
+      #playbackControls {
+        width: calc(100% - var(--sidebar-width) - var(--sidebar-width) - 4rem);
+      }
+    }
+
+    /* Custom scrollbar (WebKit only) */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: #9ca3af;
+      border-radius: 10px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: #6b7280;
+    }
+
+    /* Simple Vehicle Popup Styles */
+    .simple-vehicle-popup .leaflet-popup-content-wrapper {
+      padding: 14px;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+      background: white;
+    }
+
+    .simple-vehicle-popup .leaflet-popup-content {
+      margin: 0;
+      line-height: 1.5;
+    }
+
+    .simple-vehicle-popup .leaflet-popup-tip {
+      background: white;
+    }
+
+    .simple-vehicle-popup .leaflet-popup-close-button {
+      color: #9ca3af !important;
+      font-size: 18px !important;
+      padding: 6px 10px !important;
+      font-weight: 400 !important;
+      transition: color 0.2s;
+    }
+
+    .simple-vehicle-popup .leaflet-popup-close-button:hover {
+      color: #1f2937 !important;
+    }
+
+    /* Custom bus icon - ensure no background */
+    .custom-bus-icon {
+      background: transparent !important;
+      border: none !important;
+    }
+
+    /* Geofence icon styling - ensure proper alignment */
+    .geofence-charging-icon,
+    .geofence-unloading-icon,
+    .geofence-border-icon,
+    .geofence-general-icon {
+      background: transparent !important;
+      border: none !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+    }
+
+    .geofence-charging-icon img,
+    .geofence-unloading-icon img,
+    .geofence-border-icon img,
+    .geofence-general-icon img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.2));
+    }
+
+    /* Ensure map controls don't overlap with custom buttons */
+    .leaflet-control-zoom,
+    .leaflet-control-attribution {
+      z-index: 400 !important;
+    }
+
+    .leaflet-top.leaflet-left {
+      top: 80px !important; /* Move below our custom buttons */
+    }
+
+    /* Ensure custom control buttons are always visible */
+    button[id*="Toggle"],
+    button[id*="Btn"] {
+      z-index: 1000 !important;
+      position: relative !important;
+    }
+
+    /* Animated trail effect */
+    @keyframes dash {
+      to {
+        stroke-dashoffset: -20;
+      }
+    }
+
+    .leaflet-interactive[stroke="#3b82f6"] {
+      animation: dash 1s linear infinite;
+    }
+  </style>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  {% block extra_head %}{% endblock %}
+</head>
+
+<body class="bg-slate-50 text-slate-800">
+
+  <!-- Main Content -->
+  <div id="app" class="h-full">
+    {% block content %}{% endblock %}
+  </div>
+
+ 
+  {% include 'livetracker/loadingOverlay.html' %}
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-polylinedecorator@1.7.0/dist/leaflet.polylineDecorator.min.js"></script>
+
+  <!-- Environment Variables (must load before modules) -->
+  <script>
+    window.ENV = {
+      SMARTFASTAPI_DOMAIN: '{{ SMARTFASTAPI_DOMAIN }}'
+    };
+    console.log('🔧 Environment configured:', window.ENV);
+
+    // Global loading overlay functions
+    window.showLoading = function (message = 'Please wait') {
+      console.log('📢 showLoading called with message:', message);
+      const overlay = document.getElementById('loadingOverlay');
+      const messageEl = document.getElementById('loadingMessage');
+      if (overlay) {
+        overlay.classList.remove('hidden');
+        if (messageEl && message) {
+          messageEl.textContent = message;
+        }
+        console.log('✅ Loading overlay shown');
+      } else {
+        console.error('❌ Loading overlay element not found!');
+      }
+    };
+
+    window.hideLoading = function () {
+      console.log('📢 hideLoading called');
+      const overlay = document.getElementById('loadingOverlay');
+      if (overlay) {
+        overlay.classList.add('hidden');
+        console.log('✅ Loading overlay hidden');
+      } else {
+        console.error('❌ Loading overlay element not found!');
+      }
+    };
+  </script>
+
+  <!-- Application Scripts -->
+  <script type="module" src="{% static 'livetracker/js/api_handler.js' %}"></script>
+  <script type="module" src="{% static 'livetracker/js/map.js' %}"></script>
+  <script type="module" src="{% static 'livetracker/js/playback.js' %}"></script>
+  <script type="module" src="{% static 'livetracker/js/vehicle_analytics.js' %}"></script>
+  <script type="module" src="{% static 'livetracker/js/vehicle_playback.js' %}"></script>
+
+  <!-- Initialize Lucide Icons -->
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      lucide.createIcons();
+    });
+  </script>
+
+  <!-- Alert Monitoring System -->
+  <script src="{% static 'livetracker/js/base.js' %}"></script>
+
+  <!-- No Data Alert Modal -->
+  <div id="noDataModal" class="hidden fixed inset-0 bg-black/50 backdrop-blur-sm z-[10000] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full transform transition-all">
+      <!-- Header -->
+      <div class="flex items-center gap-3 px-6 py-4 bg-gradient-to-r from-red-50 to-orange-50 border-b border-red-100 rounded-t-2xl">
+        <div class="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center flex-shrink-0">
+          <i data-lucide="alert-circle" class="w-6 h-6 text-red-600"></i>
+        </div>
+        <div class="flex-1">
+          <h3 class="text-lg font-bold text-slate-800">No Data Available</h3>
+        </div>
+        <button onclick="closeNoDataModal()" class="p-1 hover:bg-red-100 rounded-lg transition-colors">
+          <i data-lucide="x" class="w-5 h-5 text-slate-600"></i>
+        </button>
+      </div>
+      
+      <!-- Content -->
+      <div class="px-6 py-6">
+        <p id="noDataMessage" class="text-slate-700 text-base leading-relaxed">
+          No data found for this vehicle.
+        </p>
+        <div class="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-lg">
+          <div class="flex gap-2">
+            <i data-lucide="info" class="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5"></i>
+            <div class="text-sm text-blue-800">
+              <p class="font-semibold mb-1">Possible reasons:</p>
+              <ul class="list-disc list-inside space-y-1 text-blue-700">
+                <li>Vehicle has no GPS data for today</li>
+                <li>Device is offline or not transmitting</li>
+                <li>Data sync is delayed</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Footer -->
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 rounded-b-2xl flex gap-3">
+        <button onclick="closeNoDataModal()" 
+                class="flex-1 px-4 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold rounded-lg transition-colors">
+          Close
+        </button>
+        <button onclick="location.href='/livetracker/'" 
+                class="flex-1 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2">
+          <i data-lucide="map" class="w-4 h-4"></i>
+          View All Vehicles
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Global function to show no data modal
+    window.showNoDataModal = function(message, vehicleName) {
+      const modal = document.getElementById('noDataModal');
+      const messageEl = document.getElementById('noDataMessage');
+      
+      if (modal && messageEl) {
+        messageEl.textContent = message || `No data available for vehicle ${vehicleName || 'this vehicle'}.`;
+        modal.classList.remove('hidden');
+        
+        // Reinitialize lucide icons in modal
+        if (typeof lucide !== 'undefined') {
+          lucide.createIcons();
+        }
+      }
+    };
+
+    // Global function to close modal
+    window.closeNoDataModal = function() {
+      const modal = document.getElementById('noDataModal');
+      if (modal) {
+        modal.classList.add('hidden');
+      }
+    };
+
+    // Close on escape key
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') {
+        closeNoDataModal();
+      }
+    });
+
+    // Close on backdrop click
+    document.getElementById('noDataModal')?.addEventListener('click', function(e) {
+      if (e.target === this) {
+        closeNoDataModal();
+      }
+    });
+  </script>
+
+  <!-- Django Messages as Toastr Notifications -->
+  {% if messages %}
+  <script>
+    {% for message in messages %}
+    {% if message.tags == 'success' %}
+    toastr.success('{{ message }}');
+    {% elif message.tags == 'info' %}
+    toastr.info('{{ message }}');
+    {% elif message.tags == 'warning' %}
+    toastr.warning('{{ message }}');
+    {% elif message.tags == 'error' %}
+    toastr.error('{{ message }}');
+    {% endif %}
+    {% endfor %}
+  </script>
+  {% endif %}
+
+  {% block extra_scripts %}{% endblock %}
+</body>
+
+</html>
