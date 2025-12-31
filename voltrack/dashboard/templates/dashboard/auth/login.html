@@ -5,7 +5,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>VolTrack - Login</title>
+    <title>Voltrack - Login</title>
     <link rel="icon" type="image/x-icon" href="https://transvolt.in/Transvolt-Arrow%202.svg">
     <link rel="apple-touch-icon" sizes="180x180" href="https://transvolt.in/Transvolt-Arrow%202.svg">
     <link rel="icon" type="image/png" sizes="32x32" href="https://transvolt.in/Transvolt-Arrow%202.svg">
@@ -85,11 +85,23 @@
             <div class="flex-grow border-t border-gray-300"></div>
           </div>
 
-          {% include 'dashboard/auth/login_form.html' %}
+          <!-- Collapsible Login Form Toggle Button -->
+          <button 
+            type="button"
+            id="toggleLoginForm"
+            class="w-full flex items-center justify-center bg-white border border-gray-300 py-2.5 rounded-lg hover:bg-gray-50 transition-colors duration-200 text-sm font-medium text-gray-600"
+          >
+            <i data-lucide="chevron-down" id="chevronIcon" class="w-4 h-4 mr-2 transition-transform duration-200"></i>
+            <span>Sign in with Username & Password</span>
+          </button>
+
+          <!-- Collapsible Form Container -->
+          <div id="loginFormContainer" class="hidden mt-3 overflow-hidden transition-all duration-300">
+            {% include 'dashboard/auth/login_form.html' %}
+          </div>
 
           
-       
-
+      
           <!-- Footer -->
           <div class="mt-4 text-center space-y-2">
             <p class="text-sm text-gray-500">
@@ -100,7 +112,7 @@
             </p>
             
             <p class="text-xs text-gray-400">
-              © 2025 VolTrack. All Rights Reserved.
+              © 2025 Voltrack. All Rights Reserved.
             </p>
           </div>
         </div>

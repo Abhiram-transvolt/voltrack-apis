@@ -5,6 +5,7 @@ Contains business logic for calculating various analytics metrics.
 
 from typing import Dict, List, Any, Optional
 from datetime import datetime
+import logging
 import pandas as pd
 import numpy as np
 from .distance_utils import calculate_trip_analytics, parse_gps_location
@@ -13,6 +14,9 @@ from .soc_analytics import (
     get_soc_insights,
 )
 from .energy_efficiency import compute_energy_and_eff, format_efficiency_stats
+# Import the proper calculation functions
+from .distance_utils import compute_segment_distances, parse_gps_location
+from .soc_analytics import compute_soc_discharge_from_series
 
 
 def convert_to_json_serializable(obj):
@@ -125,7 +129,7 @@ def calculate_trip_analytics_enhanced(
         # vehicle_data[0] = newest (END of trip)
         # vehicle_data[-1] = oldest (START of trip)
         try:
-            import logging
+           
 
             logger = logging.getLogger(__name__)
 
@@ -153,7 +157,7 @@ def calculate_trip_analytics_enhanced(
                 )
                 duration_minutes = abs(duration_minutes)
         except Exception as e:
-            import logging
+            
 
             logger = logging.getLogger(__name__)
             logger.error(f"Duration calculation error: {e}")
@@ -200,7 +204,7 @@ def calculate_event_summary(vehicle_data: List[Dict[str, Any]]) -> Dict[str, Any
         }
     
     try:
-        import logging
+       
         logger = logging.getLogger(__name__)
         
         # Reverse to chronological order (oldest first) for proper time calculation
@@ -264,7 +268,7 @@ def calculate_event_summary(vehicle_data: List[Dict[str, Any]]) -> Dict[str, Any
         }
         
     except Exception as e:
-        import logging
+      
         logger = logging.getLogger(__name__)
         logger.error(f"Error calculating event summary: {e}")
         return {
@@ -301,9 +305,7 @@ def calculate_energy_efficiency_analytics(
         }
 
     try:
-        # Import the proper calculation functions
-        from .distance_utils import compute_segment_distances, parse_gps_location
-        from .soc_analytics import compute_soc_discharge_from_series
+    
 
         # Prepare data for pandas processing
         processed_data = []
@@ -425,7 +427,7 @@ def format_analytics_response(
             "timestamp": datetime.now().isoformat(),
         }
     
-    import logging
+    
 
     logger = logging.getLogger(__name__)
 

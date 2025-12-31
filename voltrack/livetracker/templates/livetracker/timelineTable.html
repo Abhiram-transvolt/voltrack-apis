@@ -1,0 +1,519 @@
+{% extends "livetracker/base.html" %}
+{% load static %}
+{% block title %}Route Timeline — LiveTracker{% endblock %}
+
+{% block content %}
+<div class="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-2">
+    <div class="max-w-[85%] mx-auto px-2">
+        
+        <!-- Header -->
+        <div class="mb-3">
+                        <!-- Route Filter Buttons -->
+                        <div class="flex gap-2 mb-2">
+                            <button id="filter-dhar-to-dhule" class="px-3 py-1 rounded bg-purple-600 text-white font-semibold hover:bg-purple-700 transition">Dhar → Dhule</button>
+                            <button id="filter-dhule-to-dhar" class="px-3 py-1 rounded bg-amber-600 text-white font-semibold hover:bg-amber-700 transition">Dhule → Dhar</button>
+                            <button id="filter-all" class="px-3 py-1 rounded bg-slate-400 text-white font-semibold hover:bg-slate-600 transition">Show All</button>
+                        </div>
+            <!-- Title and Buttons -->
+            <div class="flex items-center justify-between mb-2">
+                <div class="flex-1 flex justify-start items-center">
+                    <a href="/dashboard/" 
+                       class="flex items-center gap-2 px-3 py-2 bg-white  text-black rounded-lg transition-all shadow-sm hover:shadow-md group">
+                        <i data-lucide="arrow-left" class="w-4 h-4 group-hover:-translate-x-1 transition-transform"></i>
+                        <span class="text-sm font-semibold">Back to Dashboard</span>
+                    </a>
+                </div>
+                <h1 class="text-xl font-bold text-slate-800 flex items-center gap-2">
+                    <i data-lucide="route" class="w-5 h-5 text-blue-600"></i>
+                    Route Timeline Tracker
+                </h1>
+                <div class="flex-1 flex justify-end items-center gap-2">
+                    <button id="wikiToggle" 
+                            class="flex items-center justify-center w-8 h-8 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-all shadow-sm hover:shadow-md"
+                            title="Journey Time Reference">
+                        <i data-lucide="help-circle" class="w-4 h-4"></i>
+                    </button>
+                    <button id="refreshTimeline" 
+                            class="flex items-center justify-center w-8 h-8 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-all shadow-sm hover:shadow-md"
+                            title="Refresh Timeline">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Stats and Legend Row -->
+            <div class="flex items-stretch gap-2">
+                <!-- Summary Stats -->
+                <div class="flex-1 bg-white rounded-lg px-3 py-1.5 shadow-sm border border-slate-200">
+                    <div class="flex items-center gap-3 h-full">
+                        <div class="flex items-center gap-1.5">
+                            <div class="w-5 h-5 bg-green-500 rounded flex items-center justify-center">
+                                <i data-lucide="check-circle" class="w-3 h-3 text-white"></i>
+                            </div>
+                            <div>
+                                <p class="text-[8px] text-green-600 font-medium leading-none">On Time</p>
+                                <p class="text-sm font-bold text-green-700 leading-tight">{{ on_time_count }}</p>
+                            </div>
+                        </div>
+                        
+                        <div class="flex items-center gap-1.5">
+                            <div class="w-5 h-5 bg-red-500 rounded flex items-center justify-center">
+                                <i data-lucide="alert-circle" class="w-3 h-3 text-white"></i>
+                            </div>
+                            <div>
+                                <p class="text-[8px] text-red-600 font-medium leading-none">Delayed</p>
+                                <p class="text-sm font-bold text-red-700 leading-tight">{{ delayed_count }}</p>
+                            </div>
+                        </div>
+                        
+                        <div class="flex items-center gap-1.5">
+                            <div class="w-5 h-5 bg-blue-500 rounded flex items-center justify-center">
+                                <i data-lucide="truck" class="w-3 h-3 text-white"></i>
+                            </div>
+                            <div>
+                                <p class="text-[8px] text-blue-600 font-medium leading-none">Total</p>
+                                <p class="text-sm font-bold text-blue-700 leading-tight">{{ total_trucks }}</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Legend - Separate Component -->
+                <div class="bg-white rounded-lg px-3 py-1.5 shadow-sm border border-slate-200">
+                    <div class="flex items-center gap-2 h-full">
+                        <span class="text-[9px] text-slate-500 font-semibold">Legend:</span>
+                        <div class="flex items-center gap-1.5">
+                            <div class="w-5 h-4 bg-green-500 rounded-sm border border-slate-700"></div>
+                            <span class="text-[8px] text-slate-700 font-medium">On Time</span>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <div class="w-5 h-4 bg-amber-500 rounded-sm border border-slate-700"></div>
+                            <span class="text-[8px] text-slate-700 font-medium">Warning</span>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <div class="w-5 h-4 bg-red-500 rounded-sm border border-slate-700"></div>
+                            <span class="text-[8px] text-slate-700 font-medium">Delayed</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Timeline Table -->
+        <div class="bg-white rounded-lg shadow-lg border border-slate-200 overflow-hidden">
+            <div class="overflow-x-visible">
+                <table class="w-full">
+                    <thead>
+                        <tr class="bg-gradient-to-r from-blue-600 to-blue-700 text-white">
+                            <th class="px-2 py-1.5 text-left font-semibold text-xs uppercase tracking-wide" style="width: 10%;">
+                                Vehicle
+                            </th>
+                            <th class="px-2 py-1.5 text-left font-semibold text-xs uppercase tracking-wide" style="width: 70%;">
+                                Route Timeline
+                            </th>
+                            <th class="px-2 py-1.5 text-center font-semibold text-xs uppercase tracking-wide cursor-pointer hover:bg-blue-800 transition-colors" 
+                                style="width: 20%;"
+                                id="timeColumnHeader"
+                                title="Click to toggle between Duration and Delay">
+                                <span id="timeColumnTitle">Duration</span>
+                                <span class="text-[9px] block">(HH:MM)</span>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-200">
+                        {% for truck in trucks %}
+                        <tr class="hover:bg-slate-50 transition-colors">
+                            <!-- Vehicle Number Column -->
+                            <td class="px-2 py-2">
+                                <div class="flex flex-col gap-1">
+                                    <span class="font-bold text-base cursor-pointer transition-colors
+                                        {% if truck.driver_name %}
+                                            text-slate-800 hover:text-blue-600
+                                        {% else %}
+                                            text-red-600 hover:text-red-700
+                                        {% endif %}" 
+                                          onclick="showDriverInfo('{{ truck.vehicle_number }}', '{{ truck.driver_name|default:"Not Assigned" }}', '{{ truck.driver_phone|default:"N/A" }}')"
+                                          title="Click to view driver details">
+                                        {{ truck.vehicle_number }}
+                                        {% if truck.driver_name %}
+                                            <i data-lucide="user" class="w-3 h-3 inline ml-1 text-blue-500"></i>
+                                        {% endif %}
+                                    </span>
+                                    <span class="text-xs font-semibold px-2 py-1 rounded-full inline-block w-fit
+                                        {% if truck.route == 'dhule_to_dhar' %}
+                                            bg-amber-100 text-amber-700
+                                        {% else %}
+                                            bg-purple-100 text-purple-700
+                                        {% endif %}">
+                                        {% if truck.route == 'dhule_to_dhar' %}
+                                            Dhule → Dhar
+                                        {% else %}
+                                            Dhar → Dhule
+                                        {% endif %}
+                                    </span>
+                                </div>
+                            </td>
+                            
+                            <!-- Route Timeline Column -->
+                            <td class="px-2 py-2">
+                                <div class="flex items-end gap-5 flex-nowrap">
+                                    {% for item in truck.checkpoints %}
+                                        {% if item.type == 'group' %}
+                                            <!-- Location Group Container -->
+                                            <div class="border-2 border-gray-400 rounded-lg px-2 pt-1 pb-2 bg-gray-50">
+                                                <div class="text-[10px] font-semibold text-gray-600 mb-1 text-center">{{ item.location }}</div>
+                                                <div class="flex gap-1 items-end">
+                                                    {% for checkpoint in item.checkpoints %}
+                                                    <div class="flex flex-col items-center gap-0.5">
+                                                        <div class="timeline-box border border-slate-800 rounded 
+                                                            {% if checkpoint.status == 'delayed' %}bg-red-500{% elif checkpoint.status == 'warning' %}bg-amber-500{% elif checkpoint.status == 'pending' %}bg-gray-300 border-dashed{% elif checkpoint.status == 'completed_historical' %}bg-blue-400 opacity-70{% else %}bg-green-500{% endif %}
+                                                            {% if checkpoint.is_current %} ring-4 ring-blue-400 animate-pulse{% endif %} w-10 h-6 shadow-sm"
+                                                            title="{{ checkpoint.name }}{% if checkpoint.status == 'pending' %}: Not yet reached{% elif checkpoint.status == 'completed_historical' %}: Completed Previously{% elif checkpoint.time %}: {{ checkpoint.time }}{% endif %}{% if checkpoint.end_time %} → {{ checkpoint.end_time }}{% endif %}{% if checkpoint.duration_minutes and checkpoint.duration_minutes != 'Completed Previously' %}&#10;Duration: {{ checkpoint.duration_minutes }} min{% endif %}{% if checkpoint.delay_minutes > 0 %} | Delay: {{ checkpoint.delay_minutes }} min{% endif %}">
+                                                            {% if checkpoint.is_current %}<span class="absolute -top-1 right-0 bg-blue-500 text-white text-[8px] px-0.5 rounded">LIVE</span>{% endif %}
+                                                        </div>
+                                                        <span class="text-[7px] text-slate-600">{{ checkpoint.name|truncatechars:8 }}</span>
+                                                    </div>
+                                                    {% endfor %}
+                                                </div>
+                                            </div>
+                                        {% else %}
+                                            <!-- Single Transit Checkpoint -->
+                                            <div class="flex flex-col items-center gap-0.5 mb-2">
+                                                <div class="timeline-box border border-slate-800 rounded 
+                                                    {% if item.checkpoint.status == 'delayed' %}bg-red-500{% elif item.checkpoint.status == 'warning' %}bg-amber-500{% elif item.checkpoint.status == 'pending' %}bg-gray-300 border-dashed{% elif item.checkpoint.status == 'completed_historical' %}bg-blue-400 opacity-70{% else %}bg-green-500{% endif %}
+                                                    {% if item.checkpoint.is_current %} ring-4 ring-blue-400 animate-pulse{% endif %} w-12 h-6 shadow-sm"
+                                                    title="{{ item.checkpoint.name }}{% if item.checkpoint.status == 'pending' %}: Not yet reached{% elif item.checkpoint.status == 'completed_historical' %}: Completed Previously{% elif item.checkpoint.time %}: {{ item.checkpoint.time }}{% endif %}{% if item.checkpoint.end_time %} → {{ item.checkpoint.end_time }}{% endif %}{% if item.checkpoint.duration_minutes and item.checkpoint.duration_minutes != 'Completed Previously' %}&#10;Duration: {{ item.checkpoint.duration_minutes }} min{% endif %}{% if item.checkpoint.delay_minutes > 0 %} | Delay: {{ item.checkpoint.delay_minutes }} min{% endif %}">
+                                                    {% if item.checkpoint.is_current %}<span class="absolute -top-2 right-0 bg-blue-500 text-white text-[10px] px-1 rounded">LIVE</span>{% endif %}
+                                                </div>
+                                                <span class="text-[8px] text-slate-600">{{ item.checkpoint.name }}</span>
+                                            </div>
+                                        {% endif %}
+                                    {% endfor %}
+                                </div>
+                            </td>
+                            
+                            <!-- Total Time & Delay Column -->
+                            <td class="px-2 py-2">
+                                <div class="flex flex-row items-center justify-center h-full gap-4">
+                                    <!-- Duration Display -->
+                                    <div class="text-center">
+                                        <div class="border-2 border-blue-500 rounded-lg px-3 py-2 bg-blue-50">
+                                            <p class="text-2xl font-bold text-blue-700">{{ truck.total_duration }}</p>
+                                            <span class="block text-xs text-blue-700 font-semibold mt-1">Duration</span>
+                                        </div>
+                                    </div>
+                                    <!-- Delay Display -->
+                                    <div class="text-center">
+                                        <div class="border-2 {% if truck.total_delay == '00:00' %}border-green-500 bg-green-50{% else %}border-red-500 bg-red-50{% endif %} rounded-lg px-3 py-2">
+                                            <p class="text-2xl font-bold 
+                                                {% if truck.total_delay == '00:00' %}
+                                                    text-green-600
+                                                {% else %}
+                                                    text-red-600
+                                                {% endif %}">
+                                                {{ truck.total_delay }}
+                                            </p>
+                                            <span class="block text-xs {% if truck.total_delay == '00:00' %}text-green-700{% else %}text-red-700{% endif %} font-semibold mt-1">Delay</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Collapsible Right Sidebar Wiki -->
+    {% include 'livetracker/timelinewiki.html' %}
+    
+    <!-- Overlay for sidebar -->
+    <div id="wikiOverlay" class="fixed inset-0 bg-black bg-opacity-50 hidden z-40"></div>
+    
+    <!-- Driver Info Modal -->
+    <div id="driverInfoModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center">
+        <div class="bg-white rounded-lg shadow-xl max-w-xs w-full mx-4 transform transition-all">
+            <div class="bg-slate-800 px-4 py-3 rounded-t-lg">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-semibold text-white">Driver Information</h3>
+                    <button onclick="closeDriverInfo()" class="text-slate-300 hover:text-white transition-colors">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="p-4 space-y-3">
+                <div class="flex items-center gap-3 pb-3 border-b border-slate-200">
+                    <div class="w-8 h-8 bg-slate-100 rounded-full flex items-center justify-center flex-shrink-0">
+                        <i data-lucide="truck" class="w-4 h-4 text-slate-600"></i>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-[10px] text-slate-500 font-medium mb-0.5">Vehicle Number</p>
+                        <p id="modalVehicleNumber" class="text-sm font-semibold text-slate-800 truncate"></p>
+                    </div>
+                </div>
+                
+                <div class="flex items-center gap-3 pb-3 border-b border-slate-200">
+                    <div class="w-8 h-8 bg-slate-100 rounded-full flex items-center justify-center flex-shrink-0">
+                        <i data-lucide="user" class="w-4 h-4 text-slate-600"></i>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-[10px] text-slate-500 font-medium mb-0.5">Driver Name</p>
+                        <p id="modalDriverName" class="text-sm font-semibold text-slate-800 truncate"></p>
+                    </div>
+                </div>
+                
+                <div class="flex items-center gap-3 pb-4">
+                    <div class="w-8 h-8 bg-slate-100 rounded-full flex items-center justify-center flex-shrink-0">
+                        <i data-lucide="phone" class="w-4 h-4 text-slate-600"></i>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-[10px] text-slate-500 font-medium mb-0.5">Mobile Number</p>
+                        <p id="modalDriverPhone" class="text-sm font-semibold text-slate-800"></p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.timeline-box {
+    position: relative;
+    cursor: pointer;
+}
+
+.timeline-box:hover::after {
+    content: attr(title);
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0, 0, 0, 0.9);
+    color: white;
+    padding: 3px 6px;
+    border-radius: 3px;
+    font-size: 10px;
+    white-space: nowrap;
+    margin-bottom: 2px;
+    z-index: 1000;
+    pointer-events: none;
+}
+
+/* Compact table styling */
+tbody tr {
+    height: 50px;
+}
+</style>
+
+<script>
+// Route filter logic
+document.addEventListener('DOMContentLoaded', function() {
+    function filterRows(route) {
+        document.querySelectorAll('tbody tr').forEach(row => {
+            const badge = row.querySelector('span.rounded-full');
+            if (!badge) return;
+            const text = badge.textContent.trim();
+            if (route === 'dhar_to_dhule' && text !== 'Dhar → Dhule') {
+                row.style.display = 'none';
+            } else if (route === 'dhule_to_dhar' && text !== 'Dhule → Dhar') {
+                row.style.display = 'none';
+            } else {
+                row.style.display = '';
+            }
+        });
+    }
+    document.getElementById('filter-dhar-to-dhule').addEventListener('click', function() {
+        filterRows('dhar_to_dhule');
+    });
+    document.getElementById('filter-dhule-to-dhar').addEventListener('click', function() {
+        filterRows('dhule_to_dhar');
+    });
+    document.getElementById('filter-all').addEventListener('click', function() {
+        filterRows('all');
+    });
+});
+// Dummy data structure - Replace this with Django context data later
+const dummyTrucks = [
+    {
+        vehicle_number: 'MH18BZ3029',
+        route: 'dhar_to_dhule',
+        checkpoints: [
+            { name: 'Yard', status: 'on_time', time: '08:00 AM' },
+            { name: 'Charging', status: 'charging', time: '08:30 AM' },
+            { name: 'Loading', status: 'on_time', time: '09:00 AM' },
+            { name: 'Jhulwania Charging', status: 'charging', time: '11:30 AM' },
+            { name: 'Maharashtra Border', status: 'on_time', time: '02:00 PM' },
+            { name: 'Dhule Gate', status: 'on_time', time: '04:00 PM' }
+        ]
+    },
+    {
+        vehicle_number: 'MH18BZ2648',
+        route: 'dhule_to_dhar',
+        checkpoints: [
+            { name: 'Yard', status: 'on_time', time: '06:00 AM' },
+            { name: 'Charging', status: 'charging', time: '06:30 AM' },
+            { name: 'Unloading', status: 'delayed', time: '07:30 AM' },
+            { name: 'Maharashtra Border', status: 'delayed', time: '10:00 AM' },
+            { name: 'Jhulwania Charging', status: 'charging', time: '12:30 PM' },
+            { name: 'Dhar Gate', status: 'on_time', time: '03:00 PM' }
+        ]
+    },
+    {
+        vehicle_number: 'MH18BZ3024',
+        route: 'dhar_to_dhule',
+        checkpoints: [
+            { name: 'Yard', status: 'on_time', time: '07:00 AM' },
+            { name: 'Charging', status: 'charging', time: '07:45 AM' },
+            { name: 'Loading', status: 'on_time', time: '08:30 AM' },
+            { name: 'Jhulwania Charging', status: 'charging', time: '11:00 AM' },
+            { name: 'Maharashtra Border', status: 'on_time', time: '01:30 PM' },
+            { name: 'Dhule Gate', status: 'delayed', time: '03:45 PM' }
+        ]
+    }
+];
+
+// Driver Info Modal Functions
+function showDriverInfo(vehicleNumber, driverName, driverPhone) {
+    document.getElementById('modalVehicleNumber').textContent = vehicleNumber;
+    document.getElementById('modalDriverName').textContent = driverName;
+    document.getElementById('modalDriverPhone').textContent = driverPhone;
+    
+    const modal = document.getElementById('driverInfoModal');
+    modal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    
+    // Reinitialize icons in modal
+    setTimeout(() => {
+        if (typeof lucide !== 'undefined') {
+            lucide.createIcons();
+        }
+    }, 100);
+}
+
+function closeDriverInfo() {
+    const modal = document.getElementById('driverInfoModal');
+    modal.classList.add('hidden');
+    document.body.style.overflow = '';
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    // Initialize Lucide icons
+    if (typeof lucide !== 'undefined') {
+        lucide.createIcons();
+    }
+    
+    // Wiki Sidebar Toggle
+    const wikiToggle = document.getElementById('wikiToggle');
+    const wikiSidebar = document.getElementById('wikiSidebar');
+    const wikiOverlay = document.getElementById('wikiOverlay');
+    const closeWiki = document.getElementById('closeWiki');
+    
+    function openWiki() {
+        wikiSidebar.classList.remove('translate-x-full');
+        wikiOverlay.classList.remove('hidden');
+        document.body.style.overflow = 'hidden'; // Prevent background scrolling
+        // Reinitialize icons in sidebar
+        setTimeout(() => {
+            if (typeof lucide !== 'undefined') {
+                lucide.createIcons();
+            }
+        }, 100);
+    }
+    
+    function closeWikiSidebar() {
+        wikiSidebar.classList.add('translate-x-full');
+        wikiOverlay.classList.add('hidden');
+        document.body.style.overflow = ''; // Restore scrolling
+    }
+    
+    if (wikiToggle) {
+        wikiToggle.addEventListener('click', openWiki);
+    }
+    if (closeWiki) {
+        closeWiki.addEventListener('click', closeWikiSidebar);
+    }
+    if (wikiOverlay) {
+        wikiOverlay.addEventListener('click', closeWikiSidebar);
+    }
+    
+    // Close on Escape key
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            if (wikiSidebar && !wikiSidebar.classList.contains('translate-x-full')) {
+                closeWikiSidebar();
+            }
+            const driverModal = document.getElementById('driverInfoModal');
+            if (driverModal && !driverModal.classList.contains('hidden')) {
+                closeDriverInfo();
+            }
+        }
+    });
+    
+    // Close driver modal when clicking outside
+    document.getElementById('driverInfoModal')?.addEventListener('click', function(e) {
+        if (e.target === this) {
+            closeDriverInfo();
+        }
+    });
+    
+    // Toggle between Duration and Delay on column header click
+    let showingDuration = true;
+    document.getElementById('timeColumnHeader')?.addEventListener('click', function() {
+        showingDuration = !showingDuration;
+        
+        // Toggle visibility of duration and delay displays
+        document.querySelectorAll('.duration-display').forEach(el => {
+            el.classList.toggle('hidden');
+        });
+        document.querySelectorAll('.delay-display').forEach(el => {
+            el.classList.toggle('hidden');
+        });
+        
+        // Update column header text
+        const titleElement = document.getElementById('timeColumnTitle');
+        if (titleElement) {
+            titleElement.textContent = showingDuration ? 'Duration' : 'Delay';
+        }
+        
+        // Visual feedback
+        if (typeof toastr !== 'undefined') {
+            toastr.info(`Showing ${showingDuration ? 'Duration' : 'Delay'}`, 'View Changed', {
+                timeOut: 1500
+            });
+        }
+    });
+    
+    // Refresh button handler
+    document.getElementById('refreshTimeline')?.addEventListener('click', function() {
+        // console.log('Refreshing timeline data...');
+        // Add your refresh logic here
+        if (typeof toastr !== 'undefined') {
+            toastr.info('Refreshing timeline data...', 'Update', {
+                timeOut: 2000
+            });
+        }
+        
+        // Simulate refresh with animation
+        this.querySelector('i').style.animation = 'spin 1s linear';
+        setTimeout(() => {
+            this.querySelector('i').style.animation = '';
+            if (typeof toastr !== 'undefined') {
+                toastr.success('Timeline updated successfully!', 'Success');
+            }
+        }, 1000);
+    });
+});
+
+// CSS animation for refresh button
+const style = document.createElement('style');
+style.textContent = `
+    @keyframes spin {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+    }
+`;
+document.head.appendChild(style);
+</script>
+{% endblock %}

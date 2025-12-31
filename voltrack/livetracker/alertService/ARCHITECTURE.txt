@@ -1,0 +1,248 @@
+# Webhook Integration - System Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        ALERT SERVICE ARCHITECTURE                            │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+                            ┌──────────────────┐
+                            │   External API   │
+                            │  (Vehicle Data)  │
+                            └────────┬─────────┘
+                                     │ Every 60s
+                                     ▼
+                            ┌──────────────────┐
+                            │  alertService    │
+                            │   (alert.py)     │
+                            │                  │
+                            │ • fetch_data()   │
+                            │ • transform()    │
+                            └────────┬─────────┘
+                                     │
+                                     ▼
+                    ┌────────────────────────────────┐
+                    │     Batch Processor            │
+                    │  (alert_processor.py)          │
+                    │                                │
+                    │  For each vehicle:             │
+                    │  1. Load VehicleState          │
+                    │  2. Run alert checks           │
+                    │  3. Save updated state         │
+                    └───────────┬────────────────────┘
+                                │
+                                ▼
+                    ┌────────────────────────────────┐
+                    │      Alert Checks              │
+                    │   (alert_checks.py)            │
+                    │                                │
+                    │  • Geofence detection          │
+                    │  • Dwell time monitoring       │
+                    │  • Transit SLA tracking        │
+                    │  • Unplanned stop detection    │
+                    └───────────┬────────────────────┘
+                                │
+                                ▼
+                    ┌────────────────────────────────┐
+                    │    Create Alert Row            │
+                    │  (alert_creation.py)           │
+                    │                                │
+                    │  1. Format message             │
+                    │  2. Save to DB                 │
+                    │  3. Notify                     │
+                    └───────────┬────────────────────┘
+                                │
+                    ┌───────────┴────────────┐
+                    │                        │
+                    ▼                        ▼
+        ┌─────────────────────┐  ┌─────────────────────┐
+        │   Telegram Bot      │  │   Webhook Service   │
+        │  (telegram.py)      │  │ (webhook_service.py)│
+        │                     │  │                     │
+        │ send_message()      │  │ • Map alert type    │
+        │                     │  │   (event_mapping)   │
+        └─────────────────────┘  │ • Build payload     │
+                                 │ • POST to webhook   │
+                                 │ • Retry on failure  │
+                                 └──────────┬──────────┘
+                                            │
+                                            ▼
+                            ┌────────────────────────────┐
+                            │   Webhook Endpoint         │
+                            │                            │
+                            │  https://webhooks.        │
+                            │  transvolt.org/api/v1/    │
+                            │  events                    │
+                            │                            │
+                            │  Headers:                  │
+                            │  • x-api-key: ***          │
+                            │  • Content-Type: json      │
+                            └──────────┬─────────────────┘
+                                       │
+                                       ▼
+                            ┌────────────────────────────┐
+                            │   AWS SQS Queue            │
+                            │   (Future Integration)     │
+                            │                            │
+                            │  • Receives webhook events │
+                            │  • Queues for processing   │
+                            └──────────┬─────────────────┘
+                                       │
+                                       ▼
+                            ┌────────────────────────────┐
+                            │   Frontend Polling         │
+                            │   (Every 30s)              │
+                            │                            │
+                            │  • Poll SQS/API            │
+                            │  • Display toast alerts    │
+                            └────────────────────────────┘
+
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                            WEBHOOK PAYLOAD STRUCTURE
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                                                                              │
+│  {                                                                           │
+│    "vendor": "IPLT Live Tracker App",          ← Fixed vendor name          │
+│    "event_id": "EVT-101",                      ← From event_mapping.py      │
+│    "event_name": "Gate In – Manawar",          ← Event display name         │
+│    "event_desc": "Gate In (Manawar)",          ← Event description          │
+│    "event_trigger_timestamp": "1733234567",    ← When alert was created     │
+│    "event_timestamp": "1733234567",            ← When event occurred        │
+│    "metadata": {                               ← Additional context         │
+│      "vehicle_id": "MH18BZ3029",                                            │
+│      "vehicle_no": "MH18 BZ 3029",                                          │
+│      "geofence": "Charging Point",                                          │
+│      "soc": 85,                                                             │
+│      "priority": "high",                                                    │
+│      "driver_name": "DRIWB01BA1234",                                        │
+│      "latitude": 22.265636,                                                 │
+│      "longitude": 75.127046,                                                │
+│      "address": "Manawar, Madhya Pradesh"                                   │
+│    }                                                                         │
+│  }                                                                           │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                        EVENT MAPPING FLOW
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                                                                              │
+│  alert_type                         event_mapping.py                        │
+│  ↓                                   ↓                                       │
+│  "gate_in_manawar"      →    {                                              │
+│                                  "event_id": "EVT-101",                      │
+│                                  "event_name": "Gate In – Manawar",          │
+│                                  "event_description": "Gate In (Manawar)",   │
+│                                  "severity": "normal"                        │
+│                              }                                               │
+│                                   ↓                                          │
+│                         webhook_service.py                                   │
+│                                   ↓                                          │
+│                         Build complete payload                               │
+│                                   ↓                                          │
+│                         POST to webhook endpoint                             │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                            FILE STRUCTURE
+
+livetracker/
+└── alertService/
+    ├── __init__.py
+    ├── alert.py                        # Main orchestrator
+    ├── alert_processor.py              # Batch processing
+    ├── alert_checks.py                 # Business logic
+    ├── alert_creation.py               # Alert creation + notifications
+    ├── alert_constants.py              # Configuration constants
+    ├── alert_templates.json            # Message templates
+    ├── alert_utils.py                  # Utility functions
+    ├── geofence.py                     # Geofence detection
+    ├── geocoding_utils.py              # Reverse geocoding
+    ├── telegram.py                     # Telegram integration
+    │
+    ├── event_mapping.py                # ⭐ NEW: Event catalog
+    ├── webhook_service.py              # ⭐ NEW: Webhook HTTP service
+    │
+    ├── README.md                       # Alert service docs
+    ├── WEBHOOK_README.md               # ⭐ NEW: Webhook guide
+    └── IMPLEMENTATION_SUMMARY.md       # ⭐ NEW: Implementation docs
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                        CONFIGURATION FLOW
+
+.env file:
+    WEBHOOK_URL=https://webhooks.transvolt.org/api/v1/events
+    WEBHOOK_API_KEY=your_key
+    WEBHOOK_ENABLED=true
+    ↓
+settings.py:
+    Load environment variables
+    Set default values
+    Configure webhook service
+    ↓
+webhook_service.py:
+    Read settings
+    Initialize service
+    ↓
+alert_creation.py:
+    Use webhook service
+    Post alerts automatically
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                        ERROR HANDLING & RETRY LOGIC
+
+Attempt 1:
+    POST → Webhook Endpoint
+    ↓
+    Timeout? → Log warning → Wait 1s → Retry
+    Connection Error? → Log warning → Wait 1s → Retry
+    4xx Error? → Log error → STOP (Don't retry)
+    5xx Error? → Log warning → Wait 1s → Retry
+    Success? → Log success → DONE
+
+Attempt 2:
+    POST → Webhook Endpoint
+    ↓
+    [Same logic as above]
+
+Attempt 3:
+    POST → Webhook Endpoint
+    ↓
+    [Same logic as above]
+    Final failure? → Log error → DONE
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                        TESTING WORKFLOW
+
+1. Configuration Check:
+   $ python manage.py test_webhook
+   → Shows current settings
+
+2. Event Listing:
+   $ python manage.py test_webhook --list-events
+   → Displays all 14 mapped events
+
+3. Connection Test:
+   $ python manage.py test_webhook --test-post
+   → Sends test alert to webhook
+
+4. Monitor Logs:
+   $ tail -f logs/*.log | grep webhook
+   → Watch webhook activity in real-time
+
+5. Production Deploy:
+   → Add WEBHOOK_API_KEY to .env
+   → Restart alert service
+   → Monitor for successful posts
+
+═══════════════════════════════════════════════════════════════════════════════
+```

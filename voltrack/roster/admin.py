@@ -8,6 +8,7 @@ from import_export.results import RowResult
 from .models import DriverMaster
 from .models import TransportMaster
 from .models import HorseTrolleyAssignment
+from .models import AssignmentLog
 
 
 class TransportMasterResource(resources.ModelResource):
@@ -143,6 +144,7 @@ class TransportMasterAdmin(ImportExportModelAdmin):
     )
     search_fields = ("horse_number", "trolley_number", "horse_chassis_no")
     list_filter = ("transport_name",)
+    ordering = ("horse_number",)  # Add ordering for autocomplete
 
     def save_model(self, request, obj, form, change):
         """Validate before saving"""
@@ -166,6 +168,7 @@ class DriverMasterAdmin(ImportExportModelAdmin):
     search_fields = ("employee_code", "employee_name")
     list_filter = ("is_active", "created_at")
     readonly_fields = ("created_at", "updated_at")
+    ordering = ("employee_code",)  # Add ordering for autocomplete
 
     fieldsets = (
         (
@@ -190,15 +193,34 @@ class DriverMasterAdmin(ImportExportModelAdmin):
 @admin.register(HorseTrolleyAssignment)
 class HorseTrolleyAssignmentAdmin(admin.ModelAdmin):
     list_display = (
-        "horse_number",
-        "trolley_number",
-        "driver_name",
-        "driver_code",
+        "get_horse_number",
+        "get_driver_name",
+        "get_driver_code",
+        "route",
+        "place",
+        "lr_number",
         "assigned_date",
     )
-    search_fields = ("horse_number", "trolley_number", "driver_code", "driver_name")
-    list_filter = ("assigned_date",)
+    search_fields = ("horse__horse_number", "driver__employee_code", "driver__employee_name", "lr_number")
+    list_filter = ("assigned_date", "driver__is_active", "route", "place")
     readonly_fields = ("assigned_date",)
+    autocomplete_fields = ['horse', 'driver']  # Enable autocomplete for ForeignKey fields
+    fields = ('horse', 'driver', 'route', 'place', 'lr_number', 'assigned_date')
+    
+    def get_horse_number(self, obj):
+        return obj.horse.horse_number if obj.horse else None
+    get_horse_number.short_description = 'Horse Number'
+    get_horse_number.admin_order_field = 'horse__horse_number'
+    
+    def get_driver_name(self, obj):
+        return obj.driver.employee_name if obj.driver else None
+    get_driver_name.short_description = 'Driver Name'
+    get_driver_name.admin_order_field = 'driver__employee_name'
+    
+    def get_driver_code(self, obj):
+        return obj.driver.employee_code if obj.driver else None
+    get_driver_code.short_description = 'Driver Code'
+    get_driver_code.admin_order_field = 'driver__employee_code'
 
     def save_model(self, request, obj, form, change):
         """Validate before saving"""
@@ -207,3 +229,57 @@ class HorseTrolleyAssignmentAdmin(admin.ModelAdmin):
             super().save_model(request, obj, form, change)
         except ValidationError as e:
             form.add_error(None, e)
+
+
+
+@admin.register(AssignmentLog)
+class AssignmentLogAdmin(admin.ModelAdmin):
+    list_display = (
+        'performed_at',
+        'action',
+        'horse_number',
+        'driver_name',
+        'driver_code',
+        'route',
+        'place',
+        'lr_number',
+        'get_performed_by',
+        'ip_address',
+    )
+    list_filter = ('action', 'performed_at', 'route', 'place')
+    search_fields = (
+        'horse_number',
+        'driver_name',
+        'driver_code',
+        'lr_number',
+        'performed_by__username',
+        'ip_address',
+    )
+    readonly_fields = (
+        'horse_number',
+        'driver_code',
+        'driver_name',
+        'route',
+        'place',
+        'lr_number',
+        'action',
+        'performed_by',
+        'performed_at',
+        'ip_address',
+        'previous_driver_code',
+        'previous_driver_name',
+        'notes',
+    )
+    date_hierarchy = 'performed_at'
+    
+    def get_performed_by(self, obj):
+        return obj.performed_by.username if obj.performed_by else 'System'
+    get_performed_by.short_description = 'Performed By'
+    get_performed_by.admin_order_field = 'performed_by__username'
+    
+    def has_add_permission(self, request):
+        return False
+    
+    def has_delete_permission(self, request, obj=None):
+        return False
+

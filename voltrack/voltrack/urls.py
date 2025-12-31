@@ -27,6 +27,7 @@ urlpatterns = [
     path("livenotif/", include("livenotif.urls")),
     path("livetracker/", include("livetracker.urls")),
     path("roster/", include("roster.urls")),
+    path("mis/", include("mis.urls")),
 ]
 
 if settings.DEBUG:

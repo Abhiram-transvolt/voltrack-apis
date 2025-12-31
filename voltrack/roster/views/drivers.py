@@ -6,9 +6,10 @@ from django.core.exceptions import ValidationError
 from ..models import DriverMaster
 import re
 from django.views.decorators.cache import cache_page
+from django.contrib.auth.decorators import login_required
 
 
-
+@login_required
 def driver_master_page(request):
     if request.method == "POST":
         try:

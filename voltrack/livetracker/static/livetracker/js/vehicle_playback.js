@@ -5,10 +5,11 @@
 // VERSION: 2.0 - With Event Visualization
 // ===================================================
 
-console.log('🚀 vehicle_playback.js loaded - Version 2.0');
+// console.log('🚀 vehicle_playback.js loaded - Version 2.0');
 
 import { fetchVehicleOneDay } from './api_handler.js';
 import { addGeofences } from "./geofence.js";
+import { getDisplayVehicleNumber } from './vehicle_mapping.js';
 
 let playbackMap, playbackPolyline, playbackMarker;
 let playbackData = [];
@@ -16,7 +17,149 @@ let detectedEvents = [];
 let playbackPolylineSegments = [];
 let currentIndex = 0;
 let playbackInterval = null;
-let playbackSpeed = 500; // ms per frame
+let playbackSpeed = 100; // ms per frame (reduced for smoother animation)
+let animationFrameId = null;
+let lastFrameTime = 0;
+let interpolationProgress = 0;
+let addressCache = {}; // Cache for geocoded addresses
+
+let stoppageHeatmapLayer = null;
+let heatmapVisible = false;
+
+// =============================
+// HEATMAP OF STOPPAGE POINTS
+// =============================
+function getStoppagePointsWithMeta() {
+  // Returns array of {lat, lng, duration, event, point}
+  if (!detectedEvents || detectedEvents.length === 0) return [];
+  let points = [];
+  detectedEvents.forEach(event => {
+    if ((event.type === 'stopped' || event.type === 'unplanned_stop') && event.points && event.points.length > 0) {
+      // Duration in minutes
+      const duration = event.duration ? Math.round(event.duration / 60) : null;
+      // Use the first point as the marker location
+      const pt = event.points[0];
+      if (pt.latitude && pt.longitude) {
+        points.push({
+          lat: parseFloat(pt.latitude),
+          lng: parseFloat(pt.longitude),
+          duration,
+          event,
+          point: pt
+        });
+      }
+    }
+  });
+  return points;
+}
+
+function showStoppageHeatmap() {
+  if (!playbackMap) return;
+  const pointsMeta = getStoppagePointsWithMeta();
+  if (!pointsMeta.length) {
+    alert('No stoppage points to show on heatmap.');
+    return;
+  }
+  if (stoppageHeatmapLayer) {
+    playbackMap.removeLayer(stoppageHeatmapLayer);
+    stoppageHeatmapLayer = null;
+  }
+  // Only use red for heatmap
+  const points = pointsMeta.map(p => [p.lat, p.lng, 1]);
+  stoppageHeatmapLayer = L.heatLayer(points, {
+    radius: 25,
+    blur: 18,
+    maxZoom: 17,
+    minOpacity: 0.4,
+    gradient: {0.4: 'red', 0.7: 'red', 1: 'red'}
+  });
+  stoppageHeatmapLayer.addTo(playbackMap);
+  // Add markers for each stoppage with duration popup
+  pointsMeta.forEach(meta => {
+    const marker = L.circleMarker([meta.lat, meta.lng], {
+      radius: 8,
+      color: '#b91c1c',
+      fillColor: '#ef4444',
+      fillOpacity: 0.85,
+      weight: 2
+    }).addTo(playbackMap);
+    let popupContent = `<b>Stoppage</b><br/>`;
+    if (meta.duration !== null) {
+      popupContent += `Duration: <b>${meta.duration} min</b><br/>`;
+    }
+    if (meta.point && meta.point.gps_time) {
+      popupContent += `Start: ${meta.point.gps_time}`;
+    }
+    marker.bindPopup(popupContent);
+    marker.on('mouseover', function() { marker.openPopup(); });
+    marker.on('mouseout', function() { marker.closePopup(); });
+    // Store marker for later removal if needed
+    if (!showStoppageHeatmap._markers) showStoppageHeatmap._markers = [];
+    showStoppageHeatmap._markers.push(marker);
+  });
+  heatmapVisible = true;
+}
+
+function hideStoppageHeatmap() {
+  if (stoppageHeatmapLayer && playbackMap) {
+    playbackMap.removeLayer(stoppageHeatmapLayer);
+    stoppageHeatmapLayer = null;
+  }
+  // Remove all stoppage markers
+  if (showStoppageHeatmap._markers) {
+    showStoppageHeatmap._markers.forEach(m => playbackMap.removeLayer(m));
+    showStoppageHeatmap._markers = [];
+  }
+  heatmapVisible = false;
+}
+
+function toggleStoppageHeatmap() {
+  if (heatmapVisible) {
+    hideStoppageHeatmap();
+  } else {
+    showStoppageHeatmap();
+  }
+  updateHeatmapButtonState();
+}
+
+function addHeatmapToggleButton() {
+  // Add a button to the map (below trip summary on the left)
+  if (!playbackMap) return;
+  if (document.getElementById('heatmapToggleBtn')) return;
+  const btn = document.createElement('button');
+  btn.id = 'heatmapToggleBtn';
+  btn.innerHTML = heatmapVisible ? 'Hide Stoppage Heatmap' : 'Show Stoppage Heatmap';
+  btn.style.position = 'absolute';
+  btn.style.top = '280px';
+  btn.style.left = '16px';
+  btn.style.bottom = '';
+  btn.style.right = '';
+  btn.style.zIndex = 1200;
+  btn.style.background = '#fff';
+  btn.style.border = '1px solid #888';
+  btn.style.borderRadius = '6px';
+  btn.style.padding = '8px 12px';
+  btn.style.fontSize = '13px';
+  btn.style.fontWeight = '600';
+  btn.style.cursor = 'pointer';
+  btn.style.boxShadow = '0 2px 6px rgba(0,0,0,0.15)';
+  btn.style.transition = 'all 0.2s ease';
+  btn.onclick = toggleStoppageHeatmap;
+  // Attach to map container
+  const mapEl = playbackMap.getContainer();
+  mapEl.appendChild(btn);
+  updateHeatmapButtonState();
+}
+
+function updateHeatmapButtonState() {
+  const btn = document.getElementById('heatmapToggleBtn');
+  if (btn) {
+    btn.innerHTML = heatmapVisible ? 'Hide Stoppage Heatmap' : 'Show Stoppage Heatmap';
+    btn.style.background = heatmapVisible ? '#fee2e2' : '#fff';
+    btn.style.color = heatmapVisible ? '#b91c1c' : '#222';
+    btn.style.borderColor = heatmapVisible ? '#b91c1c' : '#888';
+  }
+}
 
 // Bus icon
 const busIcon = L.icon({
@@ -26,14 +169,55 @@ const busIcon = L.icon({
   popupAnchor: [0, -40],
 });
 
+/**
+ * Get address from coordinates with caching.
+ * @param {number} lat - Latitude
+ * @param {number} lon - Longitude
+ * @returns {Promise<string>} Address string or 'Loading address...'
+ */
+async function getAddressFromCoords(lat, lon) {
+  // Round to 4 decimal places for cache key (~11 meters precision)
+  const cacheKey = `${lat.toFixed(4)}_${lon.toFixed(4)}`;
+  
+  // Check cache first
+  if (addressCache[cacheKey]) {
+    return addressCache[cacheKey];
+  }
+  
+  try {
+    const response = await fetch(`/livetracker/api/geocode/?lat=${lat}&lon=${lon}`);
+    const data = await response.json();
+    
+    if (data.success && data.address) {
+      // Cache the result
+      addressCache[cacheKey] = data.address;
+      return data.address;
+    } else {
+      // Cache negative result to avoid repeated failed calls
+      addressCache[cacheKey] = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+      return addressCache[cacheKey];
+    }
+  } catch (error) {
+    console.warn('Geocoding failed:', error);
+    // Return coordinates as fallback
+    const fallback = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+    addressCache[cacheKey] = fallback;
+    return fallback;
+  }
+}
+
 // ===================================================
 // MAIN ENTRY POINT FOR VEHICLE PAGE
 // ===================================================
-export async function initializeVehiclePlayback(registrationNumber) {
+export async function initializeVehiclePlayback(registrationNumber, historicalDate = null) {
   try {
-    console.log(`🎬 Initializing playback for ${registrationNumber}...`);
-    console.log('🔍 Checking if detectEventsFromData exists:', typeof detectEventsFromData);
-    console.log('🔍 Checking if addEventBlocksToTimeline exists:', typeof addEventBlocksToTimeline);
+    // console.log(`🎬 Initializing playback for ${registrationNumber}${historicalDate ? ` on ${historicalDate}` : ''}...`);
+    // console.log('📅 Historical Date Parameter:', historicalDate);
+    // console.log('📅 Type of historicalDate:', typeof historicalDate);
+    // console.log('📅 historicalDate is null?', historicalDate === null);
+    // console.log('📅 historicalDate is empty string?', historicalDate === '');
+    // console.log('🔍 Checking if detectEventsFromData exists:', typeof detectEventsFromData);
+    // console.log('🔍 Checking if addEventBlocksToTimeline exists:', typeof addEventBlocksToTimeline);
     
     // Get existing map container
     const mapContainer = document.getElementById('map');
@@ -47,11 +231,13 @@ export async function initializeVehiclePlayback(registrationNumber) {
     }
 
     // Show loading state
-    showSpinner(true, 'Loading playback data...');
+    showSpinner(true, historicalDate ? `Loading historical data for ${historicalDate}...` : 'Loading playback data...');
 
-    // Fetch playback data
-    const data = await fetchVehicleOneDay(registrationNumber);
-    console.log('📊 Fetched data:', data ? data.length : 0, 'points');
+    // Fetch playback data (with optional historical date)
+    // console.log('🌐 About to call fetchVehicleOneDay with:', registrationNumber, historicalDate);
+    const data = await fetchVehicleOneDay(registrationNumber, historicalDate);
+    // console.log('📊 Fetched data:', data ? data.length : 0, 'points');
+    // console.log('📊 First data point:', data && data.length > 0 ? data[0] : 'No data');
 
     if (!Array.isArray(data) || data.length === 0) {
       showSpinner(false);
@@ -68,28 +254,28 @@ export async function initializeVehiclePlayback(registrationNumber) {
 
     // Reverse the data to show journey from START to END (oldest to newest)
     playbackData = data.reverse();
-    console.log('🔄 Reversed playback data, first point:', playbackData[0]);
+    // console.log('🔄 Reversed playback data, first point:', playbackData[0]);
     
     // Detect events from playback data
-    console.log('🔍 Detecting events from playback data...');
-    console.log('🔍 playbackData before detection:', playbackData.length, 'points');
+    // console.log('🔍 Detecting events from playback data...');
+    // console.log('🔍 playbackData before detection:', playbackData.length, 'points');
     
     try {
       detectedEvents = detectEventsFromData(playbackData);
-      console.log(`✅ Detected ${detectedEvents.length} events:`, detectedEvents);
+      // console.log(`✅ Detected ${detectedEvents.length} events:`, detectedEvents);
     } catch (eventError) {
       console.error('❌ Error detecting events:', eventError);
       detectedEvents = [];
     }
     
-    console.log('🎮 Setting up playback controls...');
+    // console.log('🎮 Setting up playback controls...');
     setupPlaybackControls();
     
     // Add event visualization to timeline after DOM is ready
     setTimeout(() => {
-      console.log('⏰ Timeout fired - adding events to timeline');
+      // console.log('⏰ Timeout fired - adding events to timeline');
       if (detectedEvents && detectedEvents.length > 0) {
-        console.log('🎨 Adding event blocks to timeline...');
+        // console.log('🎨 Adding event blocks to timeline...');
         try {
           addEventBlocksToTimeline(detectedEvents);
         } catch (timelineError) {
@@ -100,14 +286,14 @@ export async function initializeVehiclePlayback(registrationNumber) {
       }
     }, 100);
     
-    console.log('🗺️ Drawing playback path...');
+    // console.log('🗺️ Drawing playback path...');
     drawPlaybackPath();
-    
     showSpinner(false);
-
-    console.log(`✅ Playback initialized successfully with ${data.length} points and ${detectedEvents ? detectedEvents.length : 0} events`);
+    // Add heatmap toggle button after map is ready
+    setTimeout(() => {
+      addHeatmapToggleButton();
+    }, 200);
     return data; // Return the data for analytics
-
   } catch (err) {
     console.error('❌ Playback error:', err);
     console.error('❌ Error stack:', err.stack);
@@ -124,28 +310,34 @@ function setupVehicleMap() {
   
   // Check if map is already initialized
   if (playbackMap) {
-    console.log('📍 Map already initialized, reusing existing map');
+    // console.log('📍 Map already initialized, reusing existing map');
     return;
   }
   
   // Check if the element already has a Leaflet map
   if (mapEl._leaflet_id) {
-    console.log('📍 Map container already has Leaflet instance, clearing it');
+    // console.log('📍 Map container already has Leaflet instance, clearing it');
     mapEl._leaflet_id = null;
     mapEl.innerHTML = ''; // Clear the container
   }
+
+  // Ensure map container has proper CSS for interaction
+  mapEl.style.pointerEvents = 'auto';
+  mapEl.style.touchAction = 'none';
   
   playbackMap = L.map(mapEl, {
     center: [21.1458, 75.0842], // Default center (adjust as needed)
     zoom: 10,
-    zoomControl: true,
+    zoomControl: false,
     attributionControl: false,
     dragging: true,
     touchZoom: true,
     scrollWheelZoom: true,
     doubleClickZoom: true,
     boxZoom: true,
-    keyboard: true
+    keyboard: true,
+    tap: true,
+    bounceAtZoomLimits: false
   });
 
   // Add tile layer
@@ -167,14 +359,28 @@ function setupVehicleMap() {
     const mapContainer = playbackMap.getContainer();
     if (mapContainer) {
       mapContainer.style.cursor = 'grab';
+      mapContainer.style.pointerEvents = 'auto';
+      mapContainer.style.touchAction = 'none';
+    }
+
+    // Ensure all map panes have proper pointer events
+    const mapPane = playbackMap.getPane('mapPane');
+    if (mapPane) {
+      mapPane.style.pointerEvents = 'auto';
+    }
+
+    const overlayPane = playbackMap.getPane('overlayPane');
+    if (overlayPane) {
+      overlayPane.style.pointerEvents = 'auto';
     }
     
     // Log map interaction handlers status
-    console.log('📍✅ Playback Map Initialized Successfully:');
-    console.log('   - Dragging enabled:', playbackMap.dragging._enabled);
-    console.log('   - ScrollWheelZoom enabled:', playbackMap.scrollWheelZoom.enabled());
-    console.log('   - DoubleClickZoom enabled:', playbackMap.doubleClickZoom.enabled());
-    console.log('   - Map ready for interaction!');
+    // console.log('📍✅ Playback Map Initialized Successfully:');
+    // console.log('   - Dragging enabled:', playbackMap.dragging._enabled);
+    // console.log('   - ScrollWheelZoom enabled:', playbackMap.scrollWheelZoom.enabled());
+    // console.log('   - DoubleClickZoom enabled:', playbackMap.doubleClickZoom.enabled());
+    // console.log('   - Touch enabled:', playbackMap.tap._enabled);
+    // console.log('   - Map ready for interaction!');
   }, 100);
 
   // Add geofences to vehicle map
@@ -191,7 +397,7 @@ function setupPlaybackControls() {
     return;
   }
 
-  console.log('🎮 Setting up playback controls...');
+  // console.log('🎮 Setting up playback controls...');
 
   // Calculate journey start and end times
   const startTime = new Date(playbackData[0].gps_time);
@@ -266,11 +472,11 @@ function setupPlaybackControls() {
           <i data-lucide="gauge" class="w-4 h-4 text-slate-500"></i>
           <select id="speedSelect" 
                   class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-medium bg-white hover:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all cursor-pointer">
-            <option value="1000">0.5×</option>
-            <option value="500" selected>1×</option>
-            <option value="250">2×</option>
-            <option value="100">5×</option>
-            <option value="50">10×</option>
+            <option value="200">0.5×</option>
+            <option value="100" selected>1×</option>
+            <option value="50">2×</option>
+            <option value="25">4×</option>
+            <option value="10">10×</option>
           </select>
         </div>
       </div>
@@ -287,8 +493,8 @@ function setupPlaybackControls() {
   controlsContainer.style.zIndex = '9999';
   controlsContainer.style.position = 'fixed';
   
-  console.log('✅ Playback controls HTML set up and should be visible');
-  console.log('✅ rideSummaryPanel element added to DOM');
+  // console.log('✅ Playback controls HTML set up and should be visible');
+  // console.log('✅ rideSummaryPanel element added to DOM');
 
   // Bind event listeners
   const playBtn = document.getElementById('playBtn');
@@ -304,11 +510,18 @@ function setupPlaybackControls() {
   if (speedSelect) {
     speedSelect.onchange = (e) => {
       playbackSpeed = parseInt(e.target.value);
-      console.log('🏃 Playback speed changed to:', playbackSpeed + 'ms');
+      // console.log('🏃 Playback speed changed to:', playbackSpeed + 'ms');
     };
   }
   
-  console.log('✅ Event listeners bound to playback controls');
+  // Setup slider interaction handlers
+  setTimeout(setupSliderInteraction, 100);
+  // Add heatmap toggle button if not already present
+  setTimeout(() => {
+    addHeatmapToggleButton();
+  }, 200);
+  
+  // console.log('✅ Event listeners bound to playback controls');
 }
 
 /**
@@ -329,7 +542,7 @@ function setupPlaybackControls() {
  * @param {string} summary.totalChargingTime - Total charging time (HH:MM:SS)
  */
 function populateRideSummary(summary) {
-  console.log('📊 populateRideSummary called with:', summary);
+  // console.log('📊 populateRideSummary called with:', summary);
   
   if (!summary) {
     console.warn('⚠️ No summary data provided to populateRideSummary');
@@ -346,39 +559,39 @@ function populateRideSummary(summary) {
   };
 
   // Debug: Log element existence
-  console.log('🔍 Ride Summary Elements Check:', {
-    panel: !!elements.panel,
-    totalRideTime: !!elements.totalRideTime,
-    totalStopTime: !!elements.totalStopTime,
-    totalMovingTime: !!elements.totalMovingTime,
-    totalChargingTime: !!elements.totalChargingTime
-  });
+  // console.log('🔍 Ride Summary Elements Check:', {
+  //   panel: !!elements.panel,
+  //   totalRideTime: !!elements.totalRideTime,
+  //   totalStopTime: !!elements.totalStopTime,
+  //   totalMovingTime: !!elements.totalMovingTime,
+  //   totalChargingTime: !!elements.totalChargingTime
+  // });
 
   // Update all time fields
   if (elements.totalRideTime) {
     elements.totalRideTime.textContent = summary.totalRideTime || '--:--:--';
-    console.log('✅ Updated totalRideTime:', summary.totalRideTime);
+    // console.log('✅ Updated totalRideTime:', summary.totalRideTime);
   }
   
   if (elements.totalStopTime) {
     elements.totalStopTime.textContent = summary.totalStopTime || '--:--:--';
-    console.log('✅ Updated totalStopTime:', summary.totalStopTime);
+    // console.log('✅ Updated totalStopTime:', summary.totalStopTime);
   }
   
   if (elements.totalMovingTime) {
     elements.totalMovingTime.textContent = summary.totalMovingTime || '--:--:--';
-    console.log('✅ Updated totalMovingTime:', summary.totalMovingTime);
+    // console.log('✅ Updated totalMovingTime:', summary.totalMovingTime);
   }
   
   if (elements.totalChargingTime) {
     elements.totalChargingTime.textContent = summary.totalChargingTime || '--:--:--';
-    console.log('✅ Updated totalChargingTime:', summary.totalChargingTime);
+    // console.log('✅ Updated totalChargingTime:', summary.totalChargingTime);
   }
 
   // Make the panel visible
   if (elements.panel) {
     elements.panel.classList.remove('hidden');
-    console.log('✅ rideSummaryPanel is now visible');
+    // console.log('✅ rideSummaryPanel is now visible');
   } else {
     console.error('❌ rideSummaryPanel element not found in DOM!');
     console.error('💡 Hint: Make sure setupPlaybackControls() has been called first');
@@ -419,36 +632,73 @@ function generateTickMarks(journeyDurationMs) {
 }
 
 /**
- * Generate time labels with adaptive intervals.
- * Shows start time and intervals (1hr, 2hr, or 3hr) based on journey duration.
+ * Generate time labels with continuous intervals aligned to actual clock times.
+ * If journey starts at 12:30, shows: 12:30, 2:00, 4:00, 6:00, etc.
+ * Intervals: 2 hours for trips ≤12 hours, 4 hours for longer trips
  */
 function generateTimeLabels(startTime, endTime, journeyDurationMs) {
   const durationHours = journeyDurationMs / (1000 * 60 * 60);
   
   // Determine interval based on journey duration
   let intervalHours;
-  if (durationHours <= 6) {
-    intervalHours = 1; // 1-hour intervals for short trips (≤6 hours)
-  } else if (durationHours <= 12) {
-    intervalHours = 2; // 2-hour intervals for medium trips (6-12 hours)
+  if (durationHours <= 12) {
+    intervalHours = 2; // 2-hour intervals for trips up to 12 hours
   } else {
-    intervalHours = 3; // 3-hour intervals for long trips (>12 hours)
+    intervalHours = 4; // 4-hour intervals for longer trips
   }
   
   const labels = [];
-  const tickCount = Math.ceil(durationHours / intervalHours);
   
-  for (let i = 0; i <= tickCount; i++) {
-    const fraction = i / tickCount;
-    const timestamp = new Date(startTime.getTime() + (journeyDurationMs * fraction));
-    const timeStr = formatTime(timestamp);
-    labels.push(`
-      <div class="absolute" style="left: ${fraction * 100}%; transform: translateX(-50%);">
-        <span class="whitespace-nowrap text-[11px] font-medium text-slate-700">${timeStr}</span>
-      </div>
-    `);
+  // Always show start time
+  labels.push({
+    time: startTime,
+    position: 0
+  });
+  
+  // Generate labels at continuous intervals (2:00, 4:00, 6:00, etc.)
+  const startHour = startTime.getHours();
+  const startMinutes = startTime.getMinutes();
+  
+  // Find the next even interval hour after start time
+  let nextLabelHour = Math.ceil((startHour + startMinutes / 60) / intervalHours) * intervalHours;
+  
+  // Generate labels until we reach or pass the end time
+  let currentLabelTime = new Date(startTime);
+  currentLabelTime.setHours(nextLabelHour % 24, 0, 0, 0);
+  
+  // If next label is before start time (due to day rollover), add a day
+  if (currentLabelTime < startTime) {
+    currentLabelTime.setDate(currentLabelTime.getDate() + 1);
   }
-  return labels.join('');
+  
+  while (currentLabelTime <= endTime) {
+    // Calculate position as percentage
+    const elapsed = currentLabelTime - startTime;
+    const position = (elapsed / journeyDurationMs) * 100;
+    
+    if (position > 0 && position < 100) {
+      labels.push({
+        time: new Date(currentLabelTime),
+        position: position
+      });
+    }
+    
+    // Move to next interval
+    currentLabelTime = new Date(currentLabelTime.getTime() + intervalHours * 60 * 60 * 1000);
+  }
+  
+  // Always show end time
+  labels.push({
+    time: endTime,
+    position: 100
+  });
+  
+  // Generate HTML for labels
+  return labels.map(label => `
+    <div class="absolute" style="left: ${label.position}%; transform: translateX(-50%);">
+      <span class="whitespace-nowrap text-[11px] font-medium text-slate-700">${formatTime(label.time)}</span>
+    </div>
+  `).join('');
 }
 
 function formatTime(date) {
@@ -595,7 +845,7 @@ function detectEventsFromData(data) {
     return event;
   });
   
-  console.log(`✅ Detected ${processedEvents.length} events from ${data.length} data points`);
+  // console.log(`✅ Detected ${processedEvents.length} events from ${data.length} data points`);
   return processedEvents;
 }
 
@@ -606,9 +856,9 @@ function detectEventsFromData(data) {
 function addEventBlocksToTimeline(events) {
   const eventsContainer = document.getElementById('eventsContainer');
   
-  console.log('🎨 addEventBlocksToTimeline called with', events.length, 'events');
-  console.log('📦 eventsContainer:', eventsContainer);
-  console.log('📊 playbackData length:', playbackData.length);
+  // console.log('🎨 addEventBlocksToTimeline called with', events.length, 'events');
+  // console.log('📦 eventsContainer:', eventsContainer);
+  // console.log('📊 playbackData length:', playbackData.length);
   
   if (!eventsContainer) {
     console.error('❌ eventsContainer not found!');
@@ -624,11 +874,11 @@ function addEventBlocksToTimeline(events) {
   const journeyEnd = new Date(playbackData[playbackData.length - 1].gps_time).getTime();
   const journeyDuration = journeyEnd - journeyStart;
   
-  console.log('⏰ Journey duration:', journeyDuration, 'ms');
+  // console.log('⏰ Journey duration:', journeyDuration, 'ms');
   
   // Clear existing event blocks
   eventsContainer.innerHTML = '';
-  console.log('🧹 Cleared existing event blocks');
+  // console.log('🧹 Cleared existing event blocks');
   
   // Industry-standard event type colors
   const eventColors = {
@@ -636,7 +886,7 @@ function addEventBlocksToTimeline(events) {
     'moving': 'bg-green-500',             // Green for moving (healthy operation)
     'unplanned_stop': 'bg-red-600',       // Red for unplanned stops (urgent)
     'stopped': 'bg-red-500',              // Red for stopped (attention needed)
-    'idling': 'bg-orange-400',            // Orange for idling (caution/inefficiency)
+    'idling': 'bg-orange-400',            // Orange for  idling (caution/inefficiency)
     'idle': 'bg-orange-400',              // Orange for idle (caution/inefficiency)
     'maintenance': 'bg-purple-400'        // Purple for maintenance
   };
@@ -649,7 +899,7 @@ function addEventBlocksToTimeline(events) {
     const leftPercent = ((eventStart - journeyStart) / journeyDuration) * 100;
     const widthPercent = Math.max(((eventEnd - eventStart) / journeyDuration) * 100, 0.5); // Minimum 0.5% width for visibility
     
-    console.log(`🎨 Event ${index + 1}/${events.length}: ${event.type} at ${leftPercent.toFixed(2)}% width ${widthPercent.toFixed(2)}%`);
+    // console.log(`🎨 Event ${index + 1}/${events.length}: ${event.type} at ${leftPercent.toFixed(2)}% width ${widthPercent.toFixed(2)}%`);
     
     const colorClass = eventColors[event.type] || 'bg-gray-400';
     const eventBlock = document.createElement('div');
@@ -666,7 +916,7 @@ function addEventBlocksToTimeline(events) {
     eventsContainer.appendChild(eventBlock);
   });
   
-  console.log(`✅ Added ${events.length} event blocks to timeline`);
+  // console.log(`✅ Added ${events.length} event blocks to timeline`);
 }
 
 // Export for future use
@@ -711,7 +961,7 @@ function drawPlaybackPath() {
 
   // Draw color-coded segments if events detected
   if (detectedEvents && detectedEvents.length > 0) {
-    console.log('🎨 Drawing color-coded route segments...');
+    // console.log('🎨 Drawing color-coded route segments...');
     
     detectedEvents.forEach(event => {
       if (!event.points || event.points.length === 0) return;
@@ -752,7 +1002,7 @@ function drawPlaybackPath() {
       });
     });
     
-    console.log(`✅ Drew ${playbackPolylineSegments.length} color-coded route segments`);
+    // console.log(`✅ Drew ${playbackPolylineSegments.length} color-coded route segments`);
     
     // Fit map to all segments
     if (playbackPolylineSegments.length > 0) {
@@ -762,7 +1012,7 @@ function drawPlaybackPath() {
     
   } else {
     // Fallback: Draw single blue polyline if no events detected
-    console.log('📍 Drawing single-color route (no events detected)');
+    // console.log('📍 Drawing single-color route (no events detected)');
     
     const latlngs = playbackData.map(point => [
       parseFloat(point.latitude),
@@ -803,12 +1053,12 @@ function drawPlaybackPath() {
 // PLAYBACK CONTROLS WITH EVENT-BASED MOVEMENT
 // ===================================================
 /**
- * Start playback with intelligent event handling.
+ * Start playback with smooth animation using requestAnimationFrame.
  * Vehicle will NOT move during RED (stopped) segments on the playbar.
  * Vehicle moves only during: GREEN (moving), BLUE (charging), ORANGE (idling).
  */
 function playPlayback() {
-  if (playbackInterval) return; // Already playing
+  if (animationFrameId) return; // Already playing
 
   // Toggle button visibility
   const playBtn = document.getElementById('playBtn');
@@ -818,41 +1068,65 @@ function playPlayback() {
   pauseBtn.classList.remove('hidden');
   pauseBtn.classList.add('flex');
 
-  playbackInterval = setInterval(() => {
-    if (currentIndex >= playbackData.length - 1) {
-      stopPlayback();
-      return;
-    }
-
-    // ===================================================
-    // CRITICAL: Event-based movement control
-    // ===================================================
-    // Find the current event for this data point
-    const currentEvent = findEventAtIndex(currentIndex);
+  lastFrameTime = performance.now();
+  interpolationProgress = 0;
+  
+  // Start smooth animation loop
+  function animate(currentTime) {
+    const deltaTime = currentTime - lastFrameTime;
     
-    if (currentEvent) {
-      // Check if vehicle should move based on event type
-      const shouldMove = shouldVehicleMoveInEvent(currentEvent.type);
+    // Update every playbackSpeed milliseconds
+    if (deltaTime >= playbackSpeed) {
+      lastFrameTime = currentTime - (deltaTime % playbackSpeed); // Prevent time drift
       
-      if (shouldMove) {
-        // Move the vehicle normally for GREEN/BLUE/ORANGE segments
-        currentIndex++;
-        updateMarkerPosition();
-        updateProgressDisplay();
+      if (currentIndex >= playbackData.length - 1) {
+        stopPlayback();
+        return;
+      }
+
+      // ===================================================
+      // CRITICAL: Event-based movement control
+      // ===================================================
+      // Find the current event for this data point
+      const currentEvent = findEventAtIndex(currentIndex);
+      
+      if (currentEvent) {
+        // Check if vehicle should move based on event type
+        const shouldMove = shouldVehicleMoveInEvent(currentEvent.type);
+        
+        if (shouldMove) {
+          // Move the vehicle normally for GREEN/BLUE/ORANGE segments
+          currentIndex++;
+          interpolationProgress = 0;
+          updateMarkerPositionSmooth();
+          updateProgressDisplay();
+        } else {
+          // RED (stopped) segment - Skip to the end of this stopped event
+          // console.log(`⏭️ Skipping stopped event from index ${currentIndex} to ${currentEvent.endIndex}`);
+          currentIndex = currentEvent.endIndex;
+          interpolationProgress = 0;
+          updateMarkerPositionSmooth();
+          updateProgressDisplay();
+        }
       } else {
-        // RED (stopped) segment - Skip to the end of this stopped event
-        console.log(`⏭️ Skipping stopped event from index ${currentIndex} to ${currentEvent.endIndex}`);
-        currentIndex = currentEvent.endIndex;
-        updateMarkerPosition();
+        // No event found, move normally (fallback)
+        currentIndex++;
+        interpolationProgress = 0;
+        updateMarkerPositionSmooth();
         updateProgressDisplay();
       }
-    } else {
-      // No event found, move normally (fallback)
-      currentIndex++;
-      updateMarkerPosition();
-      updateProgressDisplay();
     }
-  }, playbackSpeed);
+    
+    // Always interpolate for smooth movement (60fps)
+    interpolationProgress = Math.min((deltaTime % playbackSpeed) / playbackSpeed, 1);
+    updateMarkerPositionSmooth();
+    
+    // Continue animation loop
+    animationFrameId = requestAnimationFrame(animate);
+  }
+  
+  // Start the animation
+  animationFrameId = requestAnimationFrame(animate);
 }
 
 /**
@@ -899,9 +1173,9 @@ function shouldVehicleMoveInEvent(eventType) {
 }
 
 function pausePlayback() {
-  if (playbackInterval) {
-    clearInterval(playbackInterval);
-    playbackInterval = null;
+  if (animationFrameId) {
+    cancelAnimationFrame(animationFrameId);
+    animationFrameId = null;
   }
 
   // Toggle button visibility
@@ -917,7 +1191,8 @@ function pausePlayback() {
 function stopPlayback() {
   pausePlayback();
   currentIndex = 0;
-  updateMarkerPosition();
+  interpolationProgress = 0;
+  updateMarkerPositionSmooth();
   updateProgressDisplay();
 }
 
@@ -928,16 +1203,116 @@ function resetPlayback() {
 
 function seekToPosition(value) {
   currentIndex = parseInt(value);
-  updateMarkerPosition();
+  interpolationProgress = 0;
+  updateMarkerPositionSmooth();
   updateProgressDisplay();
 }
 
 // Expose globally for timeline slider
 window.seekToPosition = seekToPosition;
 
+// Setup slider interaction handlers
+function setupSliderInteraction() {
+  const slider = document.getElementById('progressSlider');
+  if (!slider) return;
+  
+  // Ensure slider has proper touch handling
+  slider.addEventListener('touchstart', (e) => {
+    e.stopPropagation(); // Prevent event bubbling
+  }, { passive: true });
+  
+  slider.addEventListener('touchmove', (e) => {
+    e.stopPropagation();
+  }, { passive: true });
+  
+  slider.addEventListener('touchend', (e) => {
+    e.stopPropagation();
+  }, { passive: true });
+  
+  // Mouse events
+  slider.addEventListener('mousedown', (e) => {
+    e.stopPropagation();
+  });
+  
+  slider.addEventListener('mousemove', (e) => {
+    e.stopPropagation();
+  });
+  
+  slider.addEventListener('mouseup', (e) => {
+    e.stopPropagation();
+  });
+  
+  // console.log('✅ Slider interaction handlers set up');
+}
+
 // ===================================================
 // MARKER UPDATES & ANALYTICS INTEGRATION
 // ===================================================
+/**
+ * Update marker position with smooth interpolation between data points.
+ * Creates fluid movement by interpolating coordinates between frames.
+ */
+function updateMarkerPositionSmooth() {
+  if (!playbackMarker || !playbackData[currentIndex]) return;
+
+  const currentPoint = playbackData[currentIndex];
+  const nextPoint = playbackData[Math.min(currentIndex + 1, playbackData.length - 1)];
+  
+  const currentLat = parseFloat(currentPoint.latitude);
+  const currentLng = parseFloat(currentPoint.longitude);
+  const nextLat = parseFloat(nextPoint.latitude);
+  const nextLng = parseFloat(nextPoint.longitude);
+
+  if (isNaN(currentLat) || isNaN(currentLng)) return;
+
+  // Interpolate between current and next position for smooth movement
+  const progress = Math.min(interpolationProgress, 1);
+  const interpolatedLat = currentLat + (nextLat - currentLat) * progress;
+  const interpolatedLng = currentLng + (nextLng - currentLng) * progress;
+
+  // Use setLatLng without animation for smoother movement
+  playbackMarker.setLatLng([interpolatedLat, interpolatedLng], {animate: false});
+  
+  // Map trolley to truck number for display
+  const displayNumber = getDisplayVehicleNumber(currentPoint.registration_number || 'Vehicle');
+
+  // Update popup with current data (only update every full frame to avoid flickering)
+  if (interpolationProgress < 0.1 || interpolationProgress >= 0.9) {
+    // Initial popup with loading message
+    const initialPopup = `
+      <strong>${displayNumber}</strong><br/>
+      <strong>Time:</strong> ${new Date(currentPoint.gps_time).toLocaleString()}<br/>
+      <strong>Speed:</strong> ${currentPoint.speed || 0} km/h<br/>
+      <strong>Battery:</strong> ${currentPoint.soc || 'N/A'}%<br/>
+      <strong>Location:</strong> <span id="popup-address">Loading address...</span>
+    `;
+    
+    playbackMarker.bindPopup(initialPopup);
+    
+    // Fetch address asynchronously and update popup
+    getAddressFromCoords(currentLat, currentLng).then(address => {
+      const updatedPopup = `
+        <strong>${displayNumber}</strong><br/>
+        <strong>Time:</strong> ${new Date(currentPoint.gps_time).toLocaleString()}<br/>
+        <strong>Speed:</strong> ${currentPoint.speed || 0} km/h<br/>
+        <strong>Battery:</strong> ${currentPoint.soc || 'N/A'}%<br/>
+        <strong>Location:</strong> ${address}
+      `;
+      playbackMarker.bindPopup(updatedPopup);
+      
+      // If popup is currently open, update it
+      if (playbackMarker.isPopupOpen()) {
+        playbackMarker.getPopup().setContent(updatedPopup);
+      }
+    });
+  }
+
+  // Update real-time analytics during playback (only on full frames)
+  if (interpolationProgress < 0.1 || interpolationProgress >= 0.9) {
+    updatePlaybackAnalytics(currentPoint, currentIndex);
+  }
+}
+
 function updateMarkerPosition() {
   if (!playbackMarker || !playbackData[currentIndex]) return;
 
@@ -948,17 +1323,37 @@ function updateMarkerPosition() {
   if (isNaN(lat) || isNaN(lng)) return;
 
   playbackMarker.setLatLng([lat, lng]);
+  
+  // Map trolley to truck number for display
+  const displayNumber = getDisplayVehicleNumber(point.registration_number || 'Vehicle');
 
-  // Update popup with current data
-  const popupContent = `
-    <strong>${point.registration_number || 'Vehicle'}</strong><br/>
+  // Initial popup with loading message
+  const initialPopup = `
+    <strong>${displayNumber}</strong><br/>
     <strong>Time:</strong> ${new Date(point.gps_time).toLocaleString()}<br/>
     <strong>Speed:</strong> ${point.speed || 0} km/h<br/>
     <strong>Battery:</strong> ${point.soc || 'N/A'}%<br/>
-    <strong>Lat/Lng:</strong> ${lat.toFixed(6)}, ${lng.toFixed(6)}
+    <strong>Location:</strong> Loading address...
   `;
   
-  playbackMarker.bindPopup(popupContent).openPopup();
+  playbackMarker.bindPopup(initialPopup).openPopup();
+  
+  // Fetch address asynchronously and update popup
+  getAddressFromCoords(lat, lng).then(address => {
+    const updatedPopup = `
+      <strong>${displayNumber}</strong><br/>
+      <strong>Time:</strong> ${new Date(point.gps_time).toLocaleString()}<br/>
+      <strong>Speed:</strong> ${point.speed || 0} km/h<br/>
+      <strong>Battery:</strong> ${point.soc || 'N/A'}%<br/>
+      <strong>Location:</strong> ${address}
+    `;
+    playbackMarker.bindPopup(updatedPopup);
+    
+    // If popup is currently open, update it
+    if (playbackMarker.isPopupOpen()) {
+      playbackMarker.getPopup().setContent(updatedPopup);
+    }
+  });
 
   // Update real-time analytics during playback
   updatePlaybackAnalytics(point, currentIndex);
@@ -1110,7 +1505,7 @@ function updateProgressDisplay() {
     
     // Debug logging (can be removed after testing)
     if (currentIndex % 10 === 0) { // Log every 10th update to avoid spam
-      console.log(`📍 Progress: ${percentage.toFixed(1)}% (${currentIndex}/${playbackData.length - 1})`);
+      // console.log(`📍 Progress: ${percentage.toFixed(1)}% (${currentIndex}/${playbackData.length - 1})`);
     }
   } else {
     if (!progressIndicator) {

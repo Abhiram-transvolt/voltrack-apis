@@ -16,6 +16,7 @@
     
     <!-- Lucide Icons CDN -->
     <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+
     
     <!-- Additional CSS -->
     <link rel="stylesheet" href="{% static 'dashboard/css/base.css' %}">
@@ -54,9 +55,6 @@
         </div>
     </main>
 
-    <!-- Live Toast Notification System -->
-    {% include 'livenotif/base.html' %}
-
     <!-- JavaScript -->
     <script src="{% static 'dashboard/js/sidebar.js' %}">
     </script>
@@ -77,7 +75,19 @@
         
         // Auto-dismiss success messages after 5 seconds
         document.addEventListener('DOMContentLoaded', function() {
-            lucide.createIcons();
+            // Initialize Lucide icons
+            if (typeof lucide !== 'undefined') {
+                lucide.createIcons();
+                
+                // Re-initialize after a short delay to catch any dynamically loaded content
+                setTimeout(function() {
+                    lucide.createIcons();
+                }, 100);
+                
+                setTimeout(function() {
+                    lucide.createIcons();
+                }, 500);
+            }
             
             const successMessages = document.querySelectorAll('[id^="message-"]');
             successMessages.forEach((message, index) => {
@@ -132,7 +142,7 @@
                             }
                         } else {
                             // fallback: simple alert
-                            console.log(tags + ': ' + text);
+                            // console.log(tags + ': ' + text);
                         }
                     })();
                 {% endfor %}

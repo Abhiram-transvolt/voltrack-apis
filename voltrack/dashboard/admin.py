@@ -13,6 +13,8 @@ from .models import (
     ModelImage,
     ModelSpecification,
     Vehicle,
+    ApiAuth,
+    ApiVendor,
 )
 from .forms import SpecificationAdminForm, VendorAdminForm
 from .resources import (
@@ -536,3 +538,152 @@ class NotificationAdmin(admin.ModelAdmin):
         self.message_user(request, f"{updated} notification(s) marked as unread.")
 
     mark_as_unread.short_description = "Mark selected notifications as unread"
+
+
+@admin.register(ApiAuth)
+class ApiAuthAdmin(admin.ModelAdmin):
+    """Admin for API Authentication - manages API access keys"""
+
+    list_display = (
+        "username",
+        "access_key_display",
+        "ttl_display",
+        "vendor_count",
+        "created_at",
+        "updated_at",
+    )
+    list_filter = ("ttl", "created_at")
+    search_fields = ("username", "access_key")
+    readonly_fields = ("access_key", "created_at", "updated_at")
+    ordering = ("-created_at",)
+
+    fieldsets = (
+        (
+            "Authentication Details",
+            {
+                "fields": ("username", "access_key", "ttl"),
+                "description": "Access key is automatically generated when creating a new user.",
+            },
+        ),
+        (
+            "Timestamps",
+            {"fields": ("created_at", "updated_at"), "classes": ("collapse",)},
+        ),
+    )
+
+    actions = ["regenerate_keys"]
+
+    def access_key_display(self, obj):
+        """Display access key with copy-friendly format"""
+        return format_html(
+            '<code style="background: #f4f4f4; padding: 4px 8px; border-radius: 3px; font-family: monospace;">{}</code>',
+            obj.access_key,
+        )
+
+    access_key_display.short_description = "Access Key"
+
+    def ttl_display(self, obj):
+        """Display expiration date/time or 'No Expiration'"""
+        if obj.ttl is None:
+            return format_html(
+                '<span style="color: green; font-weight: bold;">No Expiration</span>'
+            )
+        else:
+            from django.utils import timezone
+            now = timezone.now()
+            if obj.ttl < now:
+                return format_html(
+                    '<span style="color: red; font-weight: bold;">{}</span>',
+                    obj.ttl.strftime("%Y-%m-%d %H:%M")
+                )
+            else:
+                return format_html(
+                    '<span style="color: orange;">{}</span>',
+                    obj.ttl.strftime("%Y-%m-%d %H:%M")
+                )
+
+    ttl_display.short_description = "ttl"
+
+    def vendor_count(self, obj):
+        """Display number of vendors this API user has access to"""
+        count = obj.vendors.count()
+        if count == 0:
+            return format_html('<span style="color: #999;">No vendors</span>')
+        return format_html(
+            '<span style="color: #0066cc; font-weight: bold;">{} vendor(s)</span>',
+            count,
+        )
+
+    vendor_count.short_description = "Vendors"
+
+    def regenerate_keys(self, request, queryset):
+        """Action to regenerate access keys for selected users"""
+        count = 0
+        for obj in queryset:
+            obj.access_key = obj.generate_access_key()
+            obj.save(update_fields=["access_key", "updated_at"])
+            count += 1
+        self.message_user(request, f"Regenerated {count} access key(s).")
+
+    regenerate_keys.short_description = "Regenerate access keys for selected users"
+
+    def save_model(self, request, obj, form, change):
+        """Override to show message when new access key is created"""
+        if not change:  # New object
+            super().save_model(request, obj, form, change)
+            self.message_user(
+                request,
+                f"Access key created: {obj.access_key} (save this - it won't be shown again)",
+                level="success",
+            )
+        else:
+            super().save_model(request, obj, form, change)
+
+
+@admin.register(ApiVendor)
+class ApiVendorAdmin(admin.ModelAdmin):
+    """Admin for API Vendors - manages vendor access permissions"""
+
+    list_display = (
+        "vendor_name",
+        "get_username",
+        "get_access_key",
+        "created_at",
+        "updated_at",
+    )
+    list_filter = ("vendor_name", "created_at")
+    search_fields = ("vendor_name", "api_auth__username", "api_auth__access_key")
+    autocomplete_fields = ["api_auth"]
+    readonly_fields = ("created_at", "updated_at")
+    ordering = ("-created_at",)
+
+    fieldsets = (
+        (
+            "Vendor Permission",
+            {
+                "fields": ("api_auth", "vendor_name"),
+                "description": "Assign vendor access to an API user.",
+            },
+        ),
+        (
+            "Timestamps",
+            {"fields": ("created_at", "updated_at"), "classes": ("collapse",)},
+        ),
+    )
+
+    def get_username(self, obj):
+        """Display the API user's username"""
+        return obj.api_auth.username
+
+    get_username.short_description = "API Username"
+    get_username.admin_order_field = "api_auth__username"
+
+    def get_access_key(self, obj):
+        """Display the API user's access key"""
+        return format_html(
+            '<code style="background: #f4f4f4; padding: 4px 8px; border-radius: 3px; font-family: monospace;">{}</code>',
+            obj.api_auth.access_key,
+        )
+
+    get_access_key.short_description = "Access Key"
+    get_access_key.admin_order_field = "api_auth__access_key"

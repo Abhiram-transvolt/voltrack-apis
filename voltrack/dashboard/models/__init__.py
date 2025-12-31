@@ -6,6 +6,7 @@ from .vehicleTypeMaster.vehicleType import ModelType
 from .vehicleTypeMaster.vehicleImages import ModelImage
 from .vehicleTypeMaster.specifications import ModelSpecification
 from .vehicleTypeMaster.vehicleMaster import Vehicle
+from .apiAuthModels import ApiAuth, ApiVendor
 
 
 __all__ = [
@@ -17,4 +18,6 @@ __all__ = [
     "ModelImage",
     "ModelSpecification",
     "Vehicle",
+    "ApiAuth",
+    "ApiVendor",
 ]

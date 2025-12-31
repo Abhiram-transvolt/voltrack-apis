@@ -32,6 +32,10 @@ class VehicleState(models.Model):
 
     # last time an alert was emitted (optional help)
     last_alert_ts = models.DateTimeField(null=True)
+    
+    # JSON field to store per-alert-type last sent timestamps
+    # Format: {"alert_type": "2025-12-03T10:30:00+00:00", ...}
+    last_alert_data = models.TextField(null=True, blank=True)
 
     def __str__(self):
         return f"{self.vehicle_no} ({self.vehicle_id})"

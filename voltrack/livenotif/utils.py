@@ -4,95 +4,37 @@ LiveNotif Alert System - Simple API for pushing real-time alerts
 Usage:
     from livenotif import utils as livenotif
     
-    # High priority alert
     livenotif.high('ALERT-001', 'Engine Overheat', '2025-11-29T10:30:00')
-    
-    # Medium priority alert
     livenotif.medium('ALERT-002', 'Battery Low', '2025-11-29T10:35:00')
-    
-    # Low priority alert
     livenotif.low('ALERT-003', 'Maintenance Due', '2025-11-29T10:40:00')
+
+Legacy functions (backward compatibility):
+    - push_toast(): Create and trigger event/toast notification
+    - create_event_type(): Create reusable event type definition
+    - trigger_event(): Trigger event from existing event type
 """
 
 from .models import EventType, Event
 from datetime import datetime
 
 
-# ===================================================
-# PUBLIC API - Simple Alert Functions
-# ===================================================
-
-def high(alert_code, content, timestamp=None):
-    """
-    Push a HIGH priority alert to screen
-    
-    Args:
-        alert_code (str): Unique alert identifier (e.g., 'ALERT-001', 'SOC-TIMEOUT-01')
-        content (str): Alert message content
-        timestamp (str, optional): ISO timestamp or datetime object. Defaults to now.
-    
-    Returns:
-        Event: Created event instance
-        
-    Example:
-        livenotif.high('ALERT-001', 'MH18BZ3029 — Engine temperature critical at 125°C')
-    """
-    return _push_alert(alert_code, content, 'high', timestamp)
+def high(alert_code, content, timestamp=None, lat=None, lon=None):
+    """Push HIGH priority alert"""
+    return _push_alert(alert_code, content, 'high', timestamp, lat, lon)
 
 
-def medium(alert_code, content, timestamp=None):
-    """
-    Push a MEDIUM priority alert to screen
-    
-    Args:
-        alert_code (str): Unique alert identifier (e.g., 'ALERT-002', 'BATTERY-LOW-01')
-        content (str): Alert message content
-        timestamp (str, optional): ISO timestamp or datetime object. Defaults to now.
-    
-    Returns:
-        Event: Created event instance
-        
-    Example:
-        livenotif.medium('ALERT-002', 'MH18BZ3024 — SOC reached 100% for 5+ minutes')
-    """
-    return _push_alert(alert_code, content, 'medium', timestamp)
+def medium(alert_code, content, timestamp=None, lat=None, lon=None):
+    """Push MEDIUM priority alert"""
+    return _push_alert(alert_code, content, 'medium', timestamp, lat, lon)
 
 
-def low(alert_code, content, timestamp=None):
-    """
-    Push a LOW priority alert to screen
-    
-    Args:
-        alert_code (str): Unique alert identifier (e.g., 'ALERT-003', 'MAINTENANCE-01')
-        content (str): Alert message content
-        timestamp (str, optional): ISO timestamp or datetime object. Defaults to now.
-    
-    Returns:
-        Event: Created event instance
-        
-    Example:
-        livenotif.low('ALERT-003', 'MH18BZ3201 — Scheduled maintenance reminder')
-    """
-    return _push_alert(alert_code, content, 'low', timestamp)
+def low(alert_code, content, timestamp=None, lat=None, lon=None):
+    """Push LOW priority alert"""
+    return _push_alert(alert_code, content, 'low', timestamp, lat, lon)
 
 
-# ===================================================
-# INTERNAL HELPER FUNCTION
-# ===================================================
-
-def _push_alert(alert_code, content, severity, timestamp=None):
-    """
-    Internal function to push alerts with specified severity
-    
-    Args:
-        alert_code (str): Alert identifier
-        content (str): Alert content
-        severity (str): 'high', 'medium', or 'low'
-        timestamp (str/datetime, optional): Alert timestamp
-    
-    Returns:
-        Event: Created event instance
-    """
+def _push_alert(alert_code, content, severity, timestamp=None, lat=None, lon=None):
+    """Internal function to push alerts with specified severity and location"""
     # Parse timestamp
     if timestamp is None:
         alert_time = datetime.now()
@@ -104,14 +46,43 @@ def _push_alert(alert_code, content, severity, timestamp=None):
     else:
         alert_time = timestamp
     
-    # Extract title from content (first part before —)
-    if '—' in content:
+    # Extract title and description from content
+    # New format: VehicleNo | EventName | Location: ... | Time: ...
+    # Old format: VehicleNo — EventName
+    
+    # Title must be short (max 100 chars for database field)
+    # Description should NOT repeat vehicle/event (they're already in title)
+    
+    if ' | ' in content:
+        # New structured format
+        parts = content.split(' | ')
+        if len(parts) >= 2:
+            # Title: "Vehicle — Event" (first 2 parts only)
+            short_title = f"{parts[0]} — {parts[1]}"
+            # Truncate if still too long (safety check)
+            title = short_title[:95] + "..." if len(short_title) > 95 else short_title
+            
+            # Description: Only Location and Time (parts 3+)
+            # Don't repeat vehicle and event info
+            if len(parts) > 2:
+                description = " | ".join(parts[2:])  # Only Location and Time
+            else:
+                description = content  # Fallback to full content
+        else:
+            title = parts[0][:95] + "..." if len(parts[0]) > 95 else parts[0]
+            description = content
+    elif '—' in content:
+        # Legacy format
         title_parts = content.split('—', 1)
-        title = title_parts[0].strip()
+        short_title = title_parts[0].strip()
+        title = short_title[:95] + "..." if len(short_title) > 95 else short_title
         description = content
     else:
-        title = alert_code
+        title = alert_code[:95] if len(alert_code) > 95 else alert_code
         description = content
+    
+    # Note: LiveNotif manages its own database through Event/EventType models
+    # This function just pushes the alert data - LiveNotif handles persistence
     
     # Get or create event type
     event_type, created = EventType.objects.get_or_create(
@@ -130,33 +101,20 @@ def _push_alert(alert_code, content, severity, timestamp=None):
         event_type.severity = severity
         event_type.save()
     
-    # Create active event instance
+    # Create active event instance with location data
     event = Event.objects.create(
         event_type=event_type,
-        is_active=True
+        is_active=True,
+        source='alert_service',  # Source of this event
+        latitude=lat,
+        longitude=lon
     )
     
     return event
 
 
-# ===================================================
-# LEGACY SUPPORT (Keep for backward compatibility)
-# ===================================================
-
 def push_toast(title, message, severity="normal", icon="ℹ️", event_id=None):
-    """
-    Create and trigger an event/toast notification
-
-    Args:
-        title: Event name/title
-        message: Event description
-        severity: 'high', 'medium', or 'normal'
-        icon: Emoji or icon character
-        event_id: Optional custom event ID (e.g., 'EVT-104'). If not provided, auto-generates one.
-
-    Returns:
-        Event instance
-    """
+    """Legacy: Create and trigger an event/toast notification"""
     # Auto-generate event_id if not provided
     if not event_id:
         # Get the highest event number and increment
@@ -202,19 +160,7 @@ def push_toast(title, message, severity="normal", icon="ℹ️", event_id=None):
 def create_event_type(
     event_id, event_name, event_description, severity="normal", icon="ℹ️"
 ):
-    """
-    Create a reusable event type definition
-
-    Args:
-        event_id: Unique event ID (e.g., 'EVT-101')
-        event_name: Name of the event
-        event_description: Detailed description
-        severity: 'high', 'medium', or 'normal'
-        icon: Emoji or icon character
-
-    Returns:
-        EventType instance
-    """
+    """Legacy: Create a reusable event type definition"""
     event_type, created = EventType.objects.get_or_create(
         event_id=event_id,
         defaults={
@@ -228,15 +174,7 @@ def create_event_type(
 
 
 def trigger_event(event_id):
-    """
-    Trigger an event instance from an existing event type
-
-    Args:
-        event_id: The event_id of an existing EventType (e.g., 'EVT-101')
-
-    Returns:
-        Event instance or None if EventType doesn't exist
-    """
+    """Legacy: Trigger an event instance from an existing event type"""
     try:
         event_type = EventType.objects.get(event_id=event_id)
         event = Event.objects.create(event_type=event_type, is_active=True)

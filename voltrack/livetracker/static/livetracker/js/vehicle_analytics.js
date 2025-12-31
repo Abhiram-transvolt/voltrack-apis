@@ -35,14 +35,26 @@ let currentSocTimeSeries = null; // Store for zoom modal
  * Load and display analytics for a specific vehicle.
  * 
  * @param {string} registrationNumber - Vehicle registration number
+ * @param {string} [historicalDate] - Optional date for historical data (YYYY-MM-DD)
  * @returns {Promise<void>}
  */
-export async function loadVehicleAnalytics(registrationNumber) {
+export async function loadVehicleAnalytics(registrationNumber, historicalDate = null) {
+  // console.log('📊 loadVehicleAnalytics called with:');
+  // console.log('  - registrationNumber:', registrationNumber);
+  // console.log('  - historicalDate:', historicalDate);
+  // console.log('  - historicalDate type:', typeof historicalDate);
+  // console.log('  - historicalDate is null:', historicalDate === null);
+  // console.log('  - historicalDate is empty:', historicalDate === '');
+  
   // Guard: Only run on vehicle-specific pages
   const isVehiclePage = window.location.pathname.includes('/livetracker/') && 
                        window.location.pathname !== '/livetracker/';
   
+  // console.log('  - isVehiclePage:', isVehiclePage);
+  // console.log('  - pathname:', window.location.pathname);
+  
   if (!isVehiclePage) {
+    console.log('⚠️ Not a vehicle page, returning early');
     return; // Silent return for non-vehicle pages
   }
 
@@ -50,10 +62,19 @@ export async function loadVehicleAnalytics(registrationNumber) {
     currentVehicle = registrationNumber;
     showAnalyticsLoading(true);
     
+    // Build API URL with optional date parameter
+    let apiUrl = `/livetracker/api/analytics/${encodeURIComponent(registrationNumber)}/`;
+    if (historicalDate) {
+      apiUrl += `?date=${encodeURIComponent(historicalDate)}`;
+    }
+    
+    // console.log('🌐 Fetching analytics from URL:', apiUrl);
+    
     // Fetch analytics from Django API
-    const analyticsResponse = await fetch(
-      `/livetracker/api/analytics/${encodeURIComponent(registrationNumber)}/`
-    );
+    const analyticsResponse = await fetch(apiUrl);
+    
+    // console.log('📥 Analytics response status:', analyticsResponse.status);
+    // console.log('📥 Analytics response ok:', analyticsResponse.ok);
     
     if (!analyticsResponse.ok) {
       const errorData = await analyticsResponse.json().catch(() => null);
@@ -332,10 +353,12 @@ function renderSocChart(socTimeSeries) {
   const data = reversedSeries.map(point => point.soc ?? null);
 
   // Theme colors for segments
-  const segmentColors = reversedSeries.map(point => {
-    if (point.soc < 30) return 'rgba(239, 68, 68, 0.8)'; // Red for SOC < 30%
-    if (point.status && point.status.toLowerCase() === 'charging') return 'rgba(34, 197, 94, 0.8)'; // Green for charging
-    return 'rgba(59, 130, 246, 0.7)'; // Blue for discharging/other
+    const segmentColors = reversedSeries.map(point => {
+    if (point.soc < 30) return 'rgba(255,117,24,0.8)'; // Red for SOC < 30%
+    if (point.status && point.status.toLowerCase() === 'charging') return 'rgba(59, 130, 246, 0.7)'; // Green for charging
+    if (point.status && point.status.toLowerCase() === 'moving') return 'rgba(80, 200, 120, 0.7)'; // Green for moving
+    if (point.status && point.status.toLowerCase() === 'stop') return 'rgb(105,105,105)'; // Gray for stopped
+    return 'rgba(80, 200, 120, 0.7)'; // Blue for discharging/other
   });
 
   // Show message if no data
@@ -463,12 +486,13 @@ function renderSocChartZoom() {
   const data = reversedSeries.map(point => point.soc ?? null);
 
   // Enhanced colors for zoom view
-  const segmentColors = reversedSeries.map(point => {
-    if (point.soc < 30) return 'rgba(239, 68, 68, 0.9)'; // Brighter red for SOC < 30%
-    if (point.status && point.status.toLowerCase() === 'charging') return 'rgba(34, 197, 94, 0.9)'; // Brighter green
-    return 'rgba(59, 130, 246, 0.8)'; // Brighter blue
+    const segmentColors = reversedSeries.map(point => {
+    if (point.soc < 30) return 'rgba(255,117,24,0.8)'; // Red for SOC < 30%
+    if (point.status && point.status.toLowerCase() === 'charging') return 'rgba(59, 130, 246, 0.7)'; // Blue for charging
+    if (point.status && point.status.toLowerCase() === 'moving') return 'rgba(80, 200, 120, 0.7)'; // Green for moving
+    if (point.status && point.status.toLowerCase() === 'stop') return '	rgb(105,105,105)'; // gray for stopped
+    return 'rgba(80, 200, 120, 0.7)'; // Blue for discharging/other
   });
-
   // Show message if no data
   const chartContainer = canvas.parentElement;
   if (data.length === 0 || data.every(v => v === null)) {
@@ -534,8 +558,8 @@ function renderSocChartZoom() {
             label: function(context) {
               const pt = reversedSeries[context.dataIndex];
               const status = pt?.status || 'Unknown';
-              const statusEmoji = status.toLowerCase() === 'charging' ? '⚡' : 
-                                 pt?.soc < 30 ? '⚠️' : '🔋';
+              const statusEmoji = status.toLowerCase() === 'charging' ? '' : 
+                                 pt?.soc < 30 ? '' : '';
               return `${statusEmoji} SOC: ${context.parsed.y}% (${status})`;
             }
           }

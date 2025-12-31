@@ -2,7 +2,7 @@ from django.contrib import admin
 from import_export import resources, fields
 from import_export.admin import ImportExportModelAdmin
 from import_export.widgets import ForeignKeyWidget
-from .models import EventType, Event, EventLog
+from .models import EventType, Event
 
 
 # ============= RESOURCES =============
@@ -41,41 +41,6 @@ class EventResource(resources.ModelResource):
         import_id_fields = ["id"]
         fields = ("id", "event_type", "created_at", "is_active")
         export_order = ("id", "event_type", "created_at", "is_active")
-
-
-class EventLogResource(resources.ModelResource):
-    """Resource for EventLog import/export"""
-
-    event_id = fields.Field(column_name="event_id", attribute="event__id")
-    event_type = fields.Field(
-        column_name="event_type", attribute="event__event_type__event_id"
-    )
-    user = fields.Field(column_name="user", attribute="user__username")
-    action = fields.Field(column_name="action", attribute="action")
-    timestamp = fields.Field(column_name="timestamp", attribute="timestamp")
-    notes = fields.Field(column_name="notes", attribute="notes")
-
-    class Meta:
-        model = EventLog
-        import_id_fields = ["id"]
-        fields = (
-            "id",
-            "event_id",
-            "event_type",
-            "user",
-            "action",
-            "timestamp",
-            "notes",
-        )
-        export_order = (
-            "id",
-            "event_id",
-            "event_type",
-            "user",
-            "action",
-            "timestamp",
-            "notes",
-        )
 
 
 # ============= ADMIN =============
@@ -133,41 +98,3 @@ class EventAdmin(ImportExportModelAdmin):
 
     get_severity.short_description = "Severity"
     get_severity.admin_order_field = "event_type__severity"
-
-
-@admin.register(EventLog)
-class EventLogAdmin(ImportExportModelAdmin):
-    resource_class = EventLogResource
-    list_display = (
-        "id",
-        "get_event_id",
-        "get_event_name",
-        "user",
-        "action",
-        "timestamp",
-    )
-    list_filter = ("action", "timestamp", "event__event_type__severity")
-    search_fields = (
-        "event__event_type__event_id",
-        "event__event_type__event_name",
-        "user__username",
-    )
-    readonly_fields = ("timestamp",)
-    ordering = ("-timestamp",)
-
-    def get_event_id(self, obj):
-        return obj.event.event_type.event_id
-
-    get_event_id.short_description = "Event ID"
-    get_event_id.admin_order_field = "event__event_type__event_id"
-
-    def get_event_name(self, obj):
-        return obj.event.event_type.event_name
-
-    get_event_name.short_description = "Event Name"
-    get_event_name.admin_order_field = "event__event_type__event_name"
-
-    fieldsets = (
-        ("Event Information", {"fields": ("event", "user")}),
-        ("Action Details", {"fields": ("action", "notes", "timestamp")}),
-    )

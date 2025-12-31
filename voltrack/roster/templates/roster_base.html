@@ -44,6 +44,20 @@
             <span>Assignments</span>
         </a>
 
+        <!-- Assignment Logs Tab (Only for Admin/Staff) -->
+        {% if user.is_authenticated and user.is_staff %}
+        <a href="{% url 'roster:assignment_logs_page' %}"
+           class="px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-all
+           {% if request.resolver_match.url_name == 'assignment_logs_page' %}
+                bg-blue-600 text-white shadow-md
+           {% else %}
+                bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 hover:border-gray-300
+           {% endif %}">
+            <i data-lucide="file-text" class="w-4 h-4"></i>
+            <span>Logs</span>
+        </a>
+        {% endif %}
+
         <!-- Driver Tab -->
         <a href="{% url 'roster:driver_master_page' %}"
            class="px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-all

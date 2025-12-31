@@ -42,7 +42,7 @@ const busIcon = L.icon({
 // ===================================================
 window.enterPlaybackMode = async function (registration_number) {
   try {
-    console.log(`🎬 Entering playback mode for ${registration_number}...`);
+    // console.log(`🎬 Entering playback mode for ${registration_number}...`);
     showSpinner(true);
 
     // ✅ Corrected: Fetch playback data using the proper query param
@@ -174,11 +174,11 @@ function drawPlaybackPath() {
 // ===================================================
 function startPlayback() {
   if (playbackInterval) return;
-  console.log('▶️ Playback started at speed:', playbackSpeed, 'ms/frame');
+  // console.log('▶️ Playback started at speed:', playbackSpeed, 'ms/frame');
   playbackInterval = setInterval(() => {
     if (currentIndex >= playbackData.length - 1) {
       stopPlayback();
-      console.log('⏹️ Playback finished.');
+      // console.log('⏹️ Playback finished.');
       return;
     }
     currentIndex++;
@@ -207,7 +207,7 @@ function startPlayback() {
 function stopPlayback() {
   clearInterval(playbackInterval);
   playbackInterval = null;
-  console.log('⏸️ Playback paused.');
+  // console.log('⏸️ Playback paused.');
 }
 
 function togglePlayback() {
@@ -239,7 +239,7 @@ function restartPlayback() {
     stopPlayback();
     startPlayback();
   }
-  console.log(`⚙️ Playback speed adjusted: ${playbackSpeed} ms/frame`);
+  // console.log(`⚙️ Playback speed adjusted: ${playbackSpeed} ms/frame`);
 }
 
 // ===================================================
@@ -248,7 +248,7 @@ function restartPlayback() {
 function exitPlaybackMode() {
   stopPlayback();
   if (playbackContainer) playbackContainer.remove();
-  console.log('↩️ Returning to live map mode.');
+  // console.log('↩️ Returning to live map mode.');
   if (window.LiveMap) window.LiveMap.map.invalidateSize();
 }
 

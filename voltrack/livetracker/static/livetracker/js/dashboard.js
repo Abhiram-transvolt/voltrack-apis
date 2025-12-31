@@ -1,3 +1,5 @@
+import { getDisplayVehicleNumber } from './vehicle_mapping.js';
+
 (function () {
     let lastAlertId = 0;
     let pollInterval = 10000; // 10 seconds
@@ -16,7 +18,7 @@
             showMethod: "fadeIn",
             hideMethod: "fadeOut"
         };
-        console.log("Toastr configured successfully");
+        // console.log("Toastr configured successfully");
     } else {
         console.error("Toastr is not loaded");
     }
@@ -71,8 +73,11 @@
             console.warn("Toastr unavailable:", alert.text);
             return;
         }
+        
+        // Map trolley to truck number for display
+        const displayVehicleNo = getDisplayVehicleNumber(alert.vehicle_no);
 
-        const title = formatAlertTitle(alert.alert_type, alert.vehicle_no);
+        const title = formatAlertTitle(alert.alert_type, displayVehicleNo);
         let message = alert.text || "No details available";
 
         if (alert.soc !== undefined && alert.soc !== null) {
@@ -86,7 +91,7 @@
         const timeout = method === "error" ? 20000 : 15000;
 
         toastr[method](message, title, { timeOut: timeout });
-        console.log(`Alert displayed: [${alert.alert_type}] ${alert.vehicle_no}`);
+        // console.log(`Alert displayed: [${alert.alert_type}] ${displayVehicleNo}`);
     }
 
     async function fetchAlerts() {
@@ -104,7 +109,7 @@
                 const newAlerts = data.alerts.filter((alert) => alert.id > lastAlertId);
 
                 if (newAlerts.length > 0) {
-                    console.log(`Found ${newAlerts.length} new alerts`);
+                    // console.log(`Found ${newAlerts.length} new alerts`);
 
                     lastAlertId = Math.max(...newAlerts.map((a) => a.id));
 
@@ -122,7 +127,7 @@
             return;
         }
 
-        console.log("Starting alert monitoring...");
+        // console.log("Starting alert monitoring...");
         isRunning = true;
 
         fetchAlerts();

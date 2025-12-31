@@ -34,8 +34,11 @@ if PROJECT_ENV == "dev":
 else:
     DEBUG = False  # Production Environment
 
-ALLOWED_HOSTS = ["*"]
-
+ALLOWED_HOSTS = ["*", "https://dev-voltrack.transvolt.org"]
+CSRF_TRUSTED_ORIGINS = [
+    'https://dev-voltrack.transvolt.org',
+    # You can add more trusted origins here if needed
+]  
 
 # Application definition
 
@@ -53,6 +56,7 @@ INSTALLED_APPS = [
     "livenotif",
     "livetracker",
     "roster",
+    "mis",
     "debug_toolbar",
 ]
 
@@ -81,6 +85,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "dashboard.context_processors.depot_list",
                 "livetracker.context_processors.environment_variables",
+                "livetracker.context_processors.vehicle_mapping",
             ],
         },
     },
@@ -109,9 +114,11 @@ DB_PORT = os.getenv("DB_PORT")  # default Postgres port
 DB_SSLMODE = os.getenv("DB_SSLMODE")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
+WEBHOOKS_TOKEN = os.getenv("WEBHOOKS_TOKEN")
 
 # SmartFastAPI Backend URL
 SMARTFASTAPI_DOMAIN = os.getenv("SMARTFASTAPI_DOMAIN")
+SMARTFASTAPI_ACCESS_KEY = os.getenv("SMARTFASTAPI_ACCESS_KEY")
 
 # Use PostgreSQL if credentials are provided, otherwise fallback to SQLite
 if DB_NAME and DB_USER and DB_PASSWORD and DB_HOST:
@@ -123,9 +130,9 @@ if DB_NAME and DB_USER and DB_PASSWORD and DB_HOST:
             "PASSWORD": DB_PASSWORD,
             "HOST": DB_HOST,
             "PORT": DB_PORT,
-            "OPTIONS": {
-                "sslmode": DB_SSLMODE,
-            },
+            # "OPTIONS": {
+            #     "sslmode": DB_SSLMODE,
+            # },
         }
     }
 else:
@@ -137,7 +144,9 @@ else:
         }
     }
 
-
+ENABLE_TOAST_SERVICE = True
+ENABLE_TELEGRAM_SERVICE = True
+ENABLE_WEBHOOK_SERVICE = True
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
 
@@ -239,3 +248,11 @@ CACHES = {
         "LOCATION": "unique",
     }
 }
+
+# ===== WEBHOOK CONFIGURATION =====
+WEBHOOK_URL = os.getenv("WEBHOOK_URL")
+WEBHOOK_API_KEY = os.getenv("WEBHOOK_API_KEY")
+WEBHOOK_ENABLED = os.getenv("WEBHOOK_ENABLED").lower() == "true"
+WEBHOOK_TIMEOUT = int(os.getenv("WEBHOOK_TIMEOUT"))  
+WEBHOOK_RETRY_COUNT = int(os.getenv("WEBHOOK_RETRY_COUNT"))
+WEBHOOK_VENDOR_NAME = os.getenv("WEBHOOK_VENDOR_NAME")

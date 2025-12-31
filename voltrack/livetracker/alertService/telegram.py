@@ -4,7 +4,6 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-
 def send_telegram_message(message):
     """
     Send alert message to Telegram

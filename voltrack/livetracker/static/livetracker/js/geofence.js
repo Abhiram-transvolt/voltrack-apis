@@ -5,7 +5,7 @@
 // ===================================================
 
 export function addGeofences(map) {
-  console.log("Adding charging zone geofences with persistent markers...");
+  // console.log("Adding charging zone geofences with persistent markers...");
 
   // Create persistent icon markers for all geofences using local images
   const chargingIcon = L.icon({
@@ -54,14 +54,13 @@ export function addGeofences(map) {
     ["Manawar Out Area", 22.262448, 75.128085, 50, "general"],
     ["Manawar Tarpulien", 22.271049, 75.133974, 30, "general"],
     ["Manawar Charging Point", 22.265636, 75.127046, 100, "charging"],
-    ["Manawar Loading Area", 22.267011, 75.135545, 100, "unloading"],
     ["Manawar Weighing Area", 22.269420, 75.133556, 50, "general"],
     ["Dharampuri", 22.152785, 75.341519, 150, "general"],
     ["Dabhashi", 21.265904, 74.847418, 150, "general"]
   ];
 
   circleGeofences.forEach(([name, lat, lon, radius, type]) => {
-    console.log(`📍 Circle Geofence: ${name} → (${lat}, ${lon}), Radius: ${radius}m`);
+    // console.log(`📍 Circle Geofence: ${name} → (${lat}, ${lon}), Radius: ${radius}m`);
 
     // Use green color for all geofence types
     const color = "#10b981"; // green for all geofences
@@ -106,7 +105,7 @@ export function addGeofences(map) {
     // Make sure marker is always visible by setting permanent visibility
     marker.options.bubblingMouseEvents = false;
     
-    console.log(`✅ Added persistent marker for ${name} at zoom-independent visibility`);
+    // console.log(`✅ Added persistent marker for ${name} at zoom-independent visibility`);
 
     // Enhanced popup with more information
     const popupContent = `
@@ -160,11 +159,17 @@ export function addGeofences(map) {
       [21.870419, 75.213876],
       [21.869145, 75.214469],
       [21.869929, 75.215546]
-    ], "charging"]
+    ], "charging"],
+    ["Manawar Loading Area", [
+        [22.271683, 75.138225],
+        [22.268312, 75.128871],
+        [22.262503, 75.128803],
+        [22.262364, 75.139468],
+    ], "loading"],
   ];
 
   polygons.forEach(([name, coords, type]) => {
-    console.log(`📍 Polygon Geofence: ${name}`, coords);
+    // console.log(`📍 Polygon Geofence: ${name}`, coords);
 
     const color = "#10b981"; // Green for all polygon geofences
     
@@ -190,7 +195,7 @@ export function addGeofences(map) {
     // Don't add marker to map yet - will be controlled by zoom level
     geofenceMarkers.push(marker);
 
-    console.log(`✅ Added persistent polygon marker for ${name} at zoom-independent visibility`);
+    // console.log(`✅ Added persistent polygon marker for ${name} at zoom-independent visibility`);
 
     const popupContent = `
       <div class="geofence-popup">
@@ -231,15 +236,15 @@ export function addGeofences(map) {
   // Add a horizontal line to mark the Maharashtra border
   const mahaBorderLat = 21.427817;
   const mahaBorderLon = 74.980463;
-  const lineLength = 0.15; // Degrees (~15-16 km)
+  const lineLength = 0.35; // Degrees (~35-40 km extended for better visibility)
   
   const borderLine = L.polyline([
     [mahaBorderLat, mahaBorderLon - lineLength],
     [mahaBorderLat, mahaBorderLon + lineLength]
   ], {
     color: '#ef4444', // Red color for border
-    weight: 4,
-    opacity: 0.9,
+    weight: 5,
+    opacity: 0.95,
     dashArray: '15, 10',
     lineCap: 'round',
     className: 'maharashtra-border-line'
@@ -270,7 +275,7 @@ export function addGeofences(map) {
       }
     });
     
-    console.log(`🔍 Zoom level ${currentZoom}: Geofence markers ${currentZoom >= MIN_ZOOM_FOR_MARKERS ? 'visible' : 'hidden'}`);
+    // console.log(`🔍 Zoom level ${currentZoom}: Geofence markers ${currentZoom >= MIN_ZOOM_FOR_MARKERS ? 'visible' : 'hidden'}`);
   }
 
   // Set initial visibility based on current zoom
@@ -279,5 +284,5 @@ export function addGeofences(map) {
   // Update marker visibility when zoom changes
   map.on('zoomend', updateGeofenceMarkerVisibility);
 
-  console.log("✅ Geofences added successfully with zoom-based marker visibility (min zoom: " + MIN_ZOOM_FOR_MARKERS + ")");
+  // console.log("✅ Geofences added successfully with zoom-based marker visibility (min zoom: " + MIN_ZOOM_FOR_MARKERS + ")");
 }

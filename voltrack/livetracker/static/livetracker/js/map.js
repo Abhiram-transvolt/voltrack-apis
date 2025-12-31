@@ -12,6 +12,7 @@
 
 import { fetchAllVehicles } from './api_handler.js';
 import { addGeofences } from './geofence.js';
+import { getDisplayVehicleNumber } from './vehicle_mapping.js';
 
 
 // =======================
@@ -27,7 +28,7 @@ function toggleLoading(show = true, message = 'Loading vehicle data...') {
   } else {
     window.hideLoading?.();
   }
-  console.log(show ? `🌀 Showing loading: ${message}` : '✅ Hiding loading.');
+  // console.log(show ? `🌀 Showing loading: ${message}` : '✅ Hiding loading.');
 }
 
 // Export for compatibility
@@ -42,14 +43,29 @@ const refreshBtn = document.getElementById('refreshBtn');
 let map, markers = {}, polylines = {}, allVehicles = [];
 let sidebarSearchInput;
 let geofenceLayerGroup = null; // To manage geofence visibility
+let markerClusterGroup = null; // Marker cluster group for grouping nearby vehicles
 
 // Check if we're on a vehicle-specific page (not the main fleet view)
 const isVehiclePage = window.location.pathname.match(/\/livetracker\/[^\/]+\/?$/);
 
 // Skip map initialization if on vehicle page (vehicle_playback.js will handle it)
 if (mapEl && !isVehiclePage) {
-  console.log('🗺️ Initializing main fleet map...');
+  // console.log('🗺️ Initializing main fleet map...');
 
+  // =======================
+  // GEOCODING CACHE - Prevent excessive API calls
+  // =======================
+  const geocodingCache = new Map(); // Store addresses by coordinates
+  const GEOCODING_CACHE_TTL = 3600000; // 1 hour cache
+  const pendingGeocodeRequests = new Map(); // Deduplicate simultaneous requests
+  
+  /**
+   * Get cache key for coordinates (rounded to 4 decimals ~11m precision)
+   */
+  function getGeocodeKey(lat, lng) {
+    return `${lat.toFixed(4)},${lng.toFixed(4)}`;
+  }
+  
   // Reverse geocode helper using Django backend proxy (solves CORS issues)
   async function fetchReverseGeocode(lat, lng) {
     try {
@@ -69,11 +85,35 @@ if (mapEl && !isVehiclePage) {
         return null;
       }
       
-      // Use Django backend proxy to avoid CORS issues
-      const url = `/livetracker/api/geocode/?lat=${lat}&lon=${lng}`;
-      console.log(`🌐 Fetching geocode via backend proxy: lat=${lat}, lon=${lng}`);
+      // Check cache first (1 hour TTL)
+      const cacheKey = getGeocodeKey(lat, lng);
+      const cached = geocodingCache.get(cacheKey);
+      if (cached && (Date.now() - cached.timestamp < GEOCODING_CACHE_TTL)) {
+        // console.log(`✅ Geocoding cache hit: ${cacheKey}`);
+        return cached.address;
+      }
       
-      const response = await fetch(url);
+      // Deduplicate simultaneous requests for same coordinates
+      if (pendingGeocodeRequests.has(cacheKey)) {
+        // console.log(`⏳ Reusing pending geocode request: ${cacheKey}`);
+        return pendingGeocodeRequests.get(cacheKey);
+      }
+      
+      // Create the geocoding request promise
+      const geocodePromise = (async () => {
+        // Use Django backend proxy to avoid CORS issues
+        const url = `/livetracker/api/geocode/?lat=${lat}&lon=${lng}`;
+        // console.log(`🌐 Fetching geocode via backend proxy: ${cacheKey}`);
+        
+        // Add timeout to fetch request (20 seconds to account for backend retries)
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 20000);
+      
+      const response = await fetch(url, {
+        signal: controller.signal
+      });
+      
+      clearTimeout(timeoutId);
       
       if (!response.ok) {
         console.error(`❌ Geocoding HTTP error: ${response.status} ${response.statusText}`);
@@ -89,19 +129,51 @@ if (mapEl && !isVehiclePage) {
           return 'Location service unavailable';
         }
         
+        if (response.status === 504) {
+          console.warn('⚠️ Geocoding timeout - using fallback');
+          return 'Location temporarily unavailable';
+        }
+        
         return null;
       }
       
-      const data = await response.json();
-      console.log('📍 Geocoding response:', data);
+        const data = await response.json();
+        // console.log('📍 Geocoding response:', data);
+        
+        if (!data.success) {
+          console.error('❌ Geocoding API error:', data.error);
+          return 'Address unavailable';
+        }
+        
+        const address = data.address || 'Address unavailable';
+        
+        // Cache successful result for 1 hour
+        geocodingCache.set(cacheKey, {
+          address: address,
+          timestamp: Date.now()
+        });
+        
+        return address;
+      })();
       
-      if (!data.success) {
-        console.error('❌ Geocoding API error:', data.error);
-        return 'Address unavailable';
+      // Store in pending requests map
+      pendingGeocodeRequests.set(cacheKey, geocodePromise);
+      
+      try {
+        const result = await geocodePromise;
+        return result;
+      } finally {
+        // Clean up pending request
+        pendingGeocodeRequests.delete(cacheKey);
       }
       
-      return data.address || 'Address unavailable';
     } catch (error) {
+      // Handle abort/timeout errors
+      if (error.name === 'AbortError') {
+        console.error('❌ Reverse geocoding timeout after 20s');
+        return 'Location temporarily unavailable (timeout)';
+      }
+      
       console.error('❌ Reverse geocoding error:', error);
       return 'Address unavailable';
     }
@@ -119,6 +191,122 @@ if (mapEl && !isVehiclePage) {
     attribution: '&copy; OpenStreetMap contributors'
   }).addTo(map);
 
+  // Initialize marker cluster group with custom options
+  markerClusterGroup = L.markerClusterGroup({
+    maxClusterRadius: 80, // Cluster markers within 80 pixels
+    spiderfyOnMaxZoom: true, // Show individual markers on max zoom
+    showCoverageOnHover: false, // Don't show cluster area on hover
+    zoomToBoundsOnClick: true, // Zoom to cluster bounds on click
+    disableClusteringAtZoom: 16, // Disable clustering at zoom level 16+
+    // Only create cluster if 5 or more markers in the area
+    iconCreateFunction: function(cluster) {
+      const count = cluster.getChildCount();
+      let sizeClass = 'small';
+      let size = 40;
+      
+      if (count >= 10) {
+        sizeClass = 'large';
+        size = 50;
+      } else if (count >= 5) {
+        sizeClass = 'medium';
+        size = 45;
+      }
+      
+      return L.divIcon({
+        html: `<div style="
+          width: ${size}px; 
+          height: ${size}px; 
+          background: linear-gradient(135deg, #3b82f6 0%, #1e40af 100%);
+          border: 3px solid white;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: white;
+          font-weight: bold;
+          font-size: ${count >= 10 ? '16px' : '14px'};
+          box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+        ">${count}</div>`,
+        className: 'marker-cluster marker-cluster-' + sizeClass,
+        iconSize: L.point(size, size)
+      });
+    }
+  });
+  
+  map.addLayer(markerClusterGroup);
+  console.log('✅ Marker clustering enabled (5+ vehicles)');
+
+
+  // Add organization watermark - Constrained to map area only (excluding sidebar)
+  const watermarkControl = L.Control.extend({
+    options: {
+      position: 'bottomleft'
+    },
+    onAdd: function(map) {
+      const container = L.DomUtil.create('div', 'leaflet-watermark-pattern');
+      
+      // Sidebar width - adjust based on your sidebar width (typically 320px on desktop)
+      const sidebarWidth = window.innerWidth >= 1024 ? '320px' : '0px'; // No sidebar on mobile
+      
+      // Create evenly distributed watermarks across map area (excluding sidebar)
+      let watermarkHTML = '';
+      const rows = 8; // Number of rows to cover full height
+      const cols = 4; // Number of columns to cover full width
+      
+      for (let i = 0; i < rows; i++) {
+        watermarkHTML += `
+          <div style="
+            display: flex;
+            gap: 120px;
+            margin-bottom: ${i < rows - 1 ? '80px' : '0'};
+            justify-content: space-evenly;
+            align-items: center;
+          ">`;
+        
+        for (let j = 0; j < cols; j++) {
+          watermarkHTML += `
+            <img src="/static/livetracker/images/transvolt_logo.svg" alt="Transvolt" style="width: 180px; height: auto; opacity: 0.2;" />
+          `;
+        }
+        
+        watermarkHTML += `</div>`;
+      }
+      
+      container.innerHTML = `
+        <div style="
+          position: fixed;
+          top: 0;
+          left: ${sidebarWidth};
+          right: 0;
+          bottom: 0;
+          pointer-events: none;
+          user-select: none;
+          z-index: 400;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-evenly;
+          padding: 40px;
+          overflow: hidden;
+        ">
+          ${watermarkHTML}
+        </div>
+      `;
+      
+      // Make container cover the map area only (exclude sidebar)
+      container.style.position = 'absolute';
+      container.style.top = '0';
+      container.style.left = '0';
+      container.style.width = '100%';
+      container.style.height = '100%';
+      container.style.pointerEvents = 'none';
+      container.style.zIndex = '400';
+      
+      return container;
+    }
+  });
+  
+  map.addControl(new watermarkControl());
+
   // =======================
   // 4️⃣ DYNAMIC ICON FUNCTIONS
   // =======================
@@ -134,30 +322,31 @@ if (mapEl && !isVehiclePage) {
   /**
    * Determine arrow color based on direction (Dhar ↔ Dhule route)
    * Blue: Dhar to Dhule (generally southward, heading ~180°)
-   * Green: Dhule to Dhar (generally northward, heading ~0° or 360°)
+   * Purple: Dhule to Dhar (generally northward, heading ~0° or 360°)
    */
   function getArrowColor(heading, latitude) {
     // Dhar approximate latitude: 22.6°N
     // Dhule approximate latitude: 21.0°N
     // If heading is between 90° and 270°, vehicle is going south (Dhar → Dhule) = Blue
-    // If heading is between 270° and 90° (through 0°), vehicle is going north (Dhule → Dhar) = Green
+    // If heading is between 270° and 90° (through 0°), vehicle is going north (Dhule → Dhar) = Purple
     
     const normalizedHeading = ((heading % 360) + 360) % 360; // Normalize to 0-360
     
     if (normalizedHeading >= 90 && normalizedHeading <= 270) {
       return '#3b82f6'; // Blue - Dhar to Dhule (southward)
     } else {
-      return '#10b981'; // Green - Dhule to Dhar (northward)
+      return 'rgb(177, 133, 167)'; // Purple - Dhule to Dhar (northward)
     }
   }
 
-  function createBusIcon(zoom, heading = 0, latitude = 0) {
-    const size = getIconSize(zoom);
-    const color = getArrowColor(heading, latitude);
 
-    return L.divIcon({
-      className: "custom-bus-icon",
-      html: `
+function createBusIcon(zoom, heading = 0, latitude = 0) {
+  const size = getIconSize(zoom);
+  const color = getArrowColor(heading, latitude);
+
+  return L.divIcon({
+    className: "custom-bus-icon",
+    html: `
       <div style="
         width: ${size[0]}px;
         height: ${size[1]}px;
@@ -166,32 +355,38 @@ if (mapEl && !isVehiclePage) {
         justify-content: center;
         transform: rotate(${heading}deg);
         transition: transform 0.3s ease;
+        opacity: 0.85;
+        z-index: 400;
+        position: relative;
       ">
-        <svg width="${size[0]}" height="${size[1]}" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <!-- Arrow pointing up (will be rotated by heading) -->
-          <path d="M12 2L12 22M12 2L6 8M12 2L18 8" 
-                stroke="${color}" 
-                stroke-width="2.5" 
-                stroke-linecap="round" 
-                stroke-linejoin="round"
-                fill="none"/>
-          <!-- Circle background for better visibility -->
-          <circle cx="12" cy="12" r="10" fill="white" fill-opacity="0.9" stroke="${color}" stroke-width="1.5"/>
-          <!-- Arrow on top -->
-          <path d="M12 5L12 19M12 5L8 9M12 5L16 9" 
-                stroke="${color}" 
-                stroke-width="2.5" 
-                stroke-linecap="round" 
-                stroke-linejoin="round"
-                fill="none"/>
+        <svg width="${size[0]}" height="${size[1]}" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          
+          <!-- Classic Arrow with Tail -->
+          <path 
+            d="M12 2 
+               L20 10 
+               H15 
+               V22 
+               H9 
+               V10 
+               H4 
+               Z"
+            fill="${color}"
+            stroke="black"
+            stroke-width="1.6"
+            stroke-linejoin="round"
+          />
+
         </svg>
       </div>
     `,
-      iconSize: size,
-      iconAnchor: [size[0] / 2, size[1] / 2],
-      popupAnchor: [0, -size[1] / 2],
-    });
-  }
+    iconSize: size,
+    iconAnchor: [size[0] / 2, size[1] * 0.75], // Shifted down to 75% instead of 50%
+    popupAnchor: [0, -size[1] * 0.75], // Adjusted popup position accordingly
+  });
+}
+
+
 
 
   // Add geofences to the map with layer group for easy toggle
@@ -288,6 +483,7 @@ if (mapEl && !isVehiclePage) {
   // SIDEBAR SEARCH LOGIC
   // =======================
   let currentStatusFilter = 'all'; // Track current filter state
+  let currentRouteFilter = 'both'; // Track route filter: 'dhar-dhule', 'dhule-dhar', or 'both'
 
   if (sidebarSearchInput) {
     const clearSearchBtn = document.getElementById('clearSearchBtn');
@@ -310,6 +506,19 @@ if (mapEl && !isVehiclePage) {
         sidebarSearchInput.focus();
         applyFilters();
       });
+    }
+  }
+
+  /**
+   * Determine vehicle route direction based on heading
+   * Returns 'dhar-dhule' for southward (blue), 'dhule-dhar' for northward (purple)
+   */
+  function getVehicleRoute(heading) {
+    const normalizedHeading = ((heading % 360) + 360) % 360;
+    if (normalizedHeading >= 90 && normalizedHeading <= 270) {
+      return 'dhar-dhule'; // Southward - Dhar to Dhule
+    } else {
+      return 'dhule-dhar'; // Northward - Dhule to Dhar
     }
   }
 
@@ -353,20 +562,57 @@ if (mapEl && !isVehiclePage) {
     }
   });
 
+  // Route filter buttons (handles both mobile and desktop with data attributes)
+  const routeFilterButtons = document.querySelectorAll('.route-filter-btn');
+  console.log(`🔘 Found ${routeFilterButtons.length} route filter buttons`);
+
+  routeFilterButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const filterType = btn.getAttribute('data-route-filter');
+      console.log(`🎯 Route filter clicked: ${filterType}`);
+      currentRouteFilter = filterType;
+
+      // Update all route filter button styles (both mobile and desktop)
+      routeFilterButtons.forEach(button => {
+        const buttonFilter = button.getAttribute('data-route-filter');
+        if (buttonFilter === filterType) {
+          // Active state
+          button.classList.add('bg-slate-100', 'border-slate-300');
+          button.classList.remove('bg-white', 'hover:bg-blue-50', 'hover:bg-purple-50', 'hover:bg-slate-50');
+        } else {
+          // Inactive state
+          button.classList.remove('bg-slate-100', 'border-slate-300');
+          button.classList.add('bg-white');
+          if (buttonFilter === 'dhar-dhule') button.classList.add('hover:bg-blue-50');
+          if (buttonFilter === 'dhule-dhar') button.classList.add('hover:bg-purple-50');
+          if (buttonFilter === 'both') button.classList.add('hover:bg-slate-50');
+        }
+      });
+
+      applyFilters();
+      
+      // Re-initialize lucide icons after style changes
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    });
+  });
+
   /**
    * Apply filters to both sidebar cards AND map markers
-   * Filters by search term and vehicle status (Charging/Moving/Stopped/Low SOC)
+   * Filters by search term, vehicle status, and route direction
    */
   function applyFilters() {
     const searchTerm = sidebarSearchInput?.value.trim().toUpperCase() || '';
     const vehicleCards = document.querySelectorAll('#vehicleList > div');
 
+    console.log(`🔍 Applying filters - Status: ${currentStatusFilter}, Route: ${currentRouteFilter}, Search: "${searchTerm}"`);
+
     // Track which vehicles should be visible on map
     const visibleVehicles = new Set();
 
     vehicleCards.forEach(card => {
-      const vehicleNumber = card.querySelector('h3')?.textContent || '';
-      const matchesSearch = !searchTerm || vehicleNumber.toUpperCase().includes(searchTerm);
+      const displayNumber = card.querySelector('h3')?.textContent || '';
+      const actualRegNumber = card.getAttribute('data-vehicle');
+      const matchesSearch = !searchTerm || displayNumber.toUpperCase().includes(searchTerm);
 
       // Check status filter
       let matchesStatus = true;
@@ -382,15 +628,33 @@ if (mapEl && !isVehiclePage) {
         }
       }
 
+      // Check route filter - get actual registration number from data attribute
+      let matchesRoute = true;
+      if (currentRouteFilter !== 'both') {
+        if (actualRegNumber && markers[actualRegNumber]) {
+          const heading = markers[actualRegNumber].heading || 0;
+          const vehicleRoute = getVehicleRoute(heading);
+          matchesRoute = vehicleRoute === currentRouteFilter;
+          
+          if (!matchesRoute) {
+            console.log(`❌ ${displayNumber} filtered out - heading: ${heading}°, route: ${vehicleRoute}, filter: ${currentRouteFilter}`);
+          }
+        } else {
+          console.warn(`⚠️ ${displayNumber} - No marker found for ${actualRegNumber}`);
+        }
+      }
+
       // Show/hide sidebar card
-      const shouldShow = matchesSearch && matchesStatus;
+      const shouldShow = matchesSearch && matchesStatus && matchesRoute;
       card.style.display = shouldShow ? 'block' : 'none';
 
-      // Track vehicles that should be visible on map
-      if (shouldShow) {
-        visibleVehicles.add(vehicleNumber);
+      // Track vehicles that should be visible on map (use actual reg number, not display number)
+      if (shouldShow && actualRegNumber) {
+        visibleVehicles.add(actualRegNumber);
       }
     });
+
+    console.log(`✅ Visible vehicles after filter: ${visibleVehicles.size}`);
 
     // Update map markers and polylines visibility
     updateMapVisibility(visibleVehicles);
@@ -401,18 +665,18 @@ if (mapEl && !isVehiclePage) {
    * @param {Set<string>} visibleVehicles - Set of vehicle registration numbers that should be visible
    */
   function updateMapVisibility(visibleVehicles) {
-    // Update markers visibility
+    // Update markers visibility in cluster group
     Object.keys(markers).forEach(reg => {
       const marker = markers[reg];
       const shouldShow = visibleVehicles.has(reg);
       
       if (shouldShow) {
-        if (!map.hasLayer(marker)) {
-          marker.addTo(map);
+        if (!markerClusterGroup.hasLayer(marker)) {
+          markerClusterGroup.addLayer(marker);
         }
       } else {
-        if (map.hasLayer(marker)) {
-          map.removeLayer(marker);
+        if (markerClusterGroup.hasLayer(marker)) {
+          markerClusterGroup.removeLayer(marker);
         }
       }
     });
@@ -453,10 +717,173 @@ if (mapEl && !isVehiclePage) {
   }
 
   // =======================
+  // MARKER POPUP HELPERS WITH ADDRESS FETCHING
+  // =======================
+  
+  /**
+   * Create initial popup for a marker with "Loading address..."
+   */
+  function createMarkerPopup(marker, displayNumber, latest, lat, lng) {
+    // Normalize status for display
+    let displayStatus = latest.vehicle_status ?? 'N/A';
+    if (typeof displayStatus === 'string' && ['stop', 'stopped'].includes(displayStatus.trim().toLowerCase())) {
+      displayStatus = 'Stopped';
+    }
+
+    // Create popup with coordinates initially
+    const initialContent = buildPopupHTML(displayNumber, latest, displayStatus, `${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+    
+    marker.bindPopup(initialContent, { 
+      autoClose: false, 
+      closeOnClick: false,
+      closeButton: false, 
+      maxWidth: 260,
+      className: 'simple-vehicle-popup'
+    });
+
+    // Store the coordinates for which address was fetched (to detect location changes)
+    marker.lastFetchedCoords = null;
+    
+    // Fetch address on hover - checks if location changed
+    marker.on('mouseover', function() {
+      const currentCoords = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+      
+      // Only fetch if we haven't fetched for these exact coordinates yet
+      if (marker.lastFetchedCoords !== currentCoords) {
+        marker.lastFetchedCoords = currentCoords;
+        
+        fetchReverseGeocode(lat, lng).then(address => {
+          if (address) {
+            const updatedContent = buildPopupHTML(displayNumber, latest, displayStatus, address);
+            marker.getPopup().setContent(updatedContent);
+            // If popup is currently open, refresh it
+            if (marker.isPopupOpen()) {
+              marker.getPopup().update();
+            }
+          }
+        });
+      }
+    });
+  }
+
+  /**
+   * Update existing marker popup with new data
+   * Detects location changes and resets address cache flag
+   */
+  function updateMarkerPopup(marker, displayNumber, latest, lat, lng) {
+    // Normalize status for display
+    let displayStatus = latest.vehicle_status ?? 'N/A';
+    if (typeof displayStatus === 'string' && ['stop', 'stopped'].includes(displayStatus.trim().toLowerCase())) {
+      displayStatus = 'Stopped';
+    }
+
+    const currentCoords = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+    
+    // Check if vehicle moved to new location (coordinates changed)
+    if (marker.lastFetchedCoords && marker.lastFetchedCoords !== currentCoords) {
+      // Location changed! Reset the flag so address will be re-fetched on next hover
+      marker.lastFetchedCoords = null;
+    }
+
+    // If popup is currently open, fetch and update address
+    if (marker.isPopupOpen()) {
+      marker.lastFetchedCoords = currentCoords;
+      fetchReverseGeocode(lat, lng).then(address => {
+        const updatedContent = buildPopupHTML(displayNumber, latest, displayStatus, address || `${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+        marker.getPopup().setContent(updatedContent);
+      });
+    } else {
+      // Just update the popup content with coordinates, don't fetch address yet
+      const updatedContent = buildPopupHTML(displayNumber, latest, displayStatus, `${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+      marker.getPopup().setContent(updatedContent);
+    }
+  }
+
+  /**
+   * Build popup HTML content
+   */
+  function buildPopupHTML(displayNumber, latest, displayStatus, locationText) {
+    // Determine battery color based on SOC (subtle colors)
+    const soc = latest.soc ?? 0;
+    let batteryColor = '#059669'; // Subtle green
+    if (soc < 30) {
+      batteryColor = '#dc2626'; // Subtle red
+    } else if (soc < 60) {
+      batteryColor = '#d97706'; // Subtle amber
+    }
+    
+    // Status badge color (minimal)
+    let statusColor = '#64748b';
+    if (displayStatus.toLowerCase().includes('charging')) {
+      statusColor = '#059669';
+    } else if (displayStatus.toLowerCase().includes('moving')) {
+      statusColor = '#2563eb';
+    } else if (displayStatus.toLowerCase().includes('stopped')) {
+      statusColor = '#dc2626';
+    }
+    
+    return `
+  <div style="min-width: 185px; max-width: 200px; font-family: system-ui, sans-serif; color: #111827; padding: 8px 9px; background: #ffffff; border-radius: 5px; border: 1px solid #e5e7eb;">
+    
+    <!-- Header -->
+    <div style="font-size: 13px; font-weight: 700; color: #111827; margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1.5px solid #e5e7eb;">
+      ${displayNumber}
+    </div>
+
+    <!-- Metrics Row -->
+    <div style="display: flex; gap: 8px; margin-bottom: 6px;">
+      <div style="flex: 1; text-align: center;">
+        <div style="font-size: 8.5px; color: #6b7280; font-weight: 600; text-transform: uppercase; margin-bottom: 2px; letter-spacing: 0.3px;">
+          Battery
+        </div>
+        <div style="font-size: 16px; font-weight: 700; color: ${batteryColor}; line-height: 1;">
+          ${latest.soc ?? 'N/A'}<span style="font-size: 10px; font-weight: 500; color: #6b7280;">%</span>
+        </div>
+      </div>
+      <div style="width: 1px; background: #e5e7eb; margin: 2px 0;"></div>
+      <div style="flex: 1; text-align: center;">
+        <div style="font-size: 8.5px; color: #6b7280; font-weight: 600; text-transform: uppercase; margin-bottom: 2px; letter-spacing: 0.3px;">
+          Speed
+        </div>
+        <div style="font-size: 16px; font-weight: 700; color: #111827; line-height: 1;">
+          ${latest.speed ?? 'N/A'}<span style="font-size: 10px; font-weight: 500; color: #6b7280;">km/h</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Status Badge -->
+    <div style="display: inline-block; font-size: 8.5px; font-weight: 700; color: ${statusColor}; padding: 3px 7px; border-radius: 3px; background: #f8fafc; border-left: 2.5px solid ${statusColor}; margin-bottom: 6px; letter-spacing: 0.3px; text-transform: uppercase;">
+      ${displayStatus}
+    </div>
+
+    <!-- Location -->
+    <div style="margin-bottom: 5px;">
+      <div style="font-size: 8.5px; color: #6b7280; font-weight: 600; text-transform: uppercase; margin-bottom: 1px; letter-spacing: 0.2px;">
+        Location
+      </div>
+      <div style="font-size: 10px; color: #374151; font-weight: 500; line-height: 1.25;">
+        ${locationText}
+      </div>
+    </div>
+
+    <!-- Last Updated -->
+    <div style="font-size: 8.5px; color: #6b7280; padding-top: 5px; border-top: 1px solid #f1f5f9;">
+      <span style="font-weight: 600; text-transform: uppercase; letter-spacing: 0.2px;">Updated:</span>
+      <span style="color: #111827; font-weight: 500; margin-left: 3px;">${formatTimeAgo(latest.last_connected)}</span>
+    </div>
+
+  </div>
+`;
+  }
+
+  // =======================
   // FETCH & RENDER VEHICLES
   // =======================
-  async function loadAll() {
-    toggleLoading(true, 'Loading vehicle data...');
+  async function loadAll(silent = false) {
+    // Only show loading overlay if not a silent refresh
+    if (!silent) {
+      toggleLoading(true, 'Loading vehicle data...');
+    }
     const messageEl = document.getElementById('vehicle-list-message');
     if(messageEl) messageEl.textContent = '';
 
@@ -472,8 +899,11 @@ if (mapEl && !isVehiclePage) {
         const { registration_number, points } = payload[key];
         if (!points?.length) continue;
 
+        // Map trolley to truck number for display
+        const displayNumber = getDisplayVehicleNumber(registration_number);
+
         activeRegs.add(registration_number);
-        allVehicles.push(registration_number);
+        allVehicles.push(displayNumber);  // Store display number for UI
 
         const trail = points.slice(0, 5);
         const latest = trail[0];
@@ -484,7 +914,7 @@ if (mapEl && !isVehiclePage) {
         // Get heading from GPS data (default to 0 if not available)
         const heading = parseFloat(latest.gps_heading || latest.heading || 0);
 
-        console.log(`🚛 ${registration_number}: heading = ${heading}°, speed = ${latest.speed} km/h, lat = ${lat}`);
+        // console.log(`🚛 ${displayNumber}: heading = ${heading}°, speed = ${latest.speed} km/h, lat = ${lat}`);
 
         bounds.push([lat, lng]); // Add to bounds array
 
@@ -493,78 +923,22 @@ if (mapEl && !isVehiclePage) {
           markers[registration_number].setLatLng([lat, lng]);
           markers[registration_number].heading = heading;
           markers[registration_number].setIcon(createBusIcon(map.getZoom(), heading, lat));
+          
+          // Update popup with fresh location data
+          updateMarkerPopup(markers[registration_number], displayNumber, latest, lat, lng);
         } else {
-          const marker = L.marker([lat, lng], { icon: createBusIcon(map.getZoom(), heading, lat) }).addTo(map);
+          const marker = L.marker([lat, lng], { icon: createBusIcon(map.getZoom(), heading, lat) });
           marker.heading = heading;
 
-          // Normalize status for display
-          let displayStatus = latest.vehicle_status ?? 'N/A';
-          if (typeof displayStatus === 'string' && ['stop', 'stopped'].includes(displayStatus.trim().toLowerCase())) {
-            displayStatus = 'Stopped';
-          }
-
-          // Create clean, compact popup
-          const popupContent = `
-  <div style="min-width: 200px; font-family: system-ui, sans-serif; color: #1f2937; padding: 2px;">
-    <!-- Header -->
-    <div style="margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid #e5e7eb;">
-      <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: #111827;">
-        ${registration_number}
-      </h3>
-    </div>
-    <!-- Two small metrics -->
-    <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-      <div style="flex: 1;">
-        <div style="font-size: 9px; color: #6b7280; font-weight: 600; text-transform: uppercase; margin-bottom: 2px;">
-          Battery
-        </div>
-        <div style="font-size: 16px; font-weight: 700; color: #111827;">
-          ${latest.soc ?? 'N/A'}
-          <span style="font-size: 11px; font-weight: 500; color: #6b7280;">%</span>
-        </div>
-      </div>
-      <div style="flex: 1; text-align: right;">
-        <div style="font-size: 9px; color: #6b7280; font-weight: 600; text-transform: uppercase; margin-bottom: 2px;">
-          Speed
-        </div>
-        <div style="font-size: 16px; font-weight: 700; color: #111827;">
-          ${latest.speed ?? 'N/A'}
-          <span style="font-size: 11px; font-weight: 500; color: #6b7280;">km/h</span>
-        </div>
-      </div>
-    </div>
-    <!-- Details list -->
-    <div style="font-size: 11.5px; line-height: 1.45; color: #374151;">
-      <div style="margin-bottom: 4px;">
-        <span style="font-weight: 600; color: #6b7280;">Status:</span>
-        <span style="color: #111827;">${displayStatus}</span>
-      </div>
-      <div style="margin-bottom: 4px;">
-        <span style="font-weight: 600; color: #6b7280;">Location:</span>
-        <span style="color: #111827;">${latest.gps_location ?? 'N/A'}</span>
-      </div>
-      <div>
-        <span style="font-weight: 600; color: #6b7280;">Updated:</span>
-        <span style="color: #111827;">${formatTimeAgo(latest.last_connected)}</span>
-      </div>
-    </div>
-  </div>
-`;
-
-
-          marker.bindPopup(popupContent, { 
-            autoClose: false, 
-            closeOnClick: false,
-              closeButton: false, 
-            maxWidth: 260,
-            className: 'simple-vehicle-popup'
-          });
+          // Create initial popup with "Loading address..."
+          createMarkerPopup(marker, displayNumber, latest, lat, lng);
 
           marker.on('mouseover', function () { this.openPopup(); });
           marker.on('mouseout', function () { this.closePopup(); });
           marker.on('click', () => showQuickAnalytics(registration_number, latest));
 
           markers[registration_number] = marker;
+          markerClusterGroup.addLayer(marker); // Add to cluster group instead of map
         }
 
         // Update or create trail polyline
@@ -584,13 +958,18 @@ if (mapEl && !isVehiclePage) {
       }
 
       // Clean up stale markers and polylines
-      [markers, polylines].forEach(collection => {
-        Object.keys(collection).forEach(reg => {
-          if (!activeRegs.has(reg)) {
-            map.removeLayer(collection[reg]);
-            delete collection[reg];
-          }
-        });
+      Object.keys(markers).forEach(reg => {
+        if (!activeRegs.has(reg)) {
+          markerClusterGroup.removeLayer(markers[reg]); // Remove from cluster group
+          delete markers[reg];
+        }
+      });
+      
+      Object.keys(polylines).forEach(reg => {
+        if (!activeRegs.has(reg)) {
+          map.removeLayer(polylines[reg]);
+          delete polylines[reg];
+        }
       });
 
       // Fit map to show all vehicles with some padding
@@ -602,12 +981,26 @@ if (mapEl && !isVehiclePage) {
       }
 
       updateVehicleList(payload);
-      toggleLoading(false);
+      
+      // Fetch all driver info in one bulk call (fast and efficient)
+      const registrationNumbers = Array.from(activeRegs);
+      if (registrationNumbers.length > 0) {
+        fetchAllDriverInfo(registrationNumbers).catch(err => {
+          console.error('⚠️ Failed to load driver info:', err);
+          // Non-critical error, continue anyway
+        });
+      }
+      
+      if (!silent) {
+        toggleLoading(false);
+      }
     } catch (err) {
       console.error("❌ Vehicle data loading error:", err);
       if(messageEl) messageEl.textContent = 'Failed to load vehicle data. Please try again.';
       updateVehicleList({}); // Clear the list
-      toggleLoading(false);
+      if (!silent) {
+        toggleLoading(false);
+      }
     }
   }
 
@@ -754,6 +1147,9 @@ if (mapEl && !isVehiclePage) {
     const { state, class: stateClass, icon: stateIcon } = getVehicleState(latest);
     const { primary, secondary } = getStateMetrics(state, speed, soc);
     const lastUpdate = formatTimeAgo(latest.last_connected || latest.gps_time);
+    
+    // Map trolley to truck number for display
+    const displayNumber = getDisplayVehicleNumber(vehicle.registration_number);
 
     return `
       <div class="vehicle-card bg-white border border-slate-200 rounded-lg hover:border-blue-400 hover:shadow-lg hover:-translate-y-0.5 cursor-pointer transition-all duration-200" 
@@ -762,7 +1158,7 @@ if (mapEl && !isVehiclePage) {
            onclick="showQuickAnalyticsFromList('${vehicle.registration_number}', ${JSON.stringify(latest).replace(/"/g, '&quot;')})">
         <div class="p-2.5">
           <div class="flex items-center justify-between mb-2">
-            <h3 class="font-bold text-sm text-slate-900 truncate pr-2">${vehicle.registration_number}</h3>
+            <h3 class="font-bold text-sm text-slate-900 truncate pr-2">${displayNumber}</h3>
             <span class="text-xs px-2 py-0.5 rounded-full border ${stateClass} font-semibold flex items-center gap-1 whitespace-nowrap">
               <i data-lucide="${stateIcon}" class="w-3 h-3"></i>
               ${state}
@@ -812,6 +1208,96 @@ if (mapEl && !isVehiclePage) {
   };
 
   // =======================
+  // DRIVER INFO FETCHING - BULK OPTIMIZED
+  // =======================
+  const driverInfoCache = new Map(); // In-memory cache for driver info
+  let driversLoaded = false; // Track if bulk fetch completed
+  
+  /**
+   * Bulk fetch all driver info in one API call (fast and efficient)
+   * Called once after vehicles load to populate cache
+   */
+  async function fetchAllDriverInfo(registrationNumbers) {
+    if (!registrationNumbers || registrationNumbers.length === 0) {
+      console.warn('⚠️ No vehicles to fetch driver info for');
+      return;
+    }
+    
+    console.log(`🚀 Fetching driver info for ${registrationNumbers.length} vehicles...`);
+    
+    try {
+      const response = await fetch('/livetracker/api/drivers/bulk/', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        },
+        body: JSON.stringify({ registration_numbers: registrationNumbers })
+      });
+      
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      
+      const driversData = await response.json();
+      
+      // Populate cache with all driver info
+      for (const [regNum, driverInfo] of Object.entries(driversData)) {
+        driverInfoCache.set(regNum, driverInfo);
+      }
+      
+      driversLoaded = true;
+      console.log(`✅ Loaded driver info for ${Object.keys(driversData).length} vehicles`);
+      
+    } catch (error) {
+      console.error('❌ Error fetching bulk driver info:', error);
+      // Don't fail the whole page, just mark as loaded
+      driversLoaded = true;
+    }
+  }
+  
+  /**
+   * Get driver info from cache (instant, no API call)
+   * Call this after fetchAllDriverInfo() completes
+   */
+  function getDriverInfo(registrationNumber) {
+    const cached = driverInfoCache.get(registrationNumber);
+    if (cached) {
+      return cached;
+    }
+    
+    // Default fallback if not found
+    return {
+      driver_name: 'Not Assigned',
+      driver_phone: 'N/A',
+      has_driver: false
+    };
+  }
+
+  // Update driver button based on assignment status
+  function updateDriverButton(registrationNumber) {
+    const editDriverBtn = document.getElementById('editDriverBtn');
+    const editDriverBtnText = document.getElementById('editDriverBtnText');
+    const driverNameEl = document.getElementById('quickDriverName');
+    
+    if (!editDriverBtn || !editDriverBtnText || !driverNameEl) return;
+    
+    const driverName = driverNameEl.textContent;
+    const hasDriver = driverName && !['Loading...', 'Not Assigned', 'N/A', 'Error', 'Timeout'].includes(driverName);
+    
+    if (hasDriver) {
+      editDriverBtnText.textContent = 'Edit';
+      editDriverBtn.title = 'Edit driver assignment';
+    } else {
+      editDriverBtnText.textContent = 'Add';
+      editDriverBtn.title = 'Add driver assignment';
+    }
+    
+    editDriverBtn.classList.remove('hidden');
+    editDriverBtn.onclick = () => openDriverAssignmentModal(registrationNumber, hasDriver);
+  }
+
+  // =======================
   // QUICK ANALYTICS PANEL
   // =======================
   function showQuickAnalytics(registrationNumber, latestPoint) {
@@ -822,6 +1308,9 @@ if (mapEl && !isVehiclePage) {
       console.error('❌ Quick analytics panel elements not found');
       return;
     }
+    
+    // Map trolley to truck number for display
+    const displayNumber = getDisplayVehicleNumber(registrationNumber);
 
     // Highlight the selected vehicle card
     document.querySelectorAll('.vehicle-card').forEach(card => {
@@ -849,7 +1338,7 @@ if (mapEl && !isVehiclePage) {
       }, 500);
     }
 
-    selectedVehicleName.textContent = registrationNumber;
+    selectedVehicleName.textContent = displayNumber;  // Use display number
 
     // Calculate distance covered today
     const startOdo = latestPoint.start_odometer ?? 0;
@@ -907,7 +1396,13 @@ if (mapEl && !isVehiclePage) {
       }
     }
 
-    console.log(`📍 Quick Analytics coordinates for ${registrationNumber}: lat=${lat}, lng=${lng}`);
+    // console.log(`📍 Quick Analytics coordinates for ${registrationNumber}: lat=${lat}, lng=${lng}`);
+
+    // Display driver information from cache (instant, no API call)
+    const driverInfo = getDriverInfo(registrationNumber);
+    updateElement('quickDriverName', driverInfo.driver_name);
+    updateElement('quickDriverPhone', driverInfo.driver_phone);
+    updateDriverButton(registrationNumber);
 
     // Normalize status for display
     let displayStatus = latestPoint.vehicle_status || 'Unknown';
@@ -926,12 +1421,12 @@ if (mapEl && !isVehiclePage) {
     const addressEl = document.getElementById('quickAddress');
     if (lat !== 'N/A' && lng !== 'N/A' && latNum !== null && lngNum !== null) {
       addressEl.textContent = 'Loading address...';
-      console.log(`🌍 Fetching address for: ${latNum}, ${lngNum}`);
+      // console.log(`🌍 Fetching address for: ${latNum}, ${lngNum}`);
       
       fetchReverseGeocode(latNum, lngNum)
         .then(address => {
           if (address) {
-            console.log(`✅ Address found: ${address}`);
+            // console.log(`✅ Address found: ${address}`);
             addressEl.textContent = address;
           } else {
             console.warn('⚠️ No address returned from geocoding API');
@@ -1011,13 +1506,75 @@ if (mapEl && !isVehiclePage) {
 
     const handlers = {
       closeQuickAnalytics: closeHandler,
-      viewFullAnalytics: () => window.open(`/livetracker/${encodeURIComponent(registrationNumber)}/`, '_blank')
+      viewFullAnalytics: () => window.open(`/livetracker/${encodeURIComponent(registrationNumber)}/`, '_blank'),
+      viewHistoricalData: () => openHistoricalDatePicker(registrationNumber)
     };
 
     Object.entries(handlers).forEach(([id, handler]) => {
       const btn = document.getElementById(id);
       if (btn) btn.onclick = handler;
     });
+  }
+
+  // =======================
+  // HISTORICAL DATE PICKER
+  // =======================
+  function openHistoricalDatePicker(registrationNumber) {
+    const modal = document.getElementById('historicalDatePickerModal');
+    const dateInput = document.getElementById('historicalDateInput');
+    const loadBtn = document.getElementById('loadHistoricalData');
+    const cancelBtn = document.getElementById('cancelHistoricalDatePicker');
+    const closeBtn = document.getElementById('closeHistoricalDatePicker');
+
+    if (!modal || !dateInput) {
+      console.error('❌ Historical date picker elements not found');
+      return;
+    }
+
+    // console.log('📅 Opening historical date picker for:', registrationNumber);
+
+    // Set max date to today
+    const today = new Date().toISOString().split('T')[0];
+    dateInput.setAttribute('max', today);
+    
+    // Set default to yesterday
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    dateInput.value = yesterday.toISOString().split('T')[0];
+
+    // Show modal
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+
+    // Load button handler
+    loadBtn.onclick = () => {
+      const selectedDate = dateInput.value;
+      if (selectedDate) {
+        // console.log(`Loading historical data for ${registrationNumber} on ${selectedDate}`);
+        window.open(`/livetracker/vehicle/${encodeURIComponent(registrationNumber)}/history/${selectedDate}/`, '_blank');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      } else {
+        alert('Please select a date');
+      }
+    };
+
+    // Cancel button handler
+    const closeModal = () => {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    };
+
+    cancelBtn.onclick = closeModal;
+    closeBtn.onclick = closeModal;
+
+    // Close on backdrop click
+    modal.onclick = (e) => {
+      if (e.target === modal) {
+        closeModal();
+      }
+    };
   }
 
   function updateElement(id, value) {
@@ -1032,7 +1589,7 @@ if (mapEl && !isVehiclePage) {
   // Manual refresh button with visual feedback
   if (refreshBtn) {
     refreshBtn.addEventListener('click', () => {
-      console.log('🔄 Manual refresh triggered by user');
+      // console.log('🔄 Manual refresh triggered by user');
       
       // Visual feedback: spin the icon
       const icon = refreshBtn.querySelector('i[data-lucide="refresh-cw"]');
@@ -1060,19 +1617,19 @@ if (mapEl && !isVehiclePage) {
     
     // Set up new interval for 2 minutes
     autoRefreshInterval = setInterval(() => {
-      console.log('🔄 Auto-refresh: Updating vehicle data (2-minute interval)');
+      // console.log('🔄 Auto-refresh: Updating vehicle data (2-minute interval)');
       lastRefreshTime = Date.now();
-      loadAll();
+      loadAll(true); // Silent refresh - no loading overlay
     }, 120000); // 2 minutes = 120000ms
     
-    console.log('✅ Auto-refresh enabled: Updates every 2 minutes');
+    // console.log('✅ Auto-refresh enabled: Updates every 2 minutes');
   }
   
   function resetAutoRefreshTimer() {
     // Reset the timer when manual refresh is triggered
     lastRefreshTime = Date.now();
     startAutoRefresh();
-    console.log('🔄 Auto-refresh timer reset');
+    // console.log('🔄 Auto-refresh timer reset');
   }
 
   // Stop auto-refresh (useful for cleanup)
@@ -1080,9 +1637,346 @@ if (mapEl && !isVehiclePage) {
     if (autoRefreshInterval) {
       clearInterval(autoRefreshInterval);
       autoRefreshInterval = null;
-      console.log('⏸️ Auto-refresh stopped');
+      // console.log('⏸️ Auto-refresh stopped');
     }
   }
+
+  // =======================
+  // DRIVER ASSIGNMENT MODAL
+  // =======================
+  let availableDrivers = [];
+  let currentAssignmentVehicle = null;
+  
+  async function loadAvailableDrivers() {
+    try {
+      const response = await fetch('/roster/api/drivers/');
+      const data = await response.json();
+      
+      if (data.success && Array.isArray(data.drivers)) {
+        availableDrivers = data.drivers;
+        return availableDrivers;
+      } else {
+        console.error('Invalid driver data received');
+        return [];
+      }
+    } catch (error) {
+      console.error('Error loading drivers:', error);
+      return [];
+    }
+  }
+  
+  function populateDriverSelect(drivers) {
+    const select = document.getElementById('driverSelect');
+    if (!select) return;
+    
+    select.innerHTML = '<option value="">-- Select a driver --</option>';
+    
+    drivers.forEach(driver => {
+      const option = document.createElement('option');
+      option.value = driver.employee_code;
+      option.textContent = `${driver.employee_name} (${driver.employee_code})`;
+      option.dataset.phone = driver.phone || 'N/A';
+      option.dataset.active = driver.is_active;
+      
+      if (!driver.is_active) {
+        option.textContent += ' - Inactive';
+        option.disabled = true;
+      }
+      
+      select.appendChild(option);
+    });
+  }
+  
+  async function openDriverAssignmentModal(vehicleNumber, hasExistingDriver) {
+    const modal = document.getElementById('driverAssignmentModal');
+    const modalTitle = document.getElementById('driverModalTitle');
+    const assignmentVehicleNumber = document.getElementById('assignmentVehicleNumber');
+    const displayVehicleNumber = document.getElementById('displayVehicleNumber');
+    const driverSelect = document.getElementById('driverSelect');
+    const errorMessage = document.getElementById('modalErrorMessage');
+    
+    if (!modal) return;
+    
+    currentAssignmentVehicle = vehicleNumber;
+    
+    // Update modal title
+    modalTitle.textContent = hasExistingDriver ? 'Edit Driver Assignment' : 'Assign Driver';
+    
+    // Set vehicle number
+    assignmentVehicleNumber.value = vehicleNumber;
+    displayVehicleNumber.value = getDisplayVehicleNumber(vehicleNumber);
+    
+    // Hide error message
+    errorMessage.classList.add('hidden');
+    
+    // Load drivers if not already loaded
+    if (availableDrivers.length === 0) {
+      driverSelect.innerHTML = '<option value="">Loading drivers...</option>';
+      availableDrivers = await loadAvailableDrivers();
+    }
+    
+    populateDriverSelect(availableDrivers);
+    
+    // Show modal
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    lucide.createIcons();
+  }
+  
+  function closeDriverAssignmentModal() {
+    const modal = document.getElementById('driverAssignmentModal');
+    const driverDetailsPreview = document.getElementById('driverDetailsPreview');
+    const errorMessage = document.getElementById('modalErrorMessage');
+    const driverSelect = document.getElementById('driverSelect');
+    
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+    
+    if (driverDetailsPreview) {
+      driverDetailsPreview.classList.add('hidden');
+    }
+    
+    if (errorMessage) {
+      errorMessage.classList.add('hidden');
+    }
+    
+    if (driverSelect) {
+      driverSelect.value = '';
+    }
+    
+    currentAssignmentVehicle = null;
+  }
+  
+  function showDriverPreview() {
+    const driverSelect = document.getElementById('driverSelect');
+    const preview = document.getElementById('driverDetailsPreview');
+    const codeEl = document.getElementById('previewDriverCode');
+    const phoneEl = document.getElementById('previewDriverPhone');
+    const statusEl = document.getElementById('previewDriverStatus');
+    
+    if (!driverSelect || !preview) return;
+    
+    const selectedOption = driverSelect.options[driverSelect.selectedIndex];
+    
+    if (!selectedOption || !selectedOption.value) {
+      preview.classList.add('hidden');
+      return;
+    }
+    
+    codeEl.textContent = selectedOption.value;
+    phoneEl.textContent = selectedOption.dataset.phone || 'N/A';
+    
+    const isActive = selectedOption.dataset.active === 'true';
+    statusEl.textContent = isActive ? 'Active' : 'Inactive';
+    statusEl.className = isActive ? 'font-semibold text-green-700' : 'font-semibold text-red-700';
+    
+    preview.classList.remove('hidden');
+    lucide.createIcons();
+  }
+  
+  async function saveDriverAssignment() {
+    const vehicleNumber = document.getElementById('assignmentVehicleNumber').value;
+    const driverCode = document.getElementById('driverSelect').value;
+    const errorMessage = document.getElementById('modalErrorMessage');
+    const errorText = document.getElementById('modalErrorText');
+    const saveBtn = document.getElementById('saveDriverAssignment');
+    
+    if (!driverCode) {
+      errorText.textContent = 'Please select a driver';
+      errorMessage.classList.remove('hidden');
+      lucide.createIcons();
+      return;
+    }
+    
+    // Disable button and show loading
+    const originalHTML = saveBtn.innerHTML;
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>Saving...</span>';
+    lucide.createIcons();
+    
+    try {
+      const response = await fetch('/roster/api/assign-driver/', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCookie('csrftoken')
+        },
+        body: JSON.stringify({
+          horse_number: vehicleNumber,
+          driver_code: driverCode
+        })
+      });
+      
+      const data = await response.json();
+      
+      if (data.success) {
+        // Clear cache for this vehicle
+        driverInfoCache.delete(vehicleNumber);
+        
+        // Get driver details from selection
+        const driverSelect = document.getElementById('driverSelect');
+        const selectedOption = driverSelect.options[driverSelect.selectedIndex];
+        const driverName = selectedOption.text.split(' (')[0]; // Extract name before employee code
+        const driverPhone = selectedOption.dataset.phone || 'N/A';
+        
+        // Close modal first
+        closeDriverAssignmentModal();
+        
+        // Immediately update Quick Analytics panel if it's visible
+        const quickAnalytics = document.getElementById('quickAnalytics');
+        const isQuickAnalyticsOpen = quickAnalytics && !quickAnalytics.classList.contains('hidden');
+        
+        if (isQuickAnalyticsOpen) {
+          const driverNameEl = document.getElementById('quickDriverName');
+          const driverPhoneEl = document.getElementById('quickDriverPhone');
+          
+          // Immediate visual update with animation
+          if (driverNameEl) {
+            driverNameEl.style.transition = 'all 0.3s ease';
+            driverNameEl.style.transform = 'scale(1.1)';
+            driverNameEl.style.color = '#16a34a'; // green
+            driverNameEl.textContent = driverName;
+            
+            setTimeout(() => {
+              driverNameEl.style.transform = 'scale(1)';
+              driverNameEl.style.color = '';
+            }, 300);
+          }
+          
+          if (driverPhoneEl) {
+            driverPhoneEl.style.transition = 'all 0.3s ease';
+            driverPhoneEl.style.transform = 'scale(1.1)';
+            driverPhoneEl.style.color = '#16a34a'; // green
+            driverPhoneEl.textContent = driverPhone;
+            
+            setTimeout(() => {
+              driverPhoneEl.style.transform = 'scale(1)';
+              driverPhoneEl.style.color = '';
+            }, 300);
+          }
+          
+          // Update cache with new data
+          driverInfoCache.set(vehicleNumber, {
+            driver_name: driverName,
+            driver_phone: driverPhone,
+            timestamp: Date.now(),
+            hasDriver: true
+          });
+          
+          // Update button text from "Add" to "Edit"
+          updateDriverButton(vehicleNumber);
+        }
+        
+        // Show success notification with better UX
+        showSuccessNotification(`Driver ${driverName} assigned successfully!`);
+        
+      } else {
+        errorText.textContent = data.message || 'Failed to update assignment';
+        errorMessage.classList.remove('hidden');
+        lucide.createIcons();
+      }
+    } catch (error) {
+      console.error('Error saving driver assignment:', error);
+      errorText.textContent = 'An error occurred. Please try again.';
+      errorMessage.classList.remove('hidden');
+      lucide.createIcons();
+    } finally {
+      saveBtn.disabled = false;
+      saveBtn.innerHTML = originalHTML;
+      lucide.createIcons();
+    }
+  }
+  
+  // Helper function to get CSRF token
+  function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+      const cookies = document.cookie.split(';');
+      for (let i = 0; i < cookies.length; i++) {
+        const cookie = cookies[i].trim();
+        if (cookie.substring(0, name.length + 1) === (name + '=')) {
+          cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+          break;
+        }
+      }
+    }
+    return cookieValue;
+  }
+  
+  // Success notification function
+  function showSuccessNotification(message) {
+    // Remove any existing notifications
+    const existingNotif = document.getElementById('successNotification');
+    if (existingNotif) existingNotif.remove();
+    
+    // Create notification element
+    const notification = document.createElement('div');
+    notification.id = 'successNotification';
+    notification.className = 'fixed top-20 right-4 bg-green-500 text-white px-6 py-3 rounded-lg shadow-lg z-[9999] flex items-center gap-3 animate-slide-in-right';
+    notification.innerHTML = `
+      <i data-lucide="check-circle" class="w-5 h-5"></i>
+      <span class="font-medium">${message}</span>
+    `;
+    
+    document.body.appendChild(notification);
+    
+    // Initialize lucide icons
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+    
+    // Auto-remove after 3 seconds
+    setTimeout(() => {
+      notification.style.transition = 'all 0.3s ease-out';
+      notification.style.opacity = '0';
+      notification.style.transform = 'translateX(100%)';
+      setTimeout(() => notification.remove(), 300);
+    }, 3000);
+  }
+  
+  // Set up modal event listeners
+  const closeDriverModalBtn = document.getElementById('closeDriverModal');
+  const cancelDriverAssignmentBtn = document.getElementById('cancelDriverAssignment');
+  const saveDriverAssignmentBtn = document.getElementById('saveDriverAssignment');
+  const driverSelectEl = document.getElementById('driverSelect');
+  
+  if (closeDriverModalBtn) {
+    closeDriverModalBtn.addEventListener('click', closeDriverAssignmentModal);
+  }
+  
+  if (cancelDriverAssignmentBtn) {
+    cancelDriverAssignmentBtn.addEventListener('click', closeDriverAssignmentModal);
+  }
+  
+  if (saveDriverAssignmentBtn) {
+    saveDriverAssignmentBtn.addEventListener('click', saveDriverAssignment);
+  }
+  
+  if (driverSelectEl) {
+    driverSelectEl.addEventListener('change', showDriverPreview);
+  }
+
+  // =======================
+  // ADD NOTIFICATION ANIMATION STYLES
+  // =======================
+  const notificationStyles = document.createElement('style');
+  notificationStyles.textContent = `
+    @keyframes slide-in-right {
+      from {
+        transform: translateX(100%);
+        opacity: 0;
+      }
+      to {
+        transform: translateX(0);
+        opacity: 1;
+      }
+    }
+    
+    .animate-slide-in-right {
+      animation: slide-in-right 0.3s ease-out;
+    }
+  `;
+  document.head.appendChild(notificationStyles);
 
   // =======================
   // INITIAL LOAD & EXPORTS
@@ -1102,5 +1996,5 @@ if (mapEl && !isVehiclePage) {
   // Export loading function for other modules
   window.showSpinner = toggleLoading;
 } else if (isVehiclePage) {
-  console.log('🚗 Vehicle page detected - skipping main map initialization (vehicle_playback.js will handle it)');
+  // console.log('🚗 Vehicle page detected - skipping main map initialization (vehicle_playback.js will handle it)');
 }

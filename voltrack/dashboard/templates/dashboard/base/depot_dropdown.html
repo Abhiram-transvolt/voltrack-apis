@@ -1,6 +1,6 @@
-<!-- Depot Dropdown -->
+<!-- Project Dropdown -->
 <div class="relative">
-    <button id="depot-btn"
+    <button id="project-btn"
         class="flex items-center gap-2 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 transition">
         <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -9,7 +9,7 @@
                 d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
         </svg>
 
-        <span id="selected-depot" class="font-medium">Select Depot</span>
+        <span id="selected-project" class="font-medium">Select Project</span>
 
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
@@ -17,56 +17,56 @@
     </button>
 
     <!-- Dropdown List -->
-    <div id="depot-dropdown"
+    <div id="project-dropdown"
         class="absolute right-0 mt-2 w-48 bg-white border border-gray-200 rounded-lg shadow-lg hidden z-50">
         <div class="py-2">
-            {% for depot in depots %}
-            <button
-                class="depot-item block w-full text-left px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition"
-                data-depot="{{ depot }}">
-                {{ depot }}
-            </button>
-            {% endfor %}
+            <button class="project-item block w-full text-left px-4 py-2 font-semibold text-blue-700 hover:bg-blue-50 hover:text-blue-800 transition" data-project="ALL">ALL</button>
+            <button class="project-item block w-full text-left px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition" data-project="MBMT">MBMT</button>
+            <button class="project-item block w-full text-left px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition" data-project="UMT">UMT</button>
+            <button class="project-item block w-full text-left px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition" data-project="UBER">UBER</button>
+            <button class="project-item block w-full text-left px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition" data-project="VECV">VECV</button>
+            <button class="project-item block w-full text-left px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition" data-project="ULTRATECH">ULTRATECH</button>
+            <button class="project-item block w-full text-left px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition" data-project="NAGPUR">NAGPUR</button>
+            <button class="project-item block w-full text-left px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition" data-project="STARCEMENT">STARCEMENT</button>
         </div>
     </div>
     <script>
         // Toggle dropdown
-        const depotBtn = document.getElementById("depot-btn");
-        const depotDropdown = document.getElementById("depot-dropdown");
-        const selectedDepot = document.getElementById("selected-depot");
+        const projectBtn = document.getElementById("project-btn");
+        const projectDropdown = document.getElementById("project-dropdown");
+        const selectedProject = document.getElementById("selected-project");
 
-        depotBtn.addEventListener("click", () => {
-            depotDropdown.classList.toggle("hidden");
+        projectBtn.addEventListener("click", () => {
+            projectDropdown.classList.toggle("hidden");
         });
 
         // Click outside closes dropdown
         document.addEventListener("click", (e) => {
-            if (!depotBtn.contains(e.target) && !depotDropdown.contains(e.target)) {
-                depotDropdown.classList.add("hidden");
+            if (!projectBtn.contains(e.target) && !projectDropdown.contains(e.target)) {
+                projectDropdown.classList.add("hidden");
             }
         });
 
-        // When clicking a depot option
-        document.querySelectorAll(".depot-item").forEach((btn) => {
+        // When clicking a project option
+        document.querySelectorAll(".project-item").forEach((btn) => {
             btn.addEventListener("click", () => {
-                const depot = btn.dataset.depot;
-                selectedDepot.textContent = depot;
+                const project = btn.dataset.project;
+                selectedProject.textContent = project;
 
-                depotDropdown.classList.add("hidden");
+                projectDropdown.classList.add("hidden");
 
-                // OPTIONAL: Store selected depot in localStorage
-                localStorage.setItem("selectedDepot", depot);
+                // OPTIONAL: Store selected project in localStorage
+                localStorage.setItem("selectedProject", project);
 
                 // OPTIONAL: Trigger custom event for refreshing data
-                document.dispatchEvent(new CustomEvent("depotChanged", { detail: depot }));
+                document.dispatchEvent(new CustomEvent("projectChanged", { detail: project }));
             });
         });
 
-        // Load depot from localStorage
-        const storedDepot = localStorage.getItem("selectedDepot");
-        if (storedDepot) {
-            selectedDepot.textContent = storedDepot;
+        // Load project from localStorage
+        const storedProject = localStorage.getItem("selectedProject");
+        if (storedProject) {
+            selectedProject.textContent = storedProject;
         }
     </script>
-
 </div>

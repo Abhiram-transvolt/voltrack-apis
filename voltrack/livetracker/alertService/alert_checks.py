@@ -17,6 +17,7 @@ from django.utils import timezone
 from datetime import timedelta
 from livetracker.models import VehicleState
 from livetracker.alertService.alert_creation import create_alert_row
+from livetracker.alertService.event_mapping import EventIDs
 from livetracker.alertService.geofence import point_in_geofences
 from livetracker.alertService.alert_constants import (
     DEBOUNCE_SECONDS,
@@ -58,13 +59,39 @@ def parse_gps(gps_location: str) -> Tuple[Optional[float], Optional[float]]:
         return None, None
 
 
+def create_alert_with_throttling(state, event_id, now_ts, *args, **kwargs):
+    """
+    Wrapper for create_alert_row that applies throttling.
+    Returns the alert if created, None if throttled.
+    """
+    from livetracker.alertService.alert_processor import should_throttle_alert, update_alert_timestamp
+    from livetracker.alertService.event_mapping import EventMapping
+    
+    # Get alert_type from event_id for throttling check
+    alert_type = EventMapping.get_alert_type_from_event_id(event_id)
+    
+    # Check if alert should be throttled
+    if should_throttle_alert(state, alert_type, now_ts):
+        return None  # Throttled
+    
+    # Create the alert
+    alert = create_alert_row(*args, event_id=event_id, **kwargs)
+    
+    # Update throttling timestamp
+    update_alert_timestamp(state, alert_type, now_ts)
+    
+    return alert
+
+
 def process_vehicle_record(
-    state: VehicleState, record: dict, alerts_generated: list
+    state: VehicleState, record: dict, alerts_generated: list, throttled_counts: dict = None
 ) -> None:
     """
     Process a single vehicle record and update state with all checks.
     Implements stateful deduplication: suppresses alerts if the same alert type and context were already sent and the situation hasn't changed.
     """
+    if throttled_counts is None:
+        throttled_counts = {}
     now = timezone.now()
 
     # Extract record fields
@@ -134,8 +161,11 @@ def process_vehicle_record(
                     and prev_geofence not in MANAWAR_GEOFENCE_NAMES
                 ):
                     text = f"[EVENT] {vehicle_no}  — Gate In (Manawar) at {current_gf}"
-                    alert_type = "gate_in_manawar"
+                    event_id = EventIDs.GATE_IN_MANAWAR
                     context = (vehicle_id, vehicle_no, current_gf)
+                    # Use event_id for should_send_alert by deriving alert_type
+                    from livetracker.alertService.event_mapping import EventMapping
+                    alert_type = EventMapping.get_alert_type_from_event_id(event_id)
                     if should_send_alert(alert_type, context):
                         a = create_alert_row(
                             vehicle_id,
@@ -146,7 +176,7 @@ def process_vehicle_record(
                             lat,
                             lon,
                             soc,
-                            alert_type,
+                            event_id,
                             text,
                         )
                         alerts_generated.append(a)
@@ -156,14 +186,17 @@ def process_vehicle_record(
                     current_gf in ("Dabhashi", "Dharampuri")
                     and prev_geofence != current_gf
                 ):
-                    atype = (
-                        "arrival_dabhashi"
+                    event_id = (
+                        EventIDs.ARRIVAL_DABHASHI
                         if current_gf == "Dabhashi"
-                        else "arrival_dharampuri"
+                        else EventIDs.ARRIVAL_DHARAMPURI
                     )
                     text = f"[EVENT] {vehicle_no}  — Arrived at {current_gf}"
                     context = (vehicle_id, vehicle_no, current_gf)
-                    if should_send_alert(atype, context):
+                    # Derive alert_type for should_send_alert
+                    from livetracker.alertService.event_mapping import EventMapping
+                    alert_type = EventMapping.get_alert_type_from_event_id(event_id)
+                    if should_send_alert(alert_type, context):
                         a = create_alert_row(
                             vehicle_id,
                             vehicle_no,
@@ -173,7 +206,7 @@ def process_vehicle_record(
                             lat,
                             lon,
                             soc,
-                            atype,
+                            event_id,
                             text,
                         )
                         alerts_generated.append(a)
@@ -199,8 +232,11 @@ def process_vehicle_record(
                     state.last_departure_ts = now_ts
                     state.last_departure_geofence = MANAWAR_OUT
                     text = f"[EVENT] {vehicle_no} — Gate Out (Manawar) at {exited_gf}"
-                    alert_type = "gate_out_manawar"
+                    event_id = EventIDs.GATE_OUT_MANAWAR
                     context = (vehicle_id, vehicle_no, exited_gf)
+                    # Derive alert_type for should_send_alert
+                    from livetracker.alertService.event_mapping import EventMapping
+                    alert_type = EventMapping.get_alert_type_from_event_id(event_id)
                     if should_send_alert(alert_type, context):
                         a = create_alert_row(
                             vehicle_id,
@@ -211,7 +247,7 @@ def process_vehicle_record(
                             lat,
                             lon,
                             soc,
-                            alert_type,
+                            event_id,
                             text,
                         )
                         alerts_generated.append(a)
@@ -257,6 +293,7 @@ def process_vehicle_record(
                 lon,
                 soc,
                 alerts_generated,
+                throttled_counts,
             )
 
         # Dwell checks
@@ -371,6 +408,7 @@ def process_vehicle_record(
                 soc,
                 status,
                 alerts_generated,
+                throttled_counts,
             )
 
     # ===== UPDATE STATE FIELDS =====
@@ -414,7 +452,7 @@ def _check_charging_dwell(
         else:
             duration = (now_ts - state.charging_start_ts).total_seconds()
             if duration >= CHARGING_OVER_SECONDS:
-                text = f"[ALERT] {vehicle_no}  — Charging at {state.current_geofence} > 90 min (entered {state.inside_since.isoformat()})"
+                text = f"{vehicle_no}  — Charging at {state.current_geofence} > 90 min (entered {state.inside_since.isoformat()})"
                 a = create_alert_row(
                     vehicle_id,
                     vehicle_no,
@@ -424,7 +462,7 @@ def _check_charging_dwell(
                     lat,
                     lon,
                     soc,
-                    "charging_overrun",
+                    EventIDs.CHARGING_OVERRUN,
                     text,
                 )
                 alerts_generated.append(a)
@@ -443,8 +481,11 @@ def _check_soc_100_stuck(
     lon,
     soc,
     alerts_generated,
+    throttled_counts,
 ):
     """Check for SOC stuck at 100%."""
+    from livetracker.alertService.alert_processor import should_throttle_alert, update_alert_timestamp
+    
     if soc == 100:
         if state.last_soc != 100:
             state.last_alert_ts = now_ts
@@ -453,7 +494,12 @@ def _check_soc_100_stuck(
                 if (
                     now_ts - state.last_alert_ts
                 ).total_seconds() >= CHARGING_FULL_STUCK_SECONDS:
-                    text = f"[ALERT] {vehicle_no}  — SOC=100% for >5 min at {state.current_geofence}"
+                    # Check if alert should be throttled
+                    if should_throttle_alert(state, 'charging_full_stuck', now_ts):
+                        throttled_counts['charging_full_stuck'] = throttled_counts.get('charging_full_stuck', 0) + 1
+                        return  # Skip this alert due to throttling
+                    
+                    text = f"{vehicle_no}  — SOC=100% for >5 min at {state.current_geofence}"
                     a = create_alert_row(
                         vehicle_id,
                         vehicle_no,
@@ -463,10 +509,13 @@ def _check_soc_100_stuck(
                         lat,
                         lon,
                         soc,
-                        "charging_full_stuck",
+                        EventIDs.CHARGING_FULL_STUCK,
                         text,
                     )
                     alerts_generated.append(a)
+                    
+                    # Update throttling timestamp
+                    update_alert_timestamp(state, 'charging_full_stuck', now_ts)
     else:
         state.last_alert_ts = None
 
@@ -486,7 +535,7 @@ def _check_weighing_dwell(
     """Check for weighing area dwell overrun."""
     if state.current_geofence == "Weighing Area" and state.last_status == "Stop":
         if inside_duration >= TARE_DWELL_SECONDS:
-            text = f"[ALERT] {vehicle_no}  — Tare weight dwell in Weighing Area > {TARE_DWELL_SECONDS//60} min"
+            text = f"{vehicle_no}  — Tare weight dwell in Weighing Area > {TARE_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
                 vehicle_no,
@@ -496,12 +545,12 @@ def _check_weighing_dwell(
                 lat,
                 lon,
                 soc,
-                "tare_weight_overrun",
+                EventIDs.TARE_WEIGHT_OVERRUN,
                 text,
             )
             alerts_generated.append(a)
         if inside_duration >= GROSS_DWELL_SECONDS:
-            text = f"[ALERT] {vehicle_no}  — Gross weight dwell in Weighing Area > {GROSS_DWELL_SECONDS//60} min"
+            text = f"{vehicle_no}  — Gross weight dwell in Weighing Area > {GROSS_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
                 vehicle_no,
@@ -511,7 +560,7 @@ def _check_weighing_dwell(
                 lat,
                 lon,
                 soc,
-                "gross_weight_overrun",
+                EventIDs.GROSS_WEIGHT_OVERRUN,
                 text,
             )
             alerts_generated.append(a)
@@ -532,7 +581,7 @@ def _check_loading_dwell(
     """Check for loading area dwell overrun."""
     if state.current_geofence == "Loading Area" and state.last_status == "Stop":
         if inside_duration >= LOADING_DWELL_SECONDS:
-            text = f"[ALERT] {vehicle_no}  — Loading dwell in Loading Area > {LOADING_DWELL_SECONDS//60} min"
+            text = f"{vehicle_no}  — Loading dwell in Loading Area > {LOADING_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
                 vehicle_no,
@@ -542,7 +591,7 @@ def _check_loading_dwell(
                 lat,
                 lon,
                 soc,
-                "loading_overrun",
+                EventIDs.LOADING_OVERRUN,
                 text,
             )
             alerts_generated.append(a)
@@ -563,7 +612,7 @@ def _check_tarpaulin_dwell(
     """Check for tarpaulin area dwell overrun."""
     if state.current_geofence == "Tarpulien" and state.last_status == "Stop":
         if inside_duration >= TARPULIN_DWELL_SECONDS:
-            text = f"[ALERT] {vehicle_no}  — Tarpaulin dwell in Tarpulien > {TARPULIN_DWELL_SECONDS//60} min"
+            text = f"{vehicle_no}  — Tarpaulin dwell in Tarpulien > {TARPULIN_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
                 vehicle_no,
@@ -573,7 +622,7 @@ def _check_tarpaulin_dwell(
                 lat,
                 lon,
                 soc,
-                "tarpaulin_overrun",
+                EventIDs.TARPAULIN_OVERRUN,
                 text,
             )
             alerts_generated.append(a)
@@ -594,7 +643,7 @@ def _check_maha_border_dwell(
     """Check for Maha border dwell overrun."""
     if state.current_geofence == "Maha Border":
         if inside_duration >= MAHA_BORDER_DWELL_SECONDS:
-            text = f"[ALERT] {vehicle_no}  — Maha Border dwell > {MAHA_BORDER_DWELL_SECONDS//60} min"
+            text = f"{vehicle_no}  — Maha Border dwell > {MAHA_BORDER_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
                 vehicle_no,
@@ -604,7 +653,7 @@ def _check_maha_border_dwell(
                 lat,
                 lon,
                 soc,
-                "maha_border_dwell",
+                EventIDs.MAHA_BORDER_DWELL,
                 text,
             )
             alerts_generated.append(a)
@@ -628,7 +677,7 @@ def _check_unloading_dwell(
         and state.last_status == "Stop"
     ):
         if inside_duration >= UNLOADING_DWELL_SECONDS:
-            text = f"[ALERT] {vehicle_no}  — Unloading dwell at Dhule > {UNLOADING_DWELL_SECONDS//60} min"
+            text = f"{vehicle_no}  — Unloading dwell at Dhule > {UNLOADING_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
                 vehicle_no,
@@ -638,7 +687,7 @@ def _check_unloading_dwell(
                 lat,
                 lon,
                 soc,
-                "unloading_overrun",
+                EventIDs.UNLOADING_OVERRUN,
                 text,
             )
             alerts_generated.append(a)
@@ -671,7 +720,7 @@ def _check_transit(
                 ):
                     mins = int(travel_seconds / 60)
                     text = (
-                        f"[ALERT] {vehicle_no}  — Transit Manawar→Jhulwania expected "
+                        f"{vehicle_no}  — Transit Manawar→Jhulwania expected "
                         f"{MANAWAR_TO_JHULWANIA_TARGET//60}m±{MANAWAR_TO_JHULWANIA_TOL//60}m actual {mins}m"
                     )
                     a = create_alert_row(
@@ -683,7 +732,7 @@ def _check_transit(
                         lat,
                         lon,
                         soc,
-                        "transit_breach_manawar_jhulwania",
+                        EventIDs.TRANSIT_BREACH_MANAWAR_JHULWANIA,
                         text,
                     )
                     alerts_generated.append(a)
@@ -700,7 +749,7 @@ def _check_transit(
                 ):
                     mins = int(travel_seconds / 60)
                     text = (
-                        f"[ALERT] {vehicle_no}  — Transit Jhulwania→Dhule expected "
+                        f"{vehicle_no}  — Transit Jhulwania→Dhule expected "
                         f"{JHULWANIA_TO_DHULE_TARGET//60}m±{JHULWANIA_TO_DHULE_TOL//60}m actual {mins}m"
                     )
                     a = create_alert_row(
@@ -712,7 +761,7 @@ def _check_transit(
                         lat,
                         lon,
                         soc,
-                        "transit_breach_jhulwania_dhule",
+                        EventIDs.TRANSIT_BREACH_JHULWANIA_DHULE,
                         text,
                     )
                     alerts_generated.append(a)
@@ -732,15 +781,24 @@ def _check_unplanned_stop(
     soc,
     status,
     alerts_generated,
+    throttled_counts,
 ):
-    """Check for unplanned stop outside geofence."""
+    """Check for unplanned stop outside geofence with throttling."""
+    # Import throttling functions here to avoid circular imports
+    from livetracker.alertService.alert_processor import should_throttle_alert, update_alert_timestamp
+    
     if status == "Stop":
         if state.stop_start_ts is None:
             state.stop_start_ts = now_ts
         else:
             elapsed_stop = (now_ts - state.stop_start_ts).total_seconds()
             if elapsed_stop >= UNPLANNED_STOP_SECONDS:
-                text = f"[ALERT] {vehicle_no}  — Unplanned stop outside geofence > {UNPLANNED_STOP_SECONDS//60} min at {lat},{lon}"
+                # Check if alert should be throttled
+                if should_throttle_alert(state, 'unplanned_stop', now_ts):
+                    throttled_counts['unplanned_stop'] = throttled_counts.get('unplanned_stop', 0) + 1
+                    return  # Skip this alert due to throttling
+                
+                text = f"{vehicle_no}  — Unplanned stop outside geofence > {UNPLANNED_STOP_SECONDS//60} min at {lat},{lon}"
                 a = create_alert_row(
                     vehicle_id,
                     vehicle_no,
@@ -750,10 +808,13 @@ def _check_unplanned_stop(
                     lat,
                     lon,
                     soc,
-                    "unplanned_stop_outside_geofence",
+                    EventIDs.UNPLANNED_STOP_OUTSIDE_GEOFENCE,
                     text,
                 )
                 alerts_generated.append(a)
+                
+                # Update throttling timestamp
+                update_alert_timestamp(state, 'unplanned_stop', now_ts)
     else:
         state.stop_start_ts = None
 
@@ -776,7 +837,7 @@ def handle_charging_dwell(
         else:
             duration = (now_ts - state.charging_start_ts).total_seconds()
             if duration >= CHARGING_OVER_SECONDS:
-                text = f"[ALERT] {vehicle_no}  — Charging at {state.current_geofence} > 90 min (entered {state.inside_since.isoformat()})"
+                text = f"{vehicle_no}  — Charging at {state.current_geofence} > 90 min (entered {state.inside_since.isoformat()})"
                 a = create_alert_row(
                     vehicle_id,
                     vehicle_no,
@@ -786,7 +847,7 @@ def handle_charging_dwell(
                     lat,
                     lon,
                     soc,
-                    "charging_overrun",
+                    EventIDs.CHARGING_OVERRUN,
                     text,
                 )
                 alerts_generated.append(a)
@@ -814,7 +875,7 @@ def handle_soc_100_stuck(
                 if (
                     now_ts - state.last_alert_ts
                 ).total_seconds() >= CHARGING_FULL_STUCK_SECONDS:
-                    text = f"[ALERT] {vehicle_no}  — SOC=100% for >5 min at {state.current_geofence}"
+                    text = f"{vehicle_no}  — SOC=100% for >5 min at {state.current_geofence}"
                     a = create_alert_row(
                         vehicle_id,
                         vehicle_no,
@@ -824,7 +885,7 @@ def handle_soc_100_stuck(
                         lat,
                         lon,
                         soc,
-                        "charging_full_stuck",
+                        EventIDs.CHARGING_FULL_STUCK,
                         text,
                     )
                     alerts_generated.append(a)
@@ -846,7 +907,7 @@ def handle_weighing_dwell(
 ):
     if state.current_geofence == "Weighing Area" and state.last_status == "Stop":
         if inside_duration >= TARE_DWELL_SECONDS:
-            text = f"[ALERT] {vehicle_no}  — Tare weight dwell in Weighing Area > {TARE_DWELL_SECONDS//60} min"
+            text = f"{vehicle_no}  — Tare weight dwell in Weighing Area > {TARE_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
                 vehicle_no,
@@ -856,12 +917,12 @@ def handle_weighing_dwell(
                 lat,
                 lon,
                 soc,
-                "tare_weight_overrun",
+                EventIDs.TARE_WEIGHT_OVERRUN,
                 text,
             )
             alerts_generated.append(a)
         if inside_duration >= GROSS_DWELL_SECONDS:
-            text = f"[ALERT] {vehicle_no}  — Gross weight dwell in Weighing Area > {GROSS_DWELL_SECONDS//60} min"
+            text = f"{vehicle_no}  — Gross weight dwell in Weighing Area > {GROSS_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
                 vehicle_no,
@@ -871,7 +932,7 @@ def handle_weighing_dwell(
                 lat,
                 lon,
                 soc,
-                "gross_weight_overrun",
+                EventIDs.GROSS_WEIGHT_OVERRUN,
                 text,
             )
             alerts_generated.append(a)
@@ -891,7 +952,7 @@ def handle_loading_dwell(
 ):
     if state.current_geofence == "Loading Area" and state.last_status == "Stop":
         if inside_duration >= LOADING_DWELL_SECONDS:
-            text = f"[ALERT] {vehicle_no}  — Loading dwell in Loading Area > {LOADING_DWELL_SECONDS//60} min"
+            text = f"{vehicle_no}  — Loading dwell in Loading Area > {LOADING_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
                 vehicle_no,
@@ -901,7 +962,7 @@ def handle_loading_dwell(
                 lat,
                 lon,
                 soc,
-                "loading_overrun",
+                EventIDs.LOADING_OVERRUN,
                 text,
             )
             alerts_generated.append(a)
@@ -921,7 +982,7 @@ def handle_tarpaulin_dwell(
 ):
     if state.current_geofence == "Tarpulien" and state.last_status == "Stop":
         if inside_duration >= TARPULIN_DWELL_SECONDS:
-            text = f"[ALERT] {vehicle_no}  — Tarpaulin dwell in Tarpulien > {TARPULIN_DWELL_SECONDS//60} min"
+            text = f"{vehicle_no}  — Tarpaulin dwell in Tarpulien > {TARPULIN_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
                 vehicle_no,
@@ -931,7 +992,7 @@ def handle_tarpaulin_dwell(
                 lat,
                 lon,
                 soc,
-                "tarpaulin_overrun",
+                EventIDs.TARPAULIN_OVERRUN,
                 text,
             )
             alerts_generated.append(a)
@@ -951,7 +1012,7 @@ def handle_maha_border_dwell(
 ):
     if state.current_geofence == "Maha Border":
         if inside_duration >= MAHA_BORDER_DWELL_SECONDS:
-            text = f"[ALERT] {vehicle_no}  — Maha Border dwell > {MAHA_BORDER_DWELL_SECONDS//60} min"
+            text = f"{vehicle_no}  — Maha Border dwell > {MAHA_BORDER_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
                 vehicle_no,
@@ -961,7 +1022,7 @@ def handle_maha_border_dwell(
                 lat,
                 lon,
                 soc,
-                "maha_border_dwell",
+                EventIDs.MAHA_BORDER_DWELL,
                 text,
             )
             alerts_generated.append(a)
@@ -984,7 +1045,7 @@ def handle_unloading_dwell(
         and state.last_status == "Stop"
     ):
         if inside_duration >= UNLOADING_DWELL_SECONDS:
-            text = f"[ALERT] {vehicle_no}  — Unloading dwell at Dhule > {UNLOADING_DWELL_SECONDS//60} min"
+            text = f"{vehicle_no}  — Unloading dwell at Dhule > {UNLOADING_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
                 vehicle_no,
@@ -994,7 +1055,7 @@ def handle_unloading_dwell(
                 lat,
                 lon,
                 soc,
-                "unloading_overrun",
+                EventIDs.UNLOADING_OVERRUN,
                 text,
             )
             alerts_generated.append(a)
@@ -1025,7 +1086,7 @@ def handle_transit_checks(
                 ):
                     mins = int(travel_seconds / 60)
                     text = (
-                        f"[ALERT] {vehicle_no}  — Transit Manawar→Jhulwania expected "
+                        f"{vehicle_no}  — Transit Manawar→Jhulwania expected "
                         f"{MANAWAR_TO_JHULWANIA_TARGET//60}m±{MANAWAR_TO_JHULWANIA_TOL//60}m actual {mins}m"
                     )
                     a = create_alert_row(
@@ -1053,7 +1114,7 @@ def handle_transit_checks(
                 ):
                     mins = int(travel_seconds / 60)
                     text = (
-                        f"[ALERT] {vehicle_no}  — Transit Jhulwania→Dhule expected "
+                        f"{vehicle_no}  — Transit Jhulwania→Dhule expected "
                         f"{JHULWANIA_TO_DHULE_TARGET//60}m±{JHULWANIA_TO_DHULE_TOL//60}m actual {mins}m"
                     )
                     a = create_alert_row(

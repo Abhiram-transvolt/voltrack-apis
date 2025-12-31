@@ -1,15 +1,183 @@
 <!-- Live Toast Notification System -->
-<div class="fixed bottom-4 right-4 space-y-4 z-[99999]" id="livetracker-toast-container">
-    <!-- Toasts will be dynamically injected here -->
+<!-- Stacked Alerts at Top Right (Below Navbar) -->
+<div class="fixed top-20 right-4 z-[9999]">
+    <!-- Stack Counter Badge -->
+    <div id="livetracker-stack-counter" 
+         class="hidden absolute -top-2 -left-2 z-[10] bg-red-600 text-white text-xs font-bold rounded-full w-6 h-6 flex items-center justify-center shadow-lg border-2 border-white pointer-events-none">
+        0
+    </div>
+    
+    <!-- Stacked Alerts Container -->
+    <div id="livetracker-toast-stack" class="relative">
+        <!-- Stacked/archived toasts appear here in a pile -->
+    </div>
 </div>
 
+<!-- Active Alert Popup (Bottom Right) - Higher z-index to cover stacked alerts -->
+<div 
+    id="livetracker-toast-active" 
+    class="fixed bottom-4 right-4 z-[10100]"
+>
+    <!-- Active toast appears here temporarily -->
+</div>
+
+<!-- Action Notes Modal -->
+<div id="actionNotesModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-[10001] hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full transform transition-all">
+        <div class="flex items-center justify-between p-5 border-b border-slate-200">
+            <div class="flex items-center gap-3">
+                <div class="p-2 bg-blue-100 rounded-lg">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-blue-600">
+                        <path d="M12 20h9"></path>
+                        <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h3 class="text-lg font-semibold text-slate-800">Action Notes</h3>
+                    <p class="text-xs text-slate-500">Describe the action taken</p>
+                </div>
+            </div>
+            <button id="closeActionModal" class="p-1 hover:bg-slate-100 rounded-lg transition-colors">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+            </button>
+        </div>
+        <div class="p-5">
+            <label class="block text-sm font-medium text-slate-700 mb-2">What action did you take?</label>
+            <textarea 
+                id="actionNotesInput" 
+                rows="4" 
+                class="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all resize-none"
+                placeholder="Enter details about the action taken..."
+            ></textarea>
+           
+        </div>
+        <div class="flex gap-3 p-5 border-t border-slate-200 bg-slate-50 rounded-b-2xl">
+            <button id="cancelActionModal" class="flex-1 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors font-medium">
+                Cancel
+            </button>
+            <button id="submitActionModal" class="flex-1 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium shadow-sm hover:shadow-md">
+                Submit Action
+            </button>
+        </div>
+    </div>
+</div>
+<style>
+    /* Stacked alerts styling - Positioned below navbar, extends down to active alert area */
+    #livetracker-toast-stack {
+        max-height: calc(100vh - 10rem); /* Full height minus navbar (5rem) and bottom space (5rem) */
+        overflow-y: auto;
+        overflow-x: visible;
+        position: relative;
+        transition: max-height 0.4s ease;
+        padding-right: 4px; /* Space for scrollbar */
+    }
+
+    /* Custom scrollbar for stacked alerts */
+    #livetracker-toast-stack::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    #livetracker-toast-stack::-webkit-scrollbar-track {
+        background: rgba(0, 0, 0, 0.05);
+        border-radius: 3px;
+    }
+
+    #livetracker-toast-stack::-webkit-scrollbar-thumb {
+        background: rgba(0, 0, 0, 0.2);
+        border-radius: 3px;
+    }
+
+    #livetracker-toast-stack::-webkit-scrollbar-thumb:hover {
+        background: rgba(0, 0, 0, 0.3);
+    }
+
+    /* Compact stacked alert */
+    .lt-toast-stacked {
+        width: 280px;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        position: relative;
+        margin-bottom: 6px; /* Space between stacked alerts */
+    }
+
+    .lt-toast-stacked:last-child {
+        margin-bottom: 0;
+    }
+
+    .lt-toast-stacked:hover {
+        transform: translateX(-4px);
+        box-shadow: 0 8px 16px rgba(0, 0, 0, 0.15) !important;
+    }
+
+    /* Active alert (full size) - Higher z-index to cover everything */
+    .lt-toast-active {
+        width: 380px;
+        position: relative;
+        z-index: 10100;
+    }
+
+    /* Animation for new alert popping up */
+    @keyframes slideUpIn {
+        from {
+            transform: translateY(100px);
+            opacity: 0;
+        }
+        to {
+            transform: translateY(0);
+            opacity: 1;
+        }
+    }
+
+    @keyframes slideUpOut {
+        from {
+            transform: translateY(0) scale(1);
+            opacity: 1;
+        }
+        to {
+            transform: translateY(-400px) scale(0.85);
+            opacity: 0;
+        }
+    }
+
+    @keyframes stackIn {
+        from {
+            transform: scale(0.95);
+            opacity: 0;
+        }
+        to {
+            transform: scale(1);
+            opacity: 1;
+        }
+    }
+
+    .lt-animate-in {
+        animation: slideUpIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .lt-animate-out {
+        animation: slideUpOut 0.4s ease-in forwards;
+    }
+
+    .lt-stack-in {
+        animation: stackIn 0.3s ease-out;
+    }
+</style>
 <script>
-// Live Toast Manager
 class LiveToastManager {
     constructor() {
-        this.container = document.getElementById('livetracker-toast-container');
-        this.toasts = new Map();
-        this.pollInterval = 10000; // Poll every 10 seconds
+        this.stackContainer = document.getElementById('livetracker-toast-stack');
+        this.stackCounter = document.getElementById('livetracker-stack-counter');
+        this.activeContainer = document.getElementById('livetracker-toast-active');
+        this.toasts = new Map(); // all toasts (stacked + active)
+        this.stackedToasts = []; // IDs of stacked toasts (newest first)
+        this.activeToast = null; // currently active (popup) toast
+        this.toastQueue = [];    // queue for new toasts
+        this.pollInterval = 10000; // 10 seconds
+        this.activeDisplayTime = 10000; // 10 seconds display time for active toast
+        this.maxStackSize = null; // No limit - show all stacked alerts
         this.init();
     }
 
@@ -22,120 +190,378 @@ class LiveToastManager {
         try {
             const response = await fetch('/livenotif/api/toasts/');
             const data = await response.json();
-            
+
             data.toasts.forEach(toast => {
-                if (!this.toasts.has(toast.id)) {
-                    this.showToast(toast);
+                if (!this.toasts.has(toast.id) && !this.toastQueue.find(t => t.id === toast.id)) {
+                    this.toastQueue.push(toast);
                 }
             });
+
+            // Process queue
+            this.processQueue();
         } catch (error) {
             console.error('Error loading toasts:', error);
         }
     }
 
-    showToast(toast) {
-        const toastEl = this.createToastElement(toast);
-        this.container.appendChild(toastEl);
-        this.toasts.set(toast.id, toastEl);
-        
-        // Animate in
-        setTimeout(() => {
-            toastEl.classList.remove('translate-x-10', 'opacity-0');
-            toastEl.classList.add('translate-x-0', 'opacity-100');
-        }, 100);
-        
-        // Auto-dismiss normal severity after 15 seconds
-        if (toast.severity === 'normal') {
-            setTimeout(() => this.handleIgnore(toast.id), 15000);
+    processQueue() {
+        // If no active toast and queue has items, show next one
+        if (!this.activeToast && this.toastQueue.length > 0) {
+            const nextToast = this.toastQueue.shift();
+            this.showActiveToast(nextToast);
         }
     }
 
-    createToastElement(toast) {
+    showActiveToast(toast) {
+        // Create active toast element (full size with actions)
+        const toastEl = this.createActiveToastElement(toast);
+        this.activeContainer.innerHTML = ''; // Clear any existing
+        this.activeContainer.appendChild(toastEl);
+        
+        this.activeToast = toast.id;
+        this.toasts.set(toast.id, { element: toastEl, data: toast, isActive: true });
+
+        // Animate in
+        setTimeout(() => {
+            toastEl.classList.add('lt-animate-in');
+        }, 50);
+
+        // After 10 seconds, move to stack
+        setTimeout(() => {
+            this.moveToStack(toast.id);
+        }, this.activeDisplayTime);
+    }
+
+    moveToStack(toastId) {
+        const toastData = this.toasts.get(toastId);
+        if (!toastData || !toastData.isActive) return;
+
+        const activeEl = toastData.element;
+        
+        // Animate out from active area
+        activeEl.classList.add('lt-animate-out');
+
+        setTimeout(() => {
+            // Remove from active container
+            activeEl.remove();
+            
+            // Create stacked version (compact)
+            const stackedEl = this.createStackedToastElement(toastData.data);
+            
+            // Add to top of stack (prepend so newest is at top)
+            this.stackContainer.prepend(stackedEl);
+
+            // Update tracking
+            this.stackedToasts.unshift(toastId);
+            this.toasts.set(toastId, { element: stackedEl, data: toastData.data, isActive: false });
+            this.activeToast = null;
+
+            // Update counter badge
+            this.updateStackCounter();
+
+            // Animate stack in
+            stackedEl.classList.add('lt-stack-in');
+
+            // Auto-scroll to top to show newest alert
+            this.stackContainer.scrollTop = 0;
+
+            // Process next in queue
+            this.processQueue();
+        }, 400);
+    }
+
+    updateStackCounter() {
+        const count = this.stackedToasts.length;
+        if (count > 0) {
+            this.stackCounter.textContent = count;
+            this.stackCounter.classList.remove('hidden');
+            this.stackCounter.classList.add('flex');
+        } else {
+            this.stackCounter.classList.add('hidden');
+            this.stackCounter.classList.remove('flex');
+        }
+    }
+
+    createActiveToastElement(toast) {
         const div = document.createElement('div');
         div.setAttribute('data-toast-id', toast.id);
-        
-        let bgColor = 'bg-blue-500';
-        let textColor = 'text-white';
-        let icon = 'ℹ️';
-        
-        if (toast.severity === 'high') {
-            bgColor = 'bg-red-600';
-            icon = '🚨';
-        } else if (toast.severity === 'medium') {
-            bgColor = 'bg-amber-500';
-            textColor = 'text-black';
-            icon = '⚠️';
-        }
-        
+
+        const styles = this.getToastStyles(toast.severity);
+
         div.className = `
-            lt-toast 
-            transform translate-x-10 opacity-0 transition-all duration-300
-            p-4 rounded-xl shadow-lg ${textColor} w-80 ${bgColor}
+            lt-toast-active
+            p-3 rounded-lg border-2 ${styles.borderColor} ${styles.bgColor} ${styles.textColor}
+            shadow-[0_6px_12px_rgba(0,0,0,0.1),0_3px_6px_rgba(0,0,0,0.06)]
+            hover:shadow-[0_10px_20px_rgba(0,0,0,0.12),0_5px_10px_rgba(0,0,0,0.08)]
         `;
-        
+
         div.innerHTML = `
-            <div class="flex items-center gap-2 mb-2">
-                <span class="text-xl">${icon}</span>
-                <h2 class="font-semibold text-lg">${this.escapeHtml(toast.title)}</h2>
-            </div>
-            <p class="text-sm mb-4">${this.escapeHtml(toast.message)}</p>
-            <div class="flex justify-end gap-2">
-                <button
-                    class="lt-ignore px-3 py-1 rounded-md bg-gray-200 text-black text-sm hover:bg-gray-300 transition"
+            <div class="flex items-center justify-between gap-1.5 mb-1.5">
+                <div class="flex items-center gap-1.5">
+                    <span class="text-lg">${styles.icon}</span>
+                    <h2 class="font-semibold text-sm">${this.escapeHtml(toast.title)}</h2>
+                </div>
+                <button class="lt-dismiss p-0.5 hover:bg-black/10 rounded-full transition-all flex-shrink-0"
                     onclick="liveToastManager.handleIgnore(${toast.id})"
-                >
-                    Ignore
+                    title="Dismiss">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
                 </button>
-                <button
-                    class="lt-action px-3 py-1 rounded-md bg-black/30 ${textColor} text-sm hover:bg-black/40 transition"
-                    onclick="liveToastManager.handleAction(${toast.id})"
-                >
-                    Action
+            </div>
+            <p class="text-xs mb-3 ${styles.textColor.replace('900', '800')}">${this.escapeHtml(toast.message)}</p>
+            <div class="flex gap-1.5 justify-between items-center">
+                ${toast.latitude && toast.longitude ? `
+                <button class="px-2 py-1 rounded-md bg-green-600 hover:bg-green-700 text-white text-[10px] font-medium transition-all shadow-sm hover:shadow-md flex items-center gap-1"
+                    onclick="window.open('https://www.google.com/maps?q=${toast.latitude},${toast.longitude}', '_blank')"
+                    title="View location on Google Maps">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                        <circle cx="12" cy="10" r="3"></circle>
+                    </svg>
+                    Location
                 </button>
+                ` : '<div></div>'}
+                <div class="flex gap-1.5 items-center">
+                    <button class="px-2.5 py-1 rounded-md ${styles.buttonBg} ${styles.textColor} text-xs font-medium transition-all"
+                        onclick="liveToastManager.handleIgnore(${toast.id})">
+                        Acknowledge
+                    </button>
+                    <button class="px-2.5 py-1 rounded-md ${styles.actionButtonBg} ${styles.actionButtonText} text-xs font-medium transition-all shadow-sm hover:shadow-md"
+                        onclick="liveToastManager.handleAction(${toast.id})">
+                        Take Action
+                    </button>
+                </div>
             </div>
         `;
-        
         return div;
     }
 
+    createStackedToastElement(toast) {
+        const div = document.createElement('div');
+        div.setAttribute('data-toast-id', toast.id);
+        
+        const styles = this.getToastStyles(toast.severity);
+
+        div.className = `
+            lt-toast-stacked
+            p-2 rounded-md border ${styles.borderColor} ${styles.bgColor} ${styles.textColor}
+            shadow-sm hover:shadow-md
+        `;
+
+        // Extract vehicle number from message if exists
+        const vehicleMatch = toast.message.match(/\b[A-Z]{2}\d{2}[A-Z]{2}\d{4}\b/);
+        const vehicle = vehicleMatch ? vehicleMatch[0] : '';
+
+        div.innerHTML = `
+            <div class="flex items-center gap-1.5">
+                <span class="text-sm flex-shrink-0">${styles.icon}</span>
+                <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <h3 class="font-semibold text-[11px] truncate">${this.escapeHtml(toast.title)}</h3>
+                        ${vehicle ? `<span class="text-[9px] font-mono bg-black/10 px-1 py-0.5 rounded">${vehicle}</span>` : ''}
+                    </div>
+                    <p class="text-[10px] ${styles.textColor.replace('900', '700')} line-clamp-1 mt-0.5">${this.escapeHtml(toast.message)}</p>
+                </div>
+                <button class="flex-shrink-0 p-0.5 hover:bg-black/10 rounded transition-all"
+                    onclick="liveToastManager.expandStackedToast(${toast.id})"
+                    title="View details">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="9 18 15 12 9 6"></polyline>
+                    </svg>
+                </button>
+            </div>
+        `;
+        return div;
+    }
+
+    getToastStyles(severity) {
+        let styles = {
+            bgColor: 'bg-blue-50',
+            borderColor: 'border-blue-300',
+            textColor: 'text-blue-900',
+            buttonBg: 'bg-blue-200 hover:bg-blue-300',
+            actionButtonBg: 'bg-blue-600 hover:bg-blue-700',
+            actionButtonText: 'text-white',
+            icon: 'ℹ️'
+        };
+
+        if (severity === 'high') {
+            styles = {
+                bgColor: 'bg-red-50',
+                borderColor: 'border-red-400',
+                textColor: 'text-red-900',
+                buttonBg: 'bg-red-200 hover:bg-red-300',
+                actionButtonBg: 'bg-red-600 hover:bg-red-700',
+                actionButtonText: 'text-white',
+                icon: '🚨'
+            };
+        } else if (severity === 'medium') {
+            styles = {
+                bgColor: 'bg-amber-50',
+                borderColor: 'border-amber-400',
+                textColor: 'text-amber-900',
+                buttonBg: 'bg-amber-200 hover:bg-amber-300',
+                actionButtonBg: 'bg-amber-600 hover:bg-amber-700',
+                actionButtonText: 'text-white',
+                icon: '⚠️'
+            };
+        }
+
+        return styles;
+    }
+
+    expandStackedToast(toastId) {
+        const toastData = this.toasts.get(toastId);
+        if (!toastData || toastData.isActive) return;
+
+        // Remove from stack
+        const stackIndex = this.stackedToasts.indexOf(toastId);
+        if (stackIndex > -1) {
+            this.stackedToasts.splice(stackIndex, 1);
+        }
+        toastData.element.remove();
+        
+        // Update counter
+        this.updateStackCounter();
+
+        // Show as active toast
+        this.showActiveToast(toastData.data);
+    }
+
     async handleIgnore(toastId) {
-        await this.logAction(toastId, 'ignored');
-        this.dismissToast(toastId);
+        // When dismissed/ignored, save as 'acknowledged' without notes
+        await this.logAction(toastId, 'acknowledged', '');
+        this.removeToast(toastId);
     }
 
     async handleAction(toastId) {
-        await this.logAction(toastId, 'action');
-        this.dismissToast(toastId);
-        // You can add custom action logic here
-        console.log('Action taken for toast:', toastId);
+        // Show modal to get action notes
+        this.showActionModal(toastId);
     }
 
-    async logAction(toastId, action) {
+    removeToast(toastId) {
+        const toastData = this.toasts.get(toastId);
+        if (!toastData) return;
+
+        // Remove element with animation
+        toastData.element.style.transition = 'all 0.3s ease';
+        toastData.element.style.transform = 'scale(0.8)';
+        toastData.element.style.opacity = '0';
+
+        setTimeout(() => {
+            toastData.element.remove();
+            
+            // Update tracking
+            if (toastData.isActive) {
+                this.activeToast = null;
+                this.processQueue(); // Show next toast
+            } else {
+                const stackIndex = this.stackedToasts.indexOf(toastId);
+                if (stackIndex > -1) {
+                    this.stackedToasts.splice(stackIndex, 1);
+                }
+                this.updateStackCounter(); // Update counter
+            }
+            
+            this.toasts.delete(toastId);
+        }, 300);
+    }
+
+    showActionModal(toastId) {
+        const modal = document.getElementById('actionNotesModal');
+        const input = document.getElementById('actionNotesInput');
+        const submitBtn = document.getElementById('submitActionModal');
+        const cancelBtn = document.getElementById('cancelActionModal');
+        const closeBtn = document.getElementById('closeActionModal');
+
+        // Clear previous input
+        input.value = '';
+
+        // Show modal
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        input.focus();
+
+        // Handle submit
+        const handleSubmit = async () => {
+            const notes = input.value.trim();
+            if (!notes) {
+                alert('Please enter action notes before submitting');
+                return;
+            }
+
+            // Log action with notes
+            await this.logAction(toastId, 'action_taken', notes);
+            
+            // Close modal and remove toast
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            this.removeToast(toastId);
+
+            // Clean up event listeners
+            submitBtn.removeEventListener('click', handleSubmit);
+            cancelBtn.removeEventListener('click', handleCancel);
+            closeBtn.removeEventListener('click', handleCancel);
+        };
+
+        // Handle cancel
+        const handleCancel = () => {
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            
+            // Clean up event listeners
+            submitBtn.removeEventListener('click', handleSubmit);
+            cancelBtn.removeEventListener('click', handleCancel);
+            closeBtn.removeEventListener('click', handleCancel);
+        };
+
+        // Attach event listeners
+        submitBtn.addEventListener('click', handleSubmit);
+        cancelBtn.addEventListener('click', handleCancel);
+        closeBtn.addEventListener('click', handleCancel);
+
+        // Close on backdrop click
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) {
+                handleCancel();
+            }
+        });
+
+        // Close on Escape key
+        const handleEscape = (e) => {
+            if (e.key === 'Escape') {
+                handleCancel();
+                document.removeEventListener('keydown', handleEscape);
+            }
+        };
+        document.addEventListener('keydown', handleEscape);
+    }
+
+    async logAction(toastId, action, notes = '') {
         try {
-            await fetch('/livenotif/api/log/', {
+            const response = await fetch('/livenotif/api/log/', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'X-CSRFToken': this.getCookie('csrftoken')
                 },
-                body: JSON.stringify({
-                    toast_id: toastId,
-                    action: action
+                body: JSON.stringify({ 
+                    toast_id: toastId, 
+                    action: action,
+                    notes: notes 
                 })
             });
-        } catch (error) {
-            console.error('Error logging action:', error);
-        }
-    }
 
-    dismissToast(toastId) {
-        const toastEl = this.toasts.get(toastId);
-        if (toastEl) {
-            toastEl.classList.add('translate-x-10', 'opacity-0');
-            setTimeout(() => {
-                toastEl.remove();
-                this.toasts.delete(toastId);
-            }, 300);
+            const data = await response.json();
+            if (data.success) {
+                // console.log(`✅ Alert ${action} successfully`);
+            } else {
+                console.error('❌ Failed to log action:', data.error);
+            }
+        } catch (error) {
+            console.error('❌ Error logging action:', error);
         }
     }
 
@@ -160,39 +586,51 @@ class LiveToastManager {
         return div.innerHTML;
     }
 
-    // Manual trigger for testing
+    makeLinksClickable(text) {
+        // First escape HTML to prevent XSS
+        const escaped = this.escapeHtml(text);
+        
+        // Then convert [📍 View Map: URL] pattern to clickable link
+        // Pattern: [📍 View Map: https://www.google.com/maps?q=lat,lon]
+        const linkPattern = /\[📍 View Map: (https:\/\/www\.google\.com\/maps\?q=[^\]]+)\]/g;
+        
+        return escaped.replace(linkPattern, (match, url) => {
+            return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 underline font-medium ml-2">
+                📍 View Map
+            </a>`;
+        });
+    }
+
     triggerTestToast(severity = 'normal') {
         const testToasts = {
-            high: {
-                id: 9999,
-                title: 'Critical Alert',
-                message: 'System error detected! Immediate action required.',
-                severity: 'high'
+            high: { 
+                id: Date.now() + Math.random(), 
+                title: 'Critical Alert', 
+                message: 'MH18BZ3029 — System error detected!', 
+                severity: 'high' 
             },
-            medium: {
-                id: 9998,
-                title: 'Warning Notice',
-                message: 'Your session will expire in 5 minutes.',
-                severity: 'medium'
+            medium: { 
+                id: Date.now() + Math.random(), 
+                title: 'Warning Notice', 
+                message: 'MH18BZ2648 — Session expires soon.', 
+                severity: 'medium' 
             },
-            normal: {
-                id: 9997,
-                title: 'Information',
-                message: 'New vehicle added to the system successfully.',
-                severity: 'normal'
+            normal: { 
+                id: Date.now() + Math.random(), 
+                title: 'Information', 
+                message: 'MH18BZ3201 — New vehicle added.', 
+                severity: 'normal' 
             }
         };
-        
-        this.showToast(testToasts[severity]);
+        this.toastQueue.push(testToasts[severity]);
+        this.processQueue();
     }
 }
 
-// Initialize toast manager when DOM is ready
+// Initialize
 let liveToastManager;
 if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-        liveToastManager = new LiveToastManager();
-    });
+    document.addEventListener('DOMContentLoaded', () => { liveToastManager = new LiveToastManager(); });
 } else {
     liveToastManager = new LiveToastManager();
 }

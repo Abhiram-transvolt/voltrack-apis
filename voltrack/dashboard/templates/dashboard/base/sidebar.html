@@ -23,6 +23,9 @@
                         <span class="truncate">Dashboard</span>
                     </a>
                 </li>
+                <!-- IPLT LiveTracker -->
+                <li>
+                    <!-- Removed duplicate IPLT LiveTracker and moved IPLT Route Timeline below the main IPLT Livetracker -->
 
                 <!-- Battery -->
                 <li>
@@ -92,6 +95,12 @@
                     </a>
                 </li>
                 <li>
+                    <a href="/livetracker/timeline/" class="flex items-center px-2 py-2 text-sm rounded-md transition-colors text-gray-700 hover:bg-blue-50 hover:text-blue-700">
+                        <i data-lucide="route" class="w-4 h-4 mr-3"></i>
+                        <span class="truncate">IPLT Route Timeline</span>
+                    </a>
+                </li>
+                <li>
                     <a href="{% url 'roster:assignment_page' %}" class="flex items-center px-2 py-2 text-sm rounded-md transition-colors {% if 'roster' in request.path %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" {% if 'roster' in request.path %}aria-current="page"{% endif %}>
                         <i data-lucide="clipboard-list" class="w-4 h-4 mr-3"></i>
                         <span class="truncate">LiveTracker Roster</span>
@@ -114,6 +123,15 @@
                         <span class="truncate">Bug Report</span>
                     </a>
                 </li>
+                
+                <!-- MIS (Management Information System) -->
+                <li>
+                    <a href="{% url 'mis:dashboard' %}" class="flex items-center px-2 py-2 text-sm rounded-md transition-colors {% if 'mis' in request.path %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" {% if 'mis' in request.path %}aria-current="page"{% endif %}>
+                        <i data-lucide="database" class="w-4 h-4 mr-3"></i>
+                        <span class="truncate">MIS (Daily Logs)</span>
+                    </a>
+                </li>
+                
                 <li>
                     <a href="{{ revision_url }}" class="flex items-center px-2 py-2 text-sm rounded-md transition-colors {% if request.path == revision_url %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" {% if request.path == revision_url %}aria-current="page"{% endif %}>
                         <i data-lucide="file-text" class="w-4 h-4 mr-3"></i>

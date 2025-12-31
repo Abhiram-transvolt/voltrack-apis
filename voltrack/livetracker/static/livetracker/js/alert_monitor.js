@@ -1,6 +1,8 @@
 // livetracker/static/livetracker/js/alert_monitor.js
 // Monitors for new alerts and displays them using toastr
 
+import { getDisplayVehicleNumber } from './vehicle_mapping.js';
+
 class AlertMonitor {
     constructor(pollInterval = 30000) { // Poll every 30 seconds by default
         this.pollInterval = pollInterval;
@@ -39,7 +41,7 @@ class AlertMonitor {
             return;
         }
 
-        console.log('Starting alert monitor...');
+        // console.log('Starting alert monitor...');
         this.isRunning = true;
         
         // Fetch alerts immediately
@@ -60,7 +62,7 @@ class AlertMonitor {
             return;
         }
 
-        console.log('Stopping alert monitor...');
+        // console.log('Stopping alert monitor...');
         this.isRunning = false;
         
         if (this.intervalId) {
@@ -87,7 +89,7 @@ class AlertMonitor {
                 const newAlerts = data.alerts.filter(alert => alert.id > this.lastAlertId);
                 
                 if (newAlerts.length > 0) {
-                    console.log(`Received ${newAlerts.length} new alerts`);
+                    // console.log(`Received ${newAlerts.length} new alerts`);
                     
                     // Update lastAlertId to the highest ID
                     const maxId = Math.max(...newAlerts.map(a => a.id));
@@ -139,8 +141,10 @@ class AlertMonitor {
                 this.handleAlertClick(alert);
             }
         });
-
-        console.log(`Alert displayed: ${alertType} - ${alert.vehicle_no}`);
+        
+        // Map vehicle number for console log
+        const displayVehicleNo = getDisplayVehicleNumber(alert.vehicle_no);
+        // console.log(`Alert displayed: ${alertType} - ${displayVehicleNo}`);
     }
 
     /**
@@ -162,8 +166,11 @@ class AlertMonitor {
             'transit_sla_violation': '⏱️ Transit SLA Alert',
             'soc_100_stuck': '🔋 Battery Alert'
         };
+        
+        // Map trolley to truck number for display
+        const displayVehicleNo = getDisplayVehicleNumber(alert.vehicle_no);
 
-        return typeMap[alert.alert_type] || `🔔 ${alert.vehicle_no}`;
+        return typeMap[alert.alert_type] || `🔔 ${displayVehicleNo}`;
     }
 
     /**
@@ -194,7 +201,7 @@ class AlertMonitor {
      * Handle alert click (optional - can be used to show more details)
      */
     handleAlertClick(alert) {
-        console.log('Alert clicked:', alert);
+        // console.log('Alert clicked:', alert);
         
         // Optional: Show alert details in a modal or navigate to vehicle page
         if (alert.vehicle_no) {
@@ -220,7 +227,7 @@ class AlertMonitor {
             }
             
             const data = await response.json();
-            console.log(`Alert ${alertId} marked as seen:`, data);
+            // console.log(`Alert ${alertId} marked as seen:`, data);
             
             return data;
         } catch (error) {
@@ -244,6 +251,6 @@ if (typeof document !== 'undefined') {
         // Start monitoring automatically
         window.alertMonitor.start();
         
-        console.log('Alert monitoring initialized and started');
+        // console.log('Alert monitoring initialized and started');
     });
 }

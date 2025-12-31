@@ -1,15 +1,9 @@
 from django.db import models
-from django.contrib.auth.models import User
 
 SEVERITY_CHOICES = [
     ("high", "High"),
     ("medium", "Medium"),
     ("normal", "Normal"),
-]
-
-ACTION_CHOICES = [
-    ("ignored", "Ignored"),
-    ("action", "Action Taken"),
 ]
 
 
@@ -19,7 +13,7 @@ class EventType(models.Model):
     event_id = models.CharField(
         max_length=20, unique=True, primary_key=True, help_text="e.g., EVT-101, EVT-102"
     )
-    event_name = models.CharField(max_length=100, help_text="Name of the event")
+    event_name = models.CharField(max_length=200, help_text="Name of the event")
     event_description = models.TextField(help_text="Detailed description of the event")
     severity = models.CharField(
         max_length=10, choices=SEVERITY_CHOICES, default="normal"
@@ -46,6 +40,24 @@ class Event(models.Model):
     is_active = models.BooleanField(
         default=True, help_text="Whether this event is currently active/visible"
     )
+    source = models.CharField(
+        max_length=20, 
+        help_text="Source of the event (e.g., 'alert_service', 'manual', 'sqs')"
+    )
+    latitude = models.DecimalField(
+        max_digits=10, 
+        decimal_places=7, 
+        null=True, 
+        blank=True,
+        help_text="Latitude coordinate of the event location"
+    )
+    longitude = models.DecimalField(
+        max_digits=10, 
+        decimal_places=7, 
+        null=True, 
+        blank=True,
+        help_text="Longitude coordinate of the event location"
+    )
 
     class Meta:
         verbose_name = "Event"
@@ -66,27 +78,3 @@ class Event(models.Model):
     def severity(self):
         """Quick access to event_type's severity"""
         return self.event_type.severity
-
-
-class EventLog(models.Model):
-    """Logs user actions on events"""
-
-    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="logs")
-    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
-    action = models.CharField(
-        max_length=30,
-        choices=ACTION_CHOICES,
-        help_text="User action: ignored or action taken",
-    )
-    timestamp = models.DateTimeField(auto_now_add=True)
-    notes = models.TextField(
-        blank=True, null=True, help_text="Optional notes about the action"
-    )
-
-    class Meta:
-        verbose_name = "Event Log"
-        verbose_name_plural = "Event Logs"
-        ordering = ["-timestamp"]
-
-    def __str__(self):
-        return f"{self.event.event_type.event_id} - {self.user} - {self.action} at {self.timestamp.strftime('%Y-%m-%d %H:%M')}"

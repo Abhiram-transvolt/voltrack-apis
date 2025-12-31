@@ -17,7 +17,7 @@ from email_service.services.emailservice import cns_email_service
 def login_view(request):
     """Handle user login"""
     if request.user.is_authenticated:
-        return redirect("dashboard:dashboard")  # Redirect if already logged in
+        return redirect("dashboard:dashboard") 
 
     if request.method == "POST":
         username = request.POST.get("username")

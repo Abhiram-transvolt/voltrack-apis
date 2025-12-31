@@ -1,4 +1,69 @@
 /**
+ * Fetch stoppage heatmap points for a single vehicle for a given date (historical playback).
+ * Groups consecutive stopped points at the same location and returns only stoppages > 5 min.
+ * @param {string} reg_no - Vehicle registration number
+ * @param {string} date - Date in YYYY-MM-DD format
+ * @returns {Promise<Array>} Array of stoppage points with {latitude, longitude, duration, gps_time, ...}
+ */
+export async function fetchVehicleDayStoppageHeatmap(reg_no, date) {
+  if (!reg_no || !date) return [];
+  const url = API.HISTORICAL(date, reg_no);
+  try {
+    const rows = await fetchWithTimeout(url);
+    if (!Array.isArray(rows) || rows.length === 0) return [];
+    // Sort by time ascending
+    rows.sort((a, b) => {
+      const ta = new Date(a.last_connected || a.gps_time || a.timestamp || 0).getTime();
+      const tb = new Date(b.last_connected || b.gps_time || b.timestamp || 0).getTime();
+      return ta - tb;
+    });
+    const stoppagePoints = [];
+    let i = 0;
+    while (i < rows.length) {
+      const row = rows[i];
+      const coords = parseGPSCoordinates(row);
+      if (!coords) { i++; continue; }
+      const status = (row.vehicle_status || '').toLowerCase();
+      if (!(status === 'stop' || status === 'stopped')) { i++; continue; }
+      // Start of stoppage event
+      let endIdx = i;
+      let lastCoords = coords;
+      while (
+        endIdx + 1 < rows.length &&
+        (rows[endIdx + 1].vehicle_status || '').toLowerCase() === status &&
+        parseGPSCoordinates(rows[endIdx + 1]) &&
+        Math.abs(parseFloat(rows[endIdx + 1].latitude) - lastCoords.latitude) < 0.001 &&
+        Math.abs(parseFloat(rows[endIdx + 1].longitude) - lastCoords.longitude) < 0.001
+      ) {
+        lastCoords = parseGPSCoordinates(rows[endIdx + 1]);
+        endIdx++;
+      }
+      // Calculate duration in minutes
+      const tStart = new Date(row.last_connected || row.gps_time || row.timestamp || 0).getTime();
+      const tEnd = new Date(rows[endIdx].last_connected || rows[endIdx].gps_time || rows[endIdx].timestamp || 0).getTime();
+      if (!tStart || !tEnd || isNaN(tStart) || isNaN(tEnd)) { i = endIdx + 1; continue; }
+      const durationMin = Math.round((tEnd - tStart) / 60000);
+      if (durationMin > 5) {
+        stoppagePoints.push({
+          registration_number: reg_no,
+          vehicle_no: reg_no,
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          gps_time: row.last_connected || row.gps_time || row.timestamp || null,
+          duration: durationMin,
+          speed: safeParseNumber(row.gps_speed ?? row.speed),
+          vehicle_status: row.vehicle_status ?? null,
+          raw: row
+        });
+      }
+      i = endIdx + 1;
+    }
+    return stoppagePoints;
+  } catch (err) {
+    return [];
+  }
+}
+/**
  * ========================================
  * API HANDLER MODULE
  * ========================================
@@ -30,17 +95,24 @@
  * Validates that URL is properly configured
  */
 const BASE_URL = window.ENV?.SMARTFASTAPI_DOMAIN;
+const API_KEY = window.ENV?.SMARTFASTAPI_ACCESS_KEY;
 
 if (!BASE_URL) {
   console.error('❌ CRITICAL: SMARTFASTAPI_DOMAIN not configured! API calls will fail.');
   console.error('Please ensure BASE_URL is set in Django settings and injected into template.');
 }
 
-console.log('🌐 API Handler initialized with BASE_URL:', BASE_URL || 'NOT CONFIGURED');
+if (!API_KEY) {
+  console.error('❌ CRITICAL: SMARTFASTAPI_ACCESS_KEY not configured! API calls will fail.');
+  console.error('Please ensure API_KEY is set in Django settings and injected into template.');
+}
+
+// console.log('🌐 API Handler initialized with BASE_URL:', BASE_URL || 'NOT CONFIGURED');
 
 const API = {
-  ALL: `${BASE_URL}/allvehicleiplt`,
-  ONE_DAY: reg => `${BASE_URL}/one/vehicleiplt/${encodeURIComponent(reg)}`,
+  ALL: `${BASE_URL}/vehicleiplt?limit=6`,
+  ONE_DAY: reg => `${BASE_URL}/vehicleiplt?vehicle_no=${encodeURIComponent(reg)}`,
+  HISTORICAL: (date, vehicleNo) => `${BASE_URL}/vehicleiplt?vehicle_no=${encodeURIComponent(vehicleNo)}&date=${date}`,
 };
 
 const DEFAULT_TIMEOUT = 20000; // 20 seconds
@@ -91,10 +163,21 @@ async function fetchWithTimeout(url, opts = {}, timeout = DEFAULT_TIMEOUT, retri
       );
     }
 
+    // Add API key to headers
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(opts.headers || {})
+    };
+    
+    if (API_KEY) {
+      headers['x-api-key'] = API_KEY;
+    }
+
     // Perform fetch
     const res = await fetch(url, { 
-      signal: controller.signal, 
-      ...opts 
+      signal: controller.signal,
+      headers: headers,
+      ...opts
     });
     
     clearTimeout(timeoutId);
@@ -344,7 +427,7 @@ function calculateVectorHeading(points) {
     headingDegrees += 360;
   }
   
-  console.log(`📐 Calculated vector heading: ${headingDegrees.toFixed(1)}° from ${validVectors} movement vectors`);
+  // console.log(`📐 Calculated vector heading: ${headingDegrees.toFixed(1)}° from ${validVectors} movement vectors`);
   
   return headingDegrees;
 }
@@ -387,7 +470,7 @@ export async function fetchAllVehicles() {
       return {};
     }
 
-    console.log(`📊 Processing ${rows.length} vehicle data points...`);
+    // console.log(`📊 Processing ${rows.length} vehicle data points...`);
 
     // Group rows by vehicle_no and transform into the payload shape used by map.js
     const grouped = {};
@@ -455,7 +538,7 @@ export async function fetchAllVehicles() {
       }
     }
 
-    console.log(`✅ Processed ${validPoints} valid points, skipped ${invalidPoints} invalid points`);
+    // console.log(`✅ Processed ${validPoints} valid points, skipped ${invalidPoints} invalid points`);
 
     // Sort each vehicle's points newest-first and calculate headings
     for (const vehicle_no of Object.keys(grouped)) {
@@ -490,7 +573,7 @@ export async function fetchAllVehicles() {
       }
     }
 
-    console.log(`✅ Successfully fetched data for ${Object.keys(grouped).length} vehicles`);
+    // console.log(`✅ Successfully fetched data for ${Object.keys(grouped).length} vehicles`);
     return grouped;
 
   } catch (err) {
@@ -517,6 +600,7 @@ export async function fetchAllVehicles() {
  * Returns all data points sorted newest-first for playback.
  * 
  * @param {string} reg_no - Vehicle registration number
+ * @param {string} [date] - Optional date in YYYY-MM-DD format for historical data
  * @returns {Promise<Array>} Array of points (newest-first) or empty array on failure
  * @throws {APIError} On API failure (after retries)
  * 
@@ -525,17 +609,29 @@ export async function fetchAllVehicles() {
  * - Skips invalid points but processes valid ones
  * - Validates all GPS coordinates and numeric values
  */
-export async function fetchVehicleOneDay(reg_no) {
+export async function fetchVehicleOneDay(reg_no, date = null) {
   // Validate input
   if (!reg_no || typeof reg_no !== 'string') {
     console.error('❌ Invalid registration number:', reg_no);
     return [];
   }
 
-  const url = API.ONE_DAY(reg_no);
+  // Use historical endpoint if date is provided, otherwise use live endpoint
+  const url = date ? API.HISTORICAL(date, reg_no) : API.ONE_DAY(reg_no);
+  
+  // console.log('🌐 fetchVehicleOneDay called with:');
+  // console.log('  - reg_no:', reg_no);
+  // console.log('  - date:', date);
+  // console.log('  - date type:', typeof date);
+  // console.log('  - date is null:', date === null);
+  // console.log('  - date is empty string:', date === '');
+  // console.log('  - Using URL:', url);
+  // console.log(date ? `📅 Fetching historical data for ${reg_no} on ${date}...` : `📊 Fetching live data for ${reg_no}...`);
   
   try {
+    // console.log('🔄 Starting fetch request...');
     const rows = await fetchWithTimeout(url);
+    // console.log('✅ Fetch completed, received:', rows ? (Array.isArray(rows) ? `${rows.length} rows` : typeof rows) : 'null/undefined');
 
     // Validate response format
     if (!Array.isArray(rows)) {
@@ -553,7 +649,7 @@ export async function fetchVehicleOneDay(reg_no) {
       return [];
     }
 
-    console.log(`📊 Processing ${rows.length} data points for vehicle ${reg_no}...`);
+    // console.log(`📊 Processing ${rows.length} data points for vehicle ${reg_no}...`);
 
     // Map rows into playback points with validation
     const points = [];
@@ -606,7 +702,7 @@ export async function fetchVehicleOneDay(reg_no) {
       }
     }
 
-    console.log(`✅ Processed ${validCount} valid points, skipped ${invalidCount} invalid points for ${reg_no}`);
+    // console.log(`✅ Processed ${validCount} valid points, skipped ${invalidCount} invalid points for ${reg_no}`);
 
     if (points.length === 0) {
       console.warn(`⚠️ No valid points found for vehicle ${reg_no}`);
@@ -637,7 +733,7 @@ export async function fetchVehicleOneDay(reg_no) {
       }
     }
 
-    console.log(`✅ Successfully fetched ${points.length} points for vehicle ${reg_no}`);
+    // console.log(`✅ Successfully fetched ${points.length} points for vehicle ${reg_no}`);
     return points;
 
   } catch (err) {
