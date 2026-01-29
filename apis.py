@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Query, HTTPException
 from aws_s3_service import AthenaService
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 router = APIRouter()
 
@@ -32,8 +33,8 @@ def get_bms_and_location(
     WHERE spv = '{spv}'
       AND lower(vendor) = lower('{vendor}')
       AND registration_number = '{registration_number}'
-      AND gps_time >= CAST(to_unixtime(TIMESTAMP '{start_date} 00:00:00') * 1000 AS BIGINT)
-      AND gps_time <  CAST(to_unixtime(TIMESTAMP '{end_date} 23:59:59') * 1000 AS BIGINT)
+      AND gps_time >= CAST(to_unixtime(TIMESTAMP '{start_date} 00:00:00' AT TIME ZONE 'Asia/Kolkata') * 1000 AS BIGINT)
+      AND gps_time <  CAST(to_unixtime(TIMESTAMP '{end_date} 23:59:59' AT TIME ZONE 'Asia/Kolkata') * 1000 AS BIGINT)
       AND gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)
     ORDER BY gps_time DESC
     LIMIT {limit}
@@ -54,9 +55,15 @@ def get_bms_and_location(
     """
     
     try:
-        # Execute both queries
-        location_data = athena.execute_query(location_query)
-        bms_data = athena.execute_query(bms_query)
+        # Execute both queries in parallel
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            # Submit both queries simultaneously
+            location_future = executor.submit(athena.execute_query, location_query)
+            bms_future = executor.submit(athena.execute_query, bms_query)
+            
+            # Wait for both to complete
+            location_data = location_future.result()
+            bms_data = bms_future.result()
         
         return {
             "registration_number": registration_number,
