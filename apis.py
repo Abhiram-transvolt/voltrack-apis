@@ -1,0 +1,75 @@
+from fastapi import APIRouter, Query, HTTPException
+from aws_s3_service import AthenaService
+from datetime import datetime
+
+router = APIRouter()
+
+@router.get("/telemetry")
+def get_bms_and_location(
+    registration_number: str = Query(..., description="Vehicle registration number"),
+    start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
+    end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
+    spv: str = Query(..., description="SPV name"),
+    vendor: str = Query(..., description="Vendor name"),
+    limit: int = Query(default=1000, le=10000, description="Max records per table")
+):
+    """
+    Get combined BMS and Location data for a vehicle within date range
+    """
+    try:
+        # Validate date format
+        datetime.strptime(start_date, '%Y-%m-%d')
+        datetime.strptime(end_date, '%Y-%m-%d')
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    
+    athena = AthenaService()
+    
+    # Query 1: Location data
+    location_query = f"""
+    SELECT registration_number,gps_time,event_datetime,latitude,longitude,altitude,head,speed,vendor,spv
+    FROM "unified"."location"
+    WHERE spv = '{spv}'
+      AND lower(vendor) = lower('{vendor}')
+      AND registration_number = '{registration_number}'
+      AND gps_time >= CAST(to_unixtime(TIMESTAMP '{start_date} 00:00:00') * 1000 AS BIGINT)
+      AND gps_time <  CAST(to_unixtime(TIMESTAMP '{end_date} 23:59:59') * 1000 AS BIGINT)
+      AND gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)
+    ORDER BY gps_time DESC
+    LIMIT {limit}
+    """
+    
+    # Query 2: BMS data
+    bms_query = f"""
+    SELECT registration_number,gps_time,event_datetime,voltage,current,spv,soh,vendor,charge_cycles
+    FROM "unified"."bms"
+    WHERE spv = '{spv}'
+      AND lower(vendor) = lower('{vendor}')
+      AND registration_number = '{registration_number}'
+      AND gps_time >= CAST(to_unixtime(TIMESTAMP '{start_date} 00:00:00') * 1000 AS BIGINT)
+      AND gps_time <  CAST(to_unixtime(TIMESTAMP '{end_date} 23:59:59') * 1000 AS BIGINT)
+      AND gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)
+    ORDER BY gps_time DESC
+    LIMIT {limit}
+    """
+    
+    try:
+        # Execute both queries
+        location_data = athena.execute_query(location_query)
+        bms_data = athena.execute_query(bms_query)
+        
+        return {
+            "registration_number": registration_number,
+            "start_date": start_date,
+            "end_date": end_date,
+            "location": {
+                "data": location_data,
+                "count": len(location_data)
+            },
+            "bms": {
+                "data": bms_data,
+                "count": len(bms_data)
+            }
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Query execution failed: {str(e)}")
