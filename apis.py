@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Query, HTTPException
 from aws_s3_service import AthenaService
 from datetime import datetime
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 
 router = APIRouter()
 
