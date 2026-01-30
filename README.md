@@ -114,14 +114,14 @@ Get GPS location data for a vehicle.
 | `start_date` | string | Yes | Start date (YYYY-MM-DD) |
 | `end_date` | string | Yes | End date (YYYY-MM-DD) |
 | `spv` | string | Yes | SPV name |
+| `vendor` | string | Yes | Data vendor name
 | `limit` | integer | No | Max records (default: 1000, max: 10000) |
 
 **Example Request:**
 
 ```bash
 curl -H "x-api-key: YOUR_API_KEY" \
-  "http://localhost:9099/api/v1/location?registration_number=MH01AB1234&start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH"
-```
+  ```http://127.0.0.1:8889/api/v1/bms?registration_number=MH18BZ3034&start_date=2026-01-27&end_date=2026-01-28& spv=ULTRATECH&vendor=intangles```
 
 **Example Response:**
 
