@@ -17,6 +17,18 @@ def get_bms_and_location(
     """
     Get combined BMS and Location data for a vehicle within date range
     """
+    # Validate required parameters
+    if not registration_number or not registration_number.strip():
+        raise HTTPException(status_code=400, detail="registration_number is required and cannot be empty")
+    if not start_date or not start_date.strip():
+        raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
+    if not end_date or not end_date.strip():
+        raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
+    if not spv or not spv.strip():
+        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+    if not vendor or not vendor.strip():
+        raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
+    
     try:
         # Validate date format
         datetime.strptime(start_date, '%Y-%m-%d')
@@ -42,7 +54,7 @@ def get_bms_and_location(
     
     # Query 2: BMS data
     bms_query = f"""
-    SELECT registration_number,gps_time,event_datetime,voltage,current,spv,soh,vendor,charge_cycles
+    SELECT registration_number,gps_time,event_datetime,voltage,current,spv,soh,vendor,charge_cycles,soc
     FROM "unified"."bms"
     WHERE spv = '{spv}'
       AND lower(vendor) = lower('{vendor}')
@@ -94,6 +106,18 @@ def get_location(
     """
     Get Location data for a vehicle within date range
     """
+    # Validate required parameters
+    if not registration_number or not registration_number.strip():
+        raise HTTPException(status_code=400, detail="registration_number is required and cannot be empty")
+    if not start_date or not start_date.strip():
+        raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
+    if not end_date or not end_date.strip():
+        raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
+    if not spv or not spv.strip():
+        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+    if not vendor or not vendor.strip():
+        raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
+    
     try:
         # Validate date format
         datetime.strptime(start_date, '%Y-%m-%d')
@@ -142,6 +166,18 @@ def get_bms(
     """
     Get BMS data for a vehicle within date range
     """
+    # Validate required parameters
+    if not registration_number or not registration_number.strip():
+        raise HTTPException(status_code=400, detail="registration_number is required and cannot be empty")
+    if not start_date or not start_date.strip():
+        raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
+    if not end_date or not end_date.strip():
+        raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
+    if not spv or not spv.strip():
+        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+    if not vendor or not vendor.strip():
+        raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
+    
     try:
         # Validate date format
         datetime.strptime(start_date, '%Y-%m-%d')

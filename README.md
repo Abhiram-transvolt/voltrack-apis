@@ -46,16 +46,17 @@ Get both location and BMS data for a vehicle in a single request. Queries run in
 | `start_date` | string | Yes | Start date (YYYY-MM-DD) |
 | `end_date` | string | Yes | End date (YYYY-MM-DD) |
 | `spv` | string | Yes | SPV name (e.g., ULTRATECH) |
+| `vendor` | string | Yes | Data vendor name (e.g., intangles) |
 | `limit` | integer | No | Max records per query (default: 1000, max: 10000) |
 
 **Example Request:**
 
 ```bash
 curl -H "x-api-key: YOUR_API_KEY" \
-  "http://localhost:9099/api/v1/telemetry?registration_number=MH01AB1234&start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH&limit=500"
+  "http://localhost:9099/api/v1/telemetry?registration_number=MH01AB1234&start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH&vendor=intangles&limit=500"
 ```
 
-**Example Response:**
+**Success Response (200 OK):**
 
 ```json
 {
@@ -98,6 +99,25 @@ curl -H "x-api-key: YOUR_API_KEY" \
 }
 ```
 
+**Error Responses:**
+
+- **400 Bad Request** - Missing or invalid parameters:
+  ```json
+  {"detail": "registration_number is required and cannot be empty"}
+  {"detail": "start_date is required and cannot be empty"}
+  {"detail": "end_date is required and cannot be empty"}
+  {"detail": "spv is required and cannot be empty"}
+  {"detail": "vendor is required and cannot be empty"}
+  {"detail": "Invalid date format. Use YYYY-MM-DD"}
+  ```
+
+- **401 Unauthorized** - Authentication failure (see Authentication section)
+
+- **500 Internal Server Error** - Query execution failure:
+  ```json
+  {"detail": "Query execution failed: <error message>"}
+  ```
+
 ---
 
 ### 2. Location Data Only
@@ -121,9 +141,10 @@ Get GPS location data for a vehicle.
 
 ```bash
 curl -H "x-api-key: YOUR_API_KEY" \
-  ```http://127.0.0.1:8889/api/v1/bms?registration_number=MH18BZ3034&start_date=2026-01-27&end_date=2026-01-28& spv=ULTRATECH&vendor=intangles```
+  "http://localhost:9099/api/v1/location?registration_number=MH01AB1234&start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH&vendor=intangles&limit=500"
+```
 
-**Example Response:**
+**Success Response (200 OK):**
 
 ```json
 {
@@ -161,6 +182,25 @@ curl -H "x-api-key: YOUR_API_KEY" \
 - `vendor`: Data vendor name
 - `spv`: SPV name
 
+**Error Responses:**
+
+- **400 Bad Request** - Missing or invalid parameters:
+  ```json
+  {"detail": "registration_number is required and cannot be empty"}
+  {"detail": "start_date is required and cannot be empty"}
+  {"detail": "end_date is required and cannot be empty"}
+  {"detail": "spv is required and cannot be empty"}
+  {"detail": "vendor is required and cannot be empty"}
+  {"detail": "Invalid date format. Use YYYY-MM-DD"}
+  ```
+
+- **401 Unauthorized** - Authentication failure (see Authentication section)
+
+- **500 Internal Server Error** - Query execution failure:
+  ```json
+  {"detail": "Query execution failed: <error message>"}
+  ```
+
 ---
 
 ### 3. BMS Data Only
@@ -177,16 +217,17 @@ Get Battery Management System data for a vehicle.
 | `start_date` | string | Yes | Start date (YYYY-MM-DD) |
 | `end_date` | string | Yes | End date (YYYY-MM-DD) |
 | `spv` | string | Yes | SPV name |
+| `vendor` | string | Yes | Data vendor name |
 | `limit` | integer | No | Max records (default: 1000, max: 10000) |
 
 **Example Request:**
 
 ```bash
 curl -H "x-api-key: YOUR_API_KEY" \
-  "http://localhost:9099/api/v1/bms?registration_number=MH01AB1234&start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH"
+  "http://localhost:9099/api/v1/bms?registration_number=MH01AB1234&start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH&vendor=intangles&limit=500"
 ```
 
-**Example Response:**
+**Success Response (200 OK):**
 
 ```json
 {
@@ -222,50 +263,230 @@ curl -H "x-api-key: YOUR_API_KEY" \
 - `vendor`: Data vendor name
 - `spv`: SPV name
 
+**Error Responses:**
+
+- **400 Bad Request** - Missing or invalid parameters:
+  ```json
+  {"detail": "registration_number is required and cannot be empty"}
+  {"detail": "start_date is required and cannot be empty"}
+  {"detail": "end_date is required and cannot be empty"}
+  {"detail": "spv is required and cannot be empty"}
+  {"detail": "vendor is required and cannot be empty"}
+  {"detail": "Invalid date format. Use YYYY-MM-DD"}
+  ```
+
+- **401 Unauthorized** - Authentication failure (see Authentication section)
+
+- **500 Internal Server Error** - Query execution failure:
+  ```json
+  {"detail": "Query execution failed: <error message>"}
+  ```
+
 ---
 
-## Error Responses
+## Error Responses Summary
+
+All endpoints use standard HTTP status codes with JSON error responses.
+
+### Status Code Reference
+
+| Status Code | Description | When It Occurs |
+|-------------|-------------|----------------|
+| **200** | Success | Request processed successfully |
+| **400** | Bad Request | Missing/empty required parameters or invalid date format |
+| **401** | Unauthorized | Missing, invalid, or expired API key |
+| **422** | Unprocessable Entity | Invalid parameter type (handled by FastAPI) |
+| **500** | Internal Server Error | Query execution failure or server error |
+
+---
 
 ### 400 Bad Request
 
-Invalid date format or missing required parameters.
+**Scenario 1: Missing Required Parameter**
+
+When a required query parameter is not provided in the URL.
 
 ```json
 {
-  "detail": "Invalid date format. Use YYYY-MM-DD"
+  "detail": [
+    {
+      "type": "missing",
+      "loc": ["query", "registration_number"],
+      "msg": "Field required",
+      "input": null
+    }
+  ]
 }
 ```
+
+**Test Case Example:**
+```bash
+# Missing registration_number parameter
+curl -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/telemetry?start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH&vendor=intangles"
+```
+
+---
+
+**Scenario 2: Empty Required Parameter**
+
+When a required parameter is provided but is empty or contains only whitespace.
+
+```json
+{"detail": "registration_number is required and cannot be empty"}
+```
+
+**Possible Error Messages:**
+- `"registration_number is required and cannot be empty"`
+- `"start_date is required and cannot be empty"`
+- `"end_date is required and cannot be empty"`
+- `"spv is required and cannot be empty"`
+- `"vendor is required and cannot be empty"`
+
+**Test Case Examples:**
+```bash
+# Empty registration_number
+curl -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/telemetry?registration_number=&start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH&vendor=intangles"
+
+# Whitespace-only parameter
+curl -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/telemetry?registration_number=%20%20&start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH&vendor=intangles"
+```
+
+---
+
+**Scenario 3: Invalid Date Format**
+
+When `start_date` or `end_date` is not in YYYY-MM-DD format.
+
+```json
+{"detail": "Invalid date format. Use YYYY-MM-DD"}
+```
+
+**Test Case Examples:**
+```bash
+# Wrong date format (DD-MM-YYYY)
+curl -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/telemetry?registration_number=MH01AB1234&start_date=27-01-2026&end_date=28-01-2026&spv=ULTRATECH&vendor=intangles"
+
+# Invalid date
+curl -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/telemetry?registration_number=MH01AB1234&start_date=2026-13-45&end_date=2026-01-28&spv=ULTRATECH&vendor=intangles"
+
+# Text instead of date
+curl -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/telemetry?registration_number=MH01AB1234&start_date=invalid&end_date=2026-01-28&spv=ULTRATECH&vendor=intangles"
+```
+
+---
 
 ### 401 Unauthorized
 
-Missing or invalid API key.
+**Scenario 1: Missing API Key**
+
+When `x-api-key` header is not included in the request.
+
+```json
+{"detail": "Missing API key header (x-api-key)"}
+```
+
+**Test Case Example:**
+```bash
+# No API key header
+curl "http://localhost:9099/api/v1/telemetry?registration_number=MH01AB1234&start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH&vendor=intangles"
+```
+
+---
+
+**Scenario 2: Invalid API Key**
+
+When the API key does not exist in the authentication database.
+
+```json
+{"detail": "Invalid API key"}
+```
+
+**Test Case Example:**
+```bash
+# Invalid/non-existent API key
+curl -H "x-api-key: INVALID_KEY_12345" \
+  "http://localhost:9099/api/v1/telemetry?registration_number=MH01AB1234&start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH&vendor=intangles"
+```
+
+---
+
+**Scenario 3: Expired API Key**
+
+When the API key's TTL (Time To Live) has expired.
+
+```json
+{"detail": "API key has expired"}
+```
+
+**Test Case Example:**
+```bash
+# Use an API key with expired TTL
+curl -H "x-api-key: EXPIRED_KEY" \
+  "http://localhost:9099/api/v1/telemetry?registration_number=MH01AB1234&start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH&vendor=intangles"
+```
+
+---
+
+### 422 Unprocessable Entity
+
+**Scenario: Invalid Parameter Type**
+
+When a parameter value cannot be converted to the expected type (handled automatically by FastAPI).
 
 ```json
 {
-  "detail": "Missing API key header (x-api-key)"
+  "detail": [
+    {
+      "type": "int_parsing",
+      "loc": ["query", "limit"],
+      "msg": "Input should be a valid integer, unable to parse string as an integer",
+      "input": "abc"
+    }
+  ]
 }
 ```
 
-```json
-{
-  "detail": "Invalid API key"
-}
+**Test Case Examples:**
+```bash
+# Non-integer limit value
+curl -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/telemetry?registration_number=MH01AB1234&start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH&vendor=intangles&limit=abc"
+
+# Limit exceeds maximum (10000)
+curl -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/telemetry?registration_number=MH01AB1234&start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH&vendor=intangles&limit=50000"
 ```
 
-```json
-{
-  "detail": "API key has expired"
-}
-```
+---
 
 ### 500 Internal Server Error
 
-Query execution or server error.
+**Scenario: Query Execution Failure**
+
+When AWS Athena query fails or there's a database connection issue.
 
 ```json
-{
-  "detail": "Query execution failed: <error message>"
-}
+{"detail": "Query execution failed: <specific error message>"}
+```
+
+**Possible Causes:**
+- AWS credentials invalid or expired
+- Athena database/table does not exist
+- S3 bucket access denied
+- Network connectivity issues
+- SQL syntax errors (though SQL is validated)
+- Athena service unavailable
+
+**Test Case Example:**
+```bash
+# This would require simulating AWS failures
+# Cannot be easily tested without modifying backend configuration
 ```
 
 ---
@@ -421,6 +642,60 @@ Currently no rate limiting is implemented. Consider adding:
 pytest tests/
 ```
 
+### Test Cases Checklist
+
+For each endpoint (`/telemetry`, `/location`, `/bms`), test the following scenarios:
+
+#### Success Cases (200 OK)
+- [ ] Valid request with all required parameters
+- [ ] Valid request with optional `limit` parameter
+- [ ] Valid request with `limit=10000` (maximum allowed)
+- [ ] Valid request with case-insensitive vendor name
+- [ ] Valid date range spanning multiple days
+- [ ] Valid single-day date range (start_date == end_date)
+
+#### Parameter Validation (400 Bad Request)
+- [ ] Missing `registration_number` parameter
+- [ ] Empty `registration_number` parameter
+- [ ] Whitespace-only `registration_number` parameter
+- [ ] Missing `start_date` parameter
+- [ ] Empty `start_date` parameter
+- [ ] Missing `end_date` parameter
+- [ ] Empty `end_date` parameter
+- [ ] Missing `spv` parameter
+- [ ] Empty `spv` parameter
+- [ ] Missing `vendor` parameter
+- [ ] Empty `vendor` parameter
+- [ ] Invalid `start_date` format (DD-MM-YYYY)
+- [ ] Invalid `end_date` format (MM/DD/YYYY)
+- [ ] Invalid date value (e.g., 2026-13-45)
+- [ ] Non-date string for start_date (e.g., "invalid")
+
+#### Parameter Type Validation (422 Unprocessable Entity)
+- [ ] Non-integer `limit` value (e.g., "abc")
+- [ ] Negative `limit` value
+- [ ] `limit` exceeds maximum (e.g., 50000)
+
+#### Authentication (401 Unauthorized)
+- [ ] Request without `x-api-key` header
+- [ ] Request with invalid/non-existent API key
+- [ ] Request with expired API key (TTL exceeded)
+- [ ] Request with empty API key header
+
+#### Server Errors (500 Internal Server Error)
+- [ ] AWS credentials invalid/expired
+- [ ] Athena database unavailable
+- [ ] Network connectivity issues (mock)
+
+#### Edge Cases
+- [ ] Very long registration number (1000+ characters)
+- [ ] Special characters in registration number
+- [ ] SQL injection attempts in parameters
+- [ ] Date range in far future
+- [ ] Date range in far past
+- [ ] `limit=0`
+- [ ] `limit=1`
+
 ### Code Structure
 
 ```
@@ -469,6 +744,13 @@ For issues, questions, or feature requests:
 ---
 
 ## Changelog
+
+### Version 1.0.1 (2026-01-30)
+- Added comprehensive parameter validation
+- Empty parameter detection for all required fields
+- Improved error messages with specific field names
+- Updated documentation with complete status code reference
+- Added test case examples for all error scenarios
 
 ### Version 1.0.0 (2026-01-29)
 - Initial release
