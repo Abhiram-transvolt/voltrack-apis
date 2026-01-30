@@ -106,18 +106,7 @@ class NotificationService:
         else:
             logger.debug("Webhook notifications disabled")
 
-        # Log summary
-        success_count = sum(1 for v in results.values() if v)
-        total_count = len([k for k, v in {
-            "livenotif": self.livenotif_enabled,
-            "telegram": self.telegram_enabled,
-            "webhook": self.webhook_enabled
-        }.items() if v])
-        
-        logger.info(
-            f"Alert sent: event_id={event_id} vehicle={vehicle_no} "
-            f"success={success_count}/{total_count} channels"
-        )
+        # Return results without logging
 
         return results
 
@@ -158,10 +147,8 @@ class NotificationService:
                 event = livenotif.medium(event_id, alert_text, timestamp, lat, lon)
 
             if event:
-                logger.info(f"✅ LiveNotif toast sent: event_id={event_id} severity={severity}")
                 return True
             else:
-                logger.warning(f"⚠️ LiveNotif toast creation returned None: event_id={event_id}")
                 return False
 
         except ImportError:
@@ -194,10 +181,8 @@ class NotificationService:
                 return False
 
         except ImportError:
-            logger.debug("Telegram module not available - skipping")
             return False
         except Exception as e:
-            logger.error(f"❌ Failed to send Telegram message: {e}")
             return False
 
     def _post_webhook(

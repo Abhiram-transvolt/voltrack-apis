@@ -421,16 +421,14 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
           el.style.display = '';
           geofenceToggleBtn.innerHTML = `
             <i data-lucide="eye-off" class="w-3.5 h-3.5 md:w-4 md:h-4"></i>
-            <span class="hidden sm:inline">Hide Geofences</span>
-            <span class="sm:hidden">GF</span>
+            
           `;
           geofenceToggleBtn.classList.add('bg-green-100');
         } else {
           el.style.display = 'none';
           geofenceToggleBtn.innerHTML = `
             <i data-lucide="eye" class="w-3.5 h-3.5 md:w-4 md:h-4"></i>
-            <span class="hidden sm:inline">Show Geofences</span>
-            <span class="sm:hidden">GF</span>
+            
           `;
           geofenceToggleBtn.classList.remove('bg-green-100');
         }
@@ -1500,6 +1498,21 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
           }).catch(err => {
             console.error('Failed to copy coordinates:', err);
           });
+        }
+      };
+    }
+
+    // Open satellite view handler
+    const openSatelliteBtn = document.getElementById('openSatelliteView');
+    if (openSatelliteBtn) {
+      openSatelliteBtn.onclick = () => {
+        const lat = document.getElementById('quickLatitude').textContent;
+        const lng = document.getElementById('quickLongitude').textContent;
+
+        if (lat && lng && lat !== '--' && lng !== '--') {
+          // Google Maps satellite view URL with zoom level 18
+          const googleMapsUrl = `https://www.google.com/maps/@${lat},${lng},18z/data=!3m1!1e3`;
+          window.open(googleMapsUrl, '_blank');
         }
       };
     }

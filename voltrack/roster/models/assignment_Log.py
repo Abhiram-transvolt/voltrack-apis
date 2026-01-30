@@ -22,6 +22,7 @@ class AssignmentLog(models.Model):
     route = models.CharField(max_length=20, blank=True, null=True)
     place = models.CharField(max_length=15, blank=True, null=True)
     lr_number = models.CharField(max_length=50, blank=True, null=True)
+    tonnage = models.CharField(max_length=50, blank=True, null=True)
     
     # Action details
     action = models.CharField(max_length=10, choices=ACTION_CHOICES, db_index=True)
@@ -41,6 +42,10 @@ class AssignmentLog(models.Model):
     # Previous values (for updates)
     previous_driver_code = models.CharField(max_length=50, blank=True, null=True)
     previous_driver_name = models.CharField(max_length=255, blank=True, null=True)
+    previous_route = models.CharField(max_length=20, blank=True, null=True)
+    previous_place = models.CharField(max_length=15, blank=True, null=True)
+    previous_lr_number = models.CharField(max_length=50, blank=True, null=True)
+    previous_tonnage = models.CharField(max_length=50, blank=True, null=True)
     
     class Meta:
         db_table = 'roster_assignment_log'

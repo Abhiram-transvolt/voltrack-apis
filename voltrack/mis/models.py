@@ -121,20 +121,11 @@ class CalculatedTrip(models.Model):
     dhule_charging_duration = models.CharField(max_length=10, null=True, blank=True, verbose_name="Dhule Charging Time (HH:MM)")
     idle_time_dhule = models.CharField(max_length=10, null=True, blank=True, verbose_name="Idle Time Dhule (HH:MM)")
     
-    # Return Journey
-    km_return_julwaniya = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, verbose_name="KM Return Julwaniya")
-    end_soc_return = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True, verbose_name="End SOC Return (%)")
-    start_soc_return = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True, verbose_name="Start SOC Return (%)")
-    closing_soc_return = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True, verbose_name="Closing SOC Return (%)")
-    julwaniya_entry_time_return = models.DateTimeField(null=True, blank=True, verbose_name="Julwaniya Entry Time (Return)")
-    julwaniya_exit_time_return = models.DateTimeField(null=True, blank=True, verbose_name="Julwaniya Exit Time (Return)")
-    julwaniya_return_charging_start_date = models.DateField(null=True, blank=True, verbose_name="Return Charging Start Date")
-    julwaniya_return_charging_start_time = models.TimeField(null=True, blank=True, verbose_name="Return Charging Start Time")
-    julwaniya_return_charging_end_time = models.TimeField(null=True, blank=True, verbose_name="Return Charging End Time")
-    julwaniya_return_kwh = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, verbose_name="KWH Return")
-    julwaniya_return_charging_duration = models.CharField(max_length=10, null=True, blank=True, verbose_name="Return Charging Duration (HH:MM)")
+    # Return Journey (Julwaniya-related fields removed)
     dhar_reach_time = models.DateTimeField(null=True, blank=True, verbose_name="Dhar Reach Time")
     trip_closed_km = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, verbose_name="Trip Closed KM")
+    dhar_reach_date = models.DateField(null=True, blank=True, verbose_name="Dhar Reach Date")
+    vehicle_out_time = models.DateTimeField(null=True, blank=True, verbose_name="Vehicle Out Time")
     
     # Totals
     all_station_total_charging_hours = models.CharField(max_length=10, null=True, blank=True, verbose_name="Total Charging Hours (HH:MM)")
@@ -175,3 +166,44 @@ class CalculatedTrip(models.Model):
         if self.raw_data:
             return json.loads(self.raw_data)
         return {}
+
+
+class RecomputeRun(models.Model):
+    """Tracks month-to-date recompute executions for observability and audit."""
+    STATUS_CHOICES = (
+        ("running", "Running"),
+        ("success", "Success"),
+        ("failed", "Failed"),
+    )
+
+    month = models.DateField(help_text="First day of the month being recomputed")
+    target_day = models.DateField(help_text="Target day (typically yesterday)")
+    lookback_days = models.IntegerField(default=5)
+    vehicle_no = models.CharField(max_length=50, blank=True, null=True, help_text="Optional vehicle filter")
+
+    # Metrics
+    raw_rows = models.IntegerField(default=0)
+    telemetry_rows = models.IntegerField(default=0)
+    calculated_trips = models.IntegerField(default=0)
+    deleted_count = models.IntegerField(default=0)
+    saved_count = models.IntegerField(default=0)
+    duration_seconds = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="running")
+    error_message = models.TextField(blank=True, null=True)
+
+    started_at = models.DateTimeField(auto_now_add=True)
+    ended_at = models.DateTimeField(blank=True, null=True)
+
+    class Meta:
+        db_table = 'mis_recompute_run'
+        indexes = [
+            models.Index(fields=['-started_at']),
+            models.Index(fields=['month']),
+            models.Index(fields=['status']),
+        ]
+        ordering = ['-started_at']
+
+    def __str__(self):
+        m = self.month.strftime('%Y-%m') if self.month else 'N/A'
+        return f"Recompute {m} ({self.status})"

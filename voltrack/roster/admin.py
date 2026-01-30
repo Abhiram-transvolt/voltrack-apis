@@ -82,8 +82,8 @@ class DriverMasterResource(resources.ModelResource):
         skip_unchanged = True
         report_skipped = True
         import_id_fields = ["employee_code"]
-        fields = ("employee_code", "employee_name", "phone", "is_active")
-        export_order = ("employee_code", "employee_name", "phone", "is_active")
+        fields = ("employee_code", "employee_name", "phone", "ultratech_id", "is_active")
+        export_order = ("employee_code", "employee_name", "phone", "ultratech_id", "is_active")
 
     def before_import_row(self, row, **kwargs):
         """Clean and validate data before import"""
@@ -162,10 +162,11 @@ class DriverMasterAdmin(ImportExportModelAdmin):
         "employee_name",
         "employee_code",
         "phone",
+        "ultratech_id",
         "is_active",
         "created_at",
     )
-    search_fields = ("employee_code", "employee_name")
+    search_fields = ("employee_code", "employee_name", "ultratech_id")
     list_filter = ("is_active", "created_at")
     readonly_fields = ("created_at", "updated_at")
     ordering = ("employee_code",)  # Add ordering for autocomplete
@@ -173,7 +174,7 @@ class DriverMasterAdmin(ImportExportModelAdmin):
     fieldsets = (
         (
             "Basic Information",
-            {"fields": ("employee_code", "employee_name", "phone", "is_active")},
+            {"fields": ("employee_code", "employee_name", "phone", "ultratech_id", "is_active")},
         ),
         (
             "Timestamps",
@@ -199,13 +200,14 @@ class HorseTrolleyAssignmentAdmin(admin.ModelAdmin):
         "route",
         "place",
         "lr_number",
+        "tonnage",
         "assigned_date",
     )
     search_fields = ("horse__horse_number", "driver__employee_code", "driver__employee_name", "lr_number")
     list_filter = ("assigned_date", "driver__is_active", "route", "place")
     readonly_fields = ("assigned_date",)
     autocomplete_fields = ['horse', 'driver']  # Enable autocomplete for ForeignKey fields
-    fields = ('horse', 'driver', 'route', 'place', 'lr_number', 'assigned_date')
+    fields = ('horse', 'driver', 'route', 'place', 'lr_number', 'tonnage', 'assigned_date')
     
     def get_horse_number(self, obj):
         return obj.horse.horse_number if obj.horse else None
@@ -243,6 +245,7 @@ class AssignmentLogAdmin(admin.ModelAdmin):
         'route',
         'place',
         'lr_number',
+        'tonnage',
         'get_performed_by',
         'ip_address',
     )
@@ -262,6 +265,7 @@ class AssignmentLogAdmin(admin.ModelAdmin):
         'route',
         'place',
         'lr_number',
+        'tonnage',
         'action',
         'performed_by',
         'performed_at',
@@ -283,3 +287,28 @@ class AssignmentLogAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         return False
 
+
+from .models import TimeboxReason
+
+@admin.register(TimeboxReason)
+class TimeboxReasonAdmin(admin.ModelAdmin):
+    list_display = (
+        'vehicle_number',
+        'driver_name',
+        'driver_phone',
+        'reason_preview',
+        'logged_by',
+        'logged_at',
+    )
+    list_filter = ('logged_at', 'vehicle_number')
+    search_fields = ('vehicle_number', 'driver_name', 'driver_phone', 'reason')
+    readonly_fields = ('logged_at', 'logged_by')
+    date_hierarchy = 'logged_at'
+    ordering = ('-logged_at',)
+    
+    def reason_preview(self, obj):
+        return obj.reason[:50] + '...' if len(obj.reason) > 50 else obj.reason
+    reason_preview.short_description = 'Reason'
+    
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser

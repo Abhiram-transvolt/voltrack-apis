@@ -1,0 +1,45 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}Battery Health Drilldown - Voltrack{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <!-- Header -->
+    <div class="flex items-center justify-between">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900">Battery Health Drilldown</h1>
+            <p class="text-gray-600 mt-1">Detailed battery metrics for selected vehicle</p>
+        </div>
+        <div class="bg-orange-500 px-5 py-2 rounded-full font-bold shadow">
+            Under Construction
+        </div>
+    </div>
+
+    <!-- Vehicle Info -->
+    <div class="bg-white p-6 rounded-lg border shadow-sm grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div>
+            <p class="text-sm text-gray-500">Vehicle ID</p>
+            <p class="text-lg font-semibold">--</p>
+        </div>
+        <div>
+            <p class="text-sm text-gray-500">Battery Health</p>
+            <p class="text-lg font-semibold text-green-600">--%</p>
+        </div>
+        <div>
+            <p class="text-sm text-gray-500">Charge Cycles</p>
+            <p class="text-lg font-semibold">--</p>
+        </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white p-6 rounded-lg border shadow-sm h-64 flex items-center justify-center">
+            <p class="text-gray-500">SOC vs Time Chart Placeholder</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg border shadow-sm h-64 flex items-center justify-center">
+            <p class="text-gray-500">Battery Degradation Trend Placeholder</p>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -72,7 +72,45 @@ def download_dashboard_report(request):
     import io
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="xlsxwriter") as writer:
+        # Write DataFrame to Excel
         df.to_excel(writer, index=False)
+
+        # Auto-fit column widths based on content and headers
+        try:
+            workbook = writer.book
+            # Default sheet name used by pandas when not specified
+            sheet_name = list(writer.sheets.keys())[0]
+            worksheet = writer.sheets[sheet_name]
+
+            for col_num, col_name in enumerate(df.columns):
+                # Compute max length from data
+                try:
+                    series = df[col_name].fillna("").astype(str)
+                    max_content_len = int(series.map(len).max()) if not df.empty else 0
+                except Exception:
+                    max_content_len = 0
+
+                header_len = len(str(col_name))
+                max_len = max(max_content_len, header_len)
+
+                padding = 2
+                min_width = 8
+                max_width = 40
+
+                # Wider minimums for date/time-like columns
+                if "Time" in col_name or "Date" in col_name:
+                    min_width = max(min_width, 18)
+                    max_len = max(max_len, 18)
+
+                # Numeric-ish columns
+                if ("KM" in col_name) or ("SOC" in col_name) or ("KWH" in col_name) or ("Distance" in col_name):
+                    min_width = max(min_width, 10)
+
+                width = max(min_width, min(max_len + padding, max_width))
+                worksheet.set_column(col_num, col_num, width)
+        except Exception:
+            # Non-fatal; if autofit fails, export still works
+            pass
     output.seek(0)
     excel_data = output.read()
     response = HttpResponse(excel_data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

@@ -75,13 +75,19 @@
                     <button id="openDatePicker"
                         class="p-2 bg-white text-purple-600 border border-purple-200 rounded-lg hover:bg-purple-50 transition-colors shadow-sm"
                         title="View Historical Data">
-                        <i data-lucide="calendar" class="w-4 h-4"></i>
+                          <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="#9333ea"><path d="M478-120q-145.33 0-248.83-100.83-103.5-100.84-108.5-246.5H188q4.67 118 88.17 199.33 83.5 81.33 201.83 81.33 123.67 0 209.5-86.5t85.83-210.16q0-121.67-86.5-205.84-86.5-84.16-208.83-84.16-68.33 0-128 31.33t-102.67 84H354v66.67H134.67V-810h66.66v102q51.67-62 123.84-97 72.16-35 152.83-35 75 0 140.83 28.17 65.84 28.16 115 76.66Q783-686.67 811.5-621.5T840-481.33q0 75-28.5 140.83-28.5 65.83-77.67 114.67-49.16 48.83-115 77.33Q553-120 478-120Zm122.67-195.33-153.34-152V-682H514v187.33l134 132-47.33 47.34Z"/></svg>
                     </button>
                     <button id="refreshAnalytics"
                         class="p-2 bg-white text-blue-600 border border-blue-200 rounded-lg hover:bg-blue-50 transition-colors shadow-sm"
                         title="Refresh Analytics">
                         <i data-lucide="refresh-cw" class="w-4 h-4"></i>
                     </button>
+                    <a id="openTimeBoxDock"
+                       href="{% url 'livetracker:timebox' %}?vehicle={{ registration_number }}&embed=1"
+                       class="p-2 bg-white text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors shadow-sm inline-flex items-center"
+                       title="Open TIME BOX for this vehicle">
+                        <i data-lucide="route" class="w-4 h-4"></i>
+                    </a>
                 </div>
             </div>
             <div class="flex items-center justify-between">
@@ -96,7 +102,7 @@
                 <div class="p-4 border-b border-slate-200 bg-gradient-to-r from-purple-50 to-white">
                     <div class="flex items-center justify-between">
                         <div class="flex items-center gap-2">
-                            <i data-lucide="calendar" class="w-5 h-5 text-purple-600"></i>
+                           <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px" fill="#9333ea"><path d="M478-120q-145.33 0-248.83-100.83-103.5-100.84-108.5-246.5H188q4.67 118 88.17 199.33 83.5 81.33 201.83 81.33 123.67 0 209.5-86.5t85.83-210.16q0-121.67-86.5-205.84-86.5-84.16-208.83-84.16-68.33 0-128 31.33t-102.67 84H354v66.67H134.67V-810h66.66v102q51.67-62 123.84-97 72.16-35 152.83-35 75 0 140.83 28.17 65.84 28.16 115 76.66Q783-686.67 811.5-621.5T840-481.33q0 75-28.5 140.83-28.5 65.83-77.67 114.67-49.16 48.83-115 77.33Q553-120 478-120Zm122.67-195.33-153.34-152V-682H514v187.33l134 132-47.33 47.34Z"/></svg>
                             <h3 class="text-lg font-semibold text-slate-800">View Historical Data</h3>
                         </div>
                         <button id="closeDatePicker" class="p-1 hover:bg-slate-100 rounded-lg transition-colors">
@@ -319,27 +325,29 @@
         </button>
 
         <!-- Event Legend - ISO 3864 Industry Standard Colors -->
-        <div class="absolute top-4 left-4 md:left-4 z-[1000] bg-white/95 backdrop-blur-md rounded-lg shadow-lg border border-slate-200 p-2">
-            <div class="flex items-center gap-1.5 mb-1.5 pb-1.5 border-b border-slate-200">
-                <i data-lucide="info" class="w-3.5 h-3.5 text-slate-600"></i>
-                <h3 class="text-xs font-semibold text-slate-800">Events</h3>
-            </div>
-            <div class="space-y-1">
+        <div class="absolute top-4 left-4 md:left-4 z-[1000] bg-white/95 backdrop-blur-md rounded-lg shadow-lg border border-slate-200 px-3 py-2">
+            <div class="flex items-center gap-3">
                 <div class="flex items-center gap-1.5">
-                    <div class="w-3 h-1 rounded-full bg-green-500"></div>
-                    <span class="text-xs text-slate-700">Moving</span>
+                    <i data-lucide="info" class="w-3.5 h-3.5 text-slate-600"></i>
+                    <h3 class="text-xs font-semibold text-slate-800">Events:</h3>
                 </div>
-                <div class="flex items-center gap-1.5">
-                    <div class="w-3 h-1 rounded-full bg-blue-500"></div>
-                    <span class="text-xs text-slate-700">Charging</span>
-                </div>
-                <div class="flex items-center gap-1.5">
-                    <div class="w-3 h-1 rounded-full bg-red-500"></div>
-                    <span class="text-xs text-slate-700">Stopped</span>
-                </div>
-                <div class="flex items-center gap-1.5">
-                    <div class="w-3 h-1 rounded-full bg-orange-400"></div>
-                    <span class="text-xs text-slate-700">Idling</span>
+                <div class="flex items-center gap-3">
+                    <div class="flex items-center gap-1.5">
+                        <div class="w-3 h-1 rounded-full bg-green-500"></div>
+                        <span class="text-xs text-slate-700">Moving</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <div class="w-3 h-1 rounded-full bg-blue-500"></div>
+                        <span class="text-xs text-slate-700">Charging</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <div class="w-3 h-1 rounded-full bg-red-500"></div>
+                        <span class="text-xs text-slate-700">Stopped</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <div class="w-3 h-1 rounded-full bg-orange-400"></div>
+                        <span class="text-xs text-slate-700">Idling</span>
+                    </div>
                 </div>
             </div>
         </div>
@@ -354,7 +362,7 @@
 
         <!-- Ride Summary Panel - Top Left Below Event Legend -->
         <div id="rideSummaryPanel" 
-            class="absolute top-36 left-4 md:left-4 bg-white/95 backdrop-blur-xl rounded-lg shadow-2xl border border-slate-200/50 z-[1001] px-2.5 py-2 max-w-[190px]">
+            class="absolute top-20 left-4 md:left-4 bg-white/95 backdrop-blur-xl rounded-lg border border-slate-200/50 z-[1001] px-2.5 py-2 max-w-[190px]">
             <div class="font-semibold text-slate-700 mb-1.5 text-xs flex items-center gap-1.5 border-b border-slate-200 pb-1.5">
                 <i data-lucide="clock" class="w-3.5 h-3.5"></i>
                 Trip Summary
@@ -381,6 +389,43 @@
 
     </main>
 </div>
+
+<!-- Cross-view Dock: embed TIME BOX inside analytics page -->
+<button id="analyticsDockToggle" class="fixed bottom-3 right-3 z-[10050] px-3 py-1.5 rounded-full bg-slate-800 text-white text-xs font-semibold shadow-lg hover:bg-slate-700 transition" title="Show Dock">
+    <span class="inline-flex items-center gap-1">
+        <i data-lucide="layers" class="w-3 h-3"></i>
+        <span>Dock <span id="analyticsCount">0</span></span>
+    </span>
+    </button>
+
+<div id="analyticsDockPanel" class="fixed bottom-12 right-3 z-[10050] hidden">
+    <div class="relative w-[90vw] max-w-[1600px] h-[70vh] bg-white border border-slate-300 rounded-lg shadow-2xl flex flex-col overflow-hidden" id="analyticsDockShell">
+        <div id="analyticsDockHeader" class="flex items-center justify-between bg-slate-100 border-b border-slate-200 px-2 py-1.5 cursor-move select-none">
+            <div class="flex items-center gap-2 min-w-0">
+                <div id="analyticsTabs" class="flex items-center gap-1 overflow-x-auto"></div>
+                <div class="flex items-center gap-1 ml-2 shrink-0">
+                    <button id="minimizeAnalytics" class="px-2 py-1 text-[11px] rounded bg-slate-200 hover:bg-slate-300 text-slate-700 inline-flex items-center gap-1" title="Minimize">
+                        <i data-lucide="minus" class="w-3 h-3"></i>
+                        <span>Minimize</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div id="analyticsFrames" class="flex-1 bg-white relative"></div>
+        <!-- Resize handles (edges + corners) -->
+        <div class="dock-resize dock-resize-n" data-dir="n"></div>
+        <div class="dock-resize dock-resize-s" data-dir="s"></div>
+        <div class="dock-resize dock-resize-e" data-dir="e"></div>
+        <div class="dock-resize dock-resize-w" data-dir="w"></div>
+        <div class="dock-resize dock-resize-ne" data-dir="ne"></div>
+        <div class="dock-resize dock-resize-nw" data-dir="nw"></div>
+        <div class="dock-resize dock-resize-se" data-dir="se"></div>
+        <div class="dock-resize dock-resize-sw" data-dir="sw"></div>
+    </div>
+    
+    <!-- Dock Overlay disabled (kept for future, non-interactive) -->
+    <div id="dockOverlay" class="fixed inset-0 bg-black bg-opacity-0 hidden z-[10040] pointer-events-none"></div>
+    </div>
 
 <script>
 /**
@@ -685,6 +730,144 @@ document.addEventListener("DOMContentLoaded", function () {
             triggerDownload(url);
         });
     }
+
+    // ========================================
+    // CROSS-VIEW DOCK: Open TIME BOX inside analytics page
+    // ========================================
+    (function(){
+        const dockToggle = document.getElementById('analyticsDockToggle');
+        const dockPanel = document.getElementById('analyticsDockPanel');
+        const dockOverlay = document.getElementById('dockOverlay');
+        const tabsEl = document.getElementById('analyticsTabs');
+        const framesEl = document.getElementById('analyticsFrames');
+        const countEl = document.getElementById('analyticsCount');
+        const minimizeBtn = document.getElementById('minimizeAnalytics');
+        const panelShell = document.getElementById('analyticsDockShell');
+        const dockHeader = document.getElementById('analyticsDockHeader');
+        const dockPanelEl = document.getElementById('analyticsDockPanel');
+
+        const openAnalyticsMap = new Map();
+        let activeKey = null;
+        function updateCount(){ countEl && (countEl.textContent = String(openAnalyticsMap.size)); }
+        function setActive(key){
+            activeKey = key;
+            openAnalyticsMap.forEach((entry, k) => {
+                if (k === key) { entry.tabEl.classList.add('bg-blue-600','text-white'); entry.frameEl.classList.remove('hidden'); }
+                else { entry.tabEl.classList.remove('bg-blue-600','text-white'); entry.tabEl.classList.add('bg-slate-200','text-slate-700'); entry.frameEl.classList.add('hidden'); }
+            });
+            if (typeof lucide !== 'undefined') { lucide.createIcons(); }
+        }
+        function ensureLeftTopPosition(){
+            if (!dockPanelEl) return;
+            const styles = window.getComputedStyle(dockPanelEl);
+            const hasBottomRight = (styles.bottom !== 'auto' || styles.right !== 'auto');
+            if (hasBottomRight) {
+                const rect = dockPanelEl.getBoundingClientRect();
+                dockPanelEl.style.left = `${rect.left}px`;
+                dockPanelEl.style.top = `${rect.top}px`;
+                dockPanelEl.style.bottom = 'auto';
+                dockPanelEl.style.right = 'auto';
+                dockPanelEl.classList.remove('bottom-12','right-3');
+            }
+        }
+        function ensureFrame(key, url){
+            if (openAnalyticsMap.has(key)) { setActive(key); return; }
+            const tab = document.createElement('button');
+            tab.className = 'px-2 py-1 text-[11px] rounded bg-slate-200 text-slate-700 hover:bg-slate-300 inline-flex items-center gap-1';
+            tab.innerHTML = `<i data-lucide="layout" class="w-3 h-3"></i><span>${key}</span><button class="ml-1 close-tab text-[10px] rounded px-1 bg-slate-300 hover:bg-slate-400" title="Close">×</button>`;
+            tabsEl.appendChild(tab);
+            const frame = document.createElement('iframe');
+            frame.src = url;
+            frame.className = 'absolute inset-0 w-full h-full border-0 hidden';
+            framesEl.appendChild(frame);
+            frame.addEventListener('load', () => {
+                try {
+                    const cw = frame.contentWindow; const cd = frame.contentDocument || cw.document; if (!cd) return;
+                    cd.querySelectorAll('a').forEach(a => a.target = '_self');
+                    cw.open = function(u){ try { cw.location.href = u; } catch(_) {} return null; };
+                    cd.addEventListener('click', (ev) => {
+                        const path = ev.composedPath ? ev.composedPath() : []; const anchor = path.find && path.find(n => n && n.tagName === 'A');
+                        if (!anchor) return; const href = anchor.getAttribute('href'); if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
+                        ev.preventDefault(); try { cw.location.href = href; } catch(_) {}
+                    }, true);
+                    cd.querySelectorAll('form').forEach(f => { try { f.setAttribute('target','_self'); } catch(_) {} });
+                } catch(_) {}
+            });
+            openAnalyticsMap.set(key, { tabEl: tab, frameEl: frame }); updateCount();
+            tab.addEventListener('click', (ev) => { if (ev.target && ev.target.classList.contains('close-tab')) return; setActive(key); });
+            tab.querySelector('.close-tab').addEventListener('click', (ev) => {
+                ev.stopPropagation(); framesEl.removeChild(frame); tabsEl.removeChild(tab); openAnalyticsMap.delete(key); updateCount();
+                if (activeKey === key) { const next = openAnalyticsMap.keys().next(); if (!next.done) setActive(next.value); else activeKey = null; }
+            });
+            setActive(key);
+            if (typeof toastr !== 'undefined') { toastr.info(`Dock prepared for ${key}`, 'Minimized'); }
+            if (typeof lucide !== 'undefined') { lucide.createIcons(); }
+        }
+        function showDock(){ dockPanel.classList.remove('hidden'); if (typeof lucide !== 'undefined') { lucide.createIcons(); } }
+        function hideDock(){ dockPanel.classList.add('hidden'); }
+        dockToggle?.addEventListener('click', () => { if (dockPanel.classList.contains('hidden')) showDock(); else hideDock(); });
+        minimizeBtn?.addEventListener('click', () => { hideDock(); });
+        // Drag move
+        if (dockHeader && dockPanelEl) {
+            let dragging=false,sx=0,sy=0,startLeft=0,startTop=0;
+            const move=(e)=>{ if(!dragging) return; const dx=e.clientX-sx; const dy=e.clientY-sy; const newLeft=Math.min(window.innerWidth-panelShell.offsetWidth-8, Math.max(8, startLeft+dx)); const newTop=Math.min(window.innerHeight-panelShell.offsetHeight-8, Math.max(8, startTop+dy)); dockPanelEl.style.left=`${newLeft}px`; dockPanelEl.style.top=`${newTop}px`; };
+            const up=()=>{ if(!dragging) return; dragging=false; document.removeEventListener('mousemove',move); document.removeEventListener('mouseup',up); try { localStorage.setItem('analyticsDockPos', JSON.stringify({ left: dockPanelEl.offsetLeft, top: dockPanelEl.offsetTop })); } catch(_) {} };
+            dockHeader.addEventListener('mousedown', (e)=>{ const tag=(e.target.tagName||'').toLowerCase(); if(['button','select','input','a'].includes(tag)) return; e.preventDefault(); ensureLeftTopPosition(); dragging=true; sx=e.clientX; sy=e.clientY; startLeft=dockPanelEl.offsetLeft; startTop=dockPanelEl.offsetTop; document.addEventListener('mousemove',move); document.addEventListener('mouseup',up); });
+        }
+        // Edge/corner resize
+        (function(){ const minW=480,minH=300; const maxW=Math.floor(window.innerWidth*0.95), maxH=Math.floor(window.innerHeight*0.9); let resizing=false,dir='',sx=0,sy=0,start={w:0,h:0,left:0,top:0};
+            function onMove(e){ if(!resizing) return; const dx=e.clientX-sx, dy=e.clientY-sy; let newW=start.w, newH=start.h, newLeft=start.left, newTop=start.top; if(dir.includes('e')) newW=Math.min(maxW, Math.max(minW, start.w+dx)); if(dir.includes('s')) newH=Math.min(maxH, Math.max(minH, start.h+dy)); if(dir.includes('w')) { newW=Math.min(maxW, Math.max(minW, start.w-dx)); newLeft=Math.min(start.left+start.w-minW, Math.max(8, start.left+dx)); } if(dir.includes('n')) { newH=Math.min(maxH, Math.max(minH, start.h-dy)); newTop=Math.min(start.top+start.h-minH, Math.max(8, start.top+dy)); }
+                panelShell.style.width=`${newW}px`; panelShell.style.height=`${newH}px`; dockPanelEl.style.left=`${newLeft}px`; dockPanelEl.style.top=`${newTop}px`; }
+            function onUp(){ if(!resizing) return; resizing=false; dir=''; document.removeEventListener('mousemove',onMove); document.removeEventListener('mouseup',onUp); try { localStorage.setItem('analyticsDockSize', JSON.stringify({ w: panelShell.offsetWidth, h: panelShell.offsetHeight })); localStorage.setItem('analyticsDockPos', JSON.stringify({ left: dockPanelEl.offsetLeft, top: dockPanelEl.offsetTop })); } catch(_) {} }
+            document.querySelectorAll('#analyticsDockShell .dock-resize').forEach(h => { h.addEventListener('mousedown', (e)=>{ e.preventDefault(); ensureLeftTopPosition(); resizing=true; dir=h.getAttribute('data-dir')||''; sx=e.clientX; sy=e.clientY; start={ w: panelShell.offsetWidth, h: panelShell.offsetHeight, left: dockPanelEl.offsetLeft, top: dockPanelEl.offsetTop }; document.addEventListener('mousemove',onMove); document.addEventListener('mouseup',onUp); }); });
+        })();
+
+        // Open TIME BOX from analytics header button
+        document.getElementById('openTimeBoxDock')?.addEventListener('click', (e)=>{
+            e.preventDefault(); const key = regNo; const url = `/livetracker/timebox/?vehicle=${encodeURIComponent(regNo)}&embed=1`;
+            ensureFrame(key, url); showDock(); setActive(key);
+        });
+
+        // Shortcut: Alt+B opens TIME BOX in dock (override global)
+        document.addEventListener('keydown', (e) => {
+            if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            const tag = (e.target.tagName || '').toLowerCase();
+            if (e.target.isContentEditable || ['input','textarea','select'].includes(tag)) return;
+            if ((e.key || '').toLowerCase() === 'b') {
+                e.preventDefault();
+                // prevent base.html global handler from navigating full page
+                if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+                const key = regNo;
+                const url = `/livetracker/timebox/?vehicle=${encodeURIComponent(regNo)}&embed=1`;
+                ensureFrame(key, url);
+                showDock();
+                setActive(key);
+            }
+        });
+    })();
+
+    // If this page is embedded (embed=1), hide non-essential UI for a cleaner dock view
+    try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('embed') === '1') {
+            // Hide side navigation and overlays
+            document.querySelector('aside.hidden.md\:flex')?.classList.add('hidden');
+            document.getElementById('mobileAnalyticsToggle')?.classList.add('hidden');
+            document.getElementById('rideSummaryPanel')?.classList.add('hidden');
+        }
+    } catch(_) {}
 });
 </script>
+
+<style>
+.dock-resize { position: absolute; z-index: 5; }
+.dock-resize-n { top: -3px; left: 8px; right: 8px; height: 6px; cursor: n-resize; }
+.dock-resize-s { bottom: -3px; left: 8px; right: 8px; height: 6px; cursor: s-resize; }
+.dock-resize-e { right: -3px; top: 8px; bottom: 8px; width: 6px; cursor: e-resize; }
+.dock-resize-w { left: -3px; top: 8px; bottom: 8px; width: 6px; cursor: w-resize; }
+.dock-resize-ne { top: -4px; right: -4px; width: 10px; height: 10px; cursor: nesw-resize; }
+.dock-resize-nw { top: -4px; left: -4px; width: 10px; height: 10px; cursor: nwse-resize; }
+.dock-resize-se { bottom: -4px; right: -4px; width: 12px; height: 12px; cursor: nwse-resize; }
+.dock-resize-sw { bottom: -4px; left: -4px; width: 12px; height: 12px; cursor: nesw-resize; }
+</style>
 {% endblock %}

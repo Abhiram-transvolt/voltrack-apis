@@ -10,6 +10,7 @@ from datetime import date, datetime
 import pandas as pd
 from io import BytesIO
 import xlsxwriter
+from livetracker.vehicle_mapping import get_display_vehicle_number
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +67,7 @@ class ReportGenerator:
         ("Dhule Entry Time", "dhule_entry_time"),
         ("Dhule Exit Time", "dhule_exit_time"),
         ("Idle Time at Dhule", "idle_time_dhule"),
-        ("Closing KM After Reaching Julwaniya (Return)", "km_return_julwaniya"),
+        
         ("End SOC (Dhule)", "end_soc_dhule"),
         ("Start SOC (Dhule)", "start_soc_dhule"),
         ("Closing SOC (After Dhule Charging)", "closing_soc_dhule"),
@@ -75,18 +76,7 @@ class ReportGenerator:
         ("Charging End Time (Dhule)", "dhule_charging_end_time"),
         ("KWH (Dhule)", "dhule_kwh"),
         ("Dhule Charging Time", "dhule_charging_duration"),
-        ("To (Return Julwaniya)", "to_return_julwaniya"),
-        ("Julwaniya Entry Time (Return)", "julwaniya_entry_time_return"),
-        ("Julwaniya Exit Time (Return)", "julwaniya_exit_time_return"),
-        ("KM (Return Julwaniya Trip)", "km_return_julwaniya"),
-        ("End SOC (Return)", "end_soc_return"),
-        ("Start SOC (Return)", "start_soc_return"),
-        ("Closing SOC (Return)", "closing_soc_return"),
-        ("Charging Start Date (Return)", "julwaniya_return_charging_start_date"),
-        ("Charging Start Time (Return)", "julwaniya_return_charging_start_time"),
-        ("Charging End Time (Return)", "julwaniya_return_charging_end_time"),
-        ("KWH (Return)", "julwaniya_return_kwh"),
-        ("Julwaniya → Dhar Returning Empty Vehicle Charging Time", "julwaniya_return_charging_duration"),
+        
         ("Dhar Reach Date & Time", "dhar_reach_time"),
         ("Trip Closed KM", "trip_closed_km"),
         ("All Station Total Charging Hours", "all_station_total_charging_hours"),
@@ -186,6 +176,14 @@ class ReportGenerator:
             for col_name, field_name in self.REPORT_COLUMNS[1:]:  # Skip Sr.No
                 value = trip.get(field_name)
                 
+                # Apply vehicle mapping for display
+                if field_name in ('vehicle_no', 'horse_no_jhulwaniya') and value:
+                    try:
+                        value = get_display_vehicle_number(value)
+                    except Exception:
+                        # Fallback to original value on any mapping error
+                        pass
+                
                 # Format values
                 if value is None:
                     row[field_name] = ""
@@ -199,7 +197,7 @@ class ReportGenerator:
             # Add calculated fields
             row['to_julwaniya'] = "Julwaniya"
             row['to_dhule'] = "Dhule"
-            row['to_return_julwaniya'] = "Julwaniya (Return)"
+            # Return Julwaniya columns removed
             row['closing_km_previous_trip'] = ""  # TODO: Calculate from previous trip
             row['end_soc_previous_trip'] = ""  # TODO: Calculate from previous trip
             
@@ -245,16 +243,36 @@ class ReportGenerator:
             # Format header row
             for col_num, col_name in enumerate(df.columns):
                 worksheet.write(0, col_num, col_name, header_format)
-                
-                # Set column width
-                if col_num == 0:  # Sr.No
-                    worksheet.set_column(col_num, col_num, 8)
-                elif 'Time' in col_name or 'Date' in col_name:
-                    worksheet.set_column(col_num, col_num, 18)
-                elif 'KM' in col_name or 'SOC' in col_name or 'KWH' in col_name:
-                    worksheet.set_column(col_num, col_num, 12)
-                else:
-                    worksheet.set_column(col_num, col_num, 15)
+
+            # Auto-fit column widths based on data and header
+            if len(df.columns) > 0:
+                for col_num, col_name in enumerate(df.columns):
+                    # Calculate max content width for this column
+                    try:
+                        series = df[col_name].fillna("").astype(str)
+                        max_content_len = int(series.map(len).max()) if not df.empty else 0
+                    except Exception:
+                        max_content_len = 0
+
+                    header_len = len(str(col_name))
+                    max_len = max(max_content_len, header_len)
+
+                    # Sensible bounds and padding
+                    padding = 2
+                    min_width = 6 if col_num == 0 else 8
+                    max_width = 40
+
+                    # Slightly wider for datetime-like columns
+                    if "Time" in col_name or "Date" in col_name:
+                        min_width = max(min_width, 18)
+                        max_len = max(max_len, 18)
+
+                    # Numeric-ish columns typically need a bit more than digits
+                    if ("KM" in col_name) or ("SOC" in col_name) or ("KWH" in col_name):
+                        min_width = max(min_width, 10)
+
+                    width = max(min_width, min(max_len + padding, max_width))
+                    worksheet.set_column(col_num, col_num, width)
             
             # Freeze first row and column
             worksheet.freeze_panes(1, 1)

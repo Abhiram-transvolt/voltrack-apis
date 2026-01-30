@@ -15,7 +15,7 @@ class Migration(migrations.Migration):
             model_name="event",
             name="source",
             field=models.CharField(
-                default=django.utils.timezone.now,
+                default='system',
                 help_text="Source of the event (e.g., 'alert_service', 'manual', 'sqs')",
                 max_length=20,
             ),

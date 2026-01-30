@@ -2,7 +2,7 @@ from django.db import models
 from django.contrib.auth.models import User
 
 
-class LiveTrackerFeedback(models.Model):
+class Feedback(models.Model):
 
     class FeedbackType(models.TextChoices):
         BUG = "bug", "Bug"
@@ -53,7 +53,7 @@ class LiveTrackerFeedback(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        db_table = "livetracker_feedback"
+        db_table = "feedback"
         ordering = ["-created_at"]
 
     def __str__(self):

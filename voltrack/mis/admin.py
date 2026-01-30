@@ -2,6 +2,7 @@ from django.contrib import admin
 from import_export import resources
 from import_export.admin import ImportExportModelAdmin
 from .models import DailyLog, CalculatedTrip
+from .models import RecomputeRun
 
 
 class DailyLogResource(resources.ModelResource):
@@ -67,6 +68,15 @@ class DailyLogAdmin(ImportExportModelAdmin):
             obj.created_by = request.user
         super().save_model(request, obj, form, change)
 
+@admin.register(RecomputeRun)
+class RecomputeRunAdmin(admin.ModelAdmin):
+    list_display = (
+        'started_at', 'month', 'target_day', 'status', 'lookback_days',
+        'deleted_count', 'saved_count', 'calculated_trips', 'raw_rows', 'telemetry_rows', 'duration_seconds'
+    )
+    list_filter = ('status', 'month',)
+    search_fields = ('vehicle_no', 'error_message')
+    readonly_fields = ('started_at', 'ended_at')
 
 @admin.register(CalculatedTrip)
 class CalculatedTripAdmin(admin.ModelAdmin):

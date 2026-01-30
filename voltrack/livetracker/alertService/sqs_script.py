@@ -1,8 +1,9 @@
 import boto3
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from django.conf import settings
+from django.core.cache import cache
 
 # Initialize logging
 logger = logging.getLogger(__name__)
@@ -16,6 +17,9 @@ sqs = boto3.client(
 )
 
 QUEUE_URL = settings.SQS_QUEUE_URL
+
+# Deduplication cache timeout (15 minutes)
+DEDUP_CACHE_TIMEOUT = 900
 
 
 def process_vendor_alert(data):
@@ -38,6 +42,7 @@ def process_vendor_alert(data):
     try:
         from livetracker.alertService.notification_service import send_alert_notification
         from livetracker.alertService.event_mapping import EventMapping
+        import hashlib
         
         # Extract required fields
         event_id = data.get("event_id")
@@ -48,6 +53,30 @@ def process_vendor_alert(data):
         if not event_id:
             logger.error(f"Missing event_id in vendor alert: {data}")
             return False
+        
+        # Create a unique hash for deduplication based on event_id + vehicle + timestamp (within 1 minute)
+        event_trigger_timestamp = data.get("event_trigger_timestamp")
+        if event_trigger_timestamp:
+            try:
+                event_trigger_timestamp = int(event_trigger_timestamp)
+                # Round timestamp to nearest minute for deduplication
+                timestamp_minute = event_trigger_timestamp // 60
+            except (ValueError, TypeError):
+                event_trigger_timestamp = int(datetime.now().timestamp())
+                timestamp_minute = event_trigger_timestamp // 60
+        else:
+            event_trigger_timestamp = int(datetime.now().timestamp())
+            timestamp_minute = event_trigger_timestamp // 60
+        
+        # Create deduplication key
+        dedup_key = f"alert_processed:{event_id}:{vehicle_no}:{timestamp_minute}"
+        
+        # Check if we've already processed this alert
+        if cache.get(dedup_key):
+            return True  # Skip duplicate, return True to delete the message
+        
+        # Mark as processed (cache for 15 minutes)
+        cache.set(dedup_key, True, DEDUP_CACHE_TIMEOUT)
         
         # Get event metadata to construct alert text
         event_metadata = EventMapping.get_event_metadata(event_id)
@@ -97,10 +126,6 @@ def process_vendor_alert(data):
         additional_data["source"] = "sqs_vendor_alert"
         
         # Send notification through unified service
-        logger.info(
-            f"Processing vendor alert: event_id={event_id} vehicle={vehicle_no} "
-            f"vendor={data.get('vendor')}"
-        )
         
         results = send_alert_notification(
             event_id=event_id,
@@ -112,15 +137,7 @@ def process_vendor_alert(data):
             additional_data=additional_data,
         )
         
-        # Log results
-        success_count = sum(1 for v in results.values() if v)
-        logger.info(
-            f"Vendor alert processed: event_id={event_id} vehicle={vehicle_no} "
-            f"notifications={success_count}/3 "
-            f"(livenotif={results['livenotif']}, "
-            f"telegram={results['telegram']}, "
-            f"webhook={results['webhook']})"
-        )
+        # Alerts processed silently
         
         return True
         
@@ -149,7 +166,7 @@ def poll_messages():
                 QueueUrl=QUEUE_URL,
                 MaxNumberOfMessages=10,
                 WaitTimeSeconds=20,
-                VisibilityTimeout=30
+                VisibilityTimeout=120  # Increased from 30 to 120 seconds to prevent duplicate processing
             )
 
             messages = response.get("Messages", [])

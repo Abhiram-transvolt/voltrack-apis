@@ -9,13 +9,14 @@ from shapely.geometry import Polygon
 
 # Circle geofences: (name, lat, lon, radius_meters)
 CIRCLE_GEOFENCES: List[Tuple[str, float, float, float]] = [
-    ("Dhule Gate", 21.156063, 74.853409, 30),
-    ("Dhule unloading", 21.15111842, 74.84979354, 100),
+    ("Dhule Gate", 21.156063, 74.853409, 100),        # Increased from 30m to 100m
+    ("Dhule unloading", 21.15111842, 74.84979354, 150), # Increased from 100m to 150m
     ("Maharashtra Border", 21.427817, 74.980463, 500),
-    ("Manawar Out Area", 22.262448, 75.128085, 70),
-    ("Manawar Tarpulien", 22.271049, 75.133974, 70),
-    ("Manawar Charging Point", 22.265524, 75.127794, 70),
-    ("Manawar Weighing Area", 22.269420, 75.133556, 70),
+    ("Manawar Out Area", 22.262448, 75.128085, 100),    # Increased from 70m to 100m
+    ("Manawar Tarpulien", 22.271049, 75.133974, 100),   # Increased from 70m to 100m
+    ("Manawar Charging Point", 22.265524, 75.127794, 100), # Increased from 70m to 100m
+    ("Manawar Weighing Area", 22.269420, 75.133556, 100),  # Increased from 70m to 100m
+    ("Julwaniya General Area", 21.870419, 75.214469, 150), # Added general Julwaniya coverage
 ]
 
 # Polygon geofences: (name, [(lat, lon), ...])
@@ -51,6 +52,7 @@ MANAWAR_FENCES = {
 
 JULWANIYA_FENCES = {
     "Jhulwania Charging Point",
+    "Julwaniya General Area",  # Added the new circle geofence
 }
 
 DHULE_FENCES = {
@@ -69,4 +71,4 @@ for name, coords in POLYGON_GEOFENCES:
 BATTERY_CAPACITY_KWH = 282.0
 
 # Maximum gap between telemetry points (minutes)
-MAX_GAP_MINUTES = 30
+MAX_GAP_MINUTES = 120

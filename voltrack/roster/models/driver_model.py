@@ -7,6 +7,7 @@ class DriverMaster(models.Model):
     employee_code = models.CharField(max_length=50, unique=True, db_index=True)
     employee_name = models.CharField(max_length=200, db_index=True)
     phone = models.CharField(max_length=10, blank=True, null=True)
+    ultratech_id = models.CharField(max_length=50, unique=True, null=True, blank=True)
     is_active = models.BooleanField(default=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True, null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True, null=True, blank=True)

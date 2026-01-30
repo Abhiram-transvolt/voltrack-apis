@@ -8,8 +8,11 @@ class LivetrackerConfig(AppConfig):
 
     def ready(self):
         """
-        Auto-start the alert service when Django starts
+        Auto-start the alert service when Django starts and register signals
         """
+        # Import signals to register them
+        import livetracker.signals
+        
         # Only run in the main process (not in migrations or other management commands)
         import sys
 
@@ -30,13 +33,13 @@ class LivetrackerConfig(AppConfig):
 
         logger = logging.getLogger(__name__)
 
-        # Get the auth token from environment variable
-        auth_token = os.environ.get("ALERT_SERVICE_TOKEN", "")
+        # Get the API key from environment variable (SMARTFASTAPI_ACCESS_KEY)
+        auth_token = os.environ.get("SMARTFASTAPI_ACCESS_KEY", "")
 
         if not auth_token:
             logger.warning(
-                "⚠️  Alert service NOT started: No ALERT_SERVICE_TOKEN environment variable found. "
-                "Set ALERT_SERVICE_TOKEN to enable automatic vehicle monitoring."
+                "⚠️  Alert service NOT started: No SMARTFASTAPI_ACCESS_KEY environment variable found. "
+                "Set SMARTFASTAPI_ACCESS_KEY to enable automatic vehicle monitoring."
             )
             return
 

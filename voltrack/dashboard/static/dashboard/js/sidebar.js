@@ -65,14 +65,18 @@ document.addEventListener('DOMContentLoaded', function () {
             return;
         }
 
+        // Check if current submenu is open (based on DOM state, not just classes)
+        if (!submenu) return;
+        const isCurrentlyOpen = !submenu.classList.contains('hidden');
+
         // Close other open submenus and reset their toggle buttons
         document.querySelectorAll('.menu-toggle').forEach(btn => {
             if (btn === button) return;
             const otherMenuId = btn.getAttribute('data-menu');
             const otherMenu = document.getElementById(otherMenuId);
-            if (otherMenu) {
-                otherMenu.classList.remove('show');
+            if (otherMenu && !otherMenu.classList.contains('hidden')) {
                 otherMenu.classList.add('hidden');
+                otherMenu.classList.remove('show');
                 otherMenu.style.display = '';
             }
             btn.classList.remove('open');
@@ -82,9 +86,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
 
         // Toggle current submenu
-        if (!submenu) return;
-        const isOpen = button.classList.contains('open') || !submenu.classList.contains('hidden');
-        if (isOpen) {
+        if (isCurrentlyOpen) {
             // close
             submenu.classList.add('hidden');
             submenu.classList.remove('show');
@@ -101,6 +103,32 @@ document.addEventListener('DOMContentLoaded', function () {
             try { button.setAttribute('aria-expanded', 'true'); } catch (e) {}
             if (chevron) chevron.style.transform = 'rotate(90deg)';
         }
+    }
+
+    // Initialize submenu states based on DOM (for server-rendered open states)
+    function initializeSubmenuStates() {
+        document.querySelectorAll('.menu-toggle').forEach(button => {
+            const menuId = button.getAttribute('data-menu');
+            const submenu = document.getElementById(menuId);
+            const chevron = button.querySelector('.chevron-icon') || button.querySelector('svg') || button.querySelector('[data-lucide]');
+            
+            if (submenu && !submenu.classList.contains('hidden')) {
+                // Submenu is open in the DOM, sync button state and ensure visibility
+                submenu.classList.add('show');
+                submenu.style.display = 'block';
+                button.classList.add('open');
+                try { button.setAttribute('aria-expanded', 'true'); } catch (e) {}
+                if (chevron) chevron.style.transform = 'rotate(90deg)';
+            } else if (submenu) {
+                // Submenu is closed, ensure it's hidden
+                submenu.classList.add('hidden');
+                submenu.classList.remove('show');
+                submenu.style.display = '';
+                button.classList.remove('open');
+                try { button.setAttribute('aria-expanded', 'false'); } catch (e) {}
+                if (chevron) chevron.style.transform = 'rotate(0deg)';
+            }
+        });
     }
 
     // Event listeners (null-safe)
@@ -122,6 +150,9 @@ document.addEventListener('DOMContentLoaded', function () {
         sidebarExpandBtn.addEventListener('click', toggleSidebarCollapse);
         try { console.debug && console.debug('sidebar.js: sidebarExpandBtn bound'); } catch (e) {}
     }
+
+    // Initialize submenu states on page load
+    initializeSubmenuStates();
 
     // Add event listeners to menu toggle buttons
     document.querySelectorAll('.menu-toggle').forEach(button => {

@@ -3,7 +3,7 @@ import json
 import logging
 from django.conf import settings
 from typing import List, Optional, Dict, Any
-
+from email_service.constants import FEEDBACK_TO_RECIPIENTS, FEEDBACK_CC_RECIPIENTS
 logger = logging.getLogger(__name__)
 
 
@@ -134,6 +134,125 @@ class CNSEmailService:
 
         # Prepare payload
         payload = {"recipients": [recipient], "subject": subject, "content": content}
+
+        return self._make_request(payload)
+
+    def send_feedback_notification(self, feedback_instance) -> Dict[str, Any]:
+        """
+        Send notification email when new feedback is submitted
+
+        Args:
+            feedback_instance: Feedback model instance
+
+        Returns:
+            Dict with success status and response data
+        """
+        if not self.access_key:
+            return {"success": False, "error": "CNS access key not configured"}
+
+      
+
+        # Determine feedback type icon and color
+        if feedback_instance.feedback_type == 'bug':
+            type_label = "Bug Report"
+            type_color = "#dc2626"
+            bg_color = "#fef2f2"
+            border_color = "#fecaca"
+        else:
+            type_label = "Feature Request"
+            type_color = "#2563eb"
+            bg_color = "#eff6ff"
+            border_color = "#bfdbfe"
+
+        # Get reporter info
+        reporter_name = feedback_instance.reported_by.get_full_name() or feedback_instance.reported_by.username
+        reporter_email = feedback_instance.reported_by.email
+
+       
+
+        # Build page URL section
+        page_url_html = ""
+        if feedback_instance.page_url:
+            page_url_html = f"""
+                <div style="margin: 10px 0;">
+                    <strong>Page URL:</strong>
+                    <div style="margin-top: 5px; word-break: break-all;">
+                        <a href="{feedback_instance.page_url}" target="_blank" style="color: #2563eb; text-decoration: none;">
+                            {feedback_instance.page_url}
+                        </a>
+                    </div>
+                </div>
+            """
+
+        # Build browser/device info
+        device_info_html = ""
+        if feedback_instance.browser or feedback_instance.os or feedback_instance.device:
+            device_info_html = f"""
+                <div style="background: #f9fafb; padding: 15px; border-radius: 5px; margin: 20px 0;">
+                    <strong>Device Information:</strong>
+                    <div style="margin-top: 10px; font-size: 14px; color: #6b7280;">
+                        {f'<div>Browser: {feedback_instance.browser}</div>' if feedback_instance.browser else ''}
+                        {f'<div>OS: {feedback_instance.os}</div>' if feedback_instance.os else ''}
+                        {f'<div>Device: {feedback_instance.device}</div>' if feedback_instance.device else ''}
+                    </div>
+                </div>
+            """
+
+        subject = f"[Voltrack] New {feedback_instance.get_feedback_type_display()}: {feedback_instance.title}"
+        
+        content = f"""
+            <div style="font-family: Arial, sans-serif; max-width: 700px; margin: 0 auto; padding: 20px;">
+                <div style="background: {bg_color}; padding: 20px; border-left: 4px solid {type_color}; margin-bottom: 20px;">
+                    <h2 style="color: {type_color}; margin: 0 0 10px 0;">{type_label}</h2>
+                    <h3 style="margin: 0; color: #1f2937;">{feedback_instance.title}</h3>
+                </div>
+
+                <div style="background: white; padding: 20px; border: 1px solid #e5e7eb; border-radius: 5px;">
+                    <div style="margin-bottom: 20px;">
+                        <strong>Description:</strong>
+                        <div style="margin-top: 10px; line-height: 1.6; color: #374151;">
+                            {feedback_instance.description}
+                        </div>
+                    </div>
+
+                    {page_url_html}
+
+                    <div style="margin: 20px 0; padding-top: 20px; border-top: 1px solid #e5e7eb;">
+                        <strong>Reported By:</strong>
+                        <div style="margin-top: 10px; color: #374151;">
+                            <div>{reporter_name}</div>
+                            <div style="color: #6b7280; font-size: 14px;">{reporter_email}</div>
+                        </div>
+                    </div>
+
+                
+
+                    {device_info_html}
+
+                    <div style="margin-top: 20px; padding-top: 20px; border-top: 1px solid #e5e7eb; font-size: 14px; color: #6b7280;">
+                        <div>Submitted: {feedback_instance.created_at.strftime('%B %d, %Y at %I:%M %p')}</div>
+                        <div>Feedback ID: #{feedback_instance.id}</div>
+                    </div>
+
+                    
+                </div>
+
+                <div style="margin-top: 20px; text-align: center; font-size: 12px; color: #9ca3af;">
+                    <p>This is an automated notification from Voltrack Feedback System</p>
+                </div>
+            </div>
+        """
+
+        # Prepare payload with TO and CC
+        payload = {
+            "recipients": FEEDBACK_TO_RECIPIENTS,
+            "subject": subject,
+            "content": content
+        }
+
+        # Add CC if available
+        if FEEDBACK_CC_RECIPIENTS:
+            payload["cc_list"] = FEEDBACK_CC_RECIPIENTS
 
         return self._make_request(payload)
 

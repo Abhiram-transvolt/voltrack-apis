@@ -1,0 +1,37 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}Non-Billable Report - Voltrack{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <div class="flex justify-between items-center">
+        <div>
+            <h1 class="text-2xl font-bold">Non-Billable Report</h1>
+            <p class="text-gray-600">Non-revenue distance and time analysis</p>
+        </div>
+        <div class="bg-orange-500 px-6 py-2 rounded-full font-bold shadow">
+            Under Construction
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <p class="text-sm text-gray-500">Non-Billable Distance</p>
+            <p class="text-2xl font-bold text-red-600">-- km</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <p class="text-sm text-gray-500">Non-Billable Trips</p>
+            <p class="text-2xl font-bold">--</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <p class="text-sm text-gray-500">Potential Revenue Loss</p>
+            <p class="text-2xl font-bold text-red-700">₹ --</p>
+        </div>
+    </div>
+
+    <div class="bg-white p-6 rounded-lg border shadow-sm h-72 flex items-center justify-center">
+        <p class="text-gray-500">Non-Billable Trip Distribution Chart Placeholder</p>
+    </div>
+</div>
+{% endblock %}

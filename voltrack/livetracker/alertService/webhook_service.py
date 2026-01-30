@@ -125,13 +125,6 @@ class WebhookService:
             metadata=metadata if metadata else None,
         )
 
-        # Log if alert type is not mapped
-        if alert_type and not EventMapping.is_mapped(alert_type):
-            logger.warning(
-                "Alert type '%s' is NOT mapped in EVENT_CATALOG - will use default event (EVT-999)",
-                alert_type
-            )
-
         # Prepare headers
         headers = {
             "Content-Type": "application/json",
@@ -141,14 +134,6 @@ class WebhookService:
         # Attempt to post with retries
         for attempt in range(1, self.retry_count + 1):
             try:
-                logger.info(
-                    "Posting webhook (attempt %d/%d): event_id=%s vehicle=%s",
-                    attempt,
-                    self.retry_count,
-                    payload.get("event_id"),
-                    vehicle_no or vehicle_id or "unknown",
-                )
-
                 response = requests.post(
                     self.url,
                     json=payload,
@@ -158,12 +143,6 @@ class WebhookService:
 
                 # Check response status
                 if response.status_code in [200, 201, 202]:
-                    logger.info(
-                        "Webhook posted successfully: status=%d event_id=%s vehicle=%s",
-                        response.status_code,
-                        payload.get("event_id"),
-                        vehicle_no or vehicle_id or "unknown",
-                    )
                     return True
                 else:
                     logger.warning(

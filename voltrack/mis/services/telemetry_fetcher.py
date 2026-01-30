@@ -57,7 +57,7 @@ class TelemetryFetcher:
         
         try:
             logger.info(f"Fetching telemetry: {start_date} to {end_date}, vehicle: {vehicle_no or 'all'}")
-            response = requests.get(url, params=params, headers=headers, timeout=30)
+            response = requests.get(url, params=params, headers=headers, timeout=100)
             response.raise_for_status()
             
             data = response.json()
@@ -106,6 +106,10 @@ class TelemetryFetcher:
         for col in numeric_cols:
             if col in df.columns:
                 df[col] = pd.to_numeric(df[col], errors='coerce')
+        
+        # Clean vehicle numbers - remove spaces
+        if 'vehicle_no' in df.columns:
+            df['vehicle_no'] = df['vehicle_no'].astype(str).str.replace(' ', '', regex=False)
         
         # Sort by vehicle and time
         df = df.sort_values(['vehicle_no', 'last_connected']).reset_index(drop=True)

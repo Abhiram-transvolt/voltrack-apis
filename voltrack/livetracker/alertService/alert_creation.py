@@ -244,17 +244,6 @@ def create_alert_row(
     
     # Join with separator
     text = " | ".join(message_parts)
-    
-    logger.debug(f"Generated alert text (length={len(text)}): {text}")
-
-    logger.info(
-        "Sending alert notification: vehicle=%s event_id=%s alert_type=%s geofence=%s priority=%s",
-        vehicle_no,
-        event_id,
-        alert_type,
-        geofence_name,
-        priority,
-    )
 
     # Prepare additional metadata for webhook
     webhook_metadata = {
@@ -284,15 +273,8 @@ def create_alert_row(
             vehicle_no=vehicle_no or "",
             additional_data=webhook_metadata,
         )
-        logger.info(
-            "Alert notification sent: vehicle=%s event_id=%s alert_type=%s priority=%s",
-            vehicle_no,
-            event_id,
-            alert_type,
-            priority,
-        )
     except Exception:
-        logger.exception("Failed to send unified notification")
+        pass  # Silent failure
 
     # Return a dict instead of VehicleAlert model instance
     # This allows the rest of the code to work without DB dependency

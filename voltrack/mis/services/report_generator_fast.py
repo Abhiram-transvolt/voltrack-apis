@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 def safe_decimal(val: Any) -> Any:
-    """Convert Decimal to float for Excel."""
+    """Convert Decimal to float for Excel.""" 
     if isinstance(val, Decimal):
         return float(val)
     elif val is not None:
@@ -100,7 +100,7 @@ class ReportGenerator:
         ("Dhule Entry Time", "dhule_entry_time"),
         ("Dhule Exit Time", "dhule_exit_time"),
         ("Idle Time at Dhule", "idle_time_dhule"),
-        ("Closing KM After Reaching Julwaniya (Return)", "km_return_julwaniya"),
+        
         ("End SOC (Dhule)", "end_soc_dhule"),
         ("Start SOC (Dhule)", "start_soc_dhule"),
         ("Closing SOC (After Dhule Charging)", "closing_soc_dhule"),
@@ -109,18 +109,7 @@ class ReportGenerator:
         ("Charging End Time (Dhule)", "dhule_charging_end_time"),
         ("KWH (Dhule)", "dhule_kwh"),
         ("Dhule Charging Time", "dhule_charging_duration"),
-        ("To (Return Julwaniya)", "to_return_julwaniya"),
-        ("Julwaniya Entry Time (Return)", "julwaniya_entry_time_return"),
-        ("Julwaniya Exit Time (Return)", "julwaniya_exit_time_return"),
-        ("KM (Return Julwaniya Trip)", "km_return_julwaniya"),
-        ("End SOC (Return)", "end_soc_return"),
-        ("Start SOC (Return)", "start_soc_return"),
-        ("Closing SOC (Return)", "closing_soc_return"),
-        ("Charging Start Date (Return)", "julwaniya_return_charging_start_date"),
-        ("Charging Start Time (Return)", "julwaniya_return_charging_start_time"),
-        ("Charging End Time (Return)", "julwaniya_return_charging_end_time"),
-        ("KWH (Return)", "julwaniya_return_kwh"),
-        ("Julwaniya → Dhar Returning Empty Vehicle Charging Time", "julwaniya_return_charging_duration"),
+        
         ("Dhar Reach Date & Time", "dhar_reach_time"),
         ("Trip Closed KM", "trip_closed_km"),
         ("All Station Total Charging Hours", "all_station_total_charging_hours"),
@@ -178,15 +167,16 @@ class ReportGenerator:
             'valign': 'vcenter'
         })
         
-        # Write headers
+        # Write headers and initialize max length tracker for auto-fit
+        max_lens = []
         for col_num, (col_name, _) in enumerate(self.REPORT_COLUMNS):
             worksheet.write(0, col_num, col_name, header_fmt)
-            worksheet.set_column(col_num, col_num, 12)  # Fixed width for speed
+            max_lens.append(len(str(col_name)))
         
         # Freeze panes
         worksheet.freeze_panes(1, 0)
         
-        # Write data rows (optimized - format times and decimals)
+        # Write data rows (optimized - format times and decimals) and track max width
         for row_num, trip in enumerate(trips, start=1):
             for col_num, (col_name, field_name) in enumerate(self.REPORT_COLUMNS):
                 value = trip.get(field_name)
@@ -210,6 +200,32 @@ class ReportGenerator:
                 
                 # Write without format (faster)
                 worksheet.write(row_num, col_num, value if value != "" else "")
+
+                # Track maximum string length for this column
+                try:
+                    ln = len(str(value)) if value is not None else 0
+                except Exception:
+                    ln = 0
+                if ln > max_lens[col_num]:
+                    max_lens[col_num] = ln
+
+        # Auto-fit column widths based on tracked max lengths
+        for col_num, (col_name, _) in enumerate(self.REPORT_COLUMNS):
+            padding = 2
+            min_width = 6 if col_num == 0 else 8
+            max_width = 40
+
+            # Wider minimum for date/time columns
+            if "Time" in col_name or "Date" in col_name:
+                min_width = max(min_width, 18)
+                max_lens[col_num] = max(max_lens[col_num], 18)
+
+            # Numeric-ish columns
+            if ("KM" in col_name) or ("SOC" in col_name) or ("KWH" in col_name):
+                min_width = max(min_width, 10)
+
+            width = max(min_width, min(max_lens[col_num] + padding, max_width))
+            worksheet.set_column(col_num, col_num, width)
         
         # Close workbook
         workbook.close()

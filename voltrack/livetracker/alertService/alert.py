@@ -32,11 +32,11 @@ class alertService:
         """
         Initialize the alert service
         Args:
-            auth_token: Authorization token for API authentication
+            auth_token: Authorization token for API authentication (x-api-key header)
         """
-        self.api_url = "https://signo.transvolt.org/api/vehicledata/"
+        self.api_url = "https://smartfastapi.transvolt.org/vehicleiplt"
         self.auth_token = auth_token
-        self.headers = {"Authorization": f"Bearer {auth_token}"}
+        self.headers = {"x-api-key": auth_token}
         self.is_running = False
         self.fetch_thread = None
 
@@ -106,15 +106,21 @@ class alertService:
                 vehicle_no = record.get("vehicle_no", "")
                 vehicle_id = vehicle_no.replace(" ", "") if vehicle_no else ""
 
-                # Parse last_connected date: "08-10-2025 18:57" -> ISO format
+                # Parse last_connected date - handle both formats
+                # Smartfastapi: "2026-01-21T00:11:00+05:30" (ISO format)
+                # Old API: "08-10-2025 18:57" (DD-MM-YYYY HH:MM)
                 last_connected_str = record.get("last_connected", "")
                 last_connected_iso = None
                 if last_connected_str:
                     try:
-                        # Parse DD-MM-YYYY HH:MM format
-                        dt = datetime.strptime(last_connected_str, "%d-%m-%Y %H:%M")
-                        # Convert to ISO format with timezone
-                        last_connected_iso = dt.strftime("%Y-%m-%dT%H:%M:%S+05:30")
+                        # Try ISO format first (smartfastapi)
+                        if 'T' in last_connected_str:
+                            # Already in ISO format, use as-is
+                            last_connected_iso = last_connected_str
+                        else:
+                            # Parse DD-MM-YYYY HH:MM format (old API)
+                            dt = datetime.strptime(last_connected_str, "%d-%m-%Y %H:%M")
+                            last_connected_iso = dt.strftime("%Y-%m-%dT%H:%M:%S+05:30")
                     except ValueError:
                         self.logger.warning(
                             f"Could not parse date: {last_connected_str}"
@@ -164,16 +170,12 @@ class alertService:
                 return
 
             # Call the processor to generate alerts
-            self.logger.info(f"Processing {len(transformed_data)} vehicle records...")
             alerts = process_batch(transformed_data)
 
             if alerts:
-                self.logger.info(f"Generated {len(alerts)} alerts")
                 # Send each alert
                 for alert in alerts:
                     self.send_alert(alert)
-            else:
-                self.logger.info("No alerts generated")
 
         except Exception as e:
             self.logger.error(f"Error processing vehicle data: {e}", exc_info=True)

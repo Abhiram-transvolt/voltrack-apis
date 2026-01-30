@@ -32,10 +32,10 @@ python manage.py makemigrations livetracker
 python manage.py migrate livetracker
 ```
 
-### 3. Get Your Authorization Token
+### 3. Get Your API Key
 
-You'll need a Bearer token to authenticate with the API at:
-`https://signo.transvolt.org/api/vehicledata/`
+You'll need an API key to authenticate with the smartfastapi at:
+`https://smartfastapi.transvolt.org/vehicleiplt`
 
 ### 4. Start the Alert Service
 
@@ -45,10 +45,10 @@ There are two ways to run the alert service:
 
 ```bash
 # Using command line argument
-python manage.py run_alert_service --token YOUR_AUTH_TOKEN_HERE
+python manage.py run_alert_service --token YOUR_API_KEY_HERE
 
 # Or using environment variable
-export ALERT_SERVICE_TOKEN="YOUR_AUTH_TOKEN_HERE"
+export SMARTFASTAPI_ACCESS_KEY="YOUR_API_KEY_HERE"
 python manage.py run_alert_service
 ```
 
@@ -57,9 +57,9 @@ python manage.py run_alert_service
 ```python
 from livetracker.alertService.alert import alertService
 
-# Initialize with your auth token
-auth_token = "YOUR_AUTH_TOKEN_HERE"
-service = alertService(auth_token)
+# Initialize with your API key
+api_key = "YOUR_API_KEY_HERE"
+service = alertService(api_key)
 
 # Start monitoring (runs every 60 seconds)
 service.start_monitoring()
@@ -258,7 +258,7 @@ autostart=true
 autorestart=true
 stderr_logfile=/var/log/alert_service.err.log
 stdout_logfile=/var/log/alert_service.out.log
-environment=ALERT_SERVICE_TOKEN="YOUR_TOKEN_HERE"
+environment=SMARTFASTAPI_ACCESS_KEY="YOUR_API_KEY_HERE"
 ```
 
 ## Support

@@ -28,6 +28,9 @@ urlpatterns = [
     path("livetracker/", include("livetracker.urls")),
     path("roster/", include("roster.urls")),
     path("mis/", include("mis.urls")),
+    path("battery/", include("battery.urls")),
+    path("reports/", include("reports.urls")),
+    path("vehicle/", include("vehicle.urls")),
 ]
 
 if settings.DEBUG:

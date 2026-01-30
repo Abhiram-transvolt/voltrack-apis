@@ -54,6 +54,49 @@
             </div>
         </div>
     </main>
+    <!-- Global Feedback Button -->
+<button
+  id="globalFeedbackBtn"
+  class="fixed top-1/2 right-0 -translate-y-1/2
+         bg-gradient-to-br from-purple-600 to-purple-700
+         text-white w-10 h-24 px-2 py-3
+         rounded-l-xl shadow-lg
+         hover:from-purple-700 hover:to-purple-800
+         hover:w-11 hover:shadow-xl hover:shadow-purple-500/30
+         active:scale-95 transition-all duration-200 ease-out
+         z-[99999] group border-l-2 border-purple-400/50"
+  onclick="openFeedbackSidebar()"
+  title="Report Bug or Request Feature"
+  style="position: fixed !important; z-index: 99999 !important;">
+  <div class="flex flex-col items-center justify-center gap-1 h-full">
+    <i data-lucide="message-circle" class="w-4 h-4 group-hover:scale-110 transition-transform duration-150"></i>
+    <span class="text-[9px] font-semibold uppercase tracking-wide whitespace-nowrap opacity-90 group-hover:opacity-100 transition-opacity"
+          style="writing-mode: vertical-rl; text-orientation: mixed;">
+      Feedback
+    </span>
+  </div>
+</button>
+<!-- Feedback Sidebar -->
+{% include "livetracker/feedback.html" %}
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    lucide.createIcons();
+  });
+  function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+      const cookies = document.cookie.split(';');
+      for (let i = 0; i < cookies.length; i++) {
+        const cookie = cookies[i].trim();
+        if (cookie.substring(0, name.length + 1) === (name + '=')) {
+          cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+          break;
+        }
+      }
+    }
+    return cookieValue;
+  }
+</script>
 
     <!-- JavaScript -->
     <script src="{% static 'dashboard/js/sidebar.js' %}">

@@ -1,0 +1,37 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}Battery Degradation Report - Voltrack{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <div class="flex justify-between items-center">
+        <div>
+            <h1 class="text-2xl font-bold">Battery Degradation Report</h1>
+            <p class="text-gray-600">Battery health decline analysis</p>
+        </div>
+        <div class="bg-orange-500 px-6 py-2 rounded-full font-bold shadow">
+            Under Construction
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <p class="text-sm text-gray-500">Avg Degradation</p>
+            <p class="text-2xl font-bold">-- %</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <p class="text-sm text-gray-500">Most Degraded Vehicle</p>
+            <p class="text-lg font-semibold text-red-600">--</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <p class="text-sm text-gray-500">Healthy Batteries</p>
+            <p class="text-2xl font-bold text-green-600">--</p>
+        </div>
+    </div>
+
+    <div class="bg-white p-6 rounded-lg border shadow-sm h-72 flex items-center justify-center">
+        <p class="text-gray-500">Degradation Trend Chart Placeholder</p>
+    </div>
+</div>
+{% endblock %}

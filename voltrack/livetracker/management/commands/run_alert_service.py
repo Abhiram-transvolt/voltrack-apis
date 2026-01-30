@@ -19,8 +19,8 @@ class Command(BaseCommand):
         parser.add_argument(
             "--token",
             type=str,
-            help="Authorization token for API authentication",
-            default=os.environ.get("ALERT_SERVICE_TOKEN", ""),
+            help="API key for smartfastapi authentication",
+            default=os.environ.get("SMARTFASTAPI_ACCESS_KEY", ""),
         )
 
     def handle(self, *args, **options):
@@ -29,15 +29,15 @@ class Command(BaseCommand):
         if not auth_token:
             self.stdout.write(
                 self.style.ERROR(
-                    "No auth token provided. Use --token or set ALERT_SERVICE_TOKEN environment variable."
+                    "No API key provided. Use --token or set SMARTFASTAPI_ACCESS_KEY environment variable."
                 )
             )
             return
 
-        self.stdout.write(self.style.SUCCESS("Starting alert monitoring service..."))
-        self.stdout.write(f"API URL: https://signo.transvolt.org/api/vehicledata/")
-        self.stdout.write(f"Interval: 60 seconds")
-        self.stdout.write(self.style.WARNING("Press Ctrl+C to stop"))
+        # self.stdout.write(self.style.SUCCESS("Starting alert monitoring service..."))
+        # self.stdout.write(f"API URL: https://smartfastapi.transvolt.org/vehicleiplt")
+        # self.stdout.write(f"Interval: 60 seconds")
+        # self.stdout.write(self.style.WARNING("Press Ctrl+C to stop"))
 
         # Initialize and start the alert service
         service = alertService(auth_token)

@@ -27,22 +27,57 @@ import dateutil.parser
 import json
 import os
 from collections import defaultdict
+import logging
+
+# Global rate limiter: max alerts per minute to prevent alert storms
+MAX_ALERTS_PER_MINUTE = 20  # Maximum total alerts allowed per processing cycle (reduced from 50)
+logger = logging.getLogger(__name__)
 
 # Throttle intervals in seconds per alert type
+# Prevents alert spam by enforcing minimum time between same alert types for same vehicle
 THROTTLE_INTERVALS = {
-    'data_feed_gap': 3600,        # 1 hour
-    'unplanned_stop': 600,        # 10 minutes
-    'charging_full_stuck': 600,   # 10 minutes
+    # Critical alerts
+    'data_feed_gap': 43200,             # 12 hours - device offline
+    'low_battery': 1800,                # 30 minutes
+    'critical_low_battery': 1800,       # 30 minutes
+    
+    # Operational alerts - 30 min throttle
+    'unplanned_stop': 1800,             # 30 minutes
+    'charging_overrun': 1800,           # 30 minutes
+    'charging_full_stuck': 1800,        # 30 minutes
+    'route_deviation': 1800,            # 30 minutes
+    
+    # Geofence dwell alerts - 30 min throttle
+    'charging_dwell': 1800,             # 30 minutes
+    'loading_dwell': 1800,              # 30 minutes
+    'weighing_dwell': 1800,             # 30 minutes
+    'tarpaulin_dwell': 1800,            # 30 minutes
+    'maha_border_dwell': 1800,          # 30 minutes
+    'unloading_dwell': 1800,            # 30 minutes
+    
+    # Transit SLA alerts
+    'transit_too_slow': 1800,           # 30 minutes
+    'transit_too_fast': 1800,           # 30 minutes
+    
+    # Default for unlisted alert types - 30 min throttle
+    'default': 1800,                    # 30 minutes
 }
 
 def should_throttle_alert(state: VehicleState, alert_type: str, now_ts) -> bool:
     """
     Check if alert should be throttled based on last sent time.
     Uses state.last_alert_data JSON field to track per-alert-type timestamps.
+    
+    Args:
+        state: VehicleState object
+        alert_type: Type of alert (e.g., 'data_feed_gap', 'unplanned_stop')
+        now_ts: Current timestamp
+        
+    Returns:
+        True if alert should be suppressed (throttled), False otherwise
     """
-    interval = THROTTLE_INTERVALS.get(alert_type)
-    if interval is None:
-        return False  # No throttling for unlisted alert types
+    # Get throttle interval for this alert type, or use default
+    interval = THROTTLE_INTERVALS.get(alert_type, THROTTLE_INTERVALS.get('default', 600))
     
     # Parse last_alert_data JSON (stores {alert_type: timestamp_iso})
     try:
@@ -72,6 +107,7 @@ def update_alert_timestamp(state: VehicleState, alert_type: str, now_ts):
     
     last_alerts[alert_type] = now_ts.isoformat()
     state.last_alert_data = json.dumps(last_alerts)
+    state.save()
 
 
 def log_alert_counts(alerts_generated: list, throttled_counts: dict):
@@ -136,6 +172,10 @@ def process_batch(records: list) -> list:
 
     After batch processing:
     4. Detect feed-gap for vehicles not in this batch
+    
+    Rate Limiting:
+    - Stops processing after MAX_ALERTS_PER_MINUTE to prevent alert storms
+    - Logs warning when limit is reached
 
     Args:
         records: List of vehicle records from API
@@ -147,6 +187,10 @@ def process_batch(records: list) -> list:
     throttled_counts = defaultdict(int)  # Track throttled alerts by type
 
     for record in records:
+        # Global rate limiter: stop if we've hit the max alerts per cycle
+        if len(alerts_generated) >= MAX_ALERTS_PER_MINUTE:
+            break
+        
         vehicle_id = record.get("vehicle_id")
 
         # Load or create state
@@ -170,12 +214,22 @@ def process_batch(records: list) -> list:
         state.save()
 
     # ===== FEED-GAP DETECTION =====
-    # Check for vehicles with stale last_connected timestamps
+    # DISABLED: Data feed gap alerts are not sent out
+    # Uncomment below to re-enable feed gap detection
+    """
     threshold_time = timezone.now() - timedelta(seconds=FEED_GAP_SECONDS)
     stale_states = VehicleState.objects.filter(last_connected__lt=threshold_time)
 
     now_ts = timezone.now()
     for state in stale_states:
+        # Global rate limiter check
+        if len(alerts_generated) >= MAX_ALERTS_PER_MINUTE:
+            logger.warning(
+                f"⚠️ Alert limit reached during feed-gap detection. "
+                f"Skipping remaining {stale_states.count()} stale vehicles."
+            )
+            break
+        
         # Check throttling before generating alert
         if should_throttle_alert(state, 'data_feed_gap', now_ts):
             throttled_counts['data_feed_gap'] += 1
@@ -209,6 +263,7 @@ def process_batch(records: list) -> list:
         update_alert_timestamp(state, 'data_feed_gap', now_ts)
         state.last_alert_ts = now_ts
         state.save()
+    """
 
     # All alerts are already dicts (no DB models anymore)
     # Just return them directly for UI consumption

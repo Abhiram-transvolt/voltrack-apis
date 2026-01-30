@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.utils.html import format_html
 from .models import VehicleState, VehicleAlert
-from .models.livetracker_feedback import LiveTrackerFeedback
+from .models.livetracker_feedback import Feedback
 from .models.alert_record import LiveTrackerAlertAction
 
 
@@ -133,8 +133,8 @@ class VehicleAlertAdmin(admin.ModelAdmin):
         return False
 
 
-@admin.register(LiveTrackerFeedback)
-class LiveTrackerFeedbackAdmin(admin.ModelAdmin):
+@admin.register(Feedback)
+class FeedbackAdmin(admin.ModelAdmin):
     list_display = [
         "id",
         "feedback_type",

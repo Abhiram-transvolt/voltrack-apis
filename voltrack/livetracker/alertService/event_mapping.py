@@ -40,6 +40,9 @@ class EventIDs:
     # Data Events (EVT-114)
     DATA_FEED_GAP = "EVT-114"
     
+    # Route Deviation (EVT-115)
+    ROUTE_DEVIATION = "EVT-115"
+    
     # Arrival Events (EVT-201 to EVT-202)
     ARRIVAL_DABHASHI = "EVT-201"
     ARRIVAL_DHARAMPURI = "EVT-202"
@@ -133,6 +136,12 @@ class EventMapping:
             "event_description": "Data Feed Gap",
             "severity": "medium",
             "alert_type": "data_feed_gap",
+        },
+        EventIDs.ROUTE_DEVIATION: {
+            "event_name": "Route Deviation",
+            "event_description": "Vehicle deviated from ideal corridor",
+            "severity": "high",
+            "alert_type": "route_deviation",
         },
         EventIDs.ARRIVAL_DABHASHI: {
             "event_name": "Arrival – Dabhashi",

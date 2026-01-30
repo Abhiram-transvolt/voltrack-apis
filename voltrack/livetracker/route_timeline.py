@@ -1,61 +1,50 @@
-import argparse
-import json
-import logging
-import requests
-import os
-from datetime import datetime
-from math import radians, sin, cos, sqrt, atan2
-from dotenv import load_dotenv
+"""
+Deprecated module: route_timeline
 
-# Set up logger
+This legacy implementation has been replaced by the timebox engine.
+Runtime code has been migrated to use `livetracker.timebox` exclusively.
+
+To avoid breaking imports in any leftover scripts, we provide minimal
+shim exports that delegate to `livetracker.timebox` where appropriate.
+"""
+
+import logging
+
 logger = logging.getLogger(__name__)
 
-# Load environment variables from .env file
-# Navigate from livetracker/ -> voltrack/ -> .env
-env_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), '.env')
-load_dotenv(env_path)
-DEFAULT_SRC_URL = os.getenv('SMARTFASTAPI_URL')
-SMARTFASTAPI_ACCESS_KEY = os.getenv('SMARTFASTAPI_ACCESS_KEY')
-if not DEFAULT_SRC_URL:
-    raise RuntimeError(f"SMARTFASTAPI_URL not found in environment. Checked: {env_path}")
+try:
+    from .timebox import parse_gps_location, get_geofence_status, _zone_from_phase
+except Exception:
+    # If timebox is unavailable for some reason, define no-op shims
+    def parse_gps_location(gps_location):
+        try:
+            lat, lon = map(float, (gps_location or '').split(','))
+            return lat, lon
+        except Exception:
+            return 0.0, 0.0
+
+    def get_geofence_status(lat, lon, vehicle_status):
+        return 'transit'
+
+    def _zone_from_phase(phase: str) -> str:
+        p = (phase or '').lower()
+        if 'manawar' in p:
+            return 'manawar'
+        if 'jhulwania' in p:
+            return 'jhulwania'
+        if 'dhule' in p:
+            return 'dhule'
+        if 'maha' in p or 'mahaborder' in p or 'maha_border' in p:
+            return 'maha_border'
+        return 'unknown'
 
 
-# Geofence definitions
-MANAWAR_CHARGING = (22.265636, 75.127046, 100)  # lat, lon, radius (meters)
-JHULWANIA_CHARGING_POLY = [
-    (21.870919, 75.214750),
-    (21.870419, 75.213876),
-    (21.869145, 75.214469),
-    (21.869929, 75.215546),
-]
-DHULE_CHARGING_POLY = [
-    (21.150138, 74.850055),
-    (21.148732, 74.849582),
-    (21.149454, 74.847823),
-    (21.150652, 74.848260),
-]
-MAHA_BORDER = (21.427817, 74.980463, 500)
-
-# New geofences for loading/unloading
-MANAWAR_LOADING_POLY = [
-    (22.271683, 75.138225),
-    (22.268312, 75.128871),
-    (22.262503, 75.128803),
-    (22.262364, 75.139468),
-]
-DHULE_UNLOADING = (21.15111842, 74.84979354, 100)
-
-
-def haversine_m(lat1, lon1, lat2, lon2):
-    # approximate radius of earth in meters
-    R = 6371000
-    phi1 = radians(lat1)
-    phi2 = radians(lat2)
-    dphi = radians(lat2 - lat1)
-    dlambda = radians(lon2 - lon1)
-    a = sin(dphi / 2) ** 2 + cos(phi1) * cos(phi2) * sin(dlambda / 2) ** 2
-    c = 2 * atan2(sqrt(a), sqrt(1 - a))
-    return R * c
+def process_vehicle_journey(*args, **kwargs):
+    """
+    Legacy entry point no longer supported. Use timebox builder instead:
+    `from livetracker.timebox import build_timebox_for_vehicle`.
+    """
+    raise NotImplementedError("route_timeline.process_vehicle_journey has been removed. Use timebox.")
 
 
 def point_in_circle(lat, lon, center_lat, center_lon, radius_m):
@@ -423,6 +412,163 @@ def _zone_from_phase(phase: str) -> str:
     return 'unknown'
 
 
+# Cluster definitions: unordered groups allowed at endpoints
+MANAWAR_CLUSTER = {
+    'manawar_loading',
+    'manawar_yard',
+    'manawar_charging',
+}
+DHULE_CLUSTER = {
+    'dhule_unloading',
+    'dhule_yard',
+}
+
+def canonical_units(direction: str):
+    """
+    Returns the canonical sequence as units where a unit is either:
+    - a set of phases (unordered cluster), or
+    - a string phase (single phase, including transits like "a_to_b").
+    Clusters are allowed to appear in any order within the unit.
+    """
+    if direction == 'dhar_to_dhule':
+        return [
+            MANAWAR_CLUSTER,
+            'manawar_to_jhulwania',
+            'jhulwania_yard',
+            'jhulwania_to_maha_border',
+            'maha_border',
+            'maha_border_to_dhule',
+            DHULE_CLUSTER,
+        ]
+    elif direction == 'dhule_to_dhar':
+        return [
+            DHULE_CLUSTER,
+            'dhule_to_maha_border',
+            'maha_border',
+            'maha_border_to_jhulwania',
+            'jhulwania_yard',
+            'jhulwania_to_manawar',
+            MANAWAR_CLUSTER,
+        ]
+    # Fallback to Dhar -> Dhule if unknown
+    return [
+        MANAWAR_CLUSTER,
+        'manawar_to_jhulwania',
+        'jhulwania_yard',
+        'jhulwania_to_maha_border',
+        'maha_border',
+        'maha_border_to_dhule',
+        DHULE_CLUSTER,
+    ]
+
+def _phase_unit_index(phase: str, units: list[int]) -> int | None:
+    """
+    Map a timeline phase to its unit index within canonical units.
+    - For clusters, any phase present in the set maps to that unit.
+    - For zone-phase units like 'jhulwania_yard' or 'maha_border',
+      accept any non-transit phase whose zone matches.
+    - For transit units (with '_to_'), require exact match.
+    Returns None if phase does not belong to any canonical unit.
+    """
+    if not phase:
+        return None
+    p = phase.lower()
+    zone = _zone_from_phase(p)
+    for idx, unit in enumerate(units):
+        if isinstance(unit, set):
+            if p in unit:
+                return idx
+        else:
+            # Transit unit exact match
+            if '_to_' in unit:
+                if p == unit:
+                    return idx
+            else:
+                # Zone-phase unit: accept any non-transit phase of that zone
+                if '_to_' not in p and _zone_from_phase(p) == _zone_from_phase(unit):
+                    return idx
+    return None
+
+def _enforce_sequence_cutoff(timeline, direction):
+    """
+    Enforce canonical unit sequence up to the pivot (latest non-transit phase).
+    - Allows any order within MANAWAR_CLUSTER and DHULE_CLUSTER.
+    - Drops phases that jump backward to an already passed unit.
+    - Restricts to units at or before the pivot unit index.
+    """
+    import pytz
+    from datetime import datetime
+
+    if not timeline:
+        return timeline
+
+    ist_tz = pytz.timezone('Asia/Kolkata')
+    units = canonical_units(direction)
+
+    # Sort chronologically
+    try:
+        timeline.sort(key=lambda x: _parse_dt(x.get('start')) or x.get('start', ''))
+    except Exception:
+        pass
+
+    # Find pivot: latest non-transit phase
+    pivot_phase = None
+    pivot_time = None
+    for entry in timeline:
+        phase = entry.get('phase', '')
+        if phase and '_to_' not in phase:
+            sdt = _parse_dt(entry.get('start'))
+            if sdt is None:
+                try:
+                    sdt = datetime.fromisoformat((entry.get('start') or '').replace('Z', '+00:00')).astimezone(ist_tz)
+                except Exception:
+                    sdt = None
+            if sdt is None:
+                continue
+            if pivot_time is None or sdt > pivot_time:
+                pivot_phase = phase
+                pivot_time = sdt
+
+    if pivot_phase is None:
+        return timeline
+
+    pivot_idx = _phase_unit_index(pivot_phase, units)
+    # If unknown, keep original timeline
+    if pivot_idx is None:
+        return timeline
+
+    logger.info(f"Sequence enforcement: pivot phase={pivot_phase}, unit_idx={pivot_idx}, time={pivot_time}")
+
+    filtered = []
+    last_unit_idx = -1
+    for entry in timeline:
+        phase = entry.get('phase', '')
+        unit_idx = _phase_unit_index(phase, units)
+        if unit_idx is None:
+            # Drop phases outside canonical units
+            continue
+        # Restrict to units at or before pivot
+        if unit_idx > pivot_idx:
+            continue
+        # Enforce non-decreasing unit index (no backward jumps)
+        if unit_idx < last_unit_idx:
+            continue
+        # If entry is gap-filled, ensure strictly before pivot time
+        if entry.get('gap_filled'):
+            sdt = _parse_dt(entry.get('start'))
+            if sdt and pivot_time and not (sdt < pivot_time):
+                continue
+        filtered.append(entry)
+        last_unit_idx = max(last_unit_idx, unit_idx)
+
+    # Keep filtered list sorted
+    try:
+        filtered.sort(key=lambda x: _parse_dt(x.get('start')) or x.get('start', ''))
+    except Exception:
+        pass
+    return filtered
+
+
 def _label_transit_phases(timeline):
     # Replace generic 'transit' phase entries with descriptive labels
     # using the nearest surrounding non-transit zones.
@@ -467,6 +613,22 @@ def _format_hhmm(seconds: int | None) -> str | None:
     hours, rem = divmod(seconds, 3600)
     minutes = rem // 60
     return f"{hours:02d}:{minutes:02d}"
+
+
+def _parse_dt(s: str | None):
+    """
+    Safely parse ISO timestamp string to IST-aware datetime.
+    Returns None if parsing fails.
+    """
+    if not s or not isinstance(s, str):
+        return None
+    try:
+        from datetime import datetime
+        import pytz
+        ist_tz = pytz.timezone('Asia/Kolkata')
+        return datetime.fromisoformat(s.replace('Z', '+00:00')).astimezone(ist_tz)
+    except Exception:
+        return None
 
 
 def _cleanup_transit_same_zone(timeline):
@@ -517,23 +679,8 @@ def _fill_missing_past_phases(timeline, vehicle_data, direction):
     
     logger.info(f"Gap-fill: Processing {vehicle_number} - {len(timeline)} phases for direction {direction}")
     
-    # Expected route sequences based on real system phases
-    route_sequences = {
-        'dhar_to_dhule': [
-            'manawar_loading', 'manawar_to_jhulwania', 'jhulwania_yard', 
-            'jhulwania_to_maha_border', 'maha_border', 'maha_border_to_dhule', 
-            'dhule_yard', 'dhule_unloading'
-        ],
-        'dhule_to_dhar': [
-            'dhule_unloading', 'dhule_to_maha_border', 'maha_border', 
-            'maha_border_to_jhulwania', 'jhulwania_yard', 'jhulwania_to_manawar', 
-            'manawar_yard', 'manawar_loading'
-        ]
-    }
-    
-    expected_sequence = route_sequences.get(direction, [])
-    if not expected_sequence:
-        return timeline
+    # Canonical units (with unordered clusters at endpoints)
+    units = canonical_units(direction)
     
     # Find current live phase (most recent non-transit phase)
     current_live_phase = None
@@ -563,17 +710,42 @@ def _fill_missing_past_phases(timeline, vehicle_data, direction):
                 except Exception:
                     pass
     
-    if not current_live_phase or current_live_phase not in expected_sequence:
+    # Map pivot phase to its unit index
+    pivot_unit_idx = _phase_unit_index(current_live_phase, units) if current_live_phase else None
+    if not current_live_phase or pivot_unit_idx is None:
         return timeline
     
-    # Get position of current live phase
-    current_position_idx = expected_sequence.index(current_live_phase)
-    
-    # Only look at PAST phases (before current position) - CRITICAL for time-respectful filling
-    past_expected_phases = expected_sequence[:current_position_idx]
-    
-    # Find missing past phases
-    missing_past_phases = [phase for phase in past_expected_phases if phase not in timeline_phases]
+    # Consider past units (before pivot unit index)
+    past_units = units[:pivot_unit_idx]
+
+    # Helper: check if any phase exists in a unit
+    def unit_has_phase(unit):
+        if isinstance(unit, set):
+            return any(p in unit for p in timeline_phases)
+        # Zone-phase units accept any non-transit phase with same zone
+        if '_to_' not in unit:
+            zone_u = _zone_from_phase(unit)
+            for p in timeline_phases:
+                if '_to_' not in p and _zone_from_phase(p) == zone_u:
+                    return True
+            return False
+        # Transit units handled separately
+        return False
+
+    # Compute missing past phases (exclude transit here; they'll be added later)
+    missing_past_phases = []
+    for unit in past_units:
+        if isinstance(unit, set):
+            for phase in sorted(list(unit)):
+                if phase not in timeline_phases:
+                    missing_past_phases.append(phase)
+        else:
+            if '_to_' in unit:
+                # Skip transit in this step
+                continue
+            # For zone-phase (e.g., jhulwania_yard, maha_border), add canonical phase if none found in zone
+            if not unit_has_phase(unit):
+                missing_past_phases.append(unit)
     
     if not missing_past_phases:
         logger.info(f"Gap-fill {vehicle_number}: No missing past phases for {current_live_phase}")
@@ -581,7 +753,7 @@ def _fill_missing_past_phases(timeline, vehicle_data, direction):
     
     logger.info(f"Gap-fill {vehicle_number}: Found {len(missing_past_phases)} missing past phases: {missing_past_phases}")
     
-    # Collect historical data if available
+    # Collect historical data if available (STRICTLY before current live time)
     historical_phases = {}
     if vehicle_data:
         for record in vehicle_data:
@@ -589,6 +761,9 @@ def _fill_missing_past_phases(timeline, vehicle_data, direction):
                 timestamp_str = record.get('last_connected', '')
                 if timestamp_str:
                     timestamp = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00')).astimezone(ist_tz)
+                    # Only consider historical points strictly before the current live phase start
+                    if current_live_time and timestamp >= current_live_time:
+                        continue
                     
                     # Use historical data from previous days OR any available data
                     gps_data = record.get('gps_location') or ''
@@ -655,7 +830,7 @@ def _fill_missing_past_phases(timeline, vehicle_data, direction):
                     hist_time = hist_data['time']
                     break
         
-        if hist_data and hist_time:
+        if hist_data and hist_time and hist_time < current_live_time:
             # Keep actual historical timestamps showing when vehicle passed through
             end_time = hist_time + timedelta(minutes=30)
             
@@ -677,36 +852,48 @@ def _fill_missing_past_phases(timeline, vehicle_data, direction):
                 'end_time': end_time_display
             }
             
-            # Insert in correct position
-            insert_index = 0
-            phase_seq_idx = expected_sequence.index(missing_phase)
-            
-            for i, entry in enumerate(timeline):
-                entry_phase = entry.get('phase', '')
-                if entry_phase in expected_sequence:
-                    entry_seq_idx = expected_sequence.index(entry_phase)
-                    if entry_seq_idx > phase_seq_idx:
-                        insert_index = i
-                        break
-                insert_index = i + 1
-            
-            timeline.insert(insert_index, gap_fill_entry)
+            # Append and rely on chronological sort afterwards
+            timeline.append(gap_fill_entry)
             added_count += 1
             logger.info(f"Gap-fill {vehicle_number}: Added {missing_phase} at {hist_time}")
     
-    # Add transit phases between consecutive phases
-    if added_count > 0:
-        added_count += _add_missing_transits(timeline)
+    # Ensure chronological order
+    try:
+        timeline.sort(key=lambda x: _parse_dt(x.get('start')) or x.get('start', ''))
+    except Exception:
+        pass
+
+    # Enforce canonical sequence up to pivot and drop out-of-sequence
+    timeline = _enforce_sequence_cutoff(timeline, direction)
+
+    # Add transit phases between consecutive phases (strictly past-only)
+    if added_count >= 0:
+        added_count += _add_missing_transits(timeline, cutoff_time=current_live_time)
+
+    # Final prune: ensure all gap-filled entries are strictly before current live phase start
+    if current_live_time:
+        pruned = []
+        for e in timeline:
+            if e.get('gap_filled'):
+                sdt = _parse_dt(e.get('start'))
+                if sdt and sdt < current_live_time:
+                    pruned.append(e)
+                else:
+                    # Drop any gap-filled entry that is not strictly in the past
+                    continue
+            else:
+                pruned.append(e)
+        timeline = pruned
     
     # Log what historical phases were available
     if not added_count and missing_past_phases:
         logger.warning(f"Gap-fill {vehicle_number}: Could not fill {missing_past_phases}. Available historical: {list(historical_phases.keys())}")
     
-    logger.info(f"Gap-fill {vehicle_number}: Added {added_count} total phases")
+    logger.info(f"Gap-fill {vehicle_number}: Added {added_count} total phases (after sequence enforcement)")
     return timeline
 
 
-def _add_missing_transits(timeline):
+def _add_missing_transits(timeline, cutoff_time=None):
     """
     Add missing transit phases between zones after gap-filling.
     ALWAYS fill transit phases when both source and destination zones exist.
@@ -718,7 +905,7 @@ def _add_missing_transits(timeline):
     added_count = 0
     
     # Sort timeline by start time
-    timeline.sort(key=lambda x: x.get('start', ''))
+    timeline.sort(key=lambda x: _parse_dt(x.get('start')) or x.get('start', ''))
     
     i = 0
     while i < len(timeline) - 1:
@@ -748,6 +935,12 @@ def _add_missing_transits(timeline):
                     current_time = datetime.fromisoformat(current_end.replace('Z', '+00:00')).astimezone(ist_tz)
                     next_time = datetime.fromisoformat(next_start.replace('Z', '+00:00')).astimezone(ist_tz)
                     
+                    # Respect cutoff: only fill transits fully before cutoff_time
+                    if cutoff_time is not None:
+                        if not (current_time < cutoff_time and next_time <= cutoff_time):
+                            i += 1
+                            continue
+                    
                     # ALWAYS create transit - even for small or negative gaps
                     time_diff = (next_time - current_time).total_seconds()
                     
@@ -760,6 +953,9 @@ def _add_missing_transits(timeline):
                     else:  # No gap or negative gap - create minimal transit
                         transit_start = current_time
                         transit_end = current_time + timedelta(minutes=30)  # Default 30 min
+                        # Clamp to cutoff if provided
+                        if cutoff_time is not None and transit_end > cutoff_time:
+                            transit_end = min(cutoff_time, transit_start + timedelta(minutes=30))
                     
                     # Ensure minimum duration
                     if (transit_end - transit_start).total_seconds() < 60:
@@ -787,26 +983,31 @@ def _add_missing_transits(timeline):
                     continue
                 else:
                     # No timing data - create basic transit
-                    transit_entry = {
-                        'phase': transit_phase,
-                        'start': current_end or 'Unknown',
-                        'end': next_start or 'Unknown',
-                        'duration_seconds': 1800,  # 30 minutes default
-                        'duration_hhmm': '30:00',
-                        'status': 'completed_historical',
-                        'gap_filled': True,
-                        'transit_filled': True,
-                        'time': 'Unknown',
-                        'end_time': 'Unknown'
-                    }
-                    
-                    timeline.insert(i + 1, transit_entry)
-                    added_count += 1
-                    logger.info(f"Gap-fill: Added default transit {transit_phase}")
-                    
-                    # Skip the inserted transit phase
-                    i += 2
-                    continue
+                    # Without timing, we cannot ensure past-only; skip when cutoff_time provided
+                    if cutoff_time is not None:
+                        i += 1
+                        continue
+                    else:
+                        transit_entry = {
+                            'phase': transit_phase,
+                            'start': current_end or 'Unknown',
+                            'end': next_start or 'Unknown',
+                            'duration_seconds': 1800,  # 30 minutes default
+                            'duration_hhmm': '30:00',
+                            'status': 'completed_historical',
+                            'gap_filled': True,
+                            'transit_filled': True,
+                            'time': 'Unknown',
+                            'end_time': 'Unknown'
+                        }
+                        
+                        timeline.insert(i + 1, transit_entry)
+                        added_count += 1
+                        logger.info(f"Gap-fill: Added default transit {transit_phase}")
+                        
+                        # Skip the inserted transit phase
+                        i += 2
+                        continue
             except Exception as e:
                 logger.warning(f"Error creating transit {transit_phase}: {e}")
                 
@@ -950,11 +1151,14 @@ def make_timeline_for_all(data):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Build route timeline JSON for vehicles')
-    parser.add_argument('--src', default=DEFAULT_SRC_URL, help='Source URL for vehicle data')
+    parser = argparse.ArgumentParser(description='Build TIME BOX JSON for vehicles')
+    parser.add_argument('--src', default=DEFAULT_SRC_URL, help='Source URL for vehicle data (required if env SMARTFASTAPI_URL not set)')
     parser.add_argument('--out', '-o', help='Write JSON results to this file (default: test_data/route_timeline.json)')
     args = parser.parse_args()
 
+    if not args.src:
+        print(json.dumps({'error': 'Missing --src and SMARTFASTAPI_URL env not set'}))
+        return 1
     try:
         data = fetch_vehicle_data(args.src)
     except Exception as exc:

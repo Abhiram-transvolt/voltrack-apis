@@ -43,7 +43,7 @@ CSRF_TRUSTED_ORIGINS = [
 # Application definition
 
 INSTALLED_APPS = [
-    "jazzmin",
+    # "jazzmin",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -51,17 +51,24 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "import_export",  # Django Import-Export for CSV/Excel import/export
+    "django_celery_results",
+    "django_celery_beat",
     "dashboard",
     "email_service",
     "livenotif",
     "livetracker",
     "roster",
     "mis",
+    "battery",
+    "reports",
+    "vehicle",
     "debug_toolbar",
+    'csp',
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    'csp.middleware.CSPMiddleware',
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -69,6 +76,8 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     # "debug_toolbar.middleware.DebugToolbarMiddleware",
+    "dashboard.middleware.UserActionLoggerMiddleware",  # User action logging
+    "dashboard.middleware.ProjectRBACMiddleware"
 ]
 
 ROOT_URLCONF = "voltrack.urls"
@@ -84,6 +93,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "dashboard.context_processors.depot_list",
+                "dashboard.context_processors.rbac_context",
                 "livetracker.context_processors.environment_variables",
                 "livetracker.context_processors.vehicle_mapping",
             ],
@@ -115,6 +125,58 @@ DB_SSLMODE = os.getenv("DB_SSLMODE")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
 WEBHOOKS_TOKEN = os.getenv("WEBHOOKS_TOKEN")
+CONTENT_SECURITY_POLICY = {
+    "DIRECTIVES": {
+        "default-src": ["'self'"],
+        "script-src": [
+            "'self'",
+            "'unsafe-inline'",  # Required for inline scripts in templates
+            "'unsafe-eval'",  # Required by Tailwind CSS CDN
+            "cdn.tailwindcss.com",  # Tailwind CSS
+            "cdn.jsdelivr.net",  # Chart.js CDN
+            "cdnjs.cloudflare.com",  # Toastr, other libraries
+            "unpkg.com",  # Lucide icons, Leaflet, Lottie
+            "code.jquery.com",  # jQuery CDN
+        ],
+        "style-src": [
+            "'self'",
+            "'unsafe-inline'",  # Required for inline styles in templates
+            "cdn.tailwindcss.com",  # Tailwind CSS
+            "cdnjs.cloudflare.com",  # Toastr CSS
+            "unpkg.com",  # Leaflet CSS
+        ],
+        "img-src": [
+            "'self'",
+            "data:",  # For data URIs in images
+            "blob:",  # For blob URLs
+            "https:",  # Allow HTTPS images (for map tiles, etc.)
+        ],
+        "font-src": [
+            "'self'",
+            "data:",  # For data URIs in fonts
+            "cdnjs.cloudflare.com",
+            "unpkg.com",
+        ],
+        "connect-src": [
+            "'self'",  # Allow AJAX/fetch to same origin
+            "cdn.tailwindcss.com",
+            "cdn.jsdelivr.net",  # For WASM files and source maps
+            "cdnjs.cloudflare.com",
+            "unpkg.com",  # For WASM files and source maps
+            "code.jquery.com",  # jQuery CDN
+        ],
+        "frame-src": [
+            "'self'",  # Allow iframes from same origin (analytics dock)
+        ],
+        "frame-ancestors": [
+            "'self'",  # Allow page to be embedded in iframes from same origin
+        ],
+        "worker-src": [
+            "'self'",
+            "blob:",  # Required for web workers
+        ],
+    }
+}
 
 # SmartFastAPI Backend URL
 SMARTFASTAPI_DOMAIN = os.getenv("SMARTFASTAPI_DOMAIN")
@@ -238,6 +300,16 @@ JAZZMIN_UI_TWEAKS = {
     "theme": "default",
 }
 
+# Celery configuration (defaults; override via env)
+CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")
+CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", "redis://localhost:6379/0")
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_TASK_TRACK_STARTED = True
+CELERY_TASK_ALWAYS_EAGER = False
+
+# Raw data root for telemetry storage
+RAW_DATA_ROOT = os.getenv("RAW_DATA_ROOT", str(BASE_DIR / "data" / "raw"))
+
 INTERNAL_IPS = [
     "127.0.0.1",
 ]
@@ -249,6 +321,10 @@ CACHES = {
     }
 }
 
+# Allow embedding site pages in iframes on the same origin
+# Required for the TIME BOX in-page analytics dock to display vehicle pages
+X_FRAME_OPTIONS = "SAMEORIGIN"
+
 # ===== WEBHOOK CONFIGURATION =====
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 WEBHOOK_API_KEY = os.getenv("WEBHOOK_API_KEY")
@@ -256,3 +332,90 @@ WEBHOOK_ENABLED = os.getenv("WEBHOOK_ENABLED").lower() == "true"
 WEBHOOK_TIMEOUT = int(os.getenv("WEBHOOK_TIMEOUT"))  
 WEBHOOK_RETRY_COUNT = int(os.getenv("WEBHOOK_RETRY_COUNT"))
 WEBHOOK_VENDOR_NAME = os.getenv("WEBHOOK_VENDOR_NAME")
+WEBHOOK_EVENT_PAGE_URL = os.getenv("WEBHOOK_EVENT_PAGE_URL")
+TWINS_API_URL = os.getenv("TWINS_BASE_URL")
+TWINS_API_TOKEN = os.getenv("TWINS_API_TOKEN")
+# ===== LOGGING CONFIGURATION =====
+# Quiet noisy runtime logs by default; override via env if needed
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+        },
+    },
+    # Default root level kept conservative
+    "root": {
+        "handlers": ["console"],
+        "level": os.getenv("ROOT_LOG_LEVEL", "WARNING"),
+    },
+    "loggers": {
+        # Django internals
+        "django": {
+            "handlers": ["console"],
+            "level": os.getenv("DJANGO_LOG_LEVEL", "WARNING"),
+            "propagate": False,
+        },
+        "django.request": {
+            "handlers": ["console"],
+            "level": os.getenv("DJANGO_REQUEST_LOG_LEVEL", "ERROR"),
+            "propagate": False,
+        },
+        "django.server": {
+            "handlers": ["console"],
+            "level": os.getenv("DJANGO_SERVER_LOG_LEVEL", "ERROR"),
+            "propagate": False,
+        },
+        "django.db.backends": {
+            "handlers": ["console"],
+            "level": os.getenv("DB_LOG_LEVEL", "ERROR"),
+            "propagate": False,
+        },
+        # App modules
+        "mis": {
+            "handlers": ["console"],
+            "level": os.getenv("MIS_LOG_LEVEL", "WARNING"),
+            "propagate": False,
+        },
+        "mis.services": {
+            "handlers": ["console"],
+            "level": os.getenv("MIS_SERVICES_LOG_LEVEL", "WARNING"),
+            "propagate": False,
+        },
+        "livetracker": {
+            "handlers": ["console"],
+            "level": os.getenv("LIVETRACKER_LOG_LEVEL", "WARNING"),
+            "propagate": False,
+        },
+        "livenotif": {
+            "handlers": ["console"],
+            "level": os.getenv("LIVENOTIF_LOG_LEVEL", "WARNING"),
+            "propagate": False,
+        },
+        "dashboard": {
+            "handlers": ["console"],
+            "level": os.getenv("DASHBOARD_LOG_LEVEL", "WARNING"),
+            "propagate": False,
+        },
+    },
+}
+
+# Elevate livetracker logs in development for debugging
+if DEBUG:
+    LOGGING['loggers']['livetracker'] = {
+        'handlers': ['console'],
+        'level': 'INFO',
+        'propagate': False,
+    }
+    # Be explicit for module-specific loggers
+    LOGGING['loggers']['livetracker.views'] = {
+        'handlers': ['console'],
+        'level': 'INFO',
+        'propagate': False,
+    }
+    LOGGING['loggers']['livetracker.timebox'] = {
+        'handlers': ['console'],
+        'level': 'INFO',
+        'propagate': False,
+    }

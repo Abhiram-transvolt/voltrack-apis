@@ -128,18 +128,7 @@ class ReportFormatter:
             'KWH (Dhule)': ReportFormatter.safe_decimal(trip.get('dhule_kwh')),
             'Idle Time (Dhule)': trip.get('idle_time_dhule'),
             
-            # Return
-            'Julwaniya Entry Time (Return)': ReportFormatter.safe_datetime(trip.get('julwaniya_entry_time_return')),
-            'Julwaniya Exit Time (Return)': ReportFormatter.safe_datetime(trip.get('julwaniya_exit_time_return')),
-            'KM (Return Julwaniya Trip)': ReportFormatter.safe_decimal(trip.get('km_return_julwaniya')),
-            'Start SOC (Return)': ReportFormatter.safe_decimal(trip.get('start_soc_return')),
-            'End SOC (Return)': ReportFormatter.safe_decimal(trip.get('end_soc_return')),
-            'Closing SOC (Return)': ReportFormatter.safe_decimal(trip.get('closing_soc_return')),
-            'Charging Start Date (Return)': trip.get('julwaniya_return_charging_start_date'),
-            'Charging Start Time (Return)': ReportFormatter.time_to_string(trip.get('julwaniya_return_charging_start_time')),
-            'Charging End Time (Return)': ReportFormatter.time_to_string(trip.get('julwaniya_return_charging_end_time')),
-            'Charging Duration (Return)': trip.get('julwaniya_return_charging_duration'),
-            'KWH (Return)': ReportFormatter.safe_decimal(trip.get('julwaniya_return_kwh')),
+            # Return Julwaniya fields removed
             
             # Totals
             'Total Distance (km)': ReportFormatter.safe_decimal(trip.get('total_distance_km')),

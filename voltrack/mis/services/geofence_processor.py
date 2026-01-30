@@ -130,6 +130,10 @@ class GeofenceProcessor:
         
         logger.info(f"Processing geofences for {len(df)} telemetry points")
         
+        # Ensure we operate on a copy to avoid pandas SettingWithCopyWarning
+        # when upstream code passes a slice/view of a DataFrame
+        df = df.copy()
+        
         # HIGHLY OPTIMIZED: Vectorized geofence assignment
         import numpy as np
         from functools import reduce
@@ -192,6 +196,19 @@ class GeofenceProcessor:
         
         geofence_count = df['geofence'].notna().sum()
         logger.info(f"Geofences assigned: {geofence_count}/{len(df)} points ({geofence_count/len(df)*100:.1f}%)")
+        
+        # Debug: Show detection breakdown by cluster
+        cluster_counts = df['cluster'].value_counts(dropna=False)
+        logger.info(f"Cluster detection breakdown: {dict(cluster_counts)}")
+        
+        # Debug: Show sample undetected points
+        undetected = df[df['geofence'].isna()]
+        if len(undetected) > 0:
+            logger.info(f"Sample undetected GPS points: {len(undetected)} total")
+            for _, row in undetected.head(3).iterrows():
+                logger.info(f"  Undetected: {row['vehicle_no']} at ({row['lat']:.6f}, {row['lon']:.6f})")
+        
+        # Debug file writing disabled
         
         return df
     
@@ -300,3 +317,5 @@ class GeofenceProcessor:
             })
         
         return visits
+    
+    # Debug file writer removed

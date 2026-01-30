@@ -12,10 +12,11 @@
         </div>
 
         <!-- Sidebar Menu -->
+        {% load badge_filters %}
         {% url 'dashboard:dashboard' as dashboard_url %}
         {% url 'dashboard:revision_history' as revision_url %}
         <nav class="flex-1 overflow-y-auto p-2">
-            <ul class="space-y-1">
+            <ul class="space-y-1 pb-20">
                 <!-- Dashboard -->
                 <li>
                     <a href="{{ dashboard_url }}" class="flex items-center px-2 py-2 text-sm rounded-md transition-colors {% if request.path == dashboard_url %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" {% if request.path == dashboard_url %}aria-current="page"{% endif %}>
@@ -25,65 +26,80 @@
                 </li>
                 <!-- IPLT LiveTracker -->
                 <li>
-                    <!-- Removed duplicate IPLT LiveTracker and moved IPLT Route Timeline below the main IPLT Livetracker -->
+                    <!-- Removed duplicate IPLT LiveTracker and moved IPLT TIME BOX below the main IPLT Livetracker -->
 
                 <!-- Battery -->
                 <li>
-                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm text-gray-700 rounded-md hover:bg-blue-50 hover:text-blue-700 transition-colors menu-toggle" data-menu="battery-menu">
+                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'battery' in request.path %}text-gray-700{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="battery-menu">
                         <div class="flex items-center">
                             <i data-lucide="battery" class="w-4 h-4 mr-3"></i>
                             <span class="truncate">Battery</span>
                         </div>
-                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon"></i>
+                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'battery' in request.path %}rotate-90{% endif %}"></i>
                     </button>
-                    <ul id="battery-menu" class="hidden ml-6 mt-1 space-y-1 submenu">
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="activity" class="w-3.5 h-3.5 mr-2"></i><span>Health Overview</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="eye" class="w-3.5 h-3.5 mr-2"></i><span>Health Drilldown</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="thermometer" class="w-3.5 h-3.5 mr-2"></i><span>Temp &amp; SoC vs Time</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="zap" class="w-3.5 h-3.5 mr-2"></i><span>Energy Consumption</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="map" class="w-3.5 h-3.5 mr-2"></i><span>Fleet Mileage</span></a></li>
+                    <ul id="battery-menu" class="{% if 'battery' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
+                        <li><a href="{% url 'battery:health_overview' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'health-overview' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="activity" class="w-3.5 h-3.5 mr-2"></i><span>Health Overview</span></a></li>
+                        <li><a href="{% url 'battery:health_drilldown' %}" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="eye" class="w-3.5 h-3.5 mr-2"></i><span>Health Drilldown</span></a></li>
+                        <li><a href="{% url 'battery:temp_vs_soc' %}" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="thermometer" class="w-3.5 h-3.5 mr-2"></i><span>Temp &amp; SoC vs Time</span></a></li>
+                        <li><a href="{% url 'battery:energy_consumption' %}" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="zap" class="w-3.5 h-3.5 mr-2"></i><span>Energy Consumption</span></a></li>
+                        <li><a href="{% url 'battery:fleet_mileage' %}" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="map" class="w-3.5 h-3.5 mr-2"></i><span>Fleet Mileage</span></a></li>
                     </ul>
                 </li>
 
                 <!-- Vehicles -->
                 <li>
-                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm text-gray-700 rounded-md hover:bg-blue-50 hover:text-blue-700 transition-colors menu-toggle" data-menu="vehicles-menu">
+                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'vehicle' in request.path %}text-gray-700{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="vehicles-menu">
                         <div class="flex items-center">
                             <i data-lucide="truck" class="w-4 h-4 mr-3"></i>
                             <span class="truncate">Vehicles</span>
                         </div>
-                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon"></i>
+                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'vehicle' in request.path %}rotate-90{% endif %}"></i>
                     </button>
-                    <ul id="vehicles-menu" class="hidden ml-6 mt-1 space-y-1 submenu">
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="file-text" class="w-3.5 h-3.5 mr-2"></i><span>Tear Sheet</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="bell" class="w-3.5 h-3.5 mr-2"></i><span>Alerts</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="thermometer" class="w-3.5 h-3.5 mr-2"></i><span>Fleet High Temperature</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="zap-off" class="w-3.5 h-3.5 mr-2"></i><span>SoC Jumps &amp; Drops</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="battery" class="w-3.5 h-3.5 mr-2"></i><span>Min Max Voltage</span></a></li>
+                    <ul id="vehicles-menu" class="{% if 'vehicle' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
+                        <li><a href="{% url 'vehicle:vehicle_tear_sheet' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'tear-sheet' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="file-text" class="w-3.5 h-3.5 mr-2"></i><span>Tear Sheet</span></a></li>
+                        <li><a href="{% url 'vehicle:vehicle_alerts' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'alerts' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="bell" class="w-3.5 h-3.5 mr-2"></i><span>Alerts</span></a></li>
+                        <li><a href="{% url 'vehicle:vehicle_fleet_high_temperature' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'fleet-high-temperature' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="thermometer" class="w-3.5 h-3.5 mr-2"></i><span>Fleet High Temperature</span></a></li>
+                        <li><a href="{% url 'vehicle:vehicle_soc_jumps_and_drops' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'soc-jumps-and-drops' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="zap-off" class="w-3.5 h-3.5 mr-2"></i><span>SoC Jumps &amp; Drops</span></a></li>
+                        <li><a href="{% url 'vehicle:vehicle_min_max_voltage' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'min-max-voltage' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="battery" class="w-3.5 h-3.5 mr-2"></i><span>Min Max Voltage</span></a></li>
                     </ul>
                 </li>
 
                 <!-- Reports -->
                 <li>
-                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm text-gray-700 rounded-md hover:bg-blue-50 hover:text-blue-700 transition-colors menu-toggle" data-menu="reports-menu">
+                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'reports' in request.path or 'active_drivers_report' in request.resolver_match.url_name or 'active_vehicles_report' in request.resolver_match.url_name or 'timebox_delay_reasons_report' in request.resolver_match.url_name %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="reports-menu">
                         <div class="flex items-center">
                             <i data-lucide="file-chart-column-increasing" class="w-4 h-4 mr-3"></i>
                             <span class="truncate">Reports</span>
                         </div>
                         <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon"></i>
                     </button>
-                    <ul id="reports-menu" class="hidden ml-6 mt-1 space-y-1 submenu">
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="thermometer" class="w-3.5 h-3.5 mr-2"></i><span>Temperature Report</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="battery" class="w-3.5 h-3.5 mr-2"></i><span>Low SoC Report</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="map" class="w-3.5 h-3.5 mr-2"></i><span>Mileage Report</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="alert-circle" class="w-3.5 h-3.5 mr-2"></i><span>Incident Report</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="trending-up" class="w-3.5 h-3.5 mr-2"></i><span>Energy Efficiency Report</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="file" class="w-3.5 h-3.5 mr-2"></i><span>Trip Report</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="credit-card" class="w-3.5 h-3.5 mr-2"></i><span>Billing</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="plug" class="w-3.5 h-3.5 mr-2"></i><span>Disconnection Report</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="slash" class="w-3.5 h-3.5 mr-2"></i><span>Degradation Report</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="x-circle" class="w-3.5 h-3.5 mr-2"></i><span>Non Billable Report</span></a></li>
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600"><i data-lucide="refresh-ccw" class="w-3.5 h-3.5 mr-2"></i><span>Regen Report</span></a></li>
+                    <ul id="reports-menu" class="{% if 'reports' in request.path or 'active_drivers_report' in request.resolver_match.url_name or 'active_vehicles_report' in request.resolver_match.url_name or 'timebox_delay_reasons_report' in request.resolver_match.url_name %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
+                        <!-- Active Reports -->
+                        {% is_new '2026-01-16' as show_active_drivers_badge %}
+                        <li><a href="{% url 'roster:active_drivers_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'active_drivers_report' in request.resolver_match.url_name %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="users" class="w-3.5 h-3.5 mr-2"></i><span>Active Drivers</span>{% if show_active_drivers_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}</a></li>
+                        {% is_new '2026-01-21' as show_active_vehicles_badge %}
+                        <li><a href="{% url 'roster:active_vehicles_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'active_vehicles_report' in request.resolver_match.url_name %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="truck" class="w-3.5 h-3.5 mr-2"></i><span>Active Vehicles</span>{% if show_active_vehicles_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}</a></li>
+                        {% is_new '2026-01-16' as show_timebox_badge %}
+                        <li><a href="{% url 'roster:timebox_delay_reasons_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'timebox_delay_reasons_report' in request.resolver_match.url_name %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="clock-alert" class="w-3.5 h-3.5 mr-2"></i><span>Timebox Delay Reason Report</span>{% if show_timebox_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}</a></li>
+                        <!-- <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600  cursor-not-allowed opacity-50"><i data-lucide="truck" class="w-3.5 h-3.5 mr-2"></i><span>Active Vehicles</span></a></li>
+                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600  cursor-not-allowed opacity-50"><i data-lucide="clock" class="w-3.5 h-3.5 mr-2"></i><span>Average Trip Times</span></a></li>
+                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600  cursor-not-allowed opacity-50"><i data-lucide="timer" class="w-3.5 h-3.5 mr-2"></i><span>Average Delay</span></a></li>
+                        <li><a href="#" class="flex items-center px-2 py-1 text-xs text-gray-600 rounded-md hover:bg-blue-50 hover:text-blue-600  cursor-not-allowed opacity-50"><i data-lucide="award" class="w-3.5 h-3.5 mr-2"></i><span>Driver Performance</span></a></li> -->
+                        
+                        <!-- Additional Reports -->
+                        <li class="mt-2 pt-2 border-t border-gray-200">
+                            <a href="{% url 'reports:temperature_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'temperature-report' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="thermometer" class="w-3.5 h-3.5 mr-2"></i><span>Temperature Report</span></a>
+                        </li>
+                        <li><a href="{% url 'reports:low_soc_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'low-soc' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="battery" class="w-3.5 h-3.5 mr-2"></i><span>Low SoC Report</span></a></li>
+                        <li><a href="{% url 'reports:mileage_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'mileage-report' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="map" class="w-3.5 h-3.5 mr-2"></i><span>Mileage Report</span></a></li>
+                        <li><a href="{% url 'reports:incident_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'incident-report' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="alert-circle" class="w-3.5 h-3.5 mr-2"></i><span>Incident Report</span></a></li>
+                        <li><a href="{% url 'reports:energy_efficiency_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'energy-efficiency-report' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="trending-up" class="w-3.5 h-3.5 mr-2"></i><span>Energy Efficiency Report</span></a></li>
+                        <li><a href="{% url 'reports:trip_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'trip-report' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="file" class="w-3.5 h-3.5 mr-2"></i><span>Trip Report</span></a></li>
+                        <li><a href="{% url 'reports:billing_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'billing-report' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="credit-card" class="w-3.5 h-3.5 mr-2"></i><span>Billing</span></a></li>
+                        <li><a href="{% url 'reports:disconnection_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'disconnection-report' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="plug" class="w-3.5 h-3.5 mr-2"></i><span>Disconnection Report</span></a></li>
+                        <li><a href="{% url 'reports:degradation_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'degradation-report' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="slash" class="w-3.5 h-3.5 mr-2"></i><span>Degradation Report</span></a></li>
+                        <li><a href="{% url 'reports:non_billable_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'non-billable-report' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="x-circle" class="w-3.5 h-3.5 mr-2"></i><span>Non Billable Report</span></a></li>
+                        <li><a href="{% url 'reports:regen_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'regen-report' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="refresh-ccw" class="w-3.5 h-3.5 mr-2"></i><span>Regen Report</span></a></li>
                     </ul>
                 </li>
 
@@ -95,13 +111,13 @@
                     </a>
                 </li>
                 <li>
-                    <a href="/livetracker/timeline/" class="flex items-center px-2 py-2 text-sm rounded-md transition-colors text-gray-700 hover:bg-blue-50 hover:text-blue-700">
+                    <a href="{% url 'livetracker:timebox' %}"  target="_blank" class="flex items-center px-2 py-2 text-sm rounded-md transition-colors text-gray-700 hover:bg-blue-50 hover:text-blue-700">
                         <i data-lucide="route" class="w-4 h-4 mr-3"></i>
-                        <span class="truncate">IPLT Route Timeline</span>
+                        <span class="truncate">IPLT Timebox</span>
                     </a>
                 </li>
                 <li>
-                    <a href="{% url 'roster:assignment_page' %}" class="flex items-center px-2 py-2 text-sm rounded-md transition-colors {% if 'roster' in request.path %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" {% if 'roster' in request.path %}aria-current="page"{% endif %}>
+                    <a href="{% url 'roster:assignment_page' %}" class="flex items-center px-2 py-2 text-sm rounded-md transition-colors {% if 'roster' in request.path and 'reports' not in request.path %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" {% if 'roster' in request.path and 'reports' not in request.path %}aria-current="page"{% endif %}>
                         <i data-lucide="clipboard-list" class="w-4 h-4 mr-3"></i>
                         <span class="truncate">LiveTracker Roster</span>
                     </a>
@@ -109,10 +125,12 @@
                
 
                 <!-- Feedback -->
+                  {% is_new '2026-01-16' as show_feedback_badge %}
                 <li>
-                    <a href="#" class="flex items-center px-2 py-2 text-sm text-gray-700 rounded-md hover:bg-blue-50 hover:text-blue-700 transition-colors">
+                    <a href="{% url 'dashboard:view_feedback' %}" class="flex items-center px-2 py-2 text-sm rounded-md transition-colors {% if 'feedback' in request.path and 'administration' not in request.path %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" {% if 'feedback' in request.path and 'administration' not in request.path %}aria-current="page"{% endif %}>
                         <i data-lucide="message-square" class="w-4 h-4 mr-3"></i>
-                        <span class="truncate">Feedback</span>
+                        
+                        <span class="truncate">My Feedback</span>{% if show_feedback_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}
                     </a>
                 </li>
 
@@ -145,6 +163,26 @@
                     </a>
                 </li>
 
+                <!-- Administration (Admin Only) -->
+                {% if user.is_superuser %}
+                {% is_new '2026-01-19' as show_feedback_badge %}
+                <li>
+                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'administration' in request.path or 'users' in request.path or 'roles' in request.path %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="admin-menu">
+                        <div class="flex items-center">
+                            <i data-lucide="shield" class="w-4 h-4 mr-3"></i>
+                            <span class="truncate">Administration</span>{% if show_feedback_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}
+                        </div>
+                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'administration' in request.path or 'users' in request.path or 'roles' in request.path %}rotate-90{% endif %}"></i>
+                    </button>
+                    <ul id="admin-menu" class="{% if 'administration' in request.path or 'users' in request.path or 'roles' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
+                        <li><a href="{% url 'dashboard:active_users' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'active-users' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="users-round" class="w-3.5 h-3.5 mr-2"></i><span>Active Users</span></a></li>
+                        <li><a href="#" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors text-gray-600 hover:bg-blue-50 hover:text-blue-600"><i data-lucide="user-cog" class="w-3.5 h-3.5 mr-2"></i><span>Manage Users</span></a></li>
+                        <li><a href="#" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors text-gray-600 hover:bg-blue-50 hover:text-blue-600"><i data-lucide="shield-check" class="w-3.5 h-3.5 mr-2"></i><span>Manage Roles</span></a></li>
+                        <li><a href="{% url 'dashboard:admin_feedback_list' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'administration/feedback' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="message-square" class="w-3.5 h-3.5 mr-2"></i><span>Feedback Management</span>{% if show_feedback_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}</a></li>
+                    </ul>
+                </li>
+                {% endif %}
+
             </ul>
         </nav>
     </div>
@@ -164,7 +202,8 @@
     /* hide text labels and submenu items when collapsed */
     #sidebar.sidebar-collapsed .truncate,
     #sidebar.sidebar-collapsed nav a span,
-    #sidebar.sidebar-collapsed .submenu li a span {
+    #sidebar.sidebar-collapsed .submenu li a span,
+    #sidebar.sidebar-collapsed .submenu li > span span {
         display: none !important;
     }
 

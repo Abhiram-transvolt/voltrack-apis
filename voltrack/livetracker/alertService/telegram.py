@@ -36,17 +36,13 @@ def send_telegram_message(message):
         result = response.json()
 
         if result.get("ok"):
-            logger.info(f"✅ Telegram message sent successfully")
             return result
         else:
-            logger.error(f"❌ Telegram API returned error: {result}")
             return None
 
     except requests.exceptions.Timeout:
-        logger.error("⏱️ Telegram API timeout")
         return None
     except requests.exceptions.RequestException as e:
-        logger.error(f"❌ Failed to send Telegram message: {e}")
         return None
     except Exception as e:
         logger.error(f"❌ Unexpected error sending Telegram message: {e}")

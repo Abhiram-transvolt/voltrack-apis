@@ -23,51 +23,51 @@
 
 <!-- Action Notes Modal -->
 <div id="actionNotesModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-[10001] hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full transform transition-all">
-        <div class="flex items-center justify-between p-5 border-b border-slate-200">
-            <div class="flex items-center gap-3">
-                <div class="p-2 bg-blue-100 rounded-lg">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-blue-600">
+    <div class="bg-white rounded-xl shadow-2xl max-w-md w-full transform transition-all">
+        <div class="flex items-center justify-between px-4 py-3 border-b border-slate-200">
+            <div class="flex items-center gap-2">
+                <div class="p-1.5 bg-blue-100 rounded-lg">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-blue-600">
                         <path d="M12 20h9"></path>
                         <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
                     </svg>
                 </div>
                 <div>
-                    <h3 class="text-lg font-semibold text-slate-800">Action Notes</h3>
-                    <p class="text-xs text-slate-500">Describe the action taken</p>
+                    <h3 class="text-base font-semibold text-slate-800">Action Notes</h3>
+                    <p class="text-[10px] text-slate-500">Describe the action taken</p>
                 </div>
             </div>
             <button id="closeActionModal" class="p-1 hover:bg-slate-100 rounded-lg transition-colors">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-slate-500">
                     <line x1="18" y1="6" x2="6" y2="18"></line>
                     <line x1="6" y1="6" x2="18" y2="18"></line>
                 </svg>
             </button>
         </div>
-        <div class="p-5">
-            <label class="block text-sm font-medium text-slate-700 mb-2">What action did you take?</label>
+        <div class="p-4">
+            <label class="block text-xs font-medium text-slate-700 mb-1.5">What action did you take?</label>
             <textarea 
                 id="actionNotesInput" 
-                rows="4" 
-                class="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all resize-none"
+                rows="3" 
+                class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all resize-none"
                 placeholder="Enter details about the action taken..."
             ></textarea>
            
         </div>
-        <div class="flex gap-3 p-5 border-t border-slate-200 bg-slate-50 rounded-b-2xl">
-            <button id="cancelActionModal" class="flex-1 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors font-medium">
+        <div class="flex gap-2 px-4 py-3 border-t border-slate-200 bg-slate-50 rounded-b-xl">
+            <button id="cancelActionModal" class="flex-1 px-3 py-1.5 text-sm bg-white border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors font-medium">
                 Cancel
             </button>
-            <button id="submitActionModal" class="flex-1 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium shadow-sm hover:shadow-md">
-                Submit Action
+            <button id="submitActionModal" class="flex-1 px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium shadow-sm hover:shadow">
+                Submit
             </button>
         </div>
     </div>
 </div>
 <style>
-    /* Stacked alerts styling - Positioned below navbar, extends down to active alert area */
+    /* Stacked alerts styling - Positioned below navbar, extends down to just above active alert */
     #livetracker-toast-stack {
-        max-height: calc(100vh - 10rem); /* Full height minus navbar (5rem) and bottom space (5rem) */
+        max-height: calc(100vh - 5rem - 170px); /* viewport - navbar (5rem) - active alert space (250px includes alert height + bottom spacing) */
         overflow-y: auto;
         overflow-x: visible;
         position: relative;
@@ -176,8 +176,11 @@ class LiveToastManager {
         this.activeToast = null; // currently active (popup) toast
         this.toastQueue = [];    // queue for new toasts
         this.pollInterval = 10000; // 10 seconds
-        this.activeDisplayTime = 10000; // 10 seconds display time for active toast
+        this.activeDisplayTime = 45000; // 45 seconds display time for auto-shown toasts
+        this.userExpandedDisplayTime = 120000; // 2 minutes for user-expanded toasts
         this.maxStackSize = null; // No limit - show all stacked alerts
+        this.pinnedToasts = new Set(); // Track pinned toasts
+        this.activeTimer = null; // Track active toast timer
         this.init();
     }
 
@@ -212,29 +215,41 @@ class LiveToastManager {
         }
     }
 
-    showActiveToast(toast) {
+    showActiveToast(toast, isUserExpanded = false) {
+        // Clear any existing active timer
+        if (this.activeTimer) {
+            clearTimeout(this.activeTimer);
+            this.activeTimer = null;
+        }
+
         // Create active toast element (full size with actions)
         const toastEl = this.createActiveToastElement(toast);
         this.activeContainer.innerHTML = ''; // Clear any existing
         this.activeContainer.appendChild(toastEl);
         
         this.activeToast = toast.id;
-        this.toasts.set(toast.id, { element: toastEl, data: toast, isActive: true });
+        this.toasts.set(toast.id, { element: toastEl, data: toast, isActive: true, isUserExpanded });
 
         // Animate in
         setTimeout(() => {
             toastEl.classList.add('lt-animate-in');
         }, 50);
 
-        // After 10 seconds, move to stack
-        setTimeout(() => {
-            this.moveToStack(toast.id);
-        }, this.activeDisplayTime);
+        // Set timer based on how toast was opened (unless pinned)
+        if (!this.pinnedToasts.has(toast.id)) {
+            const displayTime = isUserExpanded ? this.userExpandedDisplayTime : this.activeDisplayTime;
+            this.activeTimer = setTimeout(() => {
+                this.moveToStack(toast.id);
+            }, displayTime);
+        }
     }
 
     moveToStack(toastId) {
         const toastData = this.toasts.get(toastId);
         if (!toastData || !toastData.isActive) return;
+
+        // Don't move to stack if pinned
+        if (this.pinnedToasts.has(toastId)) return;
 
         const activeEl = toastData.element;
         
@@ -301,14 +316,25 @@ class LiveToastManager {
                     <span class="text-lg">${styles.icon}</span>
                     <h2 class="font-semibold text-sm">${this.escapeHtml(toast.title)}</h2>
                 </div>
-                <button class="lt-dismiss p-0.5 hover:bg-black/10 rounded-full transition-all flex-shrink-0"
-                    onclick="liveToastManager.handleIgnore(${toast.id})"
-                    title="Dismiss">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <line x1="18" y1="6" x2="6" y2="18"></line>
-                        <line x1="6" y1="6" x2="18" y2="18"></line>
-                    </svg>
-                </button>
+                <div class="flex items-center gap-1">
+                    <button class="lt-pin p-0.5 hover:bg-black/10 rounded-full transition-all flex-shrink-0" 
+                        onclick="liveToastManager.togglePin(${toast.id})"
+                        data-toast-id="${toast.id}"
+                        title="Pin to keep open">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="pin-icon">
+                            <path d="M12 17v5"></path>
+                            <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path>
+                        </svg>
+                    </button>
+                    <button class="lt-dismiss p-0.5 hover:bg-black/10 rounded-full transition-all flex-shrink-0"
+                        onclick="liveToastManager.handleIgnore(${toast.id})"
+                        title="Dismiss">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
             </div>
             <p class="text-xs mb-3 ${styles.textColor.replace('900', '800')}">${this.escapeHtml(toast.message)}</p>
             <div class="flex gap-1.5 justify-between items-center">
@@ -426,8 +452,8 @@ class LiveToastManager {
         // Update counter
         this.updateStackCounter();
 
-        // Show as active toast
-        this.showActiveToast(toastData.data);
+        // Show as active toast with extended time (user-expanded)
+        this.showActiveToast(toastData.data, true);
     }
 
     async handleIgnore(toastId) {
@@ -441,9 +467,66 @@ class LiveToastManager {
         this.showActionModal(toastId);
     }
 
+    togglePin(toastId) {
+        const isPinned = this.pinnedToasts.has(toastId);
+        const toastData = this.toasts.get(toastId);
+        
+        if (!toastData || !toastData.isActive) return;
+
+        if (isPinned) {
+            // Unpin
+            this.pinnedToasts.delete(toastId);
+            this.updatePinButtonState(toastId, false);
+            
+            // Restart timer for remaining time
+            const displayTime = toastData.isUserExpanded ? this.userExpandedDisplayTime : this.activeDisplayTime;
+            this.activeTimer = setTimeout(() => {
+                this.moveToStack(toastId);
+            }, displayTime);
+        } else {
+            // Pin
+            this.pinnedToasts.add(toastId);
+            this.updatePinButtonState(toastId, true);
+            
+            // Clear any active timer
+            if (this.activeTimer) {
+                clearTimeout(this.activeTimer);
+                this.activeTimer = null;
+            }
+        }
+    }
+
+    updatePinButtonState(toastId, isPinned) {
+        const toastData = this.toasts.get(toastId);
+        if (!toastData) return;
+
+        const pinButton = toastData.element.querySelector('.lt-pin');
+        if (!pinButton) return;
+
+        const pinIcon = pinButton.querySelector('.pin-icon');
+        if (isPinned) {
+            pinButton.style.background = 'rgba(0, 0, 0, 0.15)';
+            pinButton.title = 'Unpin (currently pinned)';
+            if (pinIcon) pinIcon.style.fill = 'currentColor';
+        } else {
+            pinButton.style.background = '';
+            pinButton.title = 'Pin to keep open';
+            if (pinIcon) pinIcon.style.fill = 'none';
+        }
+    }
+
     removeToast(toastId) {
         const toastData = this.toasts.get(toastId);
         if (!toastData) return;
+
+        // Remove from pinned set if pinned
+        this.pinnedToasts.delete(toastId);
+
+        // Clear active timer if this is the active toast
+        if (toastData.isActive && this.activeTimer) {
+            clearTimeout(this.activeTimer);
+            this.activeTimer = null;
+        }
 
         // Remove element with animation
         toastData.element.style.transition = 'all 0.3s ease';

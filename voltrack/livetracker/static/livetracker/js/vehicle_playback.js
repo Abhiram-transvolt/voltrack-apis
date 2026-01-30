@@ -1,11 +1,7 @@
 // ===================================================
 // vehicle_playback.js
 // Handles vehicle playback visualization for the vehicle page.
-// Works with the existing map container instead of creating overlay.
-// VERSION: 2.0 - With Event Visualization
 // ===================================================
-
-// console.log('🚀 vehicle_playback.js loaded - Version 2.0');
 
 import { fetchVehicleOneDay } from './api_handler.js';
 import { addGeofences } from "./geofence.js";
@@ -16,15 +12,287 @@ let playbackData = [];
 let detectedEvents = [];
 let playbackPolylineSegments = [];
 let currentIndex = 0;
-let playbackInterval = null;
-let playbackSpeed = 100; // ms per frame (reduced for smoother animation)
 let animationFrameId = null;
-let lastFrameTime = 0;
-let interpolationProgress = 0;
-let addressCache = {}; // Cache for geocoded addresses
+let playbackSpeed = 3.0; // Speed multiplier (1x = real-time)
+let addressCache = {};
+let currentVehicleNumber = null; // For fetching vehicle-specific alerts
 
 let stoppageHeatmapLayer = null;
-let heatmapVisible = false;
+let heatmapVisible = true; // Default to ON
+
+// =============================
+// ROUTE CORRIDOR & DEVIATION
+// =============================
+let corridorSegments = null;
+let corridorLayers = [];
+let deviationMarkers = [];
+let corridorVisible = false;
+
+// Deviation alert throttling
+let lastDeviationAlertAt = 0;
+let lastDeviationAlertPt = null; // {lat, lon}
+const MIN_ALERT_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
+const MIN_ALERT_DISTANCE_BETWEEN_POINTS_M = 100; // don't alert again if within 100m of last alert
+
+function toXYMeters(lat, lon, lat0Rad) {
+  const k = 111320.0;
+  return [lon * k * Math.cos(lat0Rad), lat * k];
+}
+
+function pointToPolylineDistanceM(lat, lon, polyline) {
+  if (!polyline || polyline.length < 2) return Infinity;
+  // Equirectangular projection around average latitude for local meter-scale distances
+  const lat0 = polyline.reduce((s, p) => s + p[0], 0) / polyline.length;
+  const lat0Rad = (lat0 * Math.PI) / 180.0;
+  const [px, py] = toXYMeters(lat, lon, lat0Rad);
+  let minD = Infinity;
+  for (let i = 1; i < polyline.length; i++) {
+    const a = polyline[i - 1], b = polyline[i];
+    const [ax, ay] = toXYMeters(a[0], a[1], lat0Rad);
+    const [bx, by] = toXYMeters(b[0], b[1], lat0Rad);
+    const vx = bx - ax, vy = by - ay;
+    const wx = px - ax, wy = py - ay;
+    const c1 = vx * wx + vy * wy;
+    const c2 = vx * vx + vy * vy;
+    let t = c2 > 0 ? c1 / c2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const projx = ax + t * vx;
+    const projy = ay + t * vy;
+    const dx = px - projx;
+    const dy = py - projy;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
+async function loadCorridor() {
+  try {
+    const res = await fetch('/livetracker/api/corridor/');
+    if (!res.ok) return {};
+    const json = await res.json();
+    return json.segments || {};
+  } catch (e) {
+    console.warn('Failed to load corridor:', e);
+    return {};
+  }
+}
+
+function clearCorridorLayers() {
+  if (!playbackMap) return;
+  corridorLayers.forEach(l => playbackMap.removeLayer(l));
+  corridorLayers = [];
+}
+
+function drawCorridor(map) {
+  if (!map || !corridorSegments) return;
+  clearCorridorLayers();
+  const colorMap = { M_J: '#1d4ed8', J_D: '#0f766e', D_M: '#7c3aed' };
+  for (const key of ['M_J', 'J_D', 'D_M']) {
+    const seg = corridorSegments[key];
+    if (!seg || !Array.isArray(seg.polyline) || seg.polyline.length < 2) continue;
+    const latlngs = seg.polyline.map(p => [p[0], p[1]]);
+    const chunks = splitPolylineByGap(latlngs, 2000); // break if gap > 2.0 km
+    chunks.forEach(chunk => {
+      if (chunk.length >= 2) {
+        const pl = L.polyline(chunk, { color: colorMap[key] || '#334155', weight: 4, opacity: 0.9, dashArray: '8 6' });
+        pl.addTo(map);
+        corridorLayers.push(pl);
+      }
+    });
+  }
+  corridorVisible = corridorLayers.length > 0;
+  updateCorridorButtonState();
+}
+
+function updateCorridorButtonState() {
+  const btn = document.getElementById('corridorToggleBtn');
+  if (!btn) return;
+  btn.innerHTML = `
+    <div class="flex items-center gap-2">
+      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 12h20"/><path d="M12 2v20"/>
+      </svg>
+      <span>${corridorVisible ? 'Hide Corridor' : 'Show Corridor'}</span>
+    </div>
+  `;
+  btn.style.background = corridorVisible ? '#e0ecff' : '#fff';
+  btn.style.color = corridorVisible ? '#1d4ed8' : '#1e293b';
+  btn.style.border = `2px solid ${corridorVisible ? '#1d4ed8' : '#cbd5e1'}`;
+}
+
+async function toggleCorridorOverlay() {
+  if (!playbackMap) return;
+  if (!corridorSegments) {
+    corridorSegments = await loadCorridor();
+  }
+  if (corridorVisible) {
+    clearCorridorLayers();
+    corridorVisible = false;
+    updateCorridorButtonState();
+  } else {
+    drawCorridor(playbackMap);
+  }
+}
+
+function addCorridorToggleButton() {
+  if (!playbackMap) return;
+  if (document.getElementById('corridorToggleBtn')) return;
+  const btn = document.createElement('button');
+  btn.id = 'corridorToggleBtn';
+  btn.style.position = 'absolute';
+  btn.style.top = '300px';
+  btn.style.left = '16px';
+  btn.style.zIndex = 1200;
+  btn.style.background = '#fff';
+  btn.style.color = '#1e293b';
+  btn.style.border = '2px solid #cbd5e1';
+  btn.style.borderRadius = '8px';
+  btn.style.padding = '8px 12px';
+  btn.style.fontSize = '12px';
+  btn.style.fontWeight = '600';
+  btn.style.cursor = 'pointer';
+  btn.style.boxShadow = '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)';
+  btn.onclick = toggleCorridorOverlay;
+  playbackMap.getContainer().appendChild(btn);
+  updateCorridorButtonState();
+}
+
+
+// =============================
+// Corridor helpers: split large gaps
+// =============================
+function haversineM(a, b) {
+  const R = 6371000; // meters
+  const toRad = x => (x * Math.PI) / 180;
+  const dLat = toRad(b[0] - a[0]);
+  const dLon = toRad(b[1] - a[1]);
+  const lat1 = toRad(a[0]);
+  const lat2 = toRad(b[0]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function splitPolylineByGap(latlngs, maxGapM) {
+  const chunks = [];
+  let current = [];
+  for (let i = 0; i < latlngs.length; i++) {
+    const pt = latlngs[i];
+    if (current.length === 0) {
+      current.push(pt);
+    } else {
+      const prev = current[current.length - 1];
+      const d = haversineM(prev, pt);
+      if (d > maxGapM) {
+        if (current.length >= 2) chunks.push(current);
+        current = [pt];
+      } else {
+        current.push(pt);
+      }
+    }
+  }
+  if (current.length >= 2) chunks.push(current);
+  return chunks;
+}
+
+// =============================
+// Deviation detection helpers
+// =============================
+async function ensureCorridorLoaded() {
+  if (!corridorSegments) {
+    corridorSegments = await loadCorridor();
+  }
+  return corridorSegments && Object.keys(corridorSegments).length > 0;
+}
+
+function getNearestCorridorInfo(lat, lon) {
+  if (!corridorSegments) return null;
+  let nearest = { key: null, distance_m: Infinity, buffer_m: 0 };
+  for (const key of ['M_J', 'J_D', 'D_M']) {
+    const seg = corridorSegments[key];
+    if (!seg || !Array.isArray(seg.polyline) || seg.polyline.length < 2) continue;
+    const d = pointToPolylineDistanceM(lat, lon, seg.polyline);
+    if (d < nearest.distance_m) {
+      nearest = { key, distance_m: d, buffer_m: seg.buffer_m || 0 };
+    }
+  }
+  return nearest.key ? nearest : null;
+}
+
+function addDeviationMarker(lat, lon, distance_m) {
+  if (!playbackMap) return;
+  const marker = L.circleMarker([lat, lon], {
+    radius: 5,
+    color: '#b91c1c',
+    fillColor: '#ef4444',
+    fillOpacity: 0.9,
+    weight: 2
+  }).addTo(playbackMap);
+  marker.bindPopup(`Deviation: ${Math.round(distance_m)} m`).openPopup();
+  deviationMarkers.push(marker);
+  // Cap markers to avoid clutter
+  if (deviationMarkers.length > 100) {
+    const old = deviationMarkers.shift();
+    try { playbackMap.removeLayer(old); } catch (_) {}
+  }
+}
+
+function clearDeviationMarkers() {
+  if (!playbackMap) return;
+  deviationMarkers.forEach(m => {
+    try { playbackMap.removeLayer(m); } catch (_) {}
+  });
+  deviationMarkers = [];
+}
+
+async function maybeReportDeviation(point) {
+  const lat = parseFloat(point.latitude);
+  const lon = parseFloat(point.longitude);
+  if (isNaN(lat) || isNaN(lon)) return;
+
+  const loaded = await ensureCorridorLoaded();
+  if (!loaded) return;
+
+  const info = getNearestCorridorInfo(lat, lon);
+  if (!info) return;
+
+  if (info.distance_m <= (info.buffer_m || 0)) return; // within corridor
+
+  // Throttle alerts
+  const now = Date.now();
+  const tooSoon = now - lastDeviationAlertAt < MIN_ALERT_INTERVAL_MS;
+  const tooClose = lastDeviationAlertPt
+    ? haversineM([lastDeviationAlertPt.lat, lastDeviationAlertPt.lon], [lat, lon]) < MIN_ALERT_DISTANCE_BETWEEN_POINTS_M
+    : false;
+  if (tooSoon && tooClose) {
+    // Still add a marker for visualization
+    addDeviationMarker(lat, lon, info.distance_m);
+    return;
+  }
+
+  addDeviationMarker(lat, lon, info.distance_m);
+
+  // Post to backend
+  try {
+    await fetch('/livetracker/api/alerts/deviation/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        vehicle_no: point.registration_number || point.vehicle_no || 'Vehicle',
+        lat: lat,
+        lon: lon,
+        distance_m: Math.round(info.distance_m),
+        message: 'Outside defined corridor',
+        soc: point.soc || null,
+        vehicle_id: point.vehicle_id || null
+      })
+    });
+    lastDeviationAlertAt = now;
+    lastDeviationAlertPt = { lat, lon };
+  } catch (e) {
+    console.warn('Failed to post deviation alert:', e);
+  }
+}
 
 // =============================
 // HEATMAP OF STOPPAGE POINTS
@@ -128,22 +396,42 @@ function addHeatmapToggleButton() {
   if (document.getElementById('heatmapToggleBtn')) return;
   const btn = document.createElement('button');
   btn.id = 'heatmapToggleBtn';
-  btn.innerHTML = heatmapVisible ? 'Hide Stoppage Heatmap' : 'Show Stoppage Heatmap';
+  btn.innerHTML = `
+    <div class="flex items-center gap-2">
+      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 12h20"/><path d="M12 2v20"/>
+      </svg>
+      <span>${heatmapVisible ? 'Hide Heatmap' : 'Show Heatmap'}</span>
+    </div>
+  `;
   btn.style.position = 'absolute';
-  btn.style.top = '280px';
+  btn.style.top = '210px';
   btn.style.left = '16px';
   btn.style.bottom = '';
   btn.style.right = '';
   btn.style.zIndex = 1200;
-  btn.style.background = '#fff';
-  btn.style.border = '1px solid #888';
-  btn.style.borderRadius = '6px';
+  btn.style.background = heatmapVisible ? '#fee2e2' : '#fff';
+  btn.style.color = heatmapVisible ? '#b91c1c' : '#1e293b';
+  btn.style.border = `2px solid ${heatmapVisible ? '#b91c1c' : '#cbd5e1'}`;
+  btn.style.borderRadius = '8px';
   btn.style.padding = '8px 12px';
-  btn.style.fontSize = '13px';
+  btn.style.fontSize = '12px';
   btn.style.fontWeight = '600';
   btn.style.cursor = 'pointer';
-  btn.style.boxShadow = '0 2px 6px rgba(0,0,0,0.15)';
+  btn.style.boxShadow = '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)';
   btn.style.transition = 'all 0.2s ease';
+  btn.style.display = 'flex';
+  btn.style.alignItems = 'center';
+  btn.style.gap = '8px';
+  btn.style.backdropFilter = 'blur(12px)';
+  btn.onmouseover = () => {
+    btn.style.transform = 'translateY(-2px)';
+    btn.style.boxShadow = '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)';
+  };
+  btn.onmouseout = () => {
+    btn.style.transform = '';
+    btn.style.boxShadow = '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)';
+  };
   btn.onclick = toggleStoppageHeatmap;
   // Attach to map container
   const mapEl = playbackMap.getContainer();
@@ -154,20 +442,69 @@ function addHeatmapToggleButton() {
 function updateHeatmapButtonState() {
   const btn = document.getElementById('heatmapToggleBtn');
   if (btn) {
-    btn.innerHTML = heatmapVisible ? 'Hide Stoppage Heatmap' : 'Show Stoppage Heatmap';
+    btn.innerHTML = `
+      <div class="flex items-center gap-2">
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 12h20"/><path d="M12 2v20"/>
+        </svg>
+        <span>${heatmapVisible ? 'Hide Heatmap' : 'Show Heatmap'}</span>
+      </div>
+    `;
     btn.style.background = heatmapVisible ? '#fee2e2' : '#fff';
-    btn.style.color = heatmapVisible ? '#b91c1c' : '#222';
-    btn.style.borderColor = heatmapVisible ? '#b91c1c' : '#888';
+    btn.style.color = heatmapVisible ? '#b91c1c' : '#1e293b';
+    btn.style.borderColor = heatmapVisible ? '#b91c1c' : '#cbd5e1';
+    btn.style.border = `2px solid ${heatmapVisible ? '#b91c1c' : '#cbd5e1'}`;
   }
 }
 
-// Bus icon
-const busIcon = L.icon({
-  iconUrl: '/static/livetracker/images/truck.png',
-  iconSize: [40, 40],
-  iconAnchor: [20, 40],
-  popupAnchor: [0, -40],
-});
+/**
+ * Create arrow icon for vehicle marker (matching map.js style)
+ * @param {number} heading - Vehicle heading in degrees (0 = North)
+ * @returns {L.DivIcon} Leaflet div icon with arrow
+ */
+function createBusIcon(heading = 0) {
+  const size = 45; // Fixed size for playback
+  const color = '#3b82f6'; // Blue color for playback
+
+  return L.divIcon({
+    className: "custom-bus-icon",
+    html: `
+      <div style="
+        width: ${size}px;
+        height: ${size}px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transform: rotate(${heading}deg);
+        transition: transform 0.3s ease;
+        opacity: 0.85;
+        z-index: 400;
+        position: relative;
+      ">
+        <svg width="${size}" height="${size}" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <!-- Classic Arrow with Tail -->
+          <path 
+            d="M12 2 
+               L20 10 
+               H15 
+               V22 
+               H9 
+               V10 
+               H4 
+               Z"
+            fill="${color}"
+            stroke="black"
+            stroke-width="1.6"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </div>
+    `,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size * 0.75],
+    popupAnchor: [0, -size * 0.75],
+  });
+}
 
 /**
  * Get address from coordinates with caching.
@@ -254,6 +591,7 @@ export async function initializeVehiclePlayback(registrationNumber, historicalDa
 
     // Reverse the data to show journey from START to END (oldest to newest)
     playbackData = data.reverse();
+    currentVehicleNumber = registrationNumber;
     // console.log('🔄 Reversed playback data, first point:', playbackData[0]);
     
     // Detect events from playback data
@@ -267,6 +605,9 @@ export async function initializeVehiclePlayback(registrationNumber, historicalDa
       console.error('❌ Error detecting events:', eventError);
       detectedEvents = [];
     }
+    
+    // Create floating header with vehicle info
+    createVehicleInfoHeader(registrationNumber, playbackData[0]);
     
     // console.log('🎮 Setting up playback controls...');
     setupPlaybackControls();
@@ -289,16 +630,140 @@ export async function initializeVehiclePlayback(registrationNumber, historicalDa
     // console.log('🗺️ Drawing playback path...');
     drawPlaybackPath();
     showSpinner(false);
-    // Add heatmap toggle button after map is ready
+    
+    // Add heatmap after map is ready and show heatmap if enabled by default
+    // Use longer timeout to ensure events and path are fully rendered
     setTimeout(() => {
       addHeatmapToggleButton();
-    }, 200);
+      if (heatmapVisible) {
+        // console.log('🗺️ Auto-showing heatmap on load...');
+        showStoppageHeatmap();
+      }
+    }, 300);
     return data; // Return the data for analytics
   } catch (err) {
     console.error('❌ Playback error:', err);
     console.error('❌ Error stack:', err.stack);
     showSpinner(false);
     throw err; // Re-throw for proper error handling
+  }
+}
+
+// ===================================================
+// VEHICLE INFO HEADER
+// ===================================================
+async function createVehicleInfoHeader(registrationNumber, firstPoint) {
+  // Check if header already exists
+  let header = document.getElementById('vehicleInfoHeader');
+  
+  if (!header) {
+    header = document.createElement('div');
+    header.id = 'vehicleInfoHeader';
+    document.body.appendChild(header);
+  }
+  
+  const displayNumber = getDisplayVehicleNumber(registrationNumber);
+  const vehicleModel = firstPoint?.model || '';
+  
+  // Show loading state initially
+  header.innerHTML = `
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2">
+        
+        <div>
+          <div class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Vehicle</div>
+          <div class="text-sm font-bold text-slate-900">${displayNumber}</div>
+        </div>
+      </div>
+      
+      <div class="h-8 w-px bg-slate-300"></div>
+      
+      <div class="flex items-center gap-2">
+        
+        <div>
+          <div class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Driver</div>
+          <div class="text-sm font-bold text-slate-900">Loading...</div>
+        </div>
+      </div>
+    </div>
+  `;
+  
+  // Style the header - compact and clean
+  header.style.cssText = `
+    position: fixed;
+    top: 76px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10000;
+    background: rgba(255, 255, 255, 0.98);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    padding: 8px 16px;
+    border-radius: 10px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1), 0 1px 4px rgba(0, 0, 0, 0.06);
+    border: 1px solid rgba(226, 232, 240, 0.6);
+    transition: all 0.2s ease;
+  `;
+  
+  // Add subtle hover effect
+  header.onmouseenter = () => {
+    header.style.boxShadow = '0 6px 20px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.08)';
+  };
+  
+  header.onmouseleave = () => {
+    header.style.boxShadow = '0 4px 16px rgba(0, 0, 0, 0.1), 0 1px 4px rgba(0, 0, 0, 0.06)';
+  };
+  
+  // Fetch driver info from service
+  try {
+    const response = await fetch(`/roster/api/driver/${encodeURIComponent(registrationNumber)}/`);
+    const driverData = await response.json();
+    
+    const driverName = driverData.driver_name || 'Not Assigned';
+    const driverPhone = driverData.driver_phone || '';
+    
+    // Update header with actual driver info
+    header.innerHTML = `
+      <div class="flex items-center gap-2.5 text-base">
+        <div class="flex items-center gap-2">
+          <i data-lucide="truck" class="w-4.5 h-4.5 text-blue-600"></i>
+          <span class="font-bold text-slate-900">${displayNumber}</span>
+        </div>
+        <span class="text-slate-400">•</span>
+        <div class="flex items-center gap-2">
+          <i data-lucide="user" class="w-4.5 h-4.5 text-green-600"></i>
+          <span class="font-semibold text-slate-900">${driverName}</span>
+        </div>
+        ${driverPhone && driverPhone !== 'N/A' ? `
+        <span class="text-slate-400">•</span>
+        <div class="flex items-center gap-2">
+          <i data-lucide="phone" class="w-4.5 h-4.5 text-slate-600"></i>
+          <span class="font-medium text-slate-700">${driverPhone}</span>
+        </div>
+        ` : ''}
+      </div>
+    `;
+  } catch (error) {
+    console.error('Failed to fetch driver info:', error);
+    // Show error state
+    header.innerHTML = `
+      <div class="flex items-center gap-2.5 text-base">
+        <div class="flex items-center gap-2">
+          <i data-lucide="truck" class="w-4.5 h-4.5 text-blue-600"></i>
+          <span class="font-bold text-slate-900">${displayNumber}</span>
+        </div>
+        <span class="text-slate-400">•</span>
+        <div class="flex items-center gap-2">
+          <i data-lucide="user-x" class="w-4.5 h-4.5 text-slate-400"></i>
+          <span class="font-medium text-slate-500">Not Available</span>
+        </div>
+      </div>
+    `;
+  }
+  
+  // Initialize Lucide icons if available
+  if (typeof lucide !== 'undefined') {
+    setTimeout(() => lucide.createIcons(), 50);
   }
 }
 
@@ -373,18 +838,15 @@ function setupVehicleMap() {
     if (overlayPane) {
       overlayPane.style.pointerEvents = 'auto';
     }
-    
-    // Log map interaction handlers status
-    // console.log('📍✅ Playback Map Initialized Successfully:');
-    // console.log('   - Dragging enabled:', playbackMap.dragging._enabled);
-    // console.log('   - ScrollWheelZoom enabled:', playbackMap.scrollWheelZoom.enabled());
-    // console.log('   - DoubleClickZoom enabled:', playbackMap.doubleClickZoom.enabled());
-    // console.log('   - Touch enabled:', playbackMap.tap._enabled);
-    // console.log('   - Map ready for interaction!');
+  
   }, 100);
 
   // Add geofences to vehicle map
   addGeofences(playbackMap);
+  // Add corridor toggle button
+  addCorridorToggleButton();
+  // Auto-show corridor overlay on init
+  try { toggleCorridorOverlay(); } catch (_) {}
 }
 
 // ===================================================
@@ -405,79 +867,82 @@ function setupPlaybackControls() {
   const journeyDurationMs = endTime - startTime;
 
   controlsContainer.innerHTML = `
-    <div class="flex flex-col gap-3 w-full">
-      <!-- Top Row: Playback Controls, Timeline, Speed -->
-      <div class="flex items-center w-full gap-4">
-        <!-- Left: Playback Control Buttons -->
-        <div class="flex items-center gap-1 flex-shrink-0">
-          <button id="resetBtn" 
-                  class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-700 transition-all group"
-                  title="Reset to start">
-            <i data-lucide="skip-back" class="w-5 h-5 group-hover:scale-110 transition-transform"></i>
-          </button>
-          <button id="playBtn" 
-                  class="w-12 h-12 flex items-center justify-center rounded-full bg-blue-600 hover:bg-blue-700 text-white transition-all shadow-md hover:shadow-lg group"
-                  title="Play">
-            <i data-lucide="play" class="w-6 h-6 ml-0.5 group-hover:scale-110 transition-transform"></i>
-          </button>
-          <button id="pauseBtn" 
-                  class="w-12 h-12 hidden items-center justify-center rounded-full bg-blue-600 hover:bg-blue-700 text-white transition-all shadow-md hover:shadow-lg group"
-                  title="Pause">
-            <i data-lucide="pause" class="w-6 h-6 group-hover:scale-110 transition-transform"></i>
-          </button>
-          <button id="stopBtn" 
-                  class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-700 transition-all group"
-                  title="Stop">
-            <i data-lucide="square" class="w-4 h-4 group-hover:scale-110 transition-transform"></i>
-          </button>
+    <div class="flex flex-col gap-2 w-full">
+      <!-- Top Row: Playback Controls, Speed, Timeline -->
+      <div class="flex items-start w-full gap-2">
+        <!-- Left: Playback Control Buttons + Speed -->
+        <div class="flex items-center gap-2 flex-shrink-0">
+          <div class="flex items-center gap-0.5">
+            <button id="resetBtn" 
+                    class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-700 transition-all group"
+                    title="Reset to start">
+              <i data-lucide="skip-back" class="w-4 h-4 group-hover:scale-110 transition-transform"></i>
+            </button>
+            <button id="playBtn" 
+                    class="w-8 h-8 flex items-center justify-center rounded-full bg-blue-600 hover:bg-blue-700 text-white transition-all shadow-md hover:shadow-lg group"
+                    title="Play">
+              <i data-lucide="play" class="w-5 h-5 ml-0.5 group-hover:scale-110 transition-transform"></i>
+            </button>
+            <button id="pauseBtn" 
+                    class="w-8 h-8 hidden items-center justify-center rounded-full bg-blue-600 hover:bg-blue-700 text-white transition-all shadow-md hover:shadow-lg group"
+                    title="Pause">
+              <i data-lucide="pause" class="w-5 h-5 group-hover:scale-110 transition-transform"></i>
+            </button>
+            <button id="stopBtn" 
+                    class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-700 transition-all group"
+                    title="Stop">
+              <i data-lucide="square" class="w-3.5 h-3.5 group-hover:scale-110 transition-transform"></i>
+            </button>
+          </div>
+          <!-- Speed Control -->
+          <div class="flex items-center gap-1.5 pl-1.5 border-l border-slate-300">
+            <select id="speedSelect" 
+                    class="px-2 py-1 border border-slate-300 rounded-lg text-xs font-medium bg-white hover:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all cursor-pointer">
+              <option value="0.5">0.5×</option>
+              <option value="1" selected>1×</option>
+              <option value="2">2×</option>
+              <option value="5">5×</option>
+              <option value="10">10×</option>
+              <option value="50">50×</option>
+            </select>
+          </div>
         </div>
 
         <!-- Center: Timeline -->
-        <div class="flex-1 flex flex-col gap-1.5 items-center justify-center">
+        <div class="flex-1 flex flex-col gap-1.5">
           <!-- Timeline Bar with Events Container -->
-          <div class="relative w-full max-w-2xl">
+          <div class="relative w-full">
             <!-- Slider Input (Invisible but Interactive) -->
             <input type="range" id="progressSlider" min="0" max="${playbackData.length - 1}" value="0" 
-                   class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20"
-                   onchange="seekToPosition(this.value)"
-                   oninput="seekToPosition(this.value)">
-            <!-- Visual Timeline Track - THINNER VERSION -->
-            <div class="relative h-6 bg-gradient-to-b from-slate-100 to-slate-200 rounded-md border border-slate-300 overflow-visible">
+                   class="absolute inset-0 w-full h-full opacity-0 z-20"
+                   style="cursor: pointer !important;">
+            <!-- Visual Timeline Track - Sleek Modern Design -->
+            <div class="relative h-6 bg-gradient-to-b from-slate-50 via-slate-100 to-slate-150 rounded-lg border border-slate-200 shadow-inner overflow-visible"
+                 style="box-shadow: inset 0 2px 4px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.05);">
               <!-- Events Container (will be populated dynamically with color-coded events) -->
-              <div id="eventsContainer" class="absolute inset-0 flex items-center rounded-md overflow-hidden">
+              <div id="eventsContainer" class="absolute inset-0 flex items-center rounded-lg overflow-hidden">
                 <!-- Event blocks will be added here dynamically -->
               </div>
-              <!-- Tick Marks (Subtle) -->
+              <!-- Tick Marks -->
               <div class="absolute inset-0 flex items-center justify-between px-1 pointer-events-none">
                 ${generateTickMarks(journeyDurationMs)}
               </div>
-              <!-- Current Position Indicator (Vertical Line with Playhead) -->
+              <!-- Current Position Indicator (Vertical Line with Playhead) - Sleek Design -->
               <div id="progressIndicator" 
-                   class="absolute top-0 bottom-0 w-1 bg-slate-800 shadow-lg pointer-events-none z-30"
-                   style="left: 0%; transition: left 0.1s linear;">
-                <!-- Playhead circle at top -->
-                <div class="absolute -top-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-slate-800 rounded-full border-2 border-white shadow-md"></div>
+                   class="absolute w-0.5 bg-gradient-to-b from-blue-600 to-blue-700 pointer-events-none z-30"
+                   style="left: 0%; top: 12%; bottom: 12%; box-shadow: 0 0 6px rgba(59, 130, 246, 0.5), 0 0 2px rgba(59, 130, 246, 0.8);">
+                <!-- Playhead circle at top - Enhanced with gradient and glow -->
+                <div class="absolute -top-1.5 left-1/2 -translate-x-1/2 w-4 h-4 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full border-2 border-white shadow-lg"
+                     style="box-shadow: 0 2px 6px rgba(59, 130, 246, 0.4), 0 0 0 2px rgba(59, 130, 246, 0.1);"></div>
+              
               </div>
             </div>
           </div>
-          <!-- Timestamp Labels -->
-          <div class="relative h-5 flex items-center justify-between px-1 text-xs text-slate-600 font-mono w-full max-w-2xl">
+          <!-- Timestamp Labels - Sleek Typography -->
+          <div class="relative h-4 flex items-center justify-between px-1 text-xs text-slate-500 font-medium w-full">
             ${generateTimeLabels(startTime, endTime, journeyDurationMs)}
           </div>
           <!-- Current Time Display below timeline removed as requested -->
-        </div>
-
-        <!-- Right: Speed Control -->
-        <div class="flex items-center gap-2 flex-shrink-0">
-          <i data-lucide="gauge" class="w-4 h-4 text-slate-500"></i>
-          <select id="speedSelect" 
-                  class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-medium bg-white hover:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all cursor-pointer">
-            <option value="200">0.5×</option>
-            <option value="100" selected>1×</option>
-            <option value="50">2×</option>
-            <option value="25">4×</option>
-            <option value="10">10×</option>
-          </select>
         </div>
       </div>
     </div>
@@ -488,10 +953,12 @@ function setupPlaybackControls() {
     lucide.createIcons();
   }
 
-  // Make sure the container is visible
+  // Make sure the container is visible with sleek styling
   controlsContainer.style.display = 'block';
   controlsContainer.style.zIndex = '9999';
   controlsContainer.style.position = 'fixed';
+  controlsContainer.style.backdropFilter = 'blur(12px)';
+  controlsContainer.style.WebkitBackdropFilter = 'blur(12px)';
   
   // console.log('✅ Playback controls HTML set up and should be visible');
   // console.log('✅ rideSummaryPanel element added to DOM');
@@ -509,17 +976,13 @@ function setupPlaybackControls() {
   if (resetBtn) resetBtn.onclick = resetPlayback;
   if (speedSelect) {
     speedSelect.onchange = (e) => {
-      playbackSpeed = parseInt(e.target.value);
-      // console.log('🏃 Playback speed changed to:', playbackSpeed + 'ms');
+      playbackSpeed = parseFloat(e.target.value);
+      // console.log('🏃 Playback speed changed to:', playbackSpeed + 'x');
     };
   }
   
   // Setup slider interaction handlers
   setTimeout(setupSliderInteraction, 100);
-  // Add heatmap toggle button if not already present
-  setTimeout(() => {
-    addHeatmapToggleButton();
-  }, 200);
   
   // console.log('✅ Event listeners bound to playback controls');
 }
@@ -549,7 +1012,6 @@ function populateRideSummary(summary) {
     return;
   }
 
-  // Verify all required elements exist
   const elements = {
     panel: document.getElementById('rideSummaryPanel'),
     totalRideTime: document.getElementById('summaryTotalRideTime'),
@@ -557,17 +1019,6 @@ function populateRideSummary(summary) {
     totalMovingTime: document.getElementById('summaryTotalMovingTime'),
     totalChargingTime: document.getElementById('summaryTotalChargingTime')
   };
-
-  // Debug: Log element existence
-  // console.log('🔍 Ride Summary Elements Check:', {
-  //   panel: !!elements.panel,
-  //   totalRideTime: !!elements.totalRideTime,
-  //   totalStopTime: !!elements.totalStopTime,
-  //   totalMovingTime: !!elements.totalMovingTime,
-  //   totalChargingTime: !!elements.totalChargingTime
-  // });
-
-  // Update all time fields
   if (elements.totalRideTime) {
     elements.totalRideTime.textContent = summary.totalRideTime || '--:--:--';
     // console.log('✅ Updated totalRideTime:', summary.totalRideTime);
@@ -611,43 +1062,41 @@ window.populateRideSummary = populateRideSummary;
 function generateTickMarks(journeyDurationMs) {
   const durationHours = journeyDurationMs / (1000 * 60 * 60);
   
-  // Determine interval based on journey duration
-  let intervalHours;
-  if (durationHours <= 6) {
-    intervalHours = 1; // 1-hour intervals for short trips
-  } else if (durationHours <= 12) {
-    intervalHours = 2; // 2-hour intervals for medium trips
-  } else {
-    intervalHours = 3; // 3-hour intervals for long trips
-  }
+  // Fixed 2-hour intervals for all journeys
+  const intervalHours = 2;
   
   const tickCount = Math.ceil(durationHours / intervalHours);
   let ticks = '';
   
   for (let i = 0; i <= tickCount; i++) {
     const position = (i / tickCount) * 100;
-    ticks += `<div class="absolute bg-slate-300 opacity-40" style="left: ${position}%; width: 1px; height: 60%; top: 20%; transform: translateX(-0.5px);"></div>`;
+    ticks += `<div class="absolute bg-slate-400 opacity-40" style="left: ${position}%; width: 1px; height: 55%; top: 22.5%; transform: translateX(-0.5px); box-shadow: 0 0 1px rgba(0,0,0,0.1);"></div>`;
   }
   return ticks;
 }
 
 /**
  * Generate time labels with continuous intervals aligned to actual clock times.
+ * Dynamically adjusts interval based on duration to prevent overlap.
  * If journey starts at 12:30, shows: 12:30, 2:00, 4:00, 6:00, etc.
- * Intervals: 2 hours for trips ≤12 hours, 4 hours for longer trips
  */
 function generateTimeLabels(startTime, endTime, journeyDurationMs) {
   const durationHours = journeyDurationMs / (1000 * 60 * 60);
   
-  // Determine interval based on journey duration
+  // Dynamic interval calculation based on duration
   let intervalHours;
-  if (durationHours <= 12) {
-    intervalHours = 2; // 2-hour intervals for trips up to 12 hours
+  if (durationHours <= 6) {
+    intervalHours = 1;      // 1-hour intervals for short trips
+  } else if (durationHours <= 12) {
+    intervalHours = 2;      // 2-hour intervals for medium trips
+  } else if (durationHours <= 24) {
+    intervalHours = 3;      // 3-hour intervals for long trips
   } else {
-    intervalHours = 4; // 4-hour intervals for longer trips
+    intervalHours = 4;      // 4-hour intervals for very long trips
   }
   
   const labels = [];
+  const minSpacingPercent = 8; // Minimum 8% spacing between labels to prevent overlap
   
   // Always show start time
   labels.push({
@@ -671,12 +1120,18 @@ function generateTimeLabels(startTime, endTime, journeyDurationMs) {
     currentLabelTime.setDate(currentLabelTime.getDate() + 1);
   }
   
-  while (currentLabelTime <= endTime) {
+  while (currentLabelTime < endTime) {
     // Calculate position as percentage
     const elapsed = currentLabelTime - startTime;
     const position = (elapsed / journeyDurationMs) * 100;
     
-    if (position > 0 && position < 100) {
+    // Only add if it's far enough from previous label and not too close to end
+    const lastPosition = labels[labels.length - 1].position;
+    const distanceFromEnd = 100 - position;
+    
+    if (position > 0 && position < 100 && 
+        (position - lastPosition) >= minSpacingPercent && 
+        distanceFromEnd >= minSpacingPercent) {
       labels.push({
         time: new Date(currentLabelTime),
         position: position
@@ -687,16 +1142,19 @@ function generateTimeLabels(startTime, endTime, journeyDurationMs) {
     currentLabelTime = new Date(currentLabelTime.getTime() + intervalHours * 60 * 60 * 1000);
   }
   
-  // Always show end time
-  labels.push({
-    time: endTime,
-    position: 100
-  });
+  // Only add end time if it's far enough from the last label
+  const lastPosition = labels[labels.length - 1].position;
+  if ((100 - lastPosition) >= minSpacingPercent) {
+    labels.push({
+      time: endTime,
+      position: 100
+    });
+  }
   
   // Generate HTML for labels
   return labels.map(label => `
     <div class="absolute" style="left: ${label.position}%; transform: translateX(-50%);">
-      <span class="whitespace-nowrap text-[11px] font-medium text-slate-700">${formatTime(label.time)}</span>
+      <span class="whitespace-nowrap text-[10.5px] font-semibold text-slate-600 tracking-tight">${formatTime(label.time)}</span>
     </div>
   `).join('');
 }
@@ -874,11 +1332,7 @@ function addEventBlocksToTimeline(events) {
   const journeyEnd = new Date(playbackData[playbackData.length - 1].gps_time).getTime();
   const journeyDuration = journeyEnd - journeyStart;
   
-  // console.log('⏰ Journey duration:', journeyDuration, 'ms');
-  
-  // Clear existing event blocks
   eventsContainer.innerHTML = '';
-  // console.log('🧹 Cleared existing event blocks');
   
   // Industry-standard event type colors
   const eventColors = {
@@ -903,15 +1357,17 @@ function addEventBlocksToTimeline(events) {
     
     const colorClass = eventColors[event.type] || 'bg-gray-400';
     const eventBlock = document.createElement('div');
-    eventBlock.className = `absolute ${colorClass} opacity-80 hover:opacity-100 transition-all cursor-pointer z-10`;
+    eventBlock.className = `absolute ${colorClass} opacity-85 hover:opacity-100 transition-all duration-150 cursor-pointer z-10`;
     eventBlock.style.left = `${leftPercent}%`;
     eventBlock.style.width = `${widthPercent}%`;
     eventBlock.style.height = '100%';
-    eventBlock.style.borderRadius = '2px';
+    eventBlock.style.borderRadius = '4px';
     eventBlock.title = `${event.label}\n${formatTime(new Date(event.startTime))} - ${formatTime(new Date(event.endTime))}`;
-    // Add border for moving (white) events for visibility
+    // Add subtle border for all events
     if (event.type === 'moving') {
-      eventBlock.style.border = '2px solid #cbd5e1'; // slate-300
+      eventBlock.style.border = '1px solid rgba(255, 255, 255, 0.3)';
+    } else {
+      eventBlock.style.border = '1px solid rgba(0, 0, 0, 0.1)';
     }
     eventsContainer.appendChild(eventBlock);
   });
@@ -943,6 +1399,8 @@ function drawPlaybackPath() {
     }
   });
   playbackPolylineSegments = [];
+  // Clear deviation markers on redraw
+  clearDeviationMarkers();
   
   if (playbackMarker) {
     playbackMap.removeLayer(playbackMarker);
@@ -1036,7 +1494,11 @@ function drawPlaybackPath() {
   const startPoint = playbackData[0];
   if (startPoint && startPoint.latitude && startPoint.longitude) {
     const startPos = [parseFloat(startPoint.latitude), parseFloat(startPoint.longitude)];
-    playbackMarker = L.marker(startPos, { icon: busIcon }).addTo(playbackMap);
+    const heading = parseFloat(startPoint.heading) || 0;
+    playbackMarker = L.marker(startPos, { icon: createBusIcon(heading) }).addTo(playbackMap);
+    playbackMarker.heading = heading; // Store heading for updates
+    // Evaluate deviation at start point
+    maybeReportDeviation(startPoint);
   }
 
   // Update progress slider
@@ -1053,14 +1515,14 @@ function drawPlaybackPath() {
 // PLAYBACK CONTROLS WITH EVENT-BASED MOVEMENT
 // ===================================================
 /**
- * Start playback with smooth animation using requestAnimationFrame.
- * Vehicle will NOT move during RED (stopped) segments on the playbar.
- * Vehicle moves only during: GREEN (moving), BLUE (charging), ORANGE (idling).
+ * Start playback with smooth interpolated animation matching actual GPS timestamps.
+ * Playback speed is based on real time differences between GPS points.
+ * Speed multiplier: 1x = real-time, 2x = twice as fast, etc.
+ * Marker position is smoothly interpolated between GPS points.
  */
 function playPlayback() {
   if (animationFrameId) return; // Already playing
 
-  // Toggle button visibility
   const playBtn = document.getElementById('playBtn');
   const pauseBtn = document.getElementById('pauseBtn');
   
@@ -1068,109 +1530,99 @@ function playPlayback() {
   pauseBtn.classList.remove('hidden');
   pauseBtn.classList.add('flex');
 
-  lastFrameTime = performance.now();
-  interpolationProgress = 0;
+  let lastUpdateTime = performance.now();
+  let accumulatedTime = 0;
   
-  // Start smooth animation loop
   function animate(currentTime) {
-    const deltaTime = currentTime - lastFrameTime;
+    const deltaTime = currentTime - lastUpdateTime;
+    lastUpdateTime = currentTime;
+    accumulatedTime += deltaTime;
     
-    // Update every playbackSpeed milliseconds
-    if (deltaTime >= playbackSpeed) {
-      lastFrameTime = currentTime - (deltaTime % playbackSpeed); // Prevent time drift
+    // Check if we can advance or interpolate
+    if (currentIndex < playbackData.length - 1) {
+      const currentPoint = playbackData[currentIndex];
+      const nextPoint = playbackData[currentIndex + 1];
       
-      if (currentIndex >= playbackData.length - 1) {
-        stopPlayback();
-        return;
-      }
-
-      // ===================================================
-      // CRITICAL: Event-based movement control
-      // ===================================================
-      // Find the current event for this data point
-      const currentEvent = findEventAtIndex(currentIndex);
+      // Calculate actual time difference between GPS points (in milliseconds)
+      const currentGpsTime = new Date(currentPoint.gps_time).getTime();
+      const nextGpsTime = new Date(nextPoint.gps_time).getTime();
+      const realTimeDiff = nextGpsTime - currentGpsTime;
       
-      if (currentEvent) {
-        // Check if vehicle should move based on event type
-        const shouldMove = shouldVehicleMoveInEvent(currentEvent.type);
+      // Apply speed multiplier (higher speed = shorter wait time)
+      const scaledTimeDiff = realTimeDiff / playbackSpeed;
+      
+      // Calculate interpolation progress (0 to 1)
+      const progress = Math.min(accumulatedTime / scaledTimeDiff, 1);
+      
+      // Smooth interpolation between current and next point
+      if (playbackMarker && currentPoint.latitude && nextPoint.latitude) {
+        const currentLat = parseFloat(currentPoint.latitude);
+        const currentLng = parseFloat(currentPoint.longitude);
+        const nextLat = parseFloat(nextPoint.latitude);
+        const nextLng = parseFloat(nextPoint.longitude);
         
-        if (shouldMove) {
-          // Move the vehicle normally for GREEN/BLUE/ORANGE segments
-          currentIndex++;
-          interpolationProgress = 0;
-          updateMarkerPositionSmooth();
-          updateProgressDisplay();
-        } else {
-          // RED (stopped) segment - Skip to the end of this stopped event
-          // console.log(`⏭️ Skipping stopped event from index ${currentIndex} to ${currentEvent.endIndex}`);
-          currentIndex = currentEvent.endIndex;
-          interpolationProgress = 0;
-          updateMarkerPositionSmooth();
-          updateProgressDisplay();
+        // Linear interpolation (lerp) for smooth movement
+        const interpLat = currentLat + (nextLat - currentLat) * progress;
+        const interpLng = currentLng + (nextLng - currentLng) * progress;
+        
+        playbackMarker.setLatLng([interpLat, interpLng]);
+        
+        // Update popup with interpolated data
+        const displayNumber = getDisplayVehicleNumber(currentPoint.registration_number || 'Vehicle');
+        const interpSpeed = currentPoint.speed + (nextPoint.speed - currentPoint.speed) * progress;
+        
+        const popupContent = `
+          <strong>${displayNumber}</strong><br/>
+          <strong>Time:</strong> ${new Date(currentPoint.gps_time).toLocaleString()}<br/>
+          <strong>Speed:</strong> ${interpSpeed.toFixed(1) || 0} km/h<br/>
+          <strong>Battery:</strong> ${currentPoint.soc || 'N/A'}%
+        `;
+        
+        if (playbackMarker.getPopup()) {
+          playbackMarker.getPopup().setContent(popupContent);
         }
-      } else {
-        // No event found, move normally (fallback)
+      }
+      
+      // Update progress indicator smoothly
+      if (playbackData.length > 0) {
+        const progressSlider = document.getElementById('progressSlider');
+        const progressIndicator = document.getElementById('progressIndicator');
+        
+        const smoothIndex = currentIndex + progress;
+        const percentage = (smoothIndex / (playbackData.length - 1)) * 100;
+        
+        if (progressSlider) {
+          progressSlider.value = smoothIndex;
+        }
+        
+        if (progressIndicator) {
+          progressIndicator.style.transition = 'none';
+          progressIndicator.style.left = `${percentage}%`;
+        }
+      }
+      
+      // If enough time has passed, move to next point
+      if (accumulatedTime >= scaledTimeDiff) {
+        accumulatedTime = 0;
         currentIndex++;
-        interpolationProgress = 0;
-        updateMarkerPositionSmooth();
+        updateMarkerPosition(); // Full update with address lookup
         updateProgressDisplay();
       }
+    } else {
+      // Reached the end
+      pausePlayback();
+      return;
     }
     
-    // Always interpolate for smooth movement (60fps)
-    interpolationProgress = Math.min((deltaTime % playbackSpeed) / playbackSpeed, 1);
-    updateMarkerPositionSmooth();
-    
-    // Continue animation loop
-    animationFrameId = requestAnimationFrame(animate);
+    // Only continue animation if still playing
+    if (animationFrameId !== null) {
+      animationFrameId = requestAnimationFrame(animate);
+    }
   }
   
-  // Start the animation
   animationFrameId = requestAnimationFrame(animate);
 }
 
-/**
- * Find which event contains the given data point index.
- * @param {number} index - Data point index
- * @returns {object|null} Event object or null
- */
-function findEventAtIndex(index) {
-  if (!detectedEvents || detectedEvents.length === 0) return null;
-  
-  for (const event of detectedEvents) {
-    if (index >= event.startIndex && index <= event.endIndex) {
-      return event;
-    }
-  }
-  return null;
-}
-
-/**
- * Determine if vehicle should move during this event type.
- * Following industry conventions:
- * - GREEN (moving): Vehicle moves ✅
- * - BLUE (charging): Vehicle stationary but can show position ✅
- * - RED (stopped): Vehicle should NOT animate ❌
- * - ORANGE (idling): Vehicle moves slowly ✅
- * 
- * @param {string} eventType - Event type (moving, charging, stopped, idling)
- * @returns {boolean} True if vehicle should move
- */
-function shouldVehicleMoveInEvent(eventType) {
-  switch (eventType) {
-    case 'moving':
-      return true;  // GREEN - Normal movement
-    case 'charging':
-      return true;  // BLUE - Show position (stationary but visible)
-    case 'idling':
-      return true;  // ORANGE - Slow movement
-    case 'stopped':
-    case 'unplanned_stop':
-      return false; // RED - Do NOT move (skip entire segment)
-    default:
-      return true;  // Default to moving
-  }
-}
 
 function pausePlayback() {
   if (animationFrameId) {
@@ -1191,8 +1643,7 @@ function pausePlayback() {
 function stopPlayback() {
   pausePlayback();
   currentIndex = 0;
-  interpolationProgress = 0;
-  updateMarkerPositionSmooth();
+  updateMarkerPosition();
   updateProgressDisplay();
 }
 
@@ -1203,131 +1654,43 @@ function resetPlayback() {
 
 function seekToPosition(value) {
   currentIndex = parseInt(value);
-  interpolationProgress = 0;
-  updateMarkerPositionSmooth();
+  updateMarkerPosition();
   updateProgressDisplay();
 }
 
 // Expose globally for timeline slider
 window.seekToPosition = seekToPosition;
 
-// Setup slider interaction handlers
 function setupSliderInteraction() {
   const slider = document.getElementById('progressSlider');
   if (!slider) return;
   
-  // Ensure slider has proper touch handling
-  slider.addEventListener('touchstart', (e) => {
-    e.stopPropagation(); // Prevent event bubbling
-  }, { passive: true });
-  
-  slider.addEventListener('touchmove', (e) => {
-    e.stopPropagation();
-  }, { passive: true });
-  
-  slider.addEventListener('touchend', (e) => {
-    e.stopPropagation();
-  }, { passive: true });
-  
-  // Mouse events
-  slider.addEventListener('mousedown', (e) => {
-    e.stopPropagation();
+  slider.addEventListener('input', (e) => {
+    seekToPosition(e.target.value);
   });
-  
-  slider.addEventListener('mousemove', (e) => {
-    e.stopPropagation();
-  });
-  
-  slider.addEventListener('mouseup', (e) => {
-    e.stopPropagation();
-  });
-  
-  // console.log('✅ Slider interaction handlers set up');
 }
 
 // ===================================================
 // MARKER UPDATES & ANALYTICS INTEGRATION
 // ===================================================
-/**
- * Update marker position with smooth interpolation between data points.
- * Creates fluid movement by interpolating coordinates between frames.
- */
-function updateMarkerPositionSmooth() {
-  if (!playbackMarker || !playbackData[currentIndex]) return;
-
-  const currentPoint = playbackData[currentIndex];
-  const nextPoint = playbackData[Math.min(currentIndex + 1, playbackData.length - 1)];
-  
-  const currentLat = parseFloat(currentPoint.latitude);
-  const currentLng = parseFloat(currentPoint.longitude);
-  const nextLat = parseFloat(nextPoint.latitude);
-  const nextLng = parseFloat(nextPoint.longitude);
-
-  if (isNaN(currentLat) || isNaN(currentLng)) return;
-
-  // Interpolate between current and next position for smooth movement
-  const progress = Math.min(interpolationProgress, 1);
-  const interpolatedLat = currentLat + (nextLat - currentLat) * progress;
-  const interpolatedLng = currentLng + (nextLng - currentLng) * progress;
-
-  // Use setLatLng without animation for smoother movement
-  playbackMarker.setLatLng([interpolatedLat, interpolatedLng], {animate: false});
-  
-  // Map trolley to truck number for display
-  const displayNumber = getDisplayVehicleNumber(currentPoint.registration_number || 'Vehicle');
-
-  // Update popup with current data (only update every full frame to avoid flickering)
-  if (interpolationProgress < 0.1 || interpolationProgress >= 0.9) {
-    // Initial popup with loading message
-    const initialPopup = `
-      <strong>${displayNumber}</strong><br/>
-      <strong>Time:</strong> ${new Date(currentPoint.gps_time).toLocaleString()}<br/>
-      <strong>Speed:</strong> ${currentPoint.speed || 0} km/h<br/>
-      <strong>Battery:</strong> ${currentPoint.soc || 'N/A'}%<br/>
-      <strong>Location:</strong> <span id="popup-address">Loading address...</span>
-    `;
-    
-    playbackMarker.bindPopup(initialPopup);
-    
-    // Fetch address asynchronously and update popup
-    getAddressFromCoords(currentLat, currentLng).then(address => {
-      const updatedPopup = `
-        <strong>${displayNumber}</strong><br/>
-        <strong>Time:</strong> ${new Date(currentPoint.gps_time).toLocaleString()}<br/>
-        <strong>Speed:</strong> ${currentPoint.speed || 0} km/h<br/>
-        <strong>Battery:</strong> ${currentPoint.soc || 'N/A'}%<br/>
-        <strong>Location:</strong> ${address}
-      `;
-      playbackMarker.bindPopup(updatedPopup);
-      
-      // If popup is currently open, update it
-      if (playbackMarker.isPopupOpen()) {
-        playbackMarker.getPopup().setContent(updatedPopup);
-      }
-    });
-  }
-
-  // Update real-time analytics during playback (only on full frames)
-  if (interpolationProgress < 0.1 || interpolationProgress >= 0.9) {
-    updatePlaybackAnalytics(currentPoint, currentIndex);
-  }
-}
-
 function updateMarkerPosition() {
   if (!playbackMarker || !playbackData[currentIndex]) return;
 
   const point = playbackData[currentIndex];
   const lat = parseFloat(point.latitude);
   const lng = parseFloat(point.longitude);
+  const heading = parseFloat(point.heading) || 0;
 
   if (isNaN(lat) || isNaN(lng)) return;
 
   playbackMarker.setLatLng([lat, lng]);
   
-  // Map trolley to truck number for display
+  // Update icon with new heading
+  playbackMarker.setIcon(createBusIcon(heading));
+  playbackMarker.heading = heading;
+  
   const displayNumber = getDisplayVehicleNumber(point.registration_number || 'Vehicle');
 
-  // Initial popup with loading message
   const initialPopup = `
     <strong>${displayNumber}</strong><br/>
     <strong>Time:</strong> ${new Date(point.gps_time).toLocaleString()}<br/>
@@ -1338,7 +1701,6 @@ function updateMarkerPosition() {
   
   playbackMarker.bindPopup(initialPopup).openPopup();
   
-  // Fetch address asynchronously and update popup
   getAddressFromCoords(lat, lng).then(address => {
     const updatedPopup = `
       <strong>${displayNumber}</strong><br/>
@@ -1348,15 +1710,14 @@ function updateMarkerPosition() {
       <strong>Location:</strong> ${address}
     `;
     playbackMarker.bindPopup(updatedPopup);
-    
-    // If popup is currently open, update it
     if (playbackMarker.isPopupOpen()) {
       playbackMarker.getPopup().setContent(updatedPopup);
     }
   });
 
-  // Update real-time analytics during playback
   updatePlaybackAnalytics(point, currentIndex);
+  // Check and report deviation if any
+  maybeReportDeviation(point);
 }
 
 // ===================================================
@@ -1493,24 +1854,14 @@ function updateProgressDisplay() {
   const progressSlider = document.getElementById('progressSlider');
   const progressIndicator = document.getElementById('progressIndicator');
 
-  // Update progress slider value
   if (progressSlider) {
     progressSlider.value = currentIndex;
   }
 
-  // Update progress indicator position (playhead)
   if (progressIndicator && playbackData.length > 0) {
     const percentage = (currentIndex / (playbackData.length - 1)) * 100;
+    progressIndicator.style.transition = 'none';
     progressIndicator.style.left = `${percentage}%`;
-    
-    // Debug logging (can be removed after testing)
-    if (currentIndex % 10 === 0) { // Log every 10th update to avoid spam
-      // console.log(`📍 Progress: ${percentage.toFixed(1)}% (${currentIndex}/${playbackData.length - 1})`);
-    }
-  } else {
-    if (!progressIndicator) {
-      console.error('❌ progressIndicator element not found!');
-    }
   }
 }
 

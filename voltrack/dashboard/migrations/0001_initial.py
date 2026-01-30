@@ -34,7 +34,7 @@ class Migration(migrations.Migration):
                 (
                     "access_key",
                     models.CharField(
-                        db_index=True, editable=False, max_length=16, unique=True
+                        db_index=True, editable=False, max_length=21, unique=True
                     ),
                 ),
                 (

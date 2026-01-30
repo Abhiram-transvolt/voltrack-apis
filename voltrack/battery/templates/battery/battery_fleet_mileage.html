@@ -1,0 +1,39 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}Battery Fleet Mileage - Voltrack{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <div class="flex justify-between items-center">
+        <div>
+            <h1 class="text-2xl font-bold">Battery Fleet Mileage</h1>
+            <p class="text-gray-600">Mileage and efficiency across fleet</p>
+        </div>
+        <div class="bg-orange-500 px-5 py-2 rounded-full font-bold shadow">
+            Under Construction
+        </div>
+    </div>
+
+    <!-- Summary Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <p class="text-sm text-gray-500">Avg km / kWh</p>
+            <p class="text-3xl font-bold">--</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <p class="text-sm text-gray-500">Best Performing Vehicle</p>
+            <p class="text-xl font-semibold">--</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <p class="text-sm text-gray-500">Lowest Mileage</p>
+            <p class="text-xl font-semibold text-red-600">--</p>
+        </div>
+    </div>
+
+    <!-- Mileage Chart -->
+    <div class="bg-white p-6 rounded-lg border shadow-sm h-72 flex items-center justify-center">
+        <p class="text-gray-500">Fleet Mileage Comparison Chart Placeholder</p>
+    </div>
+</div>
+{% endblock %}

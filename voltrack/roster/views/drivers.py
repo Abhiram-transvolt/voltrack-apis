@@ -16,6 +16,7 @@ def driver_master_page(request):
             employee_code = request.POST.get("employee_code", "").strip()
             employee_name = request.POST.get("employee_name", "").strip()
             phone = request.POST.get("phone", "").strip()
+            ultratech_id = request.POST.get("ultratech_id", "").strip()
 
             if not employee_code or not employee_name:
                 messages.error(request, "Employee code and name are required.")
@@ -32,6 +33,7 @@ def driver_master_page(request):
                 employee_code=employee_code,
                 employee_name=employee_name,
                 phone=phone if phone else None,
+                ultratech_id=ultratech_id if ultratech_id else None,
             )
             driver.full_clean()
             driver.save()
@@ -61,6 +63,7 @@ def driver_master_page(request):
         drivers = drivers.filter(
             Q(employee_code__icontains=search_query)
             | Q(employee_name__icontains=search_query)
+            | Q(ultratech_id__icontains=search_query)
         )
 
     return render(
@@ -77,6 +80,7 @@ def driver_edit(request, driver_id):
         try:
             employee_name = request.POST.get("employee_name", "").strip()
             phone = request.POST.get("phone", "").strip()
+            ultratech_id = request.POST.get("ultratech_id", "").strip()
 
             if not employee_name:
                 messages.error(request, "Employee name is required.")
@@ -91,6 +95,7 @@ def driver_edit(request, driver_id):
 
             driver.employee_name = employee_name
             driver.phone = phone if phone else None
+            driver.ultratech_id = ultratech_id if ultratech_id else None
             driver.full_clean()
             driver.save()
 

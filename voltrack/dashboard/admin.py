@@ -14,8 +14,14 @@ from .models import (
     ModelSpecification,
     Vehicle,
     ApiAuth,
-    ApiVendor,
+    UserProjectRole,
+    Role,
+    Page,
+    ProjectPage,
+    RolePage,
+    Project,
 )
+from .models.user_action_log import UserActionLog
 from .forms import SpecificationAdminForm, VendorAdminForm
 from .resources import (
     VendorResource,
@@ -548,7 +554,6 @@ class ApiAuthAdmin(admin.ModelAdmin):
         "username",
         "access_key_display",
         "ttl_display",
-        "vendor_count",
         "created_at",
         "updated_at",
     )
@@ -604,18 +609,6 @@ class ApiAuthAdmin(admin.ModelAdmin):
 
     ttl_display.short_description = "ttl"
 
-    def vendor_count(self, obj):
-        """Display number of vendors this API user has access to"""
-        count = obj.vendors.count()
-        if count == 0:
-            return format_html('<span style="color: #999;">No vendors</span>')
-        return format_html(
-            '<span style="color: #0066cc; font-weight: bold;">{} vendor(s)</span>',
-            count,
-        )
-
-    vendor_count.short_description = "Vendors"
-
     def regenerate_keys(self, request, queryset):
         """Action to regenerate access keys for selected users"""
         count = 0
@@ -640,50 +633,262 @@ class ApiAuthAdmin(admin.ModelAdmin):
             super().save_model(request, obj, form, change)
 
 
-@admin.register(ApiVendor)
-class ApiVendorAdmin(admin.ModelAdmin):
-    """Admin for API Vendors - manages vendor access permissions"""
-
+@admin.register(UserActionLog)
+class UserActionLogAdmin(admin.ModelAdmin):
+    """
+    Admin interface for viewing user action logs.
+    Read-only to preserve audit trail integrity.
+    """
+    
     list_display = (
-        "vendor_name",
-        "get_username",
-        "get_access_key",
-        "created_at",
-        "updated_at",
+        'created_at',
+        'user',
+        'role',
+        'action',
+        'method',
+        'response_status',
+        'duration_ms',
+        'ip_address',
     )
-    list_filter = ("vendor_name", "created_at")
-    search_fields = ("vendor_name", "api_auth__username", "api_auth__access_key")
-    autocomplete_fields = ["api_auth"]
-    readonly_fields = ("created_at", "updated_at")
-    ordering = ("-created_at",)
-
+    
+    list_filter = (
+        'created_at',
+        'role',
+        'method',
+        'response_status',
+        'section',
+    )
+    
+    search_fields = (
+        'user__username',
+        'user__email',
+        'action',
+        'path',
+        'ip_address',
+        'session_id',
+    )
+    
+    readonly_fields = (
+        'user',
+        'role',
+        'ip_address',
+        'user_agent',
+        'session_id',
+        'section',
+        'action',
+        'path',
+        'method',
+        'response_status',
+        'duration_ms',
+        'session_duration',
+        'created_at',
+    )
+    
     fieldsets = (
-        (
-            "Vendor Permission",
-            {
-                "fields": ("api_auth", "vendor_name"),
-                "description": "Assign vendor access to an API user.",
-            },
-        ),
-        (
-            "Timestamps",
-            {"fields": ("created_at", "updated_at"), "classes": ("collapse",)},
-        ),
+        ('User Information', {
+            'fields': ('user', 'role', 'ip_address')
+        }),
+        ('Request Details', {
+            'fields': ('method', 'path', 'section', 'action')
+        }),
+        ('Response & Performance', {
+            'fields': ('response_status', 'duration_ms')
+        }),
+        ('Session Information', {
+            'fields': ('session_id', 'session_duration')
+        }),
+        ('Technical Details', {
+            'fields': ('user_agent',),
+            'classes': ('collapse',)
+        }),
+        ('Timestamp', {
+            'fields': ('created_at',)
+        }),
+    )
+    
+    date_hierarchy = 'created_at'
+    ordering = ['-created_at']
+    
+    # Disable add/change/delete to preserve audit trail
+    def has_add_permission(self, request):
+        return False
+    
+    def has_change_permission(self, request, obj=None):
+        return False
+    
+    def has_delete_permission(self, request, obj=None):
+        # Only superusers can delete logs (for cleanup purposes)
+        return request.user.is_superuser
+
+
+# ============================================================================
+# RBAC (Role-Based Access Control) Admin
+# ============================================================================
+
+
+@admin.register(Project)
+class ProjectAdmin(admin.ModelAdmin):
+    """Admin for Projects - main organizational unit in RBAC"""
+    
+    list_display = ('name', 'is_active', 'role_count', 'page_count', 'user_count')
+    list_filter = ('is_active',)
+    search_fields = ('name',)
+    ordering = ('name',)
+    
+    fieldsets = (
+        ('Project Information', {
+            'fields': ('name', 'is_active'),
+        }),
+    )
+    
+    def role_count(self, obj):
+        """Display number of roles in this project"""
+        count = obj.role_set.count()
+        return format_html(
+            '<span style="color: #0066cc;">{} role(s)</span>',
+            count
+        )
+    
+    role_count.short_description = 'Roles'
+    
+    def page_count(self, obj):
+        """Display number of pages in this project"""
+        count = obj.projectpage_set.count()
+        return format_html(
+            '<span style="color: #0066cc;">{} page(s)</span>',
+            count
+        )
+    
+    page_count.short_description = 'Pages'
+    
+    def user_count(self, obj):
+        """Display number of users in this project"""
+        count = obj.userprojectrole_set.values('user').distinct().count()
+        return format_html(
+            '<span style="color: #0066cc;">{} user(s)</span>',
+            count
+        )
+    
+    user_count.short_description = 'Users'
+
+
+@admin.register(Role)
+class RoleAdmin(admin.ModelAdmin):
+    """Admin for Roles - defines user roles within projects"""
+    
+    list_display = ('name', 'project', 'is_system', 'user_count', 'page_count')
+    list_filter = ('is_system', 'project')
+    search_fields = ('name', 'project__name')
+    ordering = ('project', 'name')
+    
+    fieldsets = (
+        ('Role Information', {
+            'fields': ('name', 'project', 'is_system'),
+            'description': 'System roles cannot be deleted and are available across projects.'
+        }),
+    )
+    
+    def user_count(self, obj):
+        """Display number of users with this role"""
+        count = obj.userprojectrole_set.count()
+        return format_html(
+            '<span style="color: #0066cc;">{} user(s)</span>',
+            count
+        )
+    
+    user_count.short_description = 'Users'
+    
+    def page_count(self, obj):
+        """Display number of pages accessible to this role"""
+        count = obj.rolepage_set.count()
+        return format_html(
+            '<span style="color: #0066cc;">{} page(s)</span>',
+            count
+        )
+    
+    page_count.short_description = 'Pages'
+
+
+@admin.register(Page)
+class PageAdmin(admin.ModelAdmin):
+    """Admin for Pages - defines accessible pages/views in the system"""
+    
+    list_display = ('code', 'name', 'project_count')
+    search_fields = ('code', 'name')
+    ordering = ('code',)
+    
+    fieldsets = (
+        ('Page Information', {
+            'fields': ('code', 'name'),
+            'description': 'Pages represent different views or sections users can access.'
+        }),
+    )
+    
+    def project_count(self, obj):
+        """Display number of projects this page is available in"""
+        count = obj.projectpage_set.count()
+        return format_html(
+            '<span style="color: #0066cc;">{} project(s)</span>',
+            count
+        )
+    
+    project_count.short_description = 'Projects'
+
+
+@admin.register(ProjectPage)
+class ProjectPageAdmin(admin.ModelAdmin):
+    """Admin for Project-Page associations - links pages to projects"""
+    
+    list_display = ('project', 'page')
+    list_filter = ('project',)
+    search_fields = ('project__name', 'page__name', 'page__code')
+    ordering = ('project', 'page')
+    
+    fieldsets = (
+        ('Project-Page Association', {
+            'fields': ('project', 'page'),
+            'description': 'Associate pages with projects to make them available.'
+        }),
     )
 
-    def get_username(self, obj):
-        """Display the API user's username"""
-        return obj.api_auth.username
 
-    get_username.short_description = "API Username"
-    get_username.admin_order_field = "api_auth__username"
+@admin.register(RolePage)
+class RolePageAdmin(admin.ModelAdmin):
+    """Admin for Role-Page permissions - defines which pages roles can access"""
+    
+    list_display = ('role', 'project', 'page')
+    list_filter = ('project', 'role')
+    search_fields = ('role__name', 'project__name', 'page__name', 'page__code')
+    ordering = ('project', 'role', 'page')
+    
+    fieldsets = (
+        ('Role-Page Permission', {
+            'fields': ('role', 'project', 'page'),
+            'description': 'Grant page access permissions to roles within projects.'
+        }),
+    )
 
-    def get_access_key(self, obj):
-        """Display the API user's access key"""
-        return format_html(
-            '<code style="background: #f4f4f4; padding: 4px 8px; border-radius: 3px; font-family: monospace;">{}</code>',
-            obj.api_auth.access_key,
-        )
 
-    get_access_key.short_description = "Access Key"
-    get_access_key.admin_order_field = "api_auth__access_key"
+@admin.register(UserProjectRole)
+class UserProjectRoleAdmin(admin.ModelAdmin):
+    """Admin for User-Project-Role assignments - assigns users to projects with specific roles"""
+    
+    list_display = ('user', 'get_user_email', 'project', 'role')
+    list_filter = ('project', 'role')
+    search_fields = ('user__username', 'user__email', 'user__first_name', 'user__last_name', 'project__name', 'role__name')
+    autocomplete_fields = ['user']
+    ordering = ('project', 'user')
+    
+    fieldsets = (
+        ('User Assignment', {
+            'fields': ('user', 'project', 'role'),
+            'description': 'Assign users to projects with specific roles.'
+        }),
+    )
+    
+    def get_user_email(self, obj):
+        """Display the user's email"""
+        return obj.user.email or '-'
+    
+    get_user_email.short_description = 'Email'
+    get_user_email.admin_order_field = 'user__email'

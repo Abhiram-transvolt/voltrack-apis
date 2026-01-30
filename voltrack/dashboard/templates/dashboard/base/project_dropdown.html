@@ -1,0 +1,112 @@
+<!-- Project Dropdown -->
+<div class="relative">
+    <button id="project-btn"
+        class="flex items-center gap-2 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 transition">
+        <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+        </svg>
+
+        <span id="selected-project" class="font-medium hidden sm:inline">
+            {% if active_project %}
+            {{ active_project.name }}
+            {% else %}
+            Select Project
+            {% endif %}
+        </span>
+
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+        </svg>
+    </button>
+
+    <!-- Dropdown List -->
+    <div id="project-dropdown"
+        class="absolute right-0 mt-2 w-56 bg-white border border-gray-200 rounded-lg shadow-lg hidden z-50 max-h-80 overflow-y-auto">
+        <div class="py-2">
+            {% if user_projects %}
+            {% for project in user_projects %}
+            <form method="POST" action="{% url 'dashboard:set_active_project' project.id %}" class="project-form">
+                {% csrf_token %}
+                <button type="submit"
+                    class="project-item block w-full text-left px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition {% if active_project.id == project.id %}bg-blue-50 text-blue-700 font-semibold{% endif %}"
+                    data-project-id="{{ project.id }}" data-project-name="{{ project.name }}">
+                    <div class="flex items-center justify-between">
+                        <span>{{ project.name }}</span>
+                        {% if active_project.id == project.id %}
+                        <svg class="w-4 h-4 text-blue-600" fill="currentColor" viewBox="0 0 20 20">
+                            <path fill-rule="evenodd"
+                                d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+                                clip-rule="evenodd" />
+                        </svg>
+                        {% endif %}
+                    </div>
+                </button>
+            </form>
+            {% endfor %}
+            {% else %}
+            <div class="px-4 py-3 text-sm text-gray-500 text-center">
+                No projects assigned
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<script>
+    // Toggle dropdown
+    const projectBtn = document.getElementById("project-btn");
+    const projectDropdown = document.getElementById("project-dropdown");
+
+    if (projectBtn && projectDropdown) {
+        projectBtn.addEventListener("click", (e) => {
+            e.preventDefault();
+            projectDropdown.classList.toggle("hidden");
+        });
+
+        // Click outside closes dropdown
+        document.addEventListener("click", (e) => {
+            if (!projectBtn.contains(e.target) && !projectDropdown.contains(e.target)) {
+                projectDropdown.classList.add("hidden");
+            }
+        });
+
+        // Handle form submission via AJAX for smoother UX
+        document.querySelectorAll(".project-form").forEach((form) => {
+            form.addEventListener("submit", async (e) => {
+                e.preventDefault();
+
+                const formData = new FormData(form);
+                const button = form.querySelector('button');
+                const projectName = button.dataset.projectName;
+
+                try {
+                    const response = await fetch(form.action, {
+                        method: 'POST',
+                        body: formData,
+                        headers: {
+                            'X-Requested-With': 'XMLHttpRequest'
+                        }
+                    });
+
+                    if (response.ok) {
+                        const result = await response.json();
+
+                        // Update selected project display
+                        document.getElementById("selected-project").textContent = projectName;
+
+                        // Close dropdown
+                        projectDropdown.classList.add("hidden");
+
+                        // Reload page to update content based on new project
+                        window.location.reload();
+                    }
+                } catch (error) {
+                    console.error('Error switching project:', error);
+                    // Fallback to normal form submission
+                    form.submit();
+                }
+            });
+        });
+    }
+</script>

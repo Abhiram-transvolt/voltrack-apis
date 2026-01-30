@@ -46,6 +46,8 @@ from livetracker.alertService.alert_constants import (
     JHULWANIA_TO_DHULE_TOL,
 )
 import dateutil.parser
+from mis.services.route_corridor import load_corridor
+from mis.services.route_deviation import point_to_polyline_distance_m
 
 
 def parse_gps(gps_location: str) -> Tuple[Optional[float], Optional[float]]:
@@ -411,6 +413,47 @@ def process_vehicle_record(
                 throttled_counts,
             )
 
+        # Route deviation check against nearest corridor segment when Moving
+        from livetracker.alertService.alert_processor import should_throttle_alert, update_alert_timestamp
+        if status == "Moving" and lat is not None and lon is not None:
+            try:
+                cfg = load_corridor()
+                if cfg:
+                    best_key = None
+                    best_d = float("inf")
+                    best_buf = 0.0
+                    for key in ("M_J", "J_D", "D_M"):
+                        seg = cfg.get(key)
+                        if not seg or not seg.polyline:
+                            continue
+                        d = point_to_polyline_distance_m(float(lat), float(lon), seg.polyline)
+                        if d < best_d:
+                            best_key = key
+                            best_d = d
+                            best_buf = float(seg.buffer_m or 3000)
+                    if best_key and best_d > best_buf:
+                        if should_throttle_alert(state, 'route_deviation', now_ts):
+                            throttled_counts['route_deviation'] = throttled_counts.get('route_deviation', 0) + 1
+                        else:
+                            text = f"{vehicle_no}  — Route deviation {int(best_d)}m outside corridor ({best_key.replace('_','→')}) at {lat:.5f},{lon:.5f}"
+                            a = create_alert_row(
+                                vehicle_id,
+                                vehicle_no,
+                                driver_name,
+                                gps_location,
+                                None,
+                                lat,
+                                lon,
+                                soc,
+                                EventIDs.ROUTE_DEVIATION,
+                                text,
+                            )
+                            alerts_generated.append(a)
+                            update_alert_timestamp(state, 'route_deviation', now_ts)
+            except Exception:
+                # Keep alert pipeline resilient
+                pass
+
     # ===== UPDATE STATE FIELDS =====
     state.last_lat = lat if lat is not None else state.last_lat
     state.last_lon = lon if lon is not None else state.last_lon
@@ -579,8 +622,16 @@ def _check_loading_dwell(
     alerts_generated,
 ):
     """Check for loading area dwell overrun."""
+    from livetracker.alertService.alert_processor import should_throttle_alert, update_alert_timestamp
+    from django.utils import timezone
+    
     if state.current_geofence == "Loading Area" and state.last_status == "Stop":
         if inside_duration >= LOADING_DWELL_SECONDS:
+            # Check throttling before sending alert
+            now_ts = timezone.now()
+            if should_throttle_alert(state, 'loading_dwell', now_ts):
+                return  # Skip if throttled
+            
             text = f"{vehicle_no}  — Loading dwell in Loading Area > {LOADING_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
@@ -595,6 +646,9 @@ def _check_loading_dwell(
                 text,
             )
             alerts_generated.append(a)
+            
+            # Update throttle timestamp
+            update_alert_timestamp(state, 'loading_dwell', now_ts)
 
 
 def _check_tarpaulin_dwell(
@@ -610,8 +664,16 @@ def _check_tarpaulin_dwell(
     alerts_generated,
 ):
     """Check for tarpaulin area dwell overrun."""
+    from livetracker.alertService.alert_processor import should_throttle_alert, update_alert_timestamp
+    from django.utils import timezone
+    
     if state.current_geofence == "Tarpulien" and state.last_status == "Stop":
         if inside_duration >= TARPULIN_DWELL_SECONDS:
+            # Check throttling
+            now_ts = timezone.now()
+            if should_throttle_alert(state, 'tarpaulin_dwell', now_ts):
+                return
+            
             text = f"{vehicle_no}  — Tarpaulin dwell in Tarpulien > {TARPULIN_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
@@ -626,6 +688,7 @@ def _check_tarpaulin_dwell(
                 text,
             )
             alerts_generated.append(a)
+            update_alert_timestamp(state, 'tarpaulin_dwell', now_ts)
 
 
 def _check_maha_border_dwell(
@@ -641,8 +704,16 @@ def _check_maha_border_dwell(
     alerts_generated,
 ):
     """Check for Maha border dwell overrun."""
+    from livetracker.alertService.alert_processor import should_throttle_alert, update_alert_timestamp
+    from django.utils import timezone
+    
     if state.current_geofence == "Maha Border":
         if inside_duration >= MAHA_BORDER_DWELL_SECONDS:
+            # Check throttling
+            now_ts = timezone.now()
+            if should_throttle_alert(state, 'maha_border_dwell', now_ts):
+                return
+            
             text = f"{vehicle_no}  — Maha Border dwell > {MAHA_BORDER_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
@@ -657,6 +728,7 @@ def _check_maha_border_dwell(
                 text,
             )
             alerts_generated.append(a)
+            update_alert_timestamp(state, 'maha_border_dwell', now_ts)
 
 
 def _check_unloading_dwell(
@@ -672,11 +744,19 @@ def _check_unloading_dwell(
     alerts_generated,
 ):
     """Check for unloading area dwell overrun."""
+    from livetracker.alertService.alert_processor import should_throttle_alert, update_alert_timestamp
+    from django.utils import timezone
+    
     if (
         state.current_geofence == "Dhule Circle Geofence"
         and state.last_status == "Stop"
     ):
         if inside_duration >= UNLOADING_DWELL_SECONDS:
+            # Check throttling
+            now_ts = timezone.now()
+            if should_throttle_alert(state, 'unloading_dwell', now_ts):
+                return
+            
             text = f"{vehicle_no}  — Unloading dwell at Dhule > {UNLOADING_DWELL_SECONDS//60} min"
             a = create_alert_row(
                 vehicle_id,
@@ -691,6 +771,7 @@ def _check_unloading_dwell(
                 text,
             )
             alerts_generated.append(a)
+            update_alert_timestamp(state, 'unloading_dwell', now_ts)
 
 
 def _check_transit(

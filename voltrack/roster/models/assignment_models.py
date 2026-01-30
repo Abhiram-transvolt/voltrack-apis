@@ -62,8 +62,15 @@ class HorseTrolleyAssignment(models.Model):
         help_text="LR Number (only applicable when place is Dhar)"
     )
 
+    tonnage = models.CharField(
+        max_length=50,
+        null=True,
+        blank=True,
+        help_text="Tonnage of the Truck"
+    )
+
     # Assignment timestamp
-    assigned_date = models.DateTimeField(auto_now_add=True)
+    assigned_date = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = "horse_trolley_assignment"
@@ -131,6 +138,7 @@ class HorseTrolleyAssignment(models.Model):
             "route": self.get_route_display() if self.route else None,
             "place": self.get_place_display() if self.place else None,
             "lr_number": self.lr_number,
+            "tonnage": self.tonnage,
         }
 
     def __str__(self):

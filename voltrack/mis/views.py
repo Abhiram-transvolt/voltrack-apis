@@ -16,6 +16,7 @@ from .services.trip_report_orchestrator import TripReportOrchestrator
 
 from datetime import datetime, date, timedelta
 import logging
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -198,6 +199,182 @@ def download_report(request):
         return redirect('mis:generate_report')
 
 
+# ===== ASYNC REPORT GENERATION =====
+
+@login_required
+@require_http_methods(["POST"])
+def generate_report_async(request):
+    """
+    Start background report generation task.
+    Returns task ID for progress tracking.
+    """
+    try:
+        start_date_str = request.POST.get('start_date')
+        end_date_str = request.POST.get('end_date')
+        report_type = request.POST.get('report_type', 'daily')
+        vehicle_no = request.POST.get('vehicle_no', None)
+        
+        if not start_date_str or not end_date_str:
+            return JsonResponse({'error': 'Start date and end date are required'}, status=400)
+        
+        # Validate dates
+        try:
+            start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date()
+            end_date = datetime.strptime(end_date_str, '%Y-%m-%d').date()
+        except ValueError:
+            return JsonResponse({'error': 'Invalid date format. Use YYYY-MM-DD'}, status=400)
+        
+        if start_date > end_date:
+            return JsonResponse({'error': 'Start date must be before or equal to end date'}, status=400)
+        
+        # Check date range (prevent extremely long ranges)
+        date_range_days = (end_date - start_date).days + 1
+        if date_range_days > 90:  # Limit to 3 months
+            return JsonResponse({
+                'error': f'Date range too large ({date_range_days} days). Maximum allowed is 90 days.'
+            }, status=400)
+        
+        logger.info(
+            f"User {request.user.username} starting async report generation: "
+            f"{start_date} to {end_date} ({date_range_days} days), type: {report_type}"
+        )
+        
+        # Import and start the Celery task
+        from .tasks import generate_report_async
+        
+        task = generate_report_async.delay(
+            start_date_str=start_date_str,
+            end_date_str=end_date_str,
+            report_type=report_type,
+            vehicle_no=vehicle_no,
+            user_id=request.user.id
+        )
+        
+        logger.info(f"Started background task {task.id} for user {request.user.username}")
+        
+        return JsonResponse({
+            'success': True,
+            'task_id': task.id,
+            'message': 'Report generation started in background',
+            'date_range': f'{start_date} to {end_date}',
+            'report_type': report_type,
+            'estimated_time': '2-5 minutes'
+        })
+        
+    except Exception as e:
+        logger.error(f"Error starting async report generation: {e}", exc_info=True)
+        return JsonResponse({'error': f'Failed to start report generation: {str(e)}'}, status=500)
+
+
+@login_required
+@require_http_methods(["GET"])
+def report_task_status(request, task_id):
+    """
+    Check the status of a background report generation task.
+    """
+    try:
+        from celery.result import AsyncResult
+        
+        task_result = AsyncResult(task_id)
+        
+        if task_result.state == 'PENDING':
+            response = {
+                'state': task_result.state,
+                'status': 'Task is waiting in queue...',
+                'progress': 0
+            }
+        elif task_result.state == 'PROGRESS':
+            response = {
+                'state': task_result.state,
+                'status': task_result.info.get('status', 'Processing...'),
+                'progress': task_result.info.get('progress', 0)
+            }
+        elif task_result.state == 'SUCCESS':
+            response = {
+                'state': task_result.state,
+                'status': 'Report generation completed!',
+                'progress': 100,
+                'result': task_result.info
+            }
+        else:  # FAILURE or other error states
+            response = {
+                'state': task_result.state,
+                'status': 'Report generation failed',
+                'progress': 0,
+                'error': str(task_result.info) if task_result.info else 'Unknown error'
+            }
+        
+        return JsonResponse(response)
+        
+    except Exception as e:
+        logger.error(f"Error checking task status {task_id}: {e}", exc_info=True)
+        return JsonResponse({
+            'state': 'ERROR',
+            'status': 'Failed to check task status',
+            'error': str(e)
+        }, status=500)
+
+
+@login_required
+@require_http_methods(["GET"])
+def download_async_report(request, task_id):
+    """
+    Download the generated report file from a completed async task.
+    """
+    try:
+        from celery.result import AsyncResult
+        from django.core.cache import cache
+        
+        task_result = AsyncResult(task_id)
+        
+        if task_result.state != 'SUCCESS':
+            return JsonResponse({
+                'error': f'Task not completed. Current state: {task_result.state}'
+            }, status=400)
+        
+        # Get file info from cache
+        cache_key = f"report_file_{task_id}"
+        file_info = cache.get(cache_key)
+        
+        if not file_info:
+            return JsonResponse({
+                'error': 'Report file not found or expired. Please regenerate the report.'
+            }, status=404)
+        
+        file_path = file_info['file_path']
+        filename = file_info['filename']
+        
+        # Check if file still exists
+        if not os.path.exists(file_path):
+            return JsonResponse({
+                'error': 'Report file has been cleaned up. Please regenerate the report.'
+            }, status=404)
+        
+        logger.info(f"User {request.user.username} downloading async report: {filename}")
+        
+        # Serve the file
+        with open(file_path, 'rb') as f:
+            response = HttpResponse(
+                f.read(),
+                content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            )
+            response['Content-Disposition'] = f'attachment; filename="{filename}"'
+            
+        # Clean up the file after successful download
+        try:
+            os.unlink(file_path)
+            cache.delete(cache_key)
+            logger.info(f"Cleaned up report file: {file_path}")
+        except Exception as cleanup_error:
+            logger.warning(f"Failed to cleanup file {file_path}: {cleanup_error}")
+        
+        return response
+        
+    except Exception as e:
+        logger.error(f"Error downloading async report {task_id}: {e}", exc_info=True)
+        return JsonResponse({'error': f'Failed to download report: {str(e)}'}, status=500)
+
+
 # ===== CACHE & CALCULATION =====
 
 @login_required
@@ -296,20 +473,12 @@ def download_cached_report(request):
     try:
         end_date = date.today()
         start_date = end_date - timedelta(days=7)
-        
-        trips = CalculatedTrip.objects.filter(
-            log_date__gte=start_date,
-            log_date__lte=end_date
-        ).values()
-        
+        orchestrator = TripReportOrchestrator()
+        # Use merged trips so manual logs uploaded later are included by (log_date, horse_no)
+        trips = orchestrator.get_merged_trips(start_date, end_date)
         if not trips:
             return JsonResponse({'error': 'No cached trips available'}, status=404)
-        
-        orchestrator = TripReportOrchestrator()
-        excel_file = orchestrator.report_generator.generate_daily_report(
-            list(trips),
-            start_date
-        )
+        excel_file = orchestrator.report_generator.generate_daily_report(trips, start_date)
         
         response = HttpResponse(
             excel_file.read(),
@@ -329,87 +498,113 @@ def download_cached_report(request):
 @login_required
 @require_http_methods(["POST"])
 def upload_excel(request):
-    """Handle Excel file upload for bulk daily log entries."""
+    """Handle Excel file upload for bulk daily log entries (flexible headers)."""
+    from .services.manual_entry_merger import ManualEntryMerger
+    import tempfile, os
     try:
-        import openpyxl
-        from decimal import Decimal
-        
         if 'excel_file' not in request.FILES:
             messages.error(request, 'No Excel file provided')
             return redirect('mis:dashboard')
-        
+
         excel_file = request.FILES['excel_file']
-        
-        # Load workbook
-        workbook = openpyxl.load_workbook(excel_file)
-        worksheet = workbook.active
-        
-        created_count = 0
-        error_rows = []
-        
-        # Skip header row (row 1)
-        for row_idx, row in enumerate(worksheet.iter_rows(min_row=2, values_only=False), start=2):
-            try:
-                # Extract cell values
-                vehicle_no = row[0].value if row[0] else None
-                log_date_cell = row[1].value if len(row) > 1 else None
-                charging_start_cell = row[2].value if len(row) > 2 else None
-                charging_end_cell = row[3].value if len(row) > 3 else None
-                start_soc_cell = row[4].value if len(row) > 4 else None
-                end_soc_cell = row[5].value if len(row) > 5 else None
-                km_driven_cell = row[6].value if len(row) > 6 else None
-                remarks_cell = row[7].value if len(row) > 7 else None
-                
-                # Validate required fields
-                if not vehicle_no:
-                    error_rows.append((row_idx, 'Vehicle number is required'))
-                    continue
-                
-                # Parse date
-                if isinstance(log_date_cell, str):
-                    log_date = datetime.strptime(log_date_cell, '%Y-%m-%d').date()
-                else:
-                    log_date = log_date_cell
-                
-                if not log_date:
-                    error_rows.append((row_idx, 'Log date is required'))
-                    continue
-                
-                # Create or update log entry
-                DailyLog.objects.update_or_create(
-                    vehicle_no=str(vehicle_no),
-                    log_date=log_date,
-                    defaults={
-                        'charging_start_time': charging_start_cell or '00:00',
-                        'charging_end_time': charging_end_cell or '00:00',
-                        'start_soc': Decimal(start_soc_cell) if start_soc_cell else Decimal('0'),
-                        'end_soc': Decimal(end_soc_cell) if end_soc_cell else Decimal('0'),
-                        'km_driven': Decimal(km_driven_cell) if km_driven_cell else Decimal('0'),
-                        'remarks': remarks_cell or '',
-                        'created_by': request.user,
-                    }
-                )
-                created_count += 1
-                
-            except Exception as row_error:
-                error_rows.append((row_idx, str(row_error)))
-        
-        # Provide feedback
-        if created_count > 0:
-            messages.success(request, f'Successfully imported {created_count} log entries')
-        
-        if error_rows:
-            error_msg = f'Errors on rows: {", ".join(f"{r[0]} ({r[1]})" for r in error_rows[:5])}'
-            if len(error_rows) > 5:
-                error_msg += f' and {len(error_rows) - 5} more'
-            messages.warning(request, error_msg)
-        
-        logger.info(f"Excel upload: {created_count} created, {len(error_rows)} errors by {request.user}")
+
+        # Save to a temporary file to pass to pandas importer
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.xlsx') as tmp:
+            for chunk in excel_file.chunks():
+                tmp.write(chunk)
+            temp_path = tmp.name
+
+        merger = ManualEntryMerger()
+        imported_count = merger.import_daily_logs_from_excel(temp_path)
+
+        # Clean up temp file
+        try:
+            os.unlink(temp_path)
+        except Exception:
+            pass
+
+        if imported_count > 0:
+            messages.success(request, f'Successfully imported {imported_count} daily logs')
+        else:
+            messages.warning(request, 'No rows imported. Please verify headers and data formats.')
+
+        logger.info(f"Excel upload: {imported_count} imported by {request.user}")
         return redirect('mis:dashboard')
-        
+
     except Exception as e:
         logger.error(f"Error uploading Excel file: {e}", exc_info=True)
         messages.error(request, f'Error processing Excel file: {str(e)}')
+        return redirect('mis:dashboard')
+
+
+# ===== TEMPLATE DOWNLOAD =====
+
+@login_required
+@require_http_methods(["GET"])
+def download_manual_template(request):
+    """Generate and download the manual logs Excel template.
+
+    Query params:
+    - date: YYYY-MM-DD (defaults to today)
+    - horse: vehicle/horse number string (defaults to 'MH 18 BZ 0000')
+    - variant: '1' to use headers 'Date' and 'Vehicle No', else 'Log Date' and 'Horse No'
+    """
+    try:
+        import pandas as pd
+        from datetime import datetime, date as _date
+        
+        date_str = request.GET.get('date')
+        horse_no = request.GET.get('horse', 'MH 18 BZ 0000')
+        variant = request.GET.get('variant', '0') == '1'
+
+        if date_str:
+            try:
+                dt = datetime.fromisoformat(date_str).date()
+            except ValueError:
+                messages.warning(request, 'Invalid date format; expected YYYY-MM-DD. Using today.')
+                dt = _date.today()
+        else:
+            dt = _date.today()
+
+        date_col = "Date" if variant else "Log Date"
+        horse_col = "Vehicle No" if variant else "Horse No"
+
+        row = {
+            date_col: dt,
+            horse_col: horse_no,
+            "Trailer No": "TR-XXX",
+            "Driver ID": "DRV-001",
+            "LR": "LR-123",
+            "Trailer OEM": "OEM-Brand",
+            "Delivery No": "DEL-001",
+            "Driver ID (Jhulwania)": "DRV-002",
+            "Trailer No (Jhulwania)": "TR-YYY",
+            "Horse No (Jhulwania)": "MH 18 BZ 0001",
+            "Tonnage Load": 22.5,
+            "Tonnage Unload": 22.0,
+            "Toll Paid (Manawar to Jhulwania)": 300.0,
+            "Toll Paid (Jhulwania to Dhule)": 400.0,
+            "Maintenance": "OK",
+        }
+
+        df = pd.DataFrame([row])
+        from io import BytesIO
+        bio = BytesIO()
+        # Use pandas to_excel (uses openpyxl/xlsxwriter depending on env)
+        df.to_excel(bio, index=False)
+        bio.seek(0)
+
+        filename = f"manual_logs_template_{dt.isoformat()}.xlsx"
+        response = HttpResponse(
+            bio.read(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        )
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
+    
+    except Exception as e:
+        logger.error(f"Error generating manual template: {e}", exc_info=True)
+        messages.error(request, f'Error generating template: {str(e)}')
         return redirect('mis:dashboard')
 
 

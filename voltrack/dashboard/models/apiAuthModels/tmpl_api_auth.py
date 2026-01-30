@@ -9,7 +9,7 @@ class ApiAuth(models.Model):
     Database table for FastAPI application to manage API access keys.
     """
     username = models.CharField(max_length=255, unique=True, db_index=True)
-    access_key = models.CharField(max_length=16, unique=True, db_index=True, editable=False)
+    access_key = models.CharField(max_length=21, unique=True, db_index=True, editable=False)
     ttl = models.DateTimeField(
         null=True,
         blank=True,
@@ -35,7 +35,7 @@ class ApiAuth(models.Model):
         super().save(*args, **kwargs)
 
     @staticmethod
-    def generate_access_key(length=16):
+    def generate_access_key(length=20):
         """
         Generate a random 16-character access key.
         Uses uppercase letters, lowercase letters, and digits.

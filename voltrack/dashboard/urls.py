@@ -2,6 +2,14 @@ from django.urls import path
 from django.shortcuts import redirect
 from . import views
 from .views.vehicleMaster import vehicles as vehicle_views
+from .views import rbac as rbac_views
+from .views.feedback_page import update_feedback_status
+from .views.administration.active_users import active_users
+from .views.administration.feedback_view import (
+    admin_feedback_list,
+    admin_update_feedback_status,
+    admin_delete_feedback
+)
 
 app_name = "dashboard"
 
@@ -57,6 +65,17 @@ urlpatterns = [
         views.mark_all_read,
         name="api_mark_all_read",
     ),
+    # RBAC - Project Management
+    path(
+        "project/set/<int:project_id>/",
+        rbac_views.set_active_project,
+        name="set_active_project",
+    ),
+    path(
+        "api/user-projects/",
+        rbac_views.get_user_projects,
+        name="api_user_projects",
+    ),
     # Vehicle Master
     path("vehicles/", vehicle_views.vehicle_list, name="vehicle_list"),
     path(
@@ -64,4 +83,11 @@ urlpatterns = [
         vehicle_views.vehicle_detail,
         name="vehicle_detail",
     ),
+    path("feedbacklist/", views.view_feedback, name="view_feedback"),
+    path("feedback/<int:feedback_id>/update-status/", update_feedback_status, name="update_feedback_status"),
+    # Administration
+    path("administration/active-users/", active_users, name="active_users"),
+    path("administration/feedback/", admin_feedback_list, name="admin_feedback_list"),
+    path("administration/feedback/<int:feedback_id>/update-status/", admin_update_feedback_status, name="admin_update_feedback_status"),
+    path("administration/feedback/<int:feedback_id>/delete/", admin_delete_feedback, name="admin_delete_feedback"),
 ]

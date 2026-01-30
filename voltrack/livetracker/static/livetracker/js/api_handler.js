@@ -91,29 +91,15 @@ export async function fetchVehicleDayStoppageHeatmap(reg_no, date) {
 // ===================================================
 
 /**
- * Get BASE_URL from environment variable injected by Django template
- * Validates that URL is properly configured
+ * API endpoints using Django proxy for secure credential handling.
+ * All requests go through /livetracker/api/smartfastapi/ which handles API keys server-side.
  */
-const BASE_URL = window.ENV?.SMARTFASTAPI_DOMAIN;
-const API_KEY = window.ENV?.SMARTFASTAPI_ACCESS_KEY;
-
-if (!BASE_URL) {
-  console.error('❌ CRITICAL: SMARTFASTAPI_DOMAIN not configured! API calls will fail.');
-  console.error('Please ensure BASE_URL is set in Django settings and injected into template.');
-}
-
-if (!API_KEY) {
-  console.error('❌ CRITICAL: SMARTFASTAPI_ACCESS_KEY not configured! API calls will fail.');
-  console.error('Please ensure API_KEY is set in Django settings and injected into template.');
-}
-
-// console.log('🌐 API Handler initialized with BASE_URL:', BASE_URL || 'NOT CONFIGURED');
-
 const API = {
-  ALL: `${BASE_URL}/vehicleiplt?limit=6`,
-  ONE_DAY: reg => `${BASE_URL}/vehicleiplt?vehicle_no=${encodeURIComponent(reg)}`,
-  HISTORICAL: (date, vehicleNo) => `${BASE_URL}/vehicleiplt?vehicle_no=${encodeURIComponent(vehicleNo)}&date=${date}`,
+  ALL: '/livetracker/api/smartfastapi/?endpoint=vehicleiplt&limit=6',
+  ONE_DAY: reg => `/livetracker/api/smartfastapi/?endpoint=vehicleiplt&vehicle_no=${encodeURIComponent(reg)}`,
+  HISTORICAL: (date, vehicleNo) => `/livetracker/api/smartfastapi/?endpoint=vehicleiplt&vehicle_no=${encodeURIComponent(vehicleNo)}&date=${date}`,
 };
+
 
 const DEFAULT_TIMEOUT = 20000; // 20 seconds
 const MAX_RETRIES = 3;
@@ -163,15 +149,11 @@ async function fetchWithTimeout(url, opts = {}, timeout = DEFAULT_TIMEOUT, retri
       );
     }
 
-    // Add API key to headers
+    // Set up headers (no API key needed - backend proxy handles authentication)
     const headers = {
       'Content-Type': 'application/json',
       ...(opts.headers || {})
     };
-    
-    if (API_KEY) {
-      headers['x-api-key'] = API_KEY;
-    }
 
     // Perform fetch
     const res = await fetch(url, { 

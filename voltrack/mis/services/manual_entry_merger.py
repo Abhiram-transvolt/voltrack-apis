@@ -1,23 +1,450 @@
 """
-Manual Entry Merger Service
-============================
-Merges calculated trip data with manual DailyLog entries.
+Manual Entry Merger - Fixed DateTime Handling
 """
-
 import logging
-import pandas as pd
-from typing import List, Dict, Any, Optional
-from datetime import date
-from decimal import Decimal
-from django.db.models import Q
-from ..models import DailyLog, CalculatedTrip
-from livetracker.vehicle_mapping import TRUCK_TO_TROLLEY_MAPPING, TROLLEY_TO_TRUCK_MAPPING
+from datetime import datetime, date, time
+from typing import List, Dict, Any
 
 logger = logging.getLogger(__name__)
 
 
+def normalize_vehicle_no(value: Any) -> str:
+    """
+    Normalize vehicle/horse numbers to a canonical format used for matching.
+
+    Rules:
+    - Uppercase
+    - Remove all non-alphanumeric characters (spaces, hyphens, dots, etc.)
+    - Return empty string if value is falsy
+    """
+    if value is None:
+        return ""
+    try:
+        s = str(value).upper()
+        import re
+        return re.sub(r"[^A-Z0-9]", "", s)
+    except Exception:
+        return ""
+
+
+def safe_datetime_convert(value, field_name: str = "field"):
+    """
+    Safely convert value to datetime, handling both strings and datetime objects.
+    
+    Args:
+        value: String, datetime, or None
+        field_name: Name of field for logging
+        
+    Returns:
+        datetime object or None
+    """
+    if value is None:
+        return None
+    
+    # If already a datetime object, return as-is
+    if isinstance(value, datetime):
+        return value
+    
+    # If it's a string, parse it
+    if isinstance(value, str):
+        try:
+            # Try ISO format first
+            return datetime.fromisoformat(value)
+        except ValueError:
+            try:
+                # Try common datetime formats (including day-first variants)
+                for fmt in [
+                    '%Y-%m-%d %H:%M:%S',
+                    '%Y-%m-%d %H:%M:%S.%f',
+                    '%Y-%m-%dT%H:%M:%S',
+                    '%Y-%m-%dT%H:%M:%S.%f',
+                    '%d-%m-%Y %H:%M:%S',
+                    '%d/%m/%Y %H:%M:%S',
+                    '%d-%m-%Y %H:%M',
+                    '%d/%m/%Y %H:%M',
+                ]:
+                    try:
+                        return datetime.strptime(value, fmt)
+                    except ValueError:
+                        continue
+                logger.error(f"Could not parse datetime string for {field_name}: {value}")
+                return None
+            except Exception as e:
+                logger.error(f"Error parsing {field_name}: {e}")
+                return None
+    
+    logger.warning(f"Unexpected type for {field_name}: {type(value)}")
+    return None
+
+
+def safe_date_convert(value, field_name: str = "field"):
+    """
+    Safely convert value to date.
+    
+    Args:
+        value: String, date, datetime, or None
+        field_name: Name of field for logging
+        
+    Returns:
+        date object or None
+    """
+    if value is None:
+        return None
+    
+    # If already a date object, return as-is
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    
+    # If it's a datetime, extract date
+    if isinstance(value, datetime):
+        return value.date()
+    
+    # If it's a string, parse it
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            try:
+                # Try common date-only formats first
+                for fmt in [
+                    '%d-%m-%Y', '%d/%m/%Y', '%d.%m.%Y',
+                    '%Y-%m-%d', '%Y/%m/%d', '%Y.%m.%d'
+                ]:
+                    try:
+                        return datetime.strptime(value, fmt).date()
+                    except ValueError:
+                        continue
+                # Try parsing as datetime, then extract date
+                dt = safe_datetime_convert(value, field_name)
+                return dt.date() if dt else None
+            except Exception as e:
+                logger.error(f"Error parsing date for {field_name}: {e}")
+                return None
+    
+    logger.warning(f"Unexpected type for {field_name}: {type(value)}")
+    return None
+
+
+def safe_time_convert(value, field_name: str = "field"):
+    """
+    Safely convert value to time.
+    
+    Args:
+        value: String, time, datetime, or None
+        field_name: Name of field for logging
+        
+    Returns:
+        time object or None
+    """
+    if value is None:
+        return None
+    
+    # If already a time object, return as-is
+    if isinstance(value, time):
+        return value
+    
+    # If it's a datetime, extract time
+    if isinstance(value, datetime):
+        return value.time()
+    
+    # If it's a string, parse it
+    if isinstance(value, str):
+        try:
+            # Try parsing as time directly
+            for fmt in ['%H:%M:%S', '%H:%M:%S.%f', '%H:%M']:
+                try:
+                    return datetime.strptime(value, fmt).time()
+                except ValueError:
+                    continue
+            # Try parsing as datetime first, then extract time
+            dt = safe_datetime_convert(value, field_name)
+            return dt.time() if dt else None
+        except Exception as e:
+            logger.error(f"Error parsing time for {field_name}: {e}")
+            return None
+    
+    logger.warning(f"Unexpected type for {field_name}: {type(value)}")
+    return None
+
+
 class ManualEntryMerger:
-    """Merge calculated trips with manual DailyLog entries."""
+    """Merge calculated trips with manual entries and handle database operations."""
+    def import_daily_logs_from_excel(self, excel_path: str, sheet_name: str | None = None, dry_run: bool = False) -> int:
+        """Import manual DailyLog entries from an Excel file.
+        Matches and upserts by (horse_no, log_date).
+
+        Expected columns (case-insensitive, flexible names supported):
+        - Log Date
+        - Horse No
+        - Trailer No
+        - Driver ID
+        - LR
+        - From
+        - Trailer OEM
+        - Delivery No
+        - Tonnage Load
+        - Tonnage Unload
+        - Toll Paid (Manawar to Jhulwania)
+        - Toll Paid (Jhulwania to Dhule)
+        - Maintenance
+        """
+        import pandas as pd
+        from decimal import Decimal
+        from ..models import DailyLog
+
+        try:
+            df = pd.read_excel(excel_path, sheet_name=sheet_name) if sheet_name else pd.read_excel(excel_path)
+        except Exception as e:
+            logger.error(f"Failed to read Excel '{excel_path}': {e}")
+            return 0
+
+        # Normalize column names
+        colmap = {c.strip().lower(): c for c in df.columns}
+
+        def get(col_names: list):
+            for name in col_names:
+                key = name.lower()
+                if key in colmap:
+                    return df[colmap[key]]
+            return None
+
+        # Required keys
+        log_date_series = get(['Log Date','Date'])
+        horse_no_series = get(['Horse No','Vehicle No','Horse'])
+        if log_date_series is None or horse_no_series is None:
+            logger.error("Excel must contain 'Log Date' and 'Horse No' columns")
+            return 0
+
+        # Optional fields
+        trailer_no_series = get(['Trailer No'])
+        driver_id_series = get(['Driver ID'])
+        # Jhulwania optional variants
+        driver_id_j_series = get(['Driver ID (Jhulwania)','Driver Id(Jhulwania to Dhule)','Driver ID Jhulwania'])
+        trailer_no_j_series = get(['Trailer No (Jhulwania)','Trailer No.(Jhulwania to Dhule)','Trailer No Jhulwania'])
+        horse_no_j_series = get(['Horse No (Jhulwania)','Horse No(Jhulwania to Dhule)','Horse No Jhulwania'])
+
+        lr_series = get(['LR','L/R'])
+        from_series = get(['From'])
+        trailer_oem_series = get(['Trailer OEM'])
+        delivery_no_series = get(['Delivery No'])
+        tonnage_load_series = get(['Tonnage Load'])
+        tonnage_unload_series = get(['Tonnage Unload'])
+        toll_mj_series = get(['Toll Paid (Manawar to Jhulwania)','Toll Paid Manawar Jhulwania'])
+        toll_jd_series = get(['Toll Paid (Jhulwania to Dhule)','Toll Paid Jhulwania Dhule'])
+        maintenance_series = get(['Maintenance','Remarks'])
+
+        saved = 0
+        for idx in range(len(df)):
+            log_date_val = log_date_series.iloc[idx] if log_date_series is not None else None
+            horse_no_val = horse_no_series.iloc[idx] if horse_no_series is not None else None
+            if pd.isna(log_date_val) or pd.isna(horse_no_val):
+                continue
+
+            log_date_obj = safe_date_convert(log_date_val, 'log_date')
+            horse_no_clean = normalize_vehicle_no(horse_no_val)
+
+            # Auto-fill From/To as needed (From defaults to Manawar)
+            from_val = None if from_series is None else from_series.iloc[idx]
+            if from_series is None or (hasattr(pd, 'isna') and pd.isna(from_val)) or from_val in [None, '']:
+                from_val = 'Manawar'
+
+            defaults = {
+                'trailer_no': None if trailer_no_series is None else trailer_no_series.iloc[idx],
+                'driver_id': None if driver_id_series is None else driver_id_series.iloc[idx],
+                'lr': None if lr_series is None else lr_series.iloc[idx],
+                'from_location': from_val,
+                'trailer_oem': None if trailer_oem_series is None else trailer_oem_series.iloc[idx],
+                'delivery_no': None if delivery_no_series is None else delivery_no_series.iloc[idx],
+                'maintenance': None if maintenance_series is None else maintenance_series.iloc[idx],
+            }
+
+            # Jhulwania fields
+            if driver_id_j_series is not None:
+                defaults['driver_id_jhulwania'] = driver_id_j_series.iloc[idx]
+            if trailer_no_j_series is not None:
+                defaults['trailer_no_jhulwania'] = trailer_no_j_series.iloc[idx]
+            if horse_no_j_series is not None:
+                defaults['horse_no_jhulwania'] = normalize_vehicle_no(horse_no_j_series.iloc[idx])
+
+            # Decimal fields safe conversion
+            def to_decimal(series, idx):
+                if series is None:
+                    return None
+                val = series.iloc[idx]
+                if pd.isna(val) or val is None:
+                    return None
+                try:
+                    return Decimal(str(val).strip())
+                except Exception:
+                    return None
+
+            defaults['tonnage_load'] = to_decimal(tonnage_load_series, idx)
+            defaults['tonnage_unload'] = to_decimal(tonnage_unload_series, idx)
+            defaults['toll_paid_manawar_jhulwania'] = to_decimal(toll_mj_series, idx)
+            defaults['toll_paid_jhulwania_dhule'] = to_decimal(toll_jd_series, idx)
+
+            if dry_run:
+                saved += 1
+            else:
+                try:
+                    DailyLog.objects.update_or_create(
+                        log_date=log_date_obj,
+                        horse_no=horse_no_clean,
+                        defaults=defaults,
+                    )
+                    saved += 1
+                except Exception as e:
+                    logger.error(f"Failed upsert DailyLog (horse_no={horse_no_clean}, log_date={log_date_obj}): {e}")
+                    continue
+
+        action = "Parsed" if dry_run else "Imported"
+        logger.info(f"{action} {saved} daily logs from {excel_path}{' (dry-run)' if dry_run else ''}")
+        return saved
+    
+    def save_calculated_trips(self, calculated_trips: List[Dict[str, Any]]) -> int:
+        """
+        Save calculated trips to database with proper datetime handling.
+        
+        Args:
+            calculated_trips: List of trip dictionaries
+            
+        Returns:
+            Number of trips saved
+        """
+        from ..models import CalculatedTrip
+        
+        saved_count = 0
+        
+        for trip in calculated_trips:
+            try:
+                vehicle_no = normalize_vehicle_no(trip.get('vehicle_no', ''))
+                
+                # Convert all datetime fields safely
+                trip_data = {
+                    'vehicle_no': vehicle_no,
+                    'log_date': safe_date_convert(trip.get('log_date'), 'log_date'),
+                    
+                    # Manawar fields
+                    'manawar_in_time': safe_datetime_convert(trip.get('manawar_in_time'), 'manawar_in_time'),
+                    'manawar_out_time': safe_datetime_convert(trip.get('manawar_out_time'), 'manawar_out_time'),
+                    'vehicle_out_time': safe_datetime_convert(trip.get('vehicle_out_time'), 'vehicle_out_time'),
+                    'dhar_charging_duration': trip.get('dhar_charging_duration'),
+                    'dhar_charging_start_date': safe_date_convert(trip.get('dhar_charging_start_date'), 'dhar_charging_start_date'),
+                    'dhar_charging_start_time': safe_time_convert(trip.get('dhar_charging_start_time'), 'dhar_charging_start_time'),
+                    'dhar_charging_end_time': safe_time_convert(trip.get('dhar_charging_end_time'), 'dhar_charging_end_time'),
+                    'dhar_kwh': trip.get('dhar_kwh'),
+                    'manawar_loading_time': trip.get('manawar_loading_time'),
+                    
+                    # Road: Manawar -> Julwaniya
+                    'manawar_julwaniya_stoppage': trip.get('manawar_julwaniya_stoppage'),
+                    'manawar_julwaniya_moving': trip.get('manawar_julwaniya_moving'),
+                    'manawar_julwaniya_total': trip.get('manawar_julwaniya_total'),
+                    
+                    # Julwaniya fields
+                    'julwaniya_entry_time': safe_datetime_convert(trip.get('julwaniya_entry_time'), 'julwaniya_entry_time'),
+                    'julwaniya_exit_time': safe_datetime_convert(trip.get('julwaniya_exit_time'), 'julwaniya_exit_time'),
+                    'julwaniya_charging_duration': trip.get('julwaniya_charging_duration'),
+                    'julwaniya_charging_start_date': safe_date_convert(trip.get('julwaniya_charging_start_date'), 'julwaniya_charging_start_date'),
+                    'julwaniya_charging_start_time': safe_time_convert(trip.get('julwaniya_charging_start_time'), 'julwaniya_charging_start_time'),
+                    'julwaniya_charging_end_time': safe_time_convert(trip.get('julwaniya_charging_end_time'), 'julwaniya_charging_end_time'),
+                    'julwaniya_kwh': trip.get('julwaniya_kwh'),
+                    'idle_time_julwaniya': trip.get('idle_time_julwaniya'),
+                    
+                    # Road: Julwaniya -> Dhule
+                    'julwaniya_dhule_stoppage': trip.get('julwaniya_dhule_stoppage'),
+                    
+                    # Dhule fields
+                    'dhule_entry_time': safe_datetime_convert(trip.get('dhule_entry_time'), 'dhule_entry_time'),
+                    'dhule_exit_time': safe_datetime_convert(trip.get('dhule_exit_time'), 'dhule_exit_time'),
+                    'dhule_charging_duration': trip.get('dhule_charging_duration'),
+                    'dhule_charging_start_date': safe_date_convert(trip.get('dhule_charging_start_date'), 'dhule_charging_start_date'),
+                    'dhule_charging_start_time': safe_time_convert(trip.get('dhule_charging_start_time'), 'dhule_charging_start_time'),
+                    'dhule_charging_end_time': safe_time_convert(trip.get('dhule_charging_end_time'), 'dhule_charging_end_time'),
+                    'dhule_kwh': trip.get('dhule_kwh'),
+                    'idle_time_dhule': trip.get('idle_time_dhule'),
+                    
+                    # Return journey
+                    'dhar_reach_time': safe_datetime_convert(trip.get('dhar_reach_time'), 'dhar_reach_time'),
+                    'dhar_reach_date': safe_date_convert(trip.get('dhar_reach_date'), 'dhar_reach_date'),
+                    
+                    # Totals
+                    'vehicle_total_trip_time': trip.get('vehicle_total_trip_time'),
+                    'all_station_total_charging_hours': trip.get('all_station_total_charging_hours'),
+                    'total_distance_km': trip.get('total_distance_km'),
+                    'total_kwh': trip.get('total_kwh'),
+                    'efficiency_kwh_per_km': trip.get('efficiency_kwh_per_km'),
+                    'total_trip_km': trip.get('total_trip_km'),
+                    
+                    # SOC and odometer
+                    'start_soc': trip.get('start_soc'),
+                    'closing_soc': trip.get('closing_soc'),
+                    'trip_start_km': trip.get('trip_start_km'),
+                    'trip_closed_km': trip.get('trip_closed_km'),
+                    'closing_km_julwaniya': trip.get('closing_km_julwaniya'),
+                    'start_soc_julwaniya': trip.get('start_soc_julwaniya'),
+                    'closing_soc_julwaniya': trip.get('closing_soc_julwaniya'),
+                    'start_km_after_julwaniya': trip.get('start_km_after_julwaniya'),
+                    'closing_km_dhule': trip.get('closing_km_dhule'),
+                    'start_soc_dhule': trip.get('start_soc_dhule'),
+                    'closing_soc_dhule': trip.get('closing_soc_dhule'),
+                }
+                
+
+                # Remove None values to avoid overwriting existing data
+                trip_data = {k: v for k, v in trip_data.items() if v is not None}
+
+                # Convert string values to Decimal for DecimalFields
+                from decimal import Decimal, InvalidOperation
+                decimal_fields = [
+                    'start_soc', 'trip_start_km', 'closing_soc', 'dhar_kwh', 'closing_km_julwaniya',
+                    'end_soc_julwaniya', 'start_soc_julwaniya', 'closing_soc_julwaniya', 'julwaniya_kwh',
+                    'start_km_after_julwaniya', 'closing_km_dhule', 'end_soc_dhule', 'start_soc_dhule',
+                    'closing_soc_dhule', 'dhule_kwh', 'trip_closed_km',
+                    'total_distance_km', 'total_kwh', 'efficiency_kwh_per_km', 'total_trip_km'
+                ]
+                for field in decimal_fields:
+                    if field in trip_data:
+                        val = trip_data[field]
+                        if isinstance(val, str):
+                            # Remove all types of quotes and keep only valid decimal characters
+                            val_clean = val
+                            for ch in ['“', '”', '‘', '’', '"', "'"]:
+                                val_clean = val_clean.replace(ch, '')
+                            val_clean = val_clean.strip()
+                            # Remove any non-numeric, non-dot, non-minus characters
+                            import re
+                            val_clean = re.sub(r'[^0-9.\-]', '', val_clean)
+                            logger.debug(f"Decimal conversion debug: field={field}, raw='{val}', cleaned='{val_clean}', type(raw)={type(val)}")
+                            try:
+                                trip_data[field] = Decimal(val_clean)
+                            except InvalidOperation:
+                                logger.error(f"Invalid decimal value for {field}: {val} (cleaned: {val_clean}) [type: {type(val)}]")
+                                import traceback
+                                logger.error(traceback.format_exc())
+                                trip_data[field] = None
+
+                # Use update_or_create to avoid duplicates
+                # Unique identifier: vehicle_no + manawar_in_time
+                if trip_data.get('vehicle_no') and trip_data.get('manawar_in_time'):
+                    obj, created = CalculatedTrip.objects.update_or_create(
+                        vehicle_no=trip_data['vehicle_no'],
+                        manawar_in_time=trip_data['manawar_in_time'],
+                        defaults=trip_data
+                    )
+                    saved_count += 1
+                    if created:
+                        logger.debug(f"Created new trip for {vehicle_no}")
+                    else:
+                        logger.debug(f"Updated existing trip for {vehicle_no}")
+                else:
+                    logger.warning(f"Skipping trip without vehicle_no or manawar_in_time: {trip}")
+                    
+            except Exception as e:
+                logger.error(f"Failed to save trip for {trip.get('vehicle_no', 'UNKNOWN')}: {e}")
+                continue
+        
+        logger.info(f"Saved {saved_count} trips to database")
+        return saved_count
     
     def merge_trips_with_logs(
         self,
@@ -26,288 +453,50 @@ class ManualEntryMerger:
         end_date: date
     ) -> List[Dict[str, Any]]:
         """
-        Merge calculated trip data with manual entries.
+        Merge calculated trips with manual log entries.
         
         Args:
-            calculated_trips: List of calculated trip dictionaries
-            start_date: Start date for log lookup
-            end_date: End date for log lookup
+            calculated_trips: List of calculated trip dicts
+            start_date: Start date for logs
+            end_date: End date for logs
             
         Returns:
-            List of merged trip dictionaries with all fields
+            Merged trip list
         """
-        logger.info(f"Merging {len(calculated_trips)} calculated trips with manual logs")
+        from ..models import DailyLog
         
-        # Fetch all relevant DailyLog entries
-        daily_logs = DailyLog.objects.filter(
+        # Get manual logs from database
+        manual_logs = DailyLog.objects.filter(
             log_date__gte=start_date,
             log_date__lte=end_date
-        ).select_related('created_by')
+        ).values()
         
-        # Create lookup dict: (date, vehicle_no) -> DailyLog
-        log_lookup = {}
-        for log in daily_logs:
-            if log.horse_no:
-                key = (log.log_date, log.horse_no)
-                log_lookup[key] = log
+        # Create lookup dictionary for manual entries
+        manual_dict = {}
+        for log in manual_logs:
+            horse = normalize_vehicle_no(log.get('horse_no'))
+            key = (horse, log['log_date'])
+            manual_dict[key] = log
         
-        logger.info(f"Found {len(log_lookup)} manual log entries")
-        
-        merged_trips = []
-        
-        for calc_trip in calculated_trips:
-            vehicle_no = calc_trip.get('vehicle_no')
-            trip_date = calc_trip.get('log_date')
+        # Merge
+        merged = []
+        for trip in calculated_trips:
+            vehicle_no = normalize_vehicle_no(trip.get('vehicle_no', ''))
+            log_date = trip.get('log_date')
             
-            if not vehicle_no or not trip_date:
-                continue
+            # Convert log_date if needed
+            if isinstance(log_date, str):
+                log_date = safe_date_convert(log_date, 'log_date')
+            elif isinstance(log_date, datetime):
+                log_date = log_date.date()
             
-            # Try to find matching manual entry
-            manual_log = self._find_matching_log(vehicle_no, trip_date, log_lookup)
+            # Look up manual entry
+            key = (vehicle_no, log_date)
+            manual_entry = manual_dict.get(key, {})
             
-            # Merge data
-            merged = self._merge_single_trip(calc_trip, manual_log, vehicle_no)
-            merged_trips.append(merged)
+            # Merge: calculated data takes precedence, but include manual fields
+            merged_trip = {**manual_entry, **trip}
+            merged.append(merged_trip)
         
-        logger.info(f"Merged {len(merged_trips)} trips")
-        return merged_trips
-    
-    def _find_matching_log(
-        self,
-        vehicle_no: str,
-        trip_date: date,
-        log_lookup: Dict
-    ) -> Optional[DailyLog]:
-        """
-        Find matching manual log entry for vehicle and date.
-        
-        Checks:
-        1. Direct match on vehicle_no
-        2. Check if vehicle_no is a trolley, lookup truck
-        3. Check if vehicle_no is a truck, lookup trolley
-        
-        Args:
-            vehicle_no: Vehicle registration number
-            trip_date: Trip date
-            log_lookup: Dictionary of (date, vehicle_no) -> DailyLog
-            
-        Returns:
-            Matching DailyLog or None
-        """
-        # Direct match
-        key = (trip_date, vehicle_no)
-        if key in log_lookup:
-            return log_lookup[key]
-        
-        # Check if vehicle_no is trolley -> lookup truck
-        if vehicle_no in TROLLEY_TO_TRUCK_MAPPING:
-            truck_no = TROLLEY_TO_TRUCK_MAPPING[vehicle_no]
-            key = (trip_date, truck_no)
-            if key in log_lookup:
-                logger.info(f"Found manual entry for truck {truck_no} (trolley: {vehicle_no})")
-                return log_lookup[key]
-        
-        # Check if vehicle_no is truck -> lookup trolley
-        if vehicle_no in TRUCK_TO_TROLLEY_MAPPING:
-            trolley_no = TRUCK_TO_TROLLEY_MAPPING[vehicle_no]
-            key = (trip_date, trolley_no)
-            if key in log_lookup:
-                logger.info(f"Found manual entry for trolley {trolley_no} (truck: {vehicle_no})")
-                return log_lookup[key]
-        
-        return None
-    
-    def _merge_single_trip(
-        self,
-        calc_trip: Dict[str, Any],
-        manual_log: Optional[DailyLog],
-        vehicle_no: str
-    ) -> Dict[str, Any]:
-        """
-        Merge single calculated trip with manual log.
-        
-        Priority:
-        - Manual entry values override where present
-        - Calculated values fill in gaps
-        - If manual entry has different vehicle mapping, use that
-        
-        Args:
-            calc_trip: Calculated trip dictionary
-            manual_log: Manual DailyLog entry or None
-            vehicle_no: Vehicle number from calculation
-            
-        Returns:
-            Merged dictionary with all fields
-        """
-        merged = calc_trip.copy()
-        
-        if manual_log:
-            # Manual entry fields (override calculated)
-            merged['driver_id'] = manual_log.driver_id or merged.get('driver_id')
-            merged['lr'] = manual_log.lr
-            merged['from_location'] = manual_log.from_location or "Manawar"
-            merged['trailer_no'] = manual_log.trailer_no
-            merged['trailer_oem'] = manual_log.trailer_oem
-            merged['delivery_no'] = manual_log.delivery_no
-            merged['tonnage_load'] = manual_log.tonnage_load
-            merged['tonnage_unload'] = manual_log.tonnage_unload
-            merged['toll_paid_manawar_jhulwania'] = manual_log.toll_paid_manawar_jhulwania
-            merged['toll_paid_jhulwania_dhule'] = manual_log.toll_paid_jhulwania_dhule
-            merged['maintenance'] = manual_log.maintenance
-            
-            # Julwaniya trip info
-            merged['driver_id_jhulwania'] = manual_log.driver_id_jhulwania
-            merged['trailer_no_jhulwania'] = manual_log.trailer_no_jhulwania
-            merged['horse_no_jhulwania'] = manual_log.horse_no_jhulwania
-            
-            # If manual entry has horse_no and it's different, use that as primary vehicle
-            if manual_log.horse_no and manual_log.horse_no != vehicle_no:
-                logger.info(f"Manual entry overrides vehicle: {vehicle_no} -> {manual_log.horse_no}")
-                merged['vehicle_no'] = manual_log.horse_no
-                merged['vehicle_no_calculated'] = vehicle_no
-            
-            merged['has_manual_entry'] = True
-            merged['manual_log_id'] = manual_log.id
-        else:
-            # No manual entry - use defaults
-            merged['driver_id'] = None
-            merged['lr'] = None
-            merged['from_location'] = "Manawar"
-            merged['trailer_no'] = None
-            merged['trailer_oem'] = None
-            merged['delivery_no'] = None
-            merged['tonnage_load'] = None
-            merged['tonnage_unload'] = None
-            merged['toll_paid_manawar_jhulwania'] = None
-            merged['toll_paid_jhulwania_dhule'] = None
-            merged['maintenance'] = None
-            merged['driver_id_jhulwania'] = None
-            merged['trailer_no_jhulwania'] = None
-            merged['horse_no_jhulwania'] = None
-            merged['has_manual_entry'] = False
-            merged['manual_log_id'] = None
-        
-        # Ensure calculated fields are present
-        merged['vehicle_no'] = merged.get('vehicle_no', vehicle_no)
-        
+        logger.info(f"Merged {len(merged)} trips with manual entries")
         return merged
-    
-    def save_calculated_trips(self, trips: List[Dict[str, Any]]) -> int:
-        """
-        Save or update calculated trips in database.
-        
-        Args:
-            trips: List of trip dictionaries
-            
-        Returns:
-            Number of trips saved
-        """
-        saved_count = 0
-        
-        for trip_data in trips:
-            vehicle_no = trip_data.get('vehicle_no')
-            manawar_in_time = trip_data.get('manawar_in_time')
-            
-            if not vehicle_no or not manawar_in_time:
-                continue
-            
-            try:
-                # Update or create
-                calc_trip, created = CalculatedTrip.objects.update_or_create(
-                    vehicle_no=vehicle_no,
-                    manawar_in_time=manawar_in_time,
-                    defaults=self._extract_model_fields(trip_data)
-                )
-                
-                # Store raw data
-                calc_trip.set_raw_data(trip_data)
-                calc_trip.save()
-                
-                saved_count += 1
-                
-            except Exception as e:
-                logger.error(f"Failed to save trip for {vehicle_no}: {e}")
-                continue
-        
-        logger.info(f"Saved {saved_count} calculated trips to database")
-        return saved_count
-    
-    def _convert_to_decimal(self, value: Any) -> Optional[Decimal]:
-        """Convert value to Decimal, handling None, NaN, and string inputs."""
-        if value is None:
-            return None
-        
-        # Handle pandas NaN
-        if pd.isna(value):
-            return None
-        
-        try:
-            # Convert to Decimal
-            if isinstance(value, Decimal):
-                return value
-            elif isinstance(value, str):
-                return Decimal(value)
-            elif isinstance(value, (int, float)):
-                return Decimal(str(value))  # Convert to string first to avoid float precision issues
-            else:
-                # Handle numpy types (int64, float64, etc)
-                return Decimal(str(value))
-        except (ValueError, TypeError):
-            logger.warning(f"Cannot convert {value} (type: {type(value)}) to Decimal")
-            return None
-    
-    def _extract_model_fields(self, trip_data: Dict[str, Any]) -> Dict[str, Any]:
-        """Extract only fields that exist in CalculatedTrip model and convert to proper types."""
-        model_fields = {
-            'log_date', 'manawar_in_time', 'manawar_out_time', 'start_soc',
-            'trip_start_km', 'closing_soc', 'dhar_charging_start_date',
-            'dhar_charging_start_time', 'dhar_charging_end_time', 'dhar_kwh',
-            'dhar_charging_duration', 'manawar_loading_time',
-            'manawar_julwaniya_stoppage', 'manawar_julwaniya_moving',
-            'manawar_julwaniya_total', 'julwaniya_entry_time',
-            'julwaniya_exit_time', 'closing_km_julwaniya', 'end_soc_julwaniya',
-            'start_soc_julwaniya', 'closing_soc_julwaniya',
-            'julwaniya_charging_start_date', 'julwaniya_charging_start_time',
-            'julwaniya_charging_end_time', 'julwaniya_kwh',
-            'julwaniya_charging_duration', 'idle_time_julwaniya',
-            'start_km_after_julwaniya', 'julwaniya_dhule_stoppage',
-            'dhule_entry_time', 'dhule_exit_time', 'closing_km_dhule',
-            'end_soc_dhule', 'start_soc_dhule', 'closing_soc_dhule',
-            'dhule_charging_start_date', 'dhule_charging_start_time',
-            'dhule_charging_end_time', 'dhule_kwh', 'dhule_charging_duration',
-            'idle_time_dhule', 'km_return_julwaniya', 'end_soc_return',
-            'start_soc_return', 'closing_soc_return',
-            'julwaniya_entry_time_return', 'julwaniya_exit_time_return',
-            'julwaniya_return_charging_start_date',
-            'julwaniya_return_charging_start_time',
-            'julwaniya_return_charging_end_time', 'julwaniya_return_kwh',
-            'julwaniya_return_charging_duration', 'dhar_reach_time',
-            'trip_closed_km', 'all_station_total_charging_hours',
-            'vehicle_total_trip_time', 'total_distance_km', 'total_kwh',
-            'efficiency_kwh_per_km', 'total_trip_km'
-        }
-        
-        # Fields that should be Decimal
-        decimal_fields = {
-            'start_soc', 'trip_start_km', 'closing_soc', 'dhar_kwh',
-            'closing_km_julwaniya', 'end_soc_julwaniya', 'start_soc_julwaniya',
-            'closing_soc_julwaniya', 'julwaniya_kwh', 'start_km_after_julwaniya',
-            'closing_km_dhule', 'end_soc_dhule', 'start_soc_dhule',
-            'closing_soc_dhule', 'dhule_kwh', 'km_return_julwaniya',
-            'end_soc_return', 'start_soc_return', 'closing_soc_return',
-            'julwaniya_return_kwh', 'trip_closed_km', 'total_distance_km',
-            'total_kwh', 'efficiency_kwh_per_km', 'total_trip_km'
-        }
-        
-        result = {}
-        for k, v in trip_data.items():
-            if k not in model_fields:
-                continue
-            
-            # Convert decimal fields
-            if k in decimal_fields:
-                result[k] = self._convert_to_decimal(v)
-            else:
-                result[k] = v
-        
-        return result
