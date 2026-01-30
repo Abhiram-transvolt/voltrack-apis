@@ -47,7 +47,10 @@ Get both location and BMS data for a vehicle in a single request. Queries run in
 | `end_date` | string | Yes | End date (YYYY-MM-DD) |
 | `spv` | string | Yes | SPV name (e.g., ULTRATECH) |
 | `vendor` | string | Yes | Data vendor name (e.g., intangles) |
-| `limit` | integer | No | Max records per query (default: 1000, max: 10000) |
+| `limit` | integer | No | Max records per query (default: 5000, max: 10000) |
+
+
+`to Fetch the 1 daya data then start date and end date must me same`
 
 **Example Request:**
 
