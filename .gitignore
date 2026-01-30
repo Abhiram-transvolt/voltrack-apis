@@ -1,0 +1,84 @@
+# ================================
+# Python
+# ================================
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# ================================
+# Environment / Secrets
+# ================================
+.env
+.env.*
+*.env
+
+# AWS credentials (NEVER COMMIT)
+.aws/
+aws_credentials
+aws_config
+
+# ================================
+# Logs
+# ================================
+*.log
+logs/
+log/
+
+# ================================
+# OS / Editor
+# ================================
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# ================================
+# FastAPI / Uvicorn
+# ================================
+uvicorn.log
+gunicorn.log
+
+# ================================
+# Testing / Coverage
+# ================================
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# ================================
+# Build / Distribution
+# ================================
+build/
+dist/
+*.egg-info/
+
+# ================================
+# Data / Generated files
+# ================================
+*.csv
+*.xlsx
+*.parquet
+*.json
+*.html
+
+# Athena / Query outputs
+athena_results/
+query_results/
+
+# ================================
+# Notebooks
+# ================================
+.ipynb_checkpoints/
+
+# ================================
+# Docker
+# ================================
+__docker_data__/
+docker-data/

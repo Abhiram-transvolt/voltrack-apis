@@ -1,0 +1,320 @@
+from fastapi import APIRouter, Query, HTTPException
+from aws_s3_service import AthenaService
+from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+from fastapi import Query, HTTPException
+from datetime import datetime
+from utils import ist_start_to_epoch_ms, ist_end_to_epoch_ms
+from fastapi import Query, HTTPException
+from datetime import datetime
+router = APIRouter()
+
+@router.get("/telemetry")
+def get_bms_and_location(
+    registration_number: str = Query(..., description="Vehicle registration number"),
+    start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
+    end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
+    spv: str = Query(..., description="SPV name"),
+    vendor: str = Query(..., description="Vendor name"),
+    limit: int = Query(default=5000, le=10000, description="Max records")
+):
+    """
+    Get combined Location + BMS data using nearest gps_time match
+    """
+
+    # -------------------------
+    # Validation
+    # -------------------------
+    # Check for empty parameters
+    for field, name in [
+        (registration_number, "registration_number"),
+        (start_date, "start_date"),
+        (end_date, "end_date"),
+        (spv, "spv"),
+        (vendor, "vendor"),
+    ]:
+        if not field or not field.strip():
+            raise HTTPException(
+                status_code=400,
+                detail=f"{name} is required and cannot be empty"
+            )
+    
+    # Check for maximum length
+    max_lengths = [
+        (registration_number, "registration_number", 50),
+        (spv, "spv", 100),
+        (vendor, "vendor", 100),
+    ]
+    for field, name, max_len in max_lengths:
+        if len(field) > max_len:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{name} exceeds maximum length of {max_len} characters"
+            )
+
+    try:
+        datetime.strptime(start_date, "%Y-%m-%d")
+        datetime.strptime(end_date, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid date format. Use YYYY-MM-DD"
+        )
+    
+    # Validate date range
+    start_dt = datetime.strptime(start_date, "%Y-%m-%d")
+    end_dt = datetime.strptime(end_date, "%Y-%m-%d")
+    if end_dt < start_dt:
+        raise HTTPException(
+            status_code=400,
+            detail="end_date must be greater than or equal to start_date"
+        )
+
+    athena = AthenaService()
+
+    # -------------------------
+    # IST → UTC → Epoch (ms)
+    # -------------------------
+    start_epoch_ms = ist_start_to_epoch_ms(start_date)
+    end_epoch_ms = ist_end_to_epoch_ms(end_date)
+
+
+    # print("Start epoch (ms):", start_epoch_ms)
+    # print("End epoch (ms):", end_epoch_ms)
+
+    # -------------------------
+    # Combined Athena Query
+    # -------------------------
+    combined_query = f"""
+WITH joined_data AS (
+    SELECT
+        l.registration_number,
+        l.gps_time,
+        l.event_datetime,
+        l.latitude,
+        l.longitude,
+        l.altitude,
+        l.head,
+        l.speed,
+        l.vendor,
+        l.spv,
+
+        b.voltage,
+        b.current,
+        b.soc,
+        b.soh,
+        b.charge_cycles,
+
+        ROW_NUMBER() OVER (
+            PARTITION BY l.registration_number, l.gps_time
+            ORDER BY ABS(l.gps_time - b.gps_time)
+        ) AS rn
+
+    FROM unified.location l
+    LEFT JOIN unified.bms b
+        ON l.registration_number = b.registration_number
+       AND l.spv = b.spv
+       AND lower(l.vendor) = lower(b.vendor)
+       AND ABS(l.gps_time - b.gps_time) <= 60000
+
+    WHERE l.spv = '{spv}'
+      AND lower(l.vendor) = lower('{vendor}')
+      AND l.registration_number = '{registration_number}'
+      AND l.gps_time >= {start_epoch_ms}
+      AND l.gps_time < {end_epoch_ms}
+      AND l.gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)
+)
+
+SELECT
+    registration_number,
+    gps_time,
+    event_datetime,
+    latitude,
+    longitude,
+    altitude,
+    head,
+    speed,
+    vendor,
+    spv,
+    voltage,
+    current,
+    soc,
+    soh,
+    charge_cycles
+FROM joined_data
+WHERE rn = 1
+ORDER BY gps_time DESC
+LIMIT {limit};
+"""
+
+    # 🔥 This is the FINAL query Athena will execute
+    # print("FINAL ATHENA QUERY:\n", combined_query)
+
+    # -------------------------
+    # Execute Query
+    # -------------------------
+    try:
+        data = athena.execute_query(combined_query)
+
+        return {
+            "registration_number": registration_number,
+            "start_date": start_date,
+            "end_date": end_date,
+            "count": len(data),
+            "data": data
+        }
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Athena query execution failed: {str(e)}"
+        )
+
+
+
+@router.get("/location")
+def get_location(
+    registration_number: str = Query(..., description="Vehicle registration number"),
+    start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
+    end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
+    spv: str = Query(..., description="SPV name"),
+    vendor: str = Query(..., description="Vendor name"),
+    limit: int = Query(default=1000, le=10000, description="Max records to return")
+):
+    """
+    Get Location data for a vehicle within date range
+    """
+    # Validate required parameters
+    if not registration_number or not registration_number.strip():
+        raise HTTPException(status_code=400, detail="registration_number is required and cannot be empty")
+    if not start_date or not start_date.strip():
+        raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
+    if not end_date or not end_date.strip():
+        raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
+    if not spv or not spv.strip():
+        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+    if not vendor or not vendor.strip():
+        raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
+    
+    # Validate maximum length
+    if len(registration_number) > 50:
+        raise HTTPException(status_code=400, detail="registration_number exceeds maximum length of 50 characters")
+    if len(spv) > 100:
+        raise HTTPException(status_code=400, detail="spv exceeds maximum length of 100 characters")
+    if len(vendor) > 100:
+        raise HTTPException(status_code=400, detail="vendor exceeds maximum length of 100 characters")
+    
+    try:
+        # Validate date format
+        datetime.strptime(start_date, '%Y-%m-%d')
+        datetime.strptime(end_date, '%Y-%m-%d')
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    
+    # Validate date range
+    start_dt = datetime.strptime(start_date, '%Y-%m-%d')
+    end_dt = datetime.strptime(end_date, '%Y-%m-%d')
+    if end_dt < start_dt:
+        raise HTTPException(status_code=400, detail="end_date must be greater than or equal to start_date")
+    
+    athena = AthenaService()
+    
+    location_query = f"""
+    SELECT registration_number,gps_time,event_datetime,latitude,longitude,altitude,head,speed,vendor,spv
+    FROM "unified"."location"
+    WHERE spv = '{spv}'
+      AND lower(vendor) = lower('{vendor}')
+      AND registration_number = '{registration_number}'
+      AND gps_time >= CAST(to_unixtime(TIMESTAMP '{start_date} 00:00:00' AT TIME ZONE 'Asia/Kolkata') * 1000 AS BIGINT)
+      AND gps_time <  CAST(to_unixtime(TIMESTAMP '{end_date} 23:59:59' AT TIME ZONE 'Asia/Kolkata') * 1000 AS BIGINT)
+      AND gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)
+    ORDER BY gps_time DESC
+    LIMIT {limit}
+    """
+    
+    try:
+        location_data = athena.execute_query(location_query)
+        
+        return {
+            "registration_number": registration_number,
+            "start_date": start_date,
+            "end_date": end_date,
+            "data": location_data,
+            "count": len(location_data)
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Query execution failed: {str(e)}")
+
+
+@router.get("/bms")
+def get_bms(
+    registration_number: str = Query(..., description="Vehicle registration number"),
+    start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
+    end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
+    spv: str = Query(..., description="SPV name"),
+    vendor: str = Query(..., description="Vendor name"),
+    limit: int = Query(default=1000, le=10000, description="Max records to return")
+):
+    """
+    Get BMS data for a vehicle within date range
+    """
+    # Validate required parameters
+    if not registration_number or not registration_number.strip():
+        raise HTTPException(status_code=400, detail="registration_number is required and cannot be empty")
+    if not start_date or not start_date.strip():
+        raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
+    if not end_date or not end_date.strip():
+        raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
+    if not spv or not spv.strip():
+        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+    if not vendor or not vendor.strip():
+        raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
+    
+    # Validate maximum length
+    if len(registration_number) > 50:
+        raise HTTPException(status_code=400, detail="registration_number exceeds maximum length of 50 characters")
+    if len(spv) > 100:
+        raise HTTPException(status_code=400, detail="spv exceeds maximum length of 100 characters")
+    if len(vendor) > 100:
+        raise HTTPException(status_code=400, detail="vendor exceeds maximum length of 100 characters")
+    
+    try:
+        # Validate date format
+        datetime.strptime(start_date, '%Y-%m-%d')
+        datetime.strptime(end_date, '%Y-%m-%d')
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    
+    # Validate date range
+    start_dt = datetime.strptime(start_date, '%Y-%m-%d')
+    end_dt = datetime.strptime(end_date, '%Y-%m-%d')
+    if end_dt < start_dt:
+        raise HTTPException(status_code=400, detail="end_date must be greater than or equal to start_date")
+    
+    athena = AthenaService()
+    
+    bms_query = f"""
+    SELECT registration_number,gps_time,event_datetime,voltage,current,spv,soh,vendor,charge_cycles
+    FROM "unified"."bms"
+    WHERE spv = '{spv}'
+      AND lower(vendor) = lower('{vendor}')
+      AND registration_number = '{registration_number}'
+      AND gps_time >= CAST(to_unixtime(TIMESTAMP '{start_date} 00:00:00' AT TIME ZONE 'Asia/Kolkata') * 1000 AS BIGINT)
+      AND gps_time <  CAST(to_unixtime(TIMESTAMP '{end_date} 23:59:59' AT TIME ZONE 'Asia/Kolkata') * 1000 AS BIGINT)
+      AND gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)
+    ORDER BY gps_time DESC
+    LIMIT {limit}
+    """
+    
+    try:
+        bms_data = athena.execute_query(bms_query)
+        
+        return {
+            "registration_number": registration_number,
+            "start_date": start_date,
+            "end_date": end_date,
+            "data": bms_data,
+            "count": len(bms_data)
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Query execution failed: {str(e)}")
