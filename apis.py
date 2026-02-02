@@ -104,6 +104,7 @@ WITH joined_data AS (
         b.soc,
         b.soh,
         b.charge_cycles,
+        b.charger_gun_detected_2,
 
         ROW_NUMBER() OVER (
             PARTITION BY l.registration_number, l.gps_time
@@ -140,7 +141,8 @@ SELECT
     current,
     soc,
     soh,
-    charge_cycles
+    charge_cycles,
+    charger_gun_detected_2
 FROM joined_data
 WHERE rn = 1
 ORDER BY gps_time DESC
@@ -294,7 +296,7 @@ def get_bms(
     athena = AthenaService()
     
     bms_query = f"""
-    SELECT registration_number,gps_time,event_datetime,voltage,current,spv,soh,vendor,charge_cycles
+    SELECT registration_number,gps_time,event_datetime,voltage,current,spv,soh,vendor,charge_cycles,charger_gun_detected_2
     FROM "unified"."bms"
     WHERE spv = '{spv}'
       AND lower(vendor) = lower('{vendor}')
