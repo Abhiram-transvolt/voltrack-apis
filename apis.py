@@ -150,12 +150,6 @@ ORDER BY gps_time DESC
 LIMIT {limit};
 """
 
-    # 🔥 This is the FINAL query Athena will execute
-    # print("FINAL ATHENA QUERY:\n", combined_query)
-
-    # -------------------------
-    # Execute Query
-    # -------------------------
     try:
         data = athena.execute_query(combined_query)
 

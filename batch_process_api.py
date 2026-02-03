@@ -2,7 +2,7 @@ from fastapi import APIRouter, Query, HTTPException
 from aws_s3_service import AthenaService
 from datetime import datetime
 from utils import ist_start_to_epoch_ms, ist_end_to_epoch_ms
-from query_columns import get_location_columns, get_bms_columns
+from query_columns import get_location_columns, get_bms_columns, get_mcu_columns, get_vcu_columns
 import boto3
 import os
 import uuid
@@ -218,6 +218,220 @@ def batch_export_bms(
         batch_jobs[job_id] = {
             "job_id": job_id,
             "type": "bms",
+            "vendor": vendor,
+            "spv": spv,
+            "start_date": start_date,
+            "end_date": end_date,
+            "execution_id": execution_id,
+            "status": "RUNNING",
+            "s3_path": f"s3://{s3_output_bucket}/{s3_output_prefix}",
+            "created_at": datetime.utcnow().isoformat()
+        }
+        
+        return {
+            "job_id": job_id,
+            "status": "RUNNING",
+            "message": "Export started. Use /batch/status/{job_id} to check progress."
+        }
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to start export: {str(e)}")
+
+
+@router.post("/batch/mcu/export")
+def batch_export_mcu(
+    vendor: str = Query(..., description="Vendor name"),
+    start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
+    end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
+    spv: str = Query(default=None, description="SPV name (optional)")
+):
+    """
+    Export all MCU data for a vendor to S3 (all vehicles)
+    Returns job_id to track export status
+    """
+    # Validate required parameters
+    if not vendor or not vendor.strip():
+        raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
+    if not start_date or not start_date.strip():
+        raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
+    if not end_date or not end_date.strip():
+        raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
+    
+    # Validate optional spv parameter if provided
+    if spv is not None and not spv.strip():
+        raise HTTPException(status_code=400, detail="spv cannot be empty if provided")
+    
+    # Validate date format
+    try:
+        datetime.strptime(start_date, '%Y-%m-%d')
+        datetime.strptime(end_date, '%Y-%m-%d')
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    
+    # Validate date range
+    start_dt = datetime.strptime(start_date, '%Y-%m-%d')
+    end_dt = datetime.strptime(end_date, '%Y-%m-%d')
+    if end_dt < start_dt:
+        raise HTTPException(status_code=400, detail="end_date must be greater than or equal to start_date")
+    
+    athena = AthenaService()
+    
+    # Convert dates to epoch
+    start_epoch_ms = ist_start_to_epoch_ms(start_date)
+    end_epoch_ms = ist_end_to_epoch_ms(end_date)
+    
+    # Generate unique job ID and S3 path
+    job_id = str(uuid.uuid4())
+    s3_output_bucket = os.getenv("BATCH_EXPORT_BUCKET", os.getenv("ATHENA_OUTPUT_S3").split('/')[2])
+    spv_path = spv if spv else "all_spv"
+    s3_output_prefix = f"batch_exports/mcu/{vendor}/{spv_path}/{job_id}/"
+    
+    # Build WHERE clause conditionally
+    where_clauses = [
+        f"lower(vendor) = lower('{vendor}')",
+        f"gps_time >= {start_epoch_ms}",
+        f"gps_time < {end_epoch_ms}",
+        "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
+    ]
+    
+    if spv:
+        where_clauses.insert(0, f"spv = '{spv}'")
+    
+    where_clause = " AND ".join(where_clauses)
+    
+    # UNLOAD query to export data to S3 as Parquet
+    unload_query = f"""
+    UNLOAD (
+        SELECT {get_mcu_columns()}
+        FROM "unified"."mcu"
+        WHERE {where_clause}
+        ORDER BY registration_number, gps_time DESC
+    )
+    TO 's3://{s3_output_bucket}/{s3_output_prefix}'
+    WITH (format = 'PARQUET', compression = 'SNAPPY')
+    """
+    
+    try:
+        # Start async query execution
+        response = athena.client.start_query_execution(
+            QueryString=unload_query,
+            QueryExecutionContext={"Database": athena.database},
+            ResultConfiguration={"OutputLocation": athena.output_location}
+        )
+        
+        execution_id = response["QueryExecutionId"]
+        
+        # Store job metadata
+        batch_jobs[job_id] = {
+            "job_id": job_id,
+            "type": "mcu",
+            "vendor": vendor,
+            "spv": spv,
+            "start_date": start_date,
+            "end_date": end_date,
+            "execution_id": execution_id,
+            "status": "RUNNING",
+            "s3_path": f"s3://{s3_output_bucket}/{s3_output_prefix}",
+            "created_at": datetime.utcnow().isoformat()
+        }
+        
+        return {
+            "job_id": job_id,
+            "status": "RUNNING",
+            "message": "Export started. Use /batch/status/{job_id} to check progress."
+        }
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to start export: {str(e)}")
+
+
+@router.post("/batch/vcu/export")
+def batch_export_vcu(
+    vendor: str = Query(..., description="Vendor name"),
+    start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
+    end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
+    spv: str = Query(default=None, description="SPV name (optional)")
+):
+    """
+    Export all VCU data for a vendor to S3 (all vehicles)
+    Returns job_id to track export status
+    """
+    # Validate required parameters
+    if not vendor or not vendor.strip():
+        raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
+    if not start_date or not start_date.strip():
+        raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
+    if not end_date or not end_date.strip():
+        raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
+    
+    # Validate optional spv parameter if provided
+    if spv is not None and not spv.strip():
+        raise HTTPException(status_code=400, detail="spv cannot be empty if provided")
+    
+    # Validate date format
+    try:
+        datetime.strptime(start_date, '%Y-%m-%d')
+        datetime.strptime(end_date, '%Y-%m-%d')
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    
+    # Validate date range
+    start_dt = datetime.strptime(start_date, '%Y-%m-%d')
+    end_dt = datetime.strptime(end_date, '%Y-%m-%d')
+    if end_dt < start_dt:
+        raise HTTPException(status_code=400, detail="end_date must be greater than or equal to start_date")
+    
+    athena = AthenaService()
+    
+    # Convert dates to epoch
+    start_epoch_ms = ist_start_to_epoch_ms(start_date)
+    end_epoch_ms = ist_end_to_epoch_ms(end_date)
+    
+    # Generate unique job ID and S3 path
+    job_id = str(uuid.uuid4())
+    s3_output_bucket = os.getenv("BATCH_EXPORT_BUCKET", os.getenv("ATHENA_OUTPUT_S3").split('/')[2])
+    spv_path = spv if spv else "all_spv"
+    s3_output_prefix = f"batch_exports/vcu/{vendor}/{spv_path}/{job_id}/"
+    
+    # Build WHERE clause conditionally
+    where_clauses = [
+        f"lower(vendor) = lower('{vendor}')",
+        f"gps_time >= {start_epoch_ms}",
+        f"gps_time < {end_epoch_ms}",
+        "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
+    ]
+    
+    if spv:
+        where_clauses.insert(0, f"spv = '{spv}'")
+    
+    where_clause = " AND ".join(where_clauses)
+    
+    # UNLOAD query to export data to S3 as Parquet
+    unload_query = f"""
+    UNLOAD (
+        SELECT {get_vcu_columns()}
+        FROM "unified"."vcu_core"
+        WHERE {where_clause}
+        ORDER BY registration_number, gps_time DESC
+    )
+    TO 's3://{s3_output_bucket}/{s3_output_prefix}'
+    WITH (format = 'PARQUET', compression = 'SNAPPY')
+    """
+    
+    try:
+        # Start async query execution
+        response = athena.client.start_query_execution(
+            QueryString=unload_query,
+            QueryExecutionContext={"Database": athena.database},
+            ResultConfiguration={"OutputLocation": athena.output_location}
+        )
+        
+        execution_id = response["QueryExecutionId"]
+        
+        # Store job metadata
+        batch_jobs[job_id] = {
+            "job_id": job_id,
+            "type": "vcu",
             "vendor": vendor,
             "spv": spv,
             "start_date": start_date,
