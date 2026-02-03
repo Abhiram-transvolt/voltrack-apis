@@ -27,9 +27,9 @@ def get_s3_client():
 @router.post("/batch/location/export")
 def batch_export_location(
     vendor: str = Query(..., description="Vendor name"),
-    spv: str = Query(..., description="SPV name"),
     start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
-    end_date: str = Query(..., description="End date in format YYYY-MM-DD")
+    end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
+    spv: str = Query(default=None, description="SPV name (optional)")
 ):
     """
     Export all location data for a vendor to S3 (all vehicles)
@@ -38,12 +38,14 @@ def batch_export_location(
     # Validate required parameters
     if not vendor or not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
-    if not spv or not spv.strip():
-        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
     if not start_date or not start_date.strip():
         raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
     if not end_date or not end_date.strip():
         raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
+    
+    # Validate optional spv parameter if provided
+    if spv is not None and not spv.strip():
+        raise HTTPException(status_code=400, detail="spv cannot be empty if provided")
     
     # Validate date format
     try:
@@ -67,18 +69,28 @@ def batch_export_location(
     # Generate unique job ID and S3 path
     job_id = str(uuid.uuid4())
     s3_output_bucket = os.getenv("BATCH_EXPORT_BUCKET", os.getenv("ATHENA_OUTPUT_S3").split('/')[2])
-    s3_output_prefix = f"batch_exports/location/{vendor}/{spv}/{job_id}/"
+    spv_path = spv if spv else "all_spv"
+    s3_output_prefix = f"batch_exports/location/{vendor}/{spv_path}/{job_id}/"
+    
+    # Build WHERE clause conditionally
+    where_clauses = [
+        f"lower(vendor) = lower('{vendor}')",
+        f"gps_time >= {start_epoch_ms}",
+        f"gps_time < {end_epoch_ms}",
+        "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
+    ]
+    
+    if spv:
+        where_clauses.insert(0, f"spv = '{spv}'")
+    
+    where_clause = " AND ".join(where_clauses)
     
     # UNLOAD query to export data to S3 as Parquet
     unload_query = f"""
     UNLOAD (
         SELECT {get_location_columns()}
         FROM "unified"."location"
-        WHERE spv = '{spv}'
-          AND lower(vendor) = lower('{vendor}')
-          AND gps_time >= {start_epoch_ms}
-          AND gps_time < {end_epoch_ms}
-          AND gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)
+        WHERE {where_clause}
         ORDER BY registration_number, gps_time DESC
     )
     TO 's3://{s3_output_bucket}/{s3_output_prefix}'
@@ -122,9 +134,9 @@ def batch_export_location(
 @router.post("/batch/bms/export")
 def batch_export_bms(
     vendor: str = Query(..., description="Vendor name"),
-    spv: str = Query(..., description="SPV name"),
     start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
-    end_date: str = Query(..., description="End date in format YYYY-MM-DD")
+    end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
+    spv: str = Query(default=None, description="SPV name (optional)")
 ):
     """
     Export all BMS data for a vendor to S3 (all vehicles)
@@ -133,12 +145,14 @@ def batch_export_bms(
     # Validate required parameters
     if not vendor or not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
-    if not spv or not spv.strip():
-        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
     if not start_date or not start_date.strip():
         raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
     if not end_date or not end_date.strip():
         raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
+    
+    # Validate optional spv parameter if provided
+    if spv is not None and not spv.strip():
+        raise HTTPException(status_code=400, detail="spv cannot be empty if provided")
     
     # Validate date format
     try:
@@ -162,18 +176,28 @@ def batch_export_bms(
     # Generate unique job ID and S3 path
     job_id = str(uuid.uuid4())
     s3_output_bucket = os.getenv("BATCH_EXPORT_BUCKET", os.getenv("ATHENA_OUTPUT_S3").split('/')[2])
-    s3_output_prefix = f"batch_exports/bms/{vendor}/{spv}/{job_id}/"
+    spv_path = spv if spv else "all_spv"
+    s3_output_prefix = f"batch_exports/bms/{vendor}/{spv_path}/{job_id}/"
+    
+    # Build WHERE clause conditionally
+    where_clauses = [
+        f"lower(vendor) = lower('{vendor}')",
+        f"gps_time >= {start_epoch_ms}",
+        f"gps_time < {end_epoch_ms}",
+        "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
+    ]
+    
+    if spv:
+        where_clauses.insert(0, f"spv = '{spv}'")
+    
+    where_clause = " AND ".join(where_clauses)
     
     # UNLOAD query to export data to S3 as Parquet
     unload_query = f"""
     UNLOAD (
         SELECT {get_bms_columns()}
         FROM "unified"."bms"
-        WHERE spv = '{spv}'
-          AND lower(vendor) = lower('{vendor}')
-          AND gps_time >= {start_epoch_ms}
-          AND gps_time < {end_epoch_ms}
-          AND gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)
+        WHERE {where_clause}
         ORDER BY registration_number, gps_time DESC
     )
     TO 's3://{s3_output_bucket}/{s3_output_prefix}'

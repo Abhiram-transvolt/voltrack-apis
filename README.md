@@ -221,7 +221,20 @@ curl -H "x-api-key: YOUR_API_KEY" \
   {"detail": "spv is required and cannot be empty"}
   {"detail": "vendor is required and cannot be empty"}
   {"detail": "Invalid date format. Use YYYY-MM-DD"}
-  ``` with **cursor-based pagination** for efficient data retrieval.
+  ```
+
+- **401 Unauthorized** - Authentication failure (see Authentication section)
+
+- **500 Internal Server Error** - Query execution failure:
+  ```json
+  {"detail": "Query execution failed: <error message>"}
+  ```
+
+---
+
+### 3. BMS Data Only
+
+Get Battery Management System data for a vehicle with **cursor-based pagination** for efficient data retrieval.
 
 **Endpoint:** `GET /api/v1/bms`
 
@@ -235,21 +248,9 @@ curl -H "x-api-key: YOUR_API_KEY" \
 | `start_date` | string | Yes | Start date (YYYY-MM-DD) |
 | `end_date` | string | Yes | End date (YYYY-MM-DD) |
 | `cursor` | integer | No | Pagination cursor (gps_time from previous response) |
-| `limit` | integer | No | Max records (default: 1000, max: 5
+| `limit` | integer | No | Max records (default: 1000, max: 5000) |
 
-**Endpoint:** `GET /api/v1/bms`
-
-**Parameters:**
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `registration_number` | string | Yes | Vehicle registration number |
-| `start_date` | string | Yes | Start date (YYYY-MM-DD) |
-| `end_date` | string | Yes | End date (YYYY-MM-DD) |
-| `spv` | string | Yes | SPV name |
-| `vendor` | string | Yes | Data vendor name |
-| `limit` | integer | No | Max records (default: 1000, max: 10000) |
- (First Page):**
+**Example Request (First Page):**
 
 ```bash
 curl -H "x-api-key: YOUR_API_KEY" \
@@ -288,14 +289,9 @@ curl -H "x-api-key: YOUR_API_KEY" \
   ],
   "pagination": {
     "has_more": true,
-    "c`: State of Charge percentage
-- `soh`: State of Health percentage
-- `charge_cycles`: Number of charge cycles
-- `charger_gun_detected_2`: Charger connection status
-- `vendor`: Data vendor name
-- `spv`: SPV name
-
-**Pagination**: Same as Location endpoint (see above)
+    "next_cursor": 1738018800000,
+    "limit": 1000
+  }
 }
 ```
 
@@ -306,15 +302,19 @@ curl -H "x-api-key: YOUR_API_KEY" \
 - `event_datetime`: Human-readable timestamp
 - `voltage`: Battery voltage in volts
 - `current`: Battery current in amps
+- `soc`: State of Charge percentage
 - `soh`: State of Health percentage
 - `charge_cycles`: Number of charge cycles
+- `charger_gun_detected_2`: Charger connection status
 - `vendor`: Data vendor name
 - `spv`: SPV name
+
+**Pagination**: Same as Location endpoint (see above)
 
 **Error Responses:**
 
 - **400 Bad Request** - Missing or invalid parameters:
-  # 4. Batch Export - Location Data
+  ### 4. Batch Export - Location Data
 
 Export all location data for a vendor (all vehicles) to S3 in Parquet format. Ideal for bulk data exports and offline analysis.
 
@@ -325,15 +325,22 @@ Export all location data for a vendor (all vehicles) to S3 in Parquet format. Id
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `vendor` | string | Yes | Data vendor name |
-| `spv` | string | Yes | SPV name |
 | `start_date` | string | Yes | Start date (YYYY-MM-DD) |
 | `end_date` | string | Yes | End date (YYYY-MM-DD) |
+| `spv` | string | No | SPV name (optional - exports all SPVs if omitted) |
 
-**Example Request:**
+**Example Request (Specific SPV):**
 
 ```bash
 curl -X POST -H "x-api-key: YOUR_API_KEY" \
   "http://localhost:9099/api/v1/batch/location/export?vendor=intangles&spv=ULTRATECH&start_date=2026-01-01&end_date=2026-01-31"
+```
+
+**Example Request (All SPVs):**
+
+```bash
+curl -X POST -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/batch/location/export?vendor=intangles&start_date=2026-01-01&end_date=2026-01-31"
 ```
 
 **Success Response (200 OK):**
@@ -359,15 +366,22 @@ Export all BMS data for a vendor (all vehicles) to S3 in Parquet format.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `vendor` | string | Yes | Data vendor name |
-| `spv` | string | Yes | SPV name |
 | `start_date` | string | Yes | Start date (YYYY-MM-DD) |
 | `end_date` | string | Yes | End date (YYYY-MM-DD) |
+| `spv` | string | No | SPV name (optional - exports all SPVs if omitted) |
 
-**Example Request:**
+**Example Request (Specific SPV):**
 
 ```bash
 curl -X POST -H "x-api-key: YOUR_API_KEY" \
   "http://localhost:9099/api/v1/batch/bms/export?vendor=intangles&spv=ULTRATECH&start_date=2026-01-01&end_date=2026-01-31"
+```
+
+**Example Request (All SPVs):**
+
+```bash
+curl -X POST -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/batch/bms/export?vendor=intangles&start_date=2026-01-01&end_date=2026-01-31"
 ```
 
 **Success Response:** Same as location export
@@ -789,7 +803,9 @@ When AWS Athena query fails or there's a database connection issue.
 ```
 
 ---
-1.0 (2026-02-03)
+## Changelog
+
+### Version 1.1.0 (2026-02-03)
 - **NEW**: Cursor-based pagination for `/location` and `/bms` endpoints
 - **NEW**: Batch export endpoints for bulk data extraction to S3
   - `POST /batch/location/export` - Export all location data
@@ -799,12 +815,13 @@ When AWS Athena query fails or there's a database connection issue.
   - `GET /batch/jobs` - List all export jobs
 - **CHANGED**: `/location` and `/bms` endpoints now require `registration_number`, `vendor`, `spv`
 - **CHANGED**: Maximum limit reduced to 5000 for paginated endpoints
+- **CHANGED**: Batch export `spv` parameter is now optional (exports all SPVs if omitted)
 - **IMPROVED**: S3 export in Parquet format (5-10x compression)
 - **IMPROVED**: Time conversion utilities for IST to epoch milliseconds
 - Added column definitions in separate module for maintainability
 - Added comprehensive test suite for batch exports
 
-### Version 1.
+### Version 1.0.1 (2026-01-30)
 ## Setup & Installation
 
 ### Prerequisites
@@ -1058,6 +1075,22 @@ For issues, questions, or feature requests:
 ---
 
 ## Changelog
+
+### Version 1.1.0 (2026-02-03)
+- **NEW**: Cursor-based pagination for `/location` and `/bms` endpoints
+- **NEW**: Batch export endpoints for bulk data extraction to S3
+  - `POST /batch/location/export` - Export all location data
+  - `POST /batch/bms/export` - Export all BMS data
+  - `GET /batch/status/{job_id}` - Check export status
+  - `GET /batch/download/{job_id}` - Get fresh download URLs
+  - `GET /batch/jobs` - List all export jobs
+- **CHANGED**: `/location` and `/bms` endpoints now require `registration_number`, `vendor`, `spv`
+- **CHANGED**: Maximum limit reduced to 5000 for paginated endpoints
+- **CHANGED**: Batch export `spv` parameter is now optional (exports all SPVs if omitted)
+- **IMPROVED**: S3 export in Parquet format (5-10x compression)
+- **IMPROVED**: Time conversion utilities for IST to epoch milliseconds
+- Added column definitions in separate module for maintainability
+- Added comprehensive test suite for batch exports
 
 ### Version 1.0.1 (2026-01-30)
 - Added comprehensive parameter validation
