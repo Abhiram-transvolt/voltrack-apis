@@ -12,12 +12,12 @@ router = APIRouter()
 
 @router.get("/telemetry")
 def get_bms_and_location(
-    registration_number: str = Query(..., description="Vehicle registration number"),
     start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
     end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
     spv: str = Query(..., description="SPV name"),
     vendor: str = Query(..., description="Vendor name"),
-    limit: int = Query(default=5000, le=10000, description="Max records")
+    registration_number: str = Query(default=None, description="Vehicle registration number (optional)"),
+    limit: int = Query(default=10000, le=10000, description="Max records")
 ):
     """
     Get combined Location + BMS data using nearest gps_time match
@@ -26,9 +26,8 @@ def get_bms_and_location(
     # -------------------------
     # Validation
     # -------------------------
-    # Check for empty parameters
+    # Check for empty parameters (required only)
     for field, name in [
-        (registration_number, "registration_number"),
         (start_date, "start_date"),
         (end_date, "end_date"),
         (spv, "spv"),
@@ -40,9 +39,15 @@ def get_bms_and_location(
                 detail=f"{name} is required and cannot be empty"
             )
     
+    # Validate optional registration_number if provided
+    if registration_number is not None and not registration_number.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="registration_number cannot be empty if provided"
+        )
+    
     # Check for maximum length
     max_lengths = [
-        (registration_number, "registration_number", 50),
         (spv, "spv", 100),
         (vendor, "vendor", 100),
     ]
@@ -52,6 +57,13 @@ def get_bms_and_location(
                 status_code=400,
                 detail=f"{name} exceeds maximum length of {max_len} characters"
             )
+    
+    # Check registration_number length if provided
+    if registration_number and len(registration_number) > 50:
+        raise HTTPException(
+            status_code=400,
+            detail="registration_number exceeds maximum length of 50 characters"
+        )
 
     try:
         datetime.strptime(start_date, "%Y-%m-%d")
@@ -86,6 +98,20 @@ def get_bms_and_location(
     # -------------------------
     # Combined Athena Query
     # -------------------------
+    # Build WHERE clause conditionally
+    where_clauses = [
+        f"l.spv = '{spv}'",
+        f"lower(l.vendor) = lower('{vendor}')",
+        f"l.gps_time >= {start_epoch_ms}",
+        f"l.gps_time < {end_epoch_ms}",
+        "l.gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
+    ]
+    
+    if registration_number:
+        where_clauses.insert(0, f"l.registration_number = '{registration_number}'")
+    
+    where_clause = " AND ".join(where_clauses)
+    
     combined_query = f"""
 WITH joined_data AS (
     SELECT
@@ -119,12 +145,7 @@ WITH joined_data AS (
        AND lower(l.vendor) = lower(b.vendor)
        AND ABS(l.gps_time - b.gps_time) <= 60000
 
-    WHERE l.spv = '{spv}'
-      AND lower(l.vendor) = lower('{vendor}')
-      AND l.registration_number = '{registration_number}'
-      AND l.gps_time >= {start_epoch_ms}
-      AND l.gps_time < {end_epoch_ms}
-      AND l.gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)
+    WHERE {where_clause}
 )
 
 SELECT
@@ -146,15 +167,14 @@ SELECT
     charger_gun_detected_2
 FROM joined_data
 WHERE rn = 1
-ORDER BY gps_time DESC
-LIMIT {limit};
+ORDER BY gps_time DESC;
 """
 
     try:
         data = athena.execute_query(combined_query)
 
         return {
-            "registration_number": registration_number,
+            "registration_number": registration_number if registration_number else "all",
             "start_date": start_date,
             "end_date": end_date,
             "count": len(data),
