@@ -113,7 +113,7 @@ def get_bms_and_location(
     where_clause = " AND ".join(where_clauses)
     
     combined_query = f"""
-WITH joined_data AS (
+    WITH joined_data AS (
     SELECT
         l.registration_number,
         l.gps_time,
@@ -126,6 +126,7 @@ WITH joined_data AS (
         l.vendor,
         l.spv,
 
+        -- BMS columns
         b.voltage,
         b.current,
         b.soc,
@@ -133,17 +134,33 @@ WITH joined_data AS (
         b.charge_cycles,
         b.charger_gun_detected_2,
 
+        -- MCU column
+        m.total_vehicle_distance,
+
         ROW_NUMBER() OVER (
             PARTITION BY l.registration_number, l.gps_time
-            ORDER BY ABS(l.gps_time - b.gps_time)
+            ORDER BY
+                ABS(l.gps_time - b.gps_time),
+                ABS(l.gps_time - m.gps_time)
         ) AS rn
 
     FROM unified.location l
+
+    -- BMS join (nearest in time)
     LEFT JOIN unified.bms b
         ON l.registration_number = b.registration_number
        AND l.spv = b.spv
        AND lower(l.vendor) = lower(b.vendor)
-       AND ABS(l.gps_time - b.gps_time) <= 60000
+       AND b.gps_time BETWEEN l.gps_time - 60000
+                           AND l.gps_time + 60000
+
+    -- MCU join (nearest in time)
+    LEFT JOIN unified.mcu m
+        ON l.registration_number = m.registration_number
+       AND l.spv = m.spv
+       AND lower(l.vendor) = lower(m.vendor)
+       AND m.gps_time BETWEEN l.gps_time - 60000
+                           AND l.gps_time + 60000
 
     WHERE {where_clause}
 )
@@ -159,15 +176,22 @@ SELECT
     speed,
     vendor,
     spv,
+
+    -- BMS
     voltage,
     current,
     soc,
     soh,
     charge_cycles,
-    charger_gun_detected_2
+    charger_gun_detected_2,
+
+    -- MCU
+    total_vehicle_distance
+
 FROM joined_data
 WHERE rn = 1
 ORDER BY gps_time DESC;
+
 """
 
     try:
