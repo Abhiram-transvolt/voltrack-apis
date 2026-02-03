@@ -314,7 +314,163 @@ curl -H "x-api-key: YOUR_API_KEY" \
 **Error Responses:**
 
 - **400 Bad Request** - Missing or invalid parameters:
-  ### 4. Batch Export - Location Data
+  ```json
+  {"detail": "registration_number is required and cannot be empty"}
+  {"detail": "start_date is required and cannot be empty"}
+  {"detail": "end_date is required and cannot be empty"}
+  {"detail": "spv is required and cannot be empty"}
+  {"detail": "vendor is required and cannot be empty"}
+  {"detail": "Invalid date format. Use YYYY-MM-DD"}
+  ```
+
+- **401 Unauthorized** - Authentication failure (see Authentication section)
+
+- **500 Internal Server Error** - Query execution failure:
+  ```json
+  {"detail": "Query execution failed: <error message>"}
+  ```
+
+---
+
+### 4. MCU Data Only
+
+Get Motor Control Unit data for a vehicle with **cursor-based pagination** for efficient data retrieval.
+
+**Endpoint:** `GET /api/v1/mcu`
+
+**Parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `registration_number` | string | Yes | Vehicle registration number |
+| `vendor` | string | Yes | Data vendor name |
+| `spv` | string | Yes | SPV name |
+| `start_date` | string | Yes | Start date (YYYY-MM-DD) |
+| `end_date` | string | Yes | End date (YYYY-MM-DD) |
+| `cursor` | integer | No | Pagination cursor (gps_time from previous response) |
+| `limit` | integer | No | Max records (default: 5000) |
+
+**Example Request (First Page):**
+
+```bash
+curl -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/mcu?registration_number=MH01AB1234&vendor=intangles&spv=ULTRATECH&start_date=2026-01-27&end_date=2026-01-28&limit=1000"
+```
+
+**Success Response (200 OK):**
+
+```json
+{
+  "registration_number": "MH01AB1234",
+  "start_date": "2026-01-27",
+  "end_date": "2026-01-28",
+  "count": 1000,
+  "data": [
+    {
+      "registration_number": "MH01AB1234",
+      "gps_time": "1738022400000",
+      "event_datetime": "2026-01-27 12:00:00",
+      "motor_speed": "2500",
+      "motor_temperature": "65.5",
+      "mcu_temperature": "45.2",
+      "mcu_high_power_voltage": "48.5",
+      "vendor": "intangles",
+      "spv": "ULTRATECH"
+    }
+  ],
+  "pagination": {
+    "has_more": true,
+    "next_cursor": 1738018800000,
+    "limit": 1000
+  }
+}
+```
+
+**MCU Fields:**
+
+- `motor_speed`: Motor RPM
+- `motor_temperature`: Motor temperature in °C
+- `mcu_temperature`: MCU controller temperature
+- `mcu_high_power_voltage`: High power bus voltage
+- `mcu_high_power_current`: High power bus current
+- `actual_motor_torque`: Actual motor torque
+- `total_vehicle_distance`: Total distance traveled
+
+**Pagination**: Same as Location/BMS endpoints
+
+---
+
+### 5. VCU Data Only
+
+Get Vehicle Control Unit data for a vehicle with **cursor-based pagination** for efficient data retrieval.
+
+**Endpoint:** `GET /api/v1/vcu`
+
+**Parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `registration_number` | string | Yes | Vehicle registration number |
+| `vendor` | string | Yes | Data vendor name |
+| `spv` | string | Yes | SPV name |
+| `start_date` | string | Yes | Start date (YYYY-MM-DD) |
+| `end_date` | string | Yes | End date (YYYY-MM-DD) |
+| `cursor` | integer | No | Pagination cursor (gps_time from previous response) |
+| `limit` | integer | No | Max records (default: 5000) |
+
+**Example Request (First Page):**
+
+```bash
+curl -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/vcu?registration_number=MH01AB1234&vendor=intangles&spv=ULTRATECH&start_date=2026-01-27&end_date=2026-01-28&limit=1000"
+```
+
+**Success Response (200 OK):**
+
+```json
+{
+  "registration_number": "MH01AB1234",
+  "start_date": "2026-01-27",
+  "end_date": "2026-01-28",
+  "count": 1000,
+  "data": [
+    {
+      "registration_number": "MH01AB1234",
+      "gps_time": "1738022400000",
+      "event_datetime": "2026-01-27 12:00:00",
+      "total_traction_energy": "125.5",
+      "total_regeneration_energy": "15.2",
+      "distance_to_empty": "85",
+      "today_kms": "45.6",
+      "ignition_sense": "1",
+      "vendor": "intangles",
+      "spv": "ULTRATECH"
+    }
+  ],
+  "pagination": {
+    "has_more": true,
+    "next_cursor": 1738018800000,
+    "limit": 1000
+  }
+}
+```
+
+**VCU Fields:**
+
+- `total_traction_energy`: Total energy consumed for traction
+- `total_regeneration_energy`: Total energy recovered
+- `distance_to_empty`: Estimated range remaining
+- `today_kms`: Distance traveled today
+- `today_movement_time`: Movement time today
+- `ignition_sense`: Ignition status (0/1)
+- `accelerator_pedal_position`: Accelerator position %
+- `brake_pedal_position`: Brake position %
+
+**Pagination**: Same as Location/BMS endpoints
+
+---
+
+### 6. Batch Export - Location Data
 
 Export all location data for a vendor (all vehicles) to S3 in Parquet format. Ideal for bulk data exports and offline analysis.
 
@@ -355,7 +511,7 @@ curl -X POST -H "x-api-key: YOUR_API_KEY" \
 
 ---
 
-### 5. Batch Export - BMS Data
+### 7. Batch Export - BMS Data
 
 Export all BMS data for a vendor (all vehicles) to S3 in Parquet format.
 
@@ -388,7 +544,73 @@ curl -X POST -H "x-api-key: YOUR_API_KEY" \
 
 ---
 
-### 6. Check Batch Export Status
+### 8. Batch Export - MCU Data
+
+Export all MCU data for a vendor (all vehicles) to S3 in Parquet format.
+
+**Endpoint:** `POST /api/v1/batch/mcu/export`
+
+**Parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `vendor` | string | Yes | Data vendor name |
+| `start_date` | string | Yes | Start date (YYYY-MM-DD) |
+| `end_date` | string | Yes | End date (YYYY-MM-DD) |
+| `spv` | string | No | SPV name (optional - exports all SPVs if omitted) |
+
+**Example Request (Specific SPV):**
+
+```bash
+curl -X POST -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/batch/mcu/export?vendor=intangles&spv=ULTRATECH&start_date=2026-01-01&end_date=2026-01-31"
+```
+
+**Example Request (All SPVs):**
+
+```bash
+curl -X POST -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/batch/mcu/export?vendor=intangles&start_date=2026-01-01&end_date=2026-01-31"
+```
+
+**Success Response:** Same as location export
+
+---
+
+### 9. Batch Export - VCU Data
+
+Export all VCU data for a vendor (all vehicles) to S3 in Parquet format.
+
+**Endpoint:** `POST /api/v1/batch/vcu/export`
+
+**Parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `vendor` | string | Yes | Data vendor name |
+| `start_date` | string | Yes | Start date (YYYY-MM-DD) |
+| `end_date` | string | Yes | End date (YYYY-MM-DD) |
+| `spv` | string | No | SPV name (optional - exports all SPVs if omitted) |
+
+**Example Request (Specific SPV):**
+
+```bash
+curl -X POST -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/batch/vcu/export?vendor=intangles&spv=ULTRATECH&start_date=2026-01-01&end_date=2026-01-31"
+```
+
+**Example Request (All SPVs):**
+
+```bash
+curl -X POST -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/batch/vcu/export?vendor=intangles&start_date=2026-01-01&end_date=2026-01-31"
+```
+
+**Success Response:** Same as location export
+
+---
+
+### 10. Check Batch Export Status
 
 Check the status of a batch export job and get download URLs when complete.
 
@@ -446,7 +668,7 @@ curl -H "x-api-key: YOUR_API_KEY" \
 
 ---
 
-### 7. Get Fresh Download URLs
+### 11. Get Fresh Download URLs
 
 Get fresh presigned download URLs for a completed export (if URLs expired).
 
@@ -480,7 +702,7 @@ curl -H "x-api-key: YOUR_API_KEY" \
 
 ---
 
-### 8. List All Batch Jobs
+### 12. List All Batch Jobs
 
 List all batch export jobs.
 
@@ -519,8 +741,8 @@ curl -H "x-api-key: YOUR_API_KEY" \
 
 ### When to Use Batch Export vs Pagination
 
-| Feature | Pagination (BMS/Location) | Batch Export |
-|---------|---------------------------|--------------|
+| Feature | Pagination (Location/BMS/MCU/VCU) | Batch Export |
+|---------|-----------------------------------|--------------|
 | **Use Case** | Single vehicle, real-time | All vehicles, bulk data |
 | **Max Records** | ~50K (with multiple pages) | Unlimited |
 | **Response Time** | Instant per page | 1-5 minutes total |
@@ -531,7 +753,7 @@ curl -H "x-api-key: YOUR_API_KEY" \
 
 ### Batch Export Workflow
 
-1. **Start Export**: `POST /batch/location/export` or `/batch/bms/export`
+1. **Start Export**: `POST /batch/{type}/export` (where type = location, bms, mcu, or vcu)
 2. **Get Job ID**: Response contains `job_id`
 3. **Poll Status**: `GET /batch/status/{job_id}` every 5-10 seconds
 4. **Download Files**: When status is `SUCCEEDED`, download from `download_urls`
@@ -1075,6 +1297,16 @@ For issues, questions, or feature requests:
 ---
 
 ## Changelog
+
+### Version 1.2.0 (2026-02-03)
+- **NEW**: MCU (Motor Control Unit) endpoints
+  - `GET /api/v1/mcu` - Get MCU data with cursor pagination
+  - `POST /batch/mcu/export` - Batch export MCU data to S3
+- **NEW**: VCU (Vehicle Control Unit) endpoints
+  - `GET /api/v1/vcu` - Get VCU data with cursor pagination
+  - `POST /batch/vcu/export` - Batch export VCU data to S3
+- **IMPROVED**: Complete vehicle telemetry coverage (Location, BMS, MCU, VCU)
+- **NOTE**: VCU data queries from `unified.vcu_core` table
 
 ### Version 1.1.0 (2026-02-03)
 - **NEW**: Cursor-based pagination for `/location` and `/bms` endpoints
