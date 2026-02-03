@@ -85,6 +85,78 @@ BMS_COLUMNS = [
     "c_charging_done"
 ]
 
+MCU_COLUMNS = [
+    # Identity & time
+    "registration_number",
+    "imei",
+    "gps_time",
+    "event_datetime",
+    "vendor",
+    "spv",
+
+    # Motor performance
+    "motor_speed",
+    "actual_motor_torque",
+    "actual_motor_percent_torque",
+    "torquecommand",
+
+    # Power & energy
+    "mcu_high_power_voltage",
+    "mcu_high_power_current",
+    "mcu_dc_voltage",
+
+    # Thermal health
+    "motor_temperature",
+    "mcu_temperature",
+    "mcu_emi_temperature",
+    "traction_motor_coolant_temperature",
+
+    # Distance & usage
+    "odo_distance_from_start",
+    "total_vehicle_distance",
+
+    # Aux systems (optional)
+    "ecompressor_actual_velocity",
+    "ecompressor_input_power",
+    "speed_of_compressor"
+]
+
+VCU_COLUMNS = [
+    "registration_number",
+    "gps_time",
+    "event_datetime",
+    "vendor",
+    "spv",
+    "active",
+    "status",
+
+    "total_traction_energy",
+    "total_regeneration_energy",
+    "distance_to_empty",
+    "vcu_bms_charge_flag",
+    "vcu_bms_no_of_packs",
+    "today_kms",
+    "today_movement_time",
+    "today_idle_time",
+    "today_drive_count",
+    "ignition_sense",
+    "transmission_selected_gear",
+
+    "accelerator_pedal_position",
+    "brake_pedal_position",
+    "anti_lock_braking",
+
+    "ambient_air_temperature",
+    "pump_temp",
+    "pump_speed",
+    "pump_voltage",
+    "pump_current",
+    "coolent_level_sw",
+    "oil_pressure_switch2",
+    "tcs_thermistor"
+]
+
+
 
 # Helper functions to get column strings
 def get_location_columns():
@@ -94,3 +166,11 @@ def get_location_columns():
 def get_bms_columns():
     """Returns comma-separated BMS columns"""
     return ",".join(BMS_COLUMNS)
+
+def get_mcu_columns():
+    """Returns comma-separated MCU columns"""
+    return ",".join(MCU_COLUMNS)
+
+def get_vcu_columns():
+    """Returns comma-separated VCU Core columns"""
+    return ",".join(VCU_COLUMNS)    

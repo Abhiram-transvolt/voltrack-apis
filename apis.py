@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import Query, HTTPException
 from datetime import datetime
 from utils import ist_start_to_epoch_ms, ist_end_to_epoch_ms
-from query_columns import get_location_columns, get_bms_columns
+from query_columns import get_location_columns, get_bms_columns, get_mcu_columns, get_vcu_columns
 from fastapi import Query, HTTPException
 from datetime import datetime
 router = APIRouter()
@@ -380,4 +380,211 @@ def get_bms(
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Query execution failed: {str(e)}")
+
+
+@router.get("/mcu")
+def get_mcu(
+    registration_number: str = Query(..., description="Vehicle registration number"),
+    vendor: str = Query(..., description="Vendor name"),
+    spv: str = Query(..., description="SPV name"),
+    start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
+    end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
+    cursor: int = Query(default=None, description="Cursor for pagination (last gps_time from previous response)"),
+    limit: int = Query(default=5000, description="Max records to return")
+):
+    """
+    Get MCU (Motor Control Unit) data for a vehicle within date range with cursor pagination
+    """
+    # Validate required parameters
+    if not registration_number or not registration_number.strip():
+        raise HTTPException(status_code=400, detail="registration_number is required and cannot be empty")
+    if not vendor or not vendor.strip():
+        raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
+    if not spv or not spv.strip():
+        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+    if not start_date or not start_date.strip():
+        raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
+    if not end_date or not end_date.strip():
+        raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
+    
+    # Validate maximum length
+    if len(registration_number) > 50:
+        raise HTTPException(status_code=400, detail="registration_number exceeds maximum length of 50 characters")
+    if len(spv) > 100:
+        raise HTTPException(status_code=400, detail="spv exceeds maximum length of 100 characters")
+    if len(vendor) > 100:
+        raise HTTPException(status_code=400, detail="vendor exceeds maximum length of 100 characters")
+    
+    try:
+        # Validate date format
+        datetime.strptime(start_date, '%Y-%m-%d')
+        datetime.strptime(end_date, '%Y-%m-%d')
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    
+    # Validate date range
+    start_dt = datetime.strptime(start_date, '%Y-%m-%d')
+    end_dt = datetime.strptime(end_date, '%Y-%m-%d')
+    if end_dt < start_dt:
+        raise HTTPException(status_code=400, detail="end_date must be greater than or equal to start_date")
+    
+    athena = AthenaService()
+    
+    # -------------------------
+    # IST → UTC → Epoch (ms)
+    # -------------------------
+    start_epoch_ms = ist_start_to_epoch_ms(start_date)
+    end_epoch_ms = ist_end_to_epoch_ms(end_date)
+    
+    # Build WHERE clause with cursor for pagination
+    where_clauses = [
+        f"spv = '{spv}'",
+        f"lower(vendor) = lower('{vendor}')",
+        f"registration_number = '{registration_number}'",
+        f"gps_time >= {start_epoch_ms}",
+        f"gps_time < {end_epoch_ms}",
+        "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
+    ]
+    
+    # Add cursor condition for pagination
+    if cursor:
+        where_clauses.append(f"gps_time < {cursor}")
+    
+    where_clause = " AND ".join(where_clauses)
+    
+    mcu_query = f"""
+    SELECT {get_mcu_columns()}
+    FROM "unified"."mcu"
+    WHERE {where_clause}
+    ORDER BY gps_time DESC
+    LIMIT {limit}
+    """
+    
+    try:
+        mcu_data = athena.execute_query(mcu_query)
         
+        # Get next cursor (last gps_time in results)
+        next_cursor = None
+        has_more = False
+        if mcu_data and len(mcu_data) == limit:
+            next_cursor = mcu_data[-1].get('gps_time')
+            has_more = True
+        
+        return {
+            "registration_number": registration_number,
+            "start_date": start_date,
+            "end_date": end_date,
+            "count": len(mcu_data),
+            "data": mcu_data,
+            "pagination": {
+                "has_more": has_more,
+                "next_cursor": next_cursor,
+                "limit": limit
+            }
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Query execution failed: {str(e)}")
+
+
+@router.get("/vcu")
+def get_vcu(
+    registration_number: str = Query(..., description="Vehicle registration number"),
+    vendor: str = Query(..., description="Vendor name"),
+    spv: str = Query(..., description="SPV name"),
+    start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
+    end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
+    cursor: int = Query(default=None, description="Cursor for pagination (last gps_time from previous response)"),
+    limit: int = Query(default=5000, description="Max records to return")
+):
+    """
+    Get VCU (Vehicle Control Unit) data for a vehicle within date range with cursor pagination
+    """
+    # Validate required parameters
+    if not registration_number or not registration_number.strip():
+        raise HTTPException(status_code=400, detail="registration_number is required and cannot be empty")
+    if not vendor or not vendor.strip():
+        raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
+    if not spv or not spv.strip():
+        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+    if not start_date or not start_date.strip():
+        raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
+    if not end_date or not end_date.strip():
+        raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
+    
+    # Validate maximum length
+    if len(registration_number) > 50:
+        raise HTTPException(status_code=400, detail="registration_number exceeds maximum length of 50 characters")
+    if len(spv) > 100:
+        raise HTTPException(status_code=400, detail="spv exceeds maximum length of 100 characters")
+    if len(vendor) > 100:
+        raise HTTPException(status_code=400, detail="vendor exceeds maximum length of 100 characters")
+    
+    try:
+        # Validate date format
+        datetime.strptime(start_date, '%Y-%m-%d')
+        datetime.strptime(end_date, '%Y-%m-%d')
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    
+    # Validate date range
+    start_dt = datetime.strptime(start_date, '%Y-%m-%d')
+    end_dt = datetime.strptime(end_date, '%Y-%m-%d')
+    if end_dt < start_dt:
+        raise HTTPException(status_code=400, detail="end_date must be greater than or equal to start_date")
+    
+    athena = AthenaService()
+    
+    # -------------------------
+    # IST → UTC → Epoch (ms)
+    # -------------------------
+    start_epoch_ms = ist_start_to_epoch_ms(start_date)
+    end_epoch_ms = ist_end_to_epoch_ms(end_date)
+    
+    # Build WHERE clause with cursor for pagination
+    where_clauses = [
+        f"spv = '{spv}'",
+        f"lower(vendor) = lower('{vendor}')",
+        f"registration_number = '{registration_number}'",
+        f"gps_time >= {start_epoch_ms}",
+        f"gps_time < {end_epoch_ms}",
+        "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
+    ]
+    
+    # Add cursor condition for pagination
+    if cursor:
+        where_clauses.append(f"gps_time < {cursor}")
+    
+    where_clause = " AND ".join(where_clauses)
+    
+    vcu_query = f"""
+    SELECT {get_vcu_columns()}
+    FROM "unified"."vcu"
+    WHERE {where_clause}
+    ORDER BY gps_time DESC
+    LIMIT {limit}
+    """
+    
+    try:
+        vcu_data = athena.execute_query(vcu_query)
+        
+        # Get next cursor (last gps_time in results)
+        next_cursor = None
+        has_more = False
+        if vcu_data and len(vcu_data) == limit:
+            next_cursor = vcu_data[-1].get('gps_time')
+            has_more = True
+        
+        return {
+            "registration_number": registration_number,
+            "start_date": start_date,
+            "end_date": end_date,
+            "count": len(vcu_data),
+            "data": vcu_data,
+            "pagination": {
+                "has_more": has_more,
+                "next_cursor": next_cursor,
+                "limit": limit
+            }
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Query execution failed: {str(e)}")
