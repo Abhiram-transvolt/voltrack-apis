@@ -125,7 +125,7 @@ curl -H "x-api-key: YOUR_API_KEY" \
 
 ### 2. Location Data Only
 
-Get GPS location data for a vehicle.
+Get GPS location data for a vehicle with **cursor-based pagination** for efficient data retrieval.
 
 **Endpoint:** `GET /api/v1/location`
 
@@ -134,17 +134,25 @@ Get GPS location data for a vehicle.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `registration_number` | string | Yes | Vehicle registration number |
+| `vendor` | string | Yes | Data vendor name |
+| `spv` | string | Yes | SPV name |
 | `start_date` | string | Yes | Start date (YYYY-MM-DD) |
 | `end_date` | string | Yes | End date (YYYY-MM-DD) |
-| `spv` | string | Yes | SPV name |
-| `vendor` | string | Yes | Data vendor name
-| `limit` | integer | No | Max records (default: 1000, max: 10000) |
+| `cursor` | integer | No | Pagination cursor (gps_time from previous response) |
+| `limit` | integer | No | Max records (default: 1000, max: 5000) |
 
-**Example Request:**
+**Example Request (First Page):**
 
 ```bash
 curl -H "x-api-key: YOUR_API_KEY" \
-  "http://localhost:9099/api/v1/location?registration_number=MH01AB1234&start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH&vendor=intangles&limit=500"
+  "http://localhost:9099/api/v1/location?registration_number=MH01AB1234&vendor=intangles&spv=ULTRATECH&start_date=2026-01-27&end_date=2026-01-28&limit=1000"
+```
+
+**Example Request (Next Page):**
+
+```bash
+curl -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/location?registration_number=MH01AB1234&vendor=intangles&spv=ULTRATECH&start_date=2026-01-27&end_date=2026-01-28&cursor=1738022400000&limit=1000"
 ```
 
 **Success Response (200 OK):**
@@ -154,6 +162,7 @@ curl -H "x-api-key: YOUR_API_KEY" \
   "registration_number": "MH01AB1234",
   "start_date": "2026-01-27",
   "end_date": "2026-01-28",
+  "count": 1000,
   "data": [
     {
       "registration_number": "MH01AB1234",
@@ -168,7 +177,11 @@ curl -H "x-api-key: YOUR_API_KEY" \
       "spv": "ULTRATECH"
     }
   ],
-  "count": 1
+  "pagination": {
+    "has_more": true,
+    "next_cursor": 1738018800000,
+    "limit": 1000
+  }
 }
 ```
 
@@ -185,6 +198,19 @@ curl -H "x-api-key: YOUR_API_KEY" \
 - `vendor`: Data vendor name
 - `spv`: SPV name
 
+**Pagination Fields:**
+
+- `has_more`: Boolean indicating if more data is available
+- `next_cursor`: The gps_time value to use for fetching the next page (pass as `cursor` parameter)
+- `limit`: Number of records requested
+
+**How Pagination Works:**
+
+1. **First request**: Don't include `cursor` parameter
+2. **Response**: Check `pagination.has_more`
+3. **Next request**: If `has_more` is `true`, use `pagination.next_cursor` as the `cursor` parameter
+4. **Repeat**: Continue until `has_more` is `false`
+
 **Error Responses:**
 
 - **400 Bad Request** - Missing or invalid parameters:
@@ -195,20 +221,21 @@ curl -H "x-api-key: YOUR_API_KEY" \
   {"detail": "spv is required and cannot be empty"}
   {"detail": "vendor is required and cannot be empty"}
   {"detail": "Invalid date format. Use YYYY-MM-DD"}
-  ```
+  ``` with **cursor-based pagination** for efficient data retrieval.
 
-- **401 Unauthorized** - Authentication failure (see Authentication section)
+**Endpoint:** `GET /api/v1/bms`
 
-- **500 Internal Server Error** - Query execution failure:
-  ```json
-  {"detail": "Query execution failed: <error message>"}
-  ```
+**Parameters:**
 
----
-
-### 3. BMS Data Only
-
-Get Battery Management System data for a vehicle.
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `registration_number` | string | Yes | Vehicle registration number |
+| `vendor` | string | Yes | Data vendor name |
+| `spv` | string | Yes | SPV name |
+| `start_date` | string | Yes | Start date (YYYY-MM-DD) |
+| `end_date` | string | Yes | End date (YYYY-MM-DD) |
+| `cursor` | integer | No | Pagination cursor (gps_time from previous response) |
+| `limit` | integer | No | Max records (default: 1000, max: 5
 
 **Endpoint:** `GET /api/v1/bms`
 
@@ -222,12 +249,18 @@ Get Battery Management System data for a vehicle.
 | `spv` | string | Yes | SPV name |
 | `vendor` | string | Yes | Data vendor name |
 | `limit` | integer | No | Max records (default: 1000, max: 10000) |
-
-**Example Request:**
+ (First Page):**
 
 ```bash
 curl -H "x-api-key: YOUR_API_KEY" \
-  "http://localhost:9099/api/v1/bms?registration_number=MH01AB1234&start_date=2026-01-27&end_date=2026-01-28&spv=ULTRATECH&vendor=intangles&limit=500"
+  "http://localhost:9099/api/v1/bms?registration_number=MH01AB1234&vendor=intangles&spv=ULTRATECH&start_date=2026-01-27&end_date=2026-01-28&limit=1000"
+```
+
+**Example Request (Next Page):**
+
+```bash
+curl -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/bms?registration_number=MH01AB1234&vendor=intangles&spv=ULTRATECH&start_date=2026-01-27&end_date=2026-01-28&cursor=1738022400000&limit=1000"
 ```
 
 **Success Response (200 OK):**
@@ -237,6 +270,7 @@ curl -H "x-api-key: YOUR_API_KEY" \
   "registration_number": "MH01AB1234",
   "start_date": "2026-01-27",
   "end_date": "2026-01-28",
+  "count": 1000,
   "data": [
     {
       "registration_number": "MH01AB1234",
@@ -244,13 +278,24 @@ curl -H "x-api-key: YOUR_API_KEY" \
       "event_datetime": "2026-01-27 12:00:00",
       "voltage": "48.5",
       "current": "12.3",
+      "soc": "85.5",
       "spv": "ULTRATECH",
       "soh": "95.2",
       "vendor": "intangles",
-      "charge_cycles": "150"
+      "charge_cycles": "150",
+      "charger_gun_detected_2": "0"
     }
   ],
-  "count": 1
+  "pagination": {
+    "has_more": true,
+    "c`: State of Charge percentage
+- `soh`: State of Health percentage
+- `charge_cycles`: Number of charge cycles
+- `charger_gun_detected_2`: Charger connection status
+- `vendor`: Data vendor name
+- `spv`: SPV name
+
+**Pagination**: Same as Location endpoint (see above)
 }
 ```
 
@@ -269,7 +314,258 @@ curl -H "x-api-key: YOUR_API_KEY" \
 **Error Responses:**
 
 - **400 Bad Request** - Missing or invalid parameters:
-  ```json
+  # 4. Batch Export - Location Data
+
+Export all location data for a vendor (all vehicles) to S3 in Parquet format. Ideal for bulk data exports and offline analysis.
+
+**Endpoint:** `POST /api/v1/batch/location/export`
+
+**Parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `vendor` | string | Yes | Data vendor name |
+| `spv` | string | Yes | SPV name |
+| `start_date` | string | Yes | Start date (YYYY-MM-DD) |
+| `end_date` | string | Yes | End date (YYYY-MM-DD) |
+
+**Example Request:**
+
+```bash
+curl -X POST -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/batch/location/export?vendor=intangles&spv=ULTRATECH&start_date=2026-01-01&end_date=2026-01-31"
+```
+
+**Success Response (200 OK):**
+
+```json
+{
+  "job_id": "abc-123-xyz-456",
+  "status": "RUNNING",
+  "message": "Export started. Use /batch/status/{job_id} to check progress."
+}
+```
+
+---
+
+### 5. Batch Export - BMS Data
+
+Export all BMS data for a vendor (all vehicles) to S3 in Parquet format.
+
+**Endpoint:** `POST /api/v1/batch/bms/export`
+
+**Parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `vendor` | string | Yes | Data vendor name |
+| `spv` | string | Yes | SPV name |
+| `start_date` | string | Yes | Start date (YYYY-MM-DD) |
+| `end_date` | string | Yes | End date (YYYY-MM-DD) |
+
+**Example Request:**
+
+```bash
+curl -X POST -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/batch/bms/export?vendor=intangles&spv=ULTRATECH&start_date=2026-01-01&end_date=2026-01-31"
+```
+
+**Success Response:** Same as location export
+
+---
+
+### 6. Check Batch Export Status
+
+Check the status of a batch export job and get download URLs when complete.
+
+**Endpoint:** `GET /api/v1/batch/status/{job_id}`
+
+**Example Request:**
+
+```bash
+curl -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/batch/status/abc-123-xyz-456"
+```
+
+**Response (Running):**
+
+```json
+{
+  "job_id": "abc-123-xyz-456",
+  "status": "RUNNING",
+  "message": "Export in progress. Please check again in a few moments."
+}
+```
+
+**Response (Completed - 200 OK):**
+
+```json
+{
+  "job_id": "abc-123-xyz-456",
+  "status": "SUCCEEDED",
+  "type": "location",
+  "vendor": "intangles",
+  "spv": "ULTRATECH",
+  "start_date": "2026-01-01",
+  "end_date": "2026-01-31",
+  "s3_path": "s3://bucket/batch_exports/location/intangles/ULTRATECH/abc-123-xyz-456/",
+  "download_urls": [
+    {
+      "file": "data_part_0_abc123.parquet",
+      "size_bytes": 5196548,
+      "download_url": "https://presigned-s3-url-here..."
+    }
+  ],
+  "expires_in": "1 hour"
+}
+```
+
+**Response (Failed):**
+
+```json
+{
+  "job_id": "abc-123-xyz-456",
+  "status": "FAILED",
+  "error": "Query execution failed: <error message>"
+}
+```
+
+---
+
+### 7. Get Fresh Download URLs
+
+Get fresh presigned download URLs for a completed export (if URLs expired).
+
+**Endpoint:** `GET /api/v1/batch/download/{job_id}`
+
+**Example Request:**
+
+```bash
+curl -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/batch/download/abc-123-xyz-456"
+```
+
+**Success Response (200 OK):**
+
+```json
+{
+  "job_id": "abc-123-xyz-456",
+  "files_count": 13,
+  "total_size_mb": 67.45,
+  "files": [
+    {
+      "file": "data_part_0.parquet",
+      "size_bytes": 5196548,
+      "size_mb": 4.95,
+      "download_url": "https://presigned-s3-url-here..."
+    }
+  ],
+  "expires_in": "1 hour"
+}
+```
+
+---
+
+### 8. List All Batch Jobs
+
+List all batch export jobs.
+
+**Endpoint:** `GET /api/v1/batch/jobs`
+
+**Example Request:**
+
+```bash
+curl -H "x-api-key: YOUR_API_KEY" \
+  "http://localhost:9099/api/v1/batch/jobs"
+```
+
+**Success Response (200 OK):**
+
+```json
+{
+  "jobs": [
+    {
+      "job_id": "abc-123",
+      "type": "location",
+      "vendor": "intangles",
+      "spv": "ULTRATECH",
+      "start_date": "2026-01-01",
+      "end_date": "2026-01-31",
+      "status": "SUCCEEDED",
+      "created_at": "2026-02-03T10:30:00Z"
+    }
+  ],
+  "total": 1
+}
+```
+
+---
+
+## Batch Export Guide
+
+### When to Use Batch Export vs Pagination
+
+| Feature | Pagination (BMS/Location) | Batch Export |
+|---------|---------------------------|--------------|
+| **Use Case** | Single vehicle, real-time | All vehicles, bulk data |
+| **Max Records** | ~50K (with multiple pages) | Unlimited |
+| **Response Time** | Instant per page | 1-5 minutes total |
+| **Format** | JSON | Parquet (compressed) |
+| **File Size** | Large | 5-10x smaller |
+| **Timeout Risk** | None (paginated) | None (async) |
+| **Best For** | UI/Dashboard/API clients | Analytics/Backup/Data Science |
+
+### Batch Export Workflow
+
+1. **Start Export**: `POST /batch/location/export` or `/batch/bms/export`
+2. **Get Job ID**: Response contains `job_id`
+3. **Poll Status**: `GET /batch/status/{job_id}` every 5-10 seconds
+4. **Download Files**: When status is `SUCCEEDED`, download from `download_urls`
+5. **Read Data**: Use Pandas/PyArrow to read Parquet files
+
+### Working with Parquet Files
+
+**Download with curl:**
+```bash
+curl -o data.parquet "https://presigned-url..."
+```
+
+**Read with Python (Pandas):**
+```python
+import pandas as pd
+
+# Single file
+df = pd.read_parquet('data.parquet')
+
+# Multiple files
+import glob
+files = glob.glob('*.parquet')
+dfs = [pd.read_parquet(f) for f in files]
+combined = pd.concat(dfs, ignore_index=True)
+
+# Save as CSV (if needed)
+combined.to_csv('data.csv', index=False)
+```
+
+**Read with Python (PyArrow):**
+```python
+import pyarrow.parquet as pq
+
+table = pq.read_table('data.parquet')
+df = table.to_pandas()
+```
+
+### Benefits of Parquet Format
+
+- ✅ **5-10x compression** vs JSON/CSV
+- ✅ **Columnar storage** - faster analytics
+- ✅ **Schema included** - self-describing format
+- ✅ **Compatible** with Pandas, Spark, Tableau, etc.
+- ✅ **Type-safe** - preserves data types
+
+---
+
+##```json
   {"detail": "registration_number is required and cannot be empty"}
   {"detail": "start_date is required and cannot be empty"}
   {"detail": "end_date is required and cannot be empty"}
@@ -493,7 +789,22 @@ When AWS Athena query fails or there's a database connection issue.
 ```
 
 ---
+1.0 (2026-02-03)
+- **NEW**: Cursor-based pagination for `/location` and `/bms` endpoints
+- **NEW**: Batch export endpoints for bulk data extraction to S3
+  - `POST /batch/location/export` - Export all location data
+  - `POST /batch/bms/export` - Export all BMS data
+  - `GET /batch/status/{job_id}` - Check export status
+  - `GET /batch/download/{job_id}` - Get fresh download URLs
+  - `GET /batch/jobs` - List all export jobs
+- **CHANGED**: `/location` and `/bms` endpoints now require `registration_number`, `vendor`, `spv`
+- **CHANGED**: Maximum limit reduced to 5000 for paginated endpoints
+- **IMPROVED**: S3 export in Parquet format (5-10x compression)
+- **IMPROVED**: Time conversion utilities for IST to epoch milliseconds
+- Added column definitions in separate module for maintainability
+- Added comprehensive test suite for batch exports
 
+### Version 1.
 ## Setup & Installation
 
 ### Prerequisites

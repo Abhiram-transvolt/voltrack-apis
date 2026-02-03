@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from apis import router
+from batch_process_api import router as batch_router
 from api_auth_service import AuthMiddleware
 
 app = FastAPI(
@@ -14,6 +15,7 @@ app.add_middleware(
 )
 
 app.include_router(router, prefix="/api/v1")
+app.include_router(batch_router, prefix="/api/v1")
 
 @app.get("/")
 def health_check():

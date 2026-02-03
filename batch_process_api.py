@@ -1,0 +1,351 @@
+from fastapi import APIRouter, Query, HTTPException
+from aws_s3_service import AthenaService
+from datetime import datetime
+from utils import ist_start_to_epoch_ms, ist_end_to_epoch_ms
+from query_columns import get_location_columns, get_bms_columns
+import boto3
+import os
+import uuid
+from typing import Dict
+
+router = APIRouter()
+
+# In-memory job tracking (use Redis/DB in production)
+batch_jobs: Dict[str, dict] = {}
+
+
+def get_s3_client():
+    """Get S3 client"""
+    return boto3.client(
+        's3',
+        region_name=os.getenv("AWS_REGION"),
+        aws_access_key_id=os.getenv("ACCESS_KEY"),
+        aws_secret_access_key=os.getenv("SECRET_KEY")
+    )
+
+
+@router.post("/batch/location/export")
+def batch_export_location(
+    vendor: str = Query(..., description="Vendor name"),
+    spv: str = Query(..., description="SPV name"),
+    start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
+    end_date: str = Query(..., description="End date in format YYYY-MM-DD")
+):
+    """
+    Export all location data for a vendor to S3 (all vehicles)
+    Returns job_id to track export status
+    """
+    # Validate required parameters
+    if not vendor or not vendor.strip():
+        raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
+    if not spv or not spv.strip():
+        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+    if not start_date or not start_date.strip():
+        raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
+    if not end_date or not end_date.strip():
+        raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
+    
+    # Validate date format
+    try:
+        datetime.strptime(start_date, '%Y-%m-%d')
+        datetime.strptime(end_date, '%Y-%m-%d')
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    
+    # Validate date range
+    start_dt = datetime.strptime(start_date, '%Y-%m-%d')
+    end_dt = datetime.strptime(end_date, '%Y-%m-%d')
+    if end_dt < start_dt:
+        raise HTTPException(status_code=400, detail="end_date must be greater than or equal to start_date")
+    
+    athena = AthenaService()
+    
+    # Convert dates to epoch
+    start_epoch_ms = ist_start_to_epoch_ms(start_date)
+    end_epoch_ms = ist_end_to_epoch_ms(end_date)
+    
+    # Generate unique job ID and S3 path
+    job_id = str(uuid.uuid4())
+    s3_output_bucket = os.getenv("BATCH_EXPORT_BUCKET", os.getenv("ATHENA_OUTPUT_S3").split('/')[2])
+    s3_output_prefix = f"batch_exports/location/{vendor}/{spv}/{job_id}/"
+    
+    # UNLOAD query to export data to S3 as Parquet
+    unload_query = f"""
+    UNLOAD (
+        SELECT {get_location_columns()}
+        FROM "unified"."location"
+        WHERE spv = '{spv}'
+          AND lower(vendor) = lower('{vendor}')
+          AND gps_time >= {start_epoch_ms}
+          AND gps_time < {end_epoch_ms}
+          AND gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)
+        ORDER BY registration_number, gps_time DESC
+    )
+    TO 's3://{s3_output_bucket}/{s3_output_prefix}'
+    WITH (format = 'PARQUET', compression = 'SNAPPY')
+    """
+    
+    try:
+        # Start async query execution
+        response = athena.client.start_query_execution(
+            QueryString=unload_query,
+            QueryExecutionContext={"Database": athena.database},
+            ResultConfiguration={"OutputLocation": athena.output_location}
+        )
+        
+        execution_id = response["QueryExecutionId"]
+        
+        # Store job metadata
+        batch_jobs[job_id] = {
+            "job_id": job_id,
+            "type": "location",
+            "vendor": vendor,
+            "spv": spv,
+            "start_date": start_date,
+            "end_date": end_date,
+            "execution_id": execution_id,
+            "status": "RUNNING",
+            "s3_path": f"s3://{s3_output_bucket}/{s3_output_prefix}",
+            "created_at": datetime.utcnow().isoformat()
+        }
+        
+        return {
+            "job_id": job_id,
+            "status": "RUNNING",
+            "message": "Export started. Use /batch/status/{job_id} to check progress."
+        }
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to start export: {str(e)}")
+
+
+@router.post("/batch/bms/export")
+def batch_export_bms(
+    vendor: str = Query(..., description="Vendor name"),
+    spv: str = Query(..., description="SPV name"),
+    start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
+    end_date: str = Query(..., description="End date in format YYYY-MM-DD")
+):
+    """
+    Export all BMS data for a vendor to S3 (all vehicles)
+    Returns job_id to track export status
+    """
+    # Validate required parameters
+    if not vendor or not vendor.strip():
+        raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
+    if not spv or not spv.strip():
+        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+    if not start_date or not start_date.strip():
+        raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
+    if not end_date or not end_date.strip():
+        raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
+    
+    # Validate date format
+    try:
+        datetime.strptime(start_date, '%Y-%m-%d')
+        datetime.strptime(end_date, '%Y-%m-%d')
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    
+    # Validate date range
+    start_dt = datetime.strptime(start_date, '%Y-%m-%d')
+    end_dt = datetime.strptime(end_date, '%Y-%m-%d')
+    if end_dt < start_dt:
+        raise HTTPException(status_code=400, detail="end_date must be greater than or equal to start_date")
+    
+    athena = AthenaService()
+    
+    # Convert dates to epoch
+    start_epoch_ms = ist_start_to_epoch_ms(start_date)
+    end_epoch_ms = ist_end_to_epoch_ms(end_date)
+    
+    # Generate unique job ID and S3 path
+    job_id = str(uuid.uuid4())
+    s3_output_bucket = os.getenv("BATCH_EXPORT_BUCKET", os.getenv("ATHENA_OUTPUT_S3").split('/')[2])
+    s3_output_prefix = f"batch_exports/bms/{vendor}/{spv}/{job_id}/"
+    
+    # UNLOAD query to export data to S3 as Parquet
+    unload_query = f"""
+    UNLOAD (
+        SELECT {get_bms_columns()}
+        FROM "unified"."bms"
+        WHERE spv = '{spv}'
+          AND lower(vendor) = lower('{vendor}')
+          AND gps_time >= {start_epoch_ms}
+          AND gps_time < {end_epoch_ms}
+          AND gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)
+        ORDER BY registration_number, gps_time DESC
+    )
+    TO 's3://{s3_output_bucket}/{s3_output_prefix}'
+    WITH (format = 'PARQUET', compression = 'SNAPPY')
+    """
+    
+    try:
+        # Start async query execution
+        response = athena.client.start_query_execution(
+            QueryString=unload_query,
+            QueryExecutionContext={"Database": athena.database},
+            ResultConfiguration={"OutputLocation": athena.output_location}
+        )
+        
+        execution_id = response["QueryExecutionId"]
+        
+        # Store job metadata
+        batch_jobs[job_id] = {
+            "job_id": job_id,
+            "type": "bms",
+            "vendor": vendor,
+            "spv": spv,
+            "start_date": start_date,
+            "end_date": end_date,
+            "execution_id": execution_id,
+            "status": "RUNNING",
+            "s3_path": f"s3://{s3_output_bucket}/{s3_output_prefix}",
+            "created_at": datetime.utcnow().isoformat()
+        }
+        
+        return {
+            "job_id": job_id,
+            "status": "RUNNING",
+            "message": "Export started. Use /batch/status/{job_id} to check progress."
+        }
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to start export: {str(e)}")
+
+
+@router.get("/batch/status/{job_id}")
+def get_batch_status(job_id: str):
+    """
+    Check status of batch export job
+    """
+    if job_id not in batch_jobs:
+        raise HTTPException(status_code=404, detail="Job not found")
+    
+    job = batch_jobs[job_id]
+    athena = AthenaService()
+    
+    try:
+        # Check Athena query status
+        response = athena.client.get_query_execution(
+            QueryExecutionId=job["execution_id"]
+        )
+        
+        status = response["QueryExecution"]["Status"]["State"]
+        job["status"] = status
+        
+        if status == "SUCCEEDED":
+            # Generate presigned URLs for download (valid for 1 hour)
+            s3_client = get_s3_client()
+            bucket = job["s3_path"].split('/')[2]
+            prefix = '/'.join(job["s3_path"].split('/')[3:])
+            
+            # List all files (Athena UNLOAD creates files, may not have .parquet extension)
+            objects = s3_client.list_objects_v2(Bucket=bucket, Prefix=prefix)
+            
+            download_urls = []
+            if 'Contents' in objects:
+                for obj in objects['Contents']:
+                    # Skip metadata files, include all data files
+                    if not obj['Key'].endswith('/') and not obj['Key'].endswith('.metadata'):
+                        url = s3_client.generate_presigned_url(
+                            'get_object',
+                            Params={'Bucket': bucket, 'Key': obj['Key']},
+                            ExpiresIn=3600  # 1 hour
+                        )
+                        download_urls.append({
+                            "file": obj['Key'].split('/')[-1],
+                            "size_bytes": obj['Size'],
+                            "download_url": url
+                        })
+            
+            return {
+                "job_id": job_id,
+                "status": status,
+                "type": job["type"],
+                "vendor": job["vendor"],
+                "spv": job["spv"],
+                "start_date": job["start_date"],
+                "end_date": job["end_date"],
+                "s3_path": job["s3_path"],
+                "download_urls": download_urls,
+                "expires_in": "1 hour"
+            }
+        
+        elif status == "FAILED":
+            failure_reason = response["QueryExecution"]["Status"].get("StateChangeReason", "Unknown error")
+            return {
+                "job_id": job_id,
+                "status": status,
+                "error": failure_reason
+            }
+        
+        else:  # RUNNING or QUEUED
+            return {
+                "job_id": job_id,
+                "status": status,
+                "message": "Export in progress. Please check again in a few moments."
+            }
+            
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to check status: {str(e)}")
+
+
+@router.get("/batch/jobs")
+def list_batch_jobs():
+    """
+    List all batch export jobs
+    """
+    return {
+        "jobs": list(batch_jobs.values()),
+        "total": len(batch_jobs)
+    }
+
+
+@router.get("/batch/download/{job_id}")
+def get_download_links(job_id: str):
+    """
+    Get fresh download links for a completed job (even if URLs expired)
+    """
+    if job_id not in batch_jobs:
+        raise HTTPException(status_code=404, detail="Job not found")
+    
+    job = batch_jobs[job_id]
+    
+    if job["status"] != "SUCCEEDED":
+        raise HTTPException(status_code=400, detail=f"Job not completed. Status: {job['status']}")
+    
+    try:
+        s3_client = get_s3_client()
+        bucket = job["s3_path"].split('/')[2]
+        prefix = '/'.join(job["s3_path"].split('/')[3:])
+        
+        # List all files
+        objects = s3_client.list_objects_v2(Bucket=bucket, Prefix=prefix)
+        
+        download_urls = []
+        if 'Contents' in objects:
+            for obj in objects['Contents']:
+                if not obj['Key'].endswith('/') and not obj['Key'].endswith('.metadata'):
+                    url = s3_client.generate_presigned_url(
+                        'get_object',
+                        Params={'Bucket': bucket, 'Key': obj['Key']},
+                        ExpiresIn=3600
+                    )
+                    download_urls.append({
+                        "file": obj['Key'].split('/')[-1],
+                        "size_bytes": obj['Size'],
+                        "size_mb": round(obj['Size'] / (1024 * 1024), 2),
+                        "download_url": url
+                    })
+        
+        return {
+            "job_id": job_id,
+            "files_count": len(download_urls),
+            "total_size_mb": round(sum(f['size_bytes'] for f in download_urls) / (1024 * 1024), 2),
+            "files": download_urls,
+            "expires_in": "1 hour"
+        }
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to generate download links: {str(e)}")
