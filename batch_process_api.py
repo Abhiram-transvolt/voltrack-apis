@@ -452,6 +452,188 @@ def batch_export_vcu(
         raise HTTPException(status_code=500, detail=f"Failed to start export: {str(e)}")
 
 
+@router.post("/batch/telemetry/export")
+def batch_export_telemetry(
+    vendor: str = Query(..., description="Vendor name"),
+    spv: str = Query(..., description="SPV name"),
+    start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
+    end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
+    registration_number: str = Query(default=None, description="Vehicle registration number (optional)")
+):
+    """
+    Export combined telemetry data (Location + BMS + MCU) to S3
+    Returns job_id to track export status
+    """
+    # Validate required parameters
+    if not vendor or not vendor.strip():
+        raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
+    if not spv or not spv.strip():
+        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+    if not start_date or not start_date.strip():
+        raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
+    if not end_date or not end_date.strip():
+        raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
+    
+    # Validate optional registration_number if provided
+    if registration_number is not None and not registration_number.strip():
+        raise HTTPException(status_code=400, detail="registration_number cannot be empty if provided")
+    
+    # Validate date format
+    try:
+        datetime.strptime(start_date, '%Y-%m-%d')
+        datetime.strptime(end_date, '%Y-%m-%d')
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    
+    # Validate date range
+    start_dt = datetime.strptime(start_date, '%Y-%m-%d')
+    end_dt = datetime.strptime(end_date, '%Y-%m-%d')
+    if end_dt < start_dt:
+        raise HTTPException(status_code=400, detail="end_date must be greater than or equal to start_date")
+    
+    # Validate length
+    if registration_number and len(registration_number) > 50:
+        raise HTTPException(status_code=400, detail="registration_number exceeds maximum length of 50 characters")
+    
+    athena = AthenaService()
+    
+    # Convert dates to epoch
+    start_epoch_ms = ist_start_to_epoch_ms(start_date)
+    end_epoch_ms = ist_end_to_epoch_ms(end_date)
+    
+    # Generate unique job ID and S3 path
+    job_id = str(uuid.uuid4())
+    s3_output_bucket = os.getenv("BATCH_EXPORT_BUCKET", os.getenv("ATHENA_OUTPUT_S3").split('/')[2])
+    reg_path = registration_number if registration_number else "all_vehicles"
+    s3_output_prefix = f"batch_exports/telemetry/{vendor}/{spv}/{reg_path}/{job_id}/"
+    
+    # Build WHERE clause conditionally
+    where_clauses = [
+        f"l.spv = '{spv}'",
+        f"lower(l.vendor) = lower('{vendor}')",
+        f"l.gps_time >= {start_epoch_ms}",
+        f"l.gps_time < {end_epoch_ms}",
+        "l.gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
+    ]
+    
+    if registration_number:
+        where_clauses.insert(0, f"l.registration_number = '{registration_number}'")
+    
+    where_clause = " AND ".join(where_clauses)
+    
+    # UNLOAD query with joined data
+    unload_query = f"""
+    UNLOAD (
+        WITH joined_data AS (
+            SELECT
+                l.registration_number,
+                l.gps_time,
+                l.event_datetime,
+                l.latitude,
+                l.longitude,
+                l.altitude,
+                l.head,
+                l.speed,
+                l.vendor,
+                l.spv,
+
+                -- BMS columns
+                b.voltage,
+                b.current,
+                b.soc,
+                b.soh,
+                b.charge_cycles,
+                b.charger_gun_detected_2,
+
+                -- MCU column
+                m.total_vehicle_distance,
+
+                ROW_NUMBER() OVER (
+                    PARTITION BY l.registration_number, l.gps_time
+                    ORDER BY
+                        ABS(l.gps_time - b.gps_time),
+                        ABS(l.gps_time - m.gps_time)
+                ) AS rn
+
+            FROM unified.location l
+
+            -- BMS join (nearest in time)
+            LEFT JOIN unified.bms b
+                ON l.registration_number = b.registration_number
+               AND l.spv = b.spv
+               AND lower(l.vendor) = lower(b.vendor)
+               AND b.gps_time BETWEEN l.gps_time - 60000 AND l.gps_time + 60000
+
+            -- MCU join (nearest in time)
+            LEFT JOIN unified.mcu m
+                ON l.registration_number = m.registration_number
+               AND l.spv = m.spv
+               AND lower(l.vendor) = lower(m.vendor)
+               AND m.gps_time BETWEEN l.gps_time - 60000 AND l.gps_time + 60000
+
+            WHERE {where_clause}
+        )
+        SELECT
+            registration_number,
+            gps_time,
+            event_datetime,
+            latitude,
+            longitude,
+            altitude,
+            head,
+            speed,
+            vendor,
+            spv,
+            voltage,
+            current,
+            soc,
+            soh,
+            charge_cycles,
+            charger_gun_detected_2,
+            total_vehicle_distance
+        FROM joined_data
+        WHERE rn = 1
+        ORDER BY registration_number, gps_time DESC
+    )
+    TO 's3://{s3_output_bucket}/{s3_output_prefix}'
+    WITH (format = 'PARQUET', compression = 'SNAPPY')
+    """
+    
+    try:
+        # Start async query execution
+        response = athena.client.start_query_execution(
+            QueryString=unload_query,
+            QueryExecutionContext={"Database": athena.database},
+            ResultConfiguration={"OutputLocation": athena.output_location}
+        )
+        
+        execution_id = response["QueryExecutionId"]
+        
+        # Store job metadata
+        batch_jobs[job_id] = {
+            "job_id": job_id,
+            "type": "telemetry",
+            "vendor": vendor,
+            "spv": spv,
+            "registration_number": registration_number,
+            "start_date": start_date,
+            "end_date": end_date,
+            "execution_id": execution_id,
+            "status": "RUNNING",
+            "s3_path": f"s3://{s3_output_bucket}/{s3_output_prefix}",
+            "created_at": datetime.utcnow().isoformat()
+        }
+        
+        return {
+            "job_id": job_id,
+            "status": "RUNNING",
+            "message": "Export started. Use /batch/status/{job_id} to check progress."
+        }
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to start export: {str(e)}")
+
+
 @router.get("/batch/status/{job_id}")
 def get_batch_status(job_id: str):
     """
@@ -502,7 +684,8 @@ def get_batch_status(job_id: str):
                 "status": status,
                 "type": job["type"],
                 "vendor": job["vendor"],
-                "spv": job["spv"],
+                "spv": job.get("spv"),
+                "registration_number": job.get("registration_number"),
                 "start_date": job["start_date"],
                 "end_date": job["end_date"],
                 "s3_path": job["s3_path"],
