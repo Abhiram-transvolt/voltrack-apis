@@ -626,3 +626,129 @@ def get_vcu(
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Query execution failed: {str(e)}")
+
+
+@router.get("/latest-vehicle-distance")
+def get_latest_vehicle_distance(
+    vendor: str = Query(..., description="Vendor name (required)"),
+    registration_number: str = Query(default=None, description="Vehicle registration number (optional)"),
+    spv: str = Query(default=None, description="SPV name (optional)"),
+    start_date: str = Query(default=None, description="Start date in format YYYY-MM-DD (optional)"),
+    end_date: str = Query(default=None, description="End date in format YYYY-MM-DD (optional)")
+):
+    """
+    Get latest record with non-null total_vehicle_distance for each unique vehicle.
+    Only vendor is required, all other parameters are optional.
+    Returns one latest point per vehicle where total_vehicle_distance is not null.
+    """
+    # Validate required parameter
+    if not vendor or not vendor.strip():
+        raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
+    
+    # Validate maximum length
+    if len(vendor) > 100:
+        raise HTTPException(status_code=400, detail="vendor exceeds maximum length of 100 characters")
+    
+    # Validate optional parameters if provided
+    if registration_number is not None:
+        if not registration_number.strip():
+            raise HTTPException(status_code=400, detail="registration_number cannot be empty if provided")
+        if len(registration_number) > 50:
+            raise HTTPException(status_code=400, detail="registration_number exceeds maximum length of 50 characters")
+    
+    if spv is not None:
+        if not spv.strip():
+            raise HTTPException(status_code=400, detail="spv cannot be empty if provided")
+        if len(spv) > 100:
+            raise HTTPException(status_code=400, detail="spv exceeds maximum length of 100 characters")
+    
+    # Validate dates if provided
+    start_epoch_ms = None
+    end_epoch_ms = None
+    
+    if start_date or end_date:
+        # If one date is provided, both should be provided
+        if not start_date or not end_date:
+            raise HTTPException(
+                status_code=400, 
+                detail="Both start_date and end_date must be provided together"
+            )
+        
+        if not start_date.strip() or not end_date.strip():
+            raise HTTPException(status_code=400, detail="Date values cannot be empty if provided")
+        
+        try:
+            datetime.strptime(start_date, '%Y-%m-%d')
+            datetime.strptime(end_date, '%Y-%m-%d')
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+        
+        # Validate date range
+        start_dt = datetime.strptime(start_date, '%Y-%m-%d')
+        end_dt = datetime.strptime(end_date, '%Y-%m-%d')
+        if end_dt < start_dt:
+            raise HTTPException(status_code=400, detail="end_date must be greater than or equal to start_date")
+        
+        # Convert to epoch
+        start_epoch_ms = ist_start_to_epoch_ms(start_date)
+        end_epoch_ms = ist_end_to_epoch_ms(end_date)
+    
+    athena = AthenaService()
+    
+    # Build WHERE clause conditionally
+    where_clauses = [
+        f"lower(vendor) = lower('{vendor}')",
+        "total_vehicle_distance IS NOT NULL",
+        "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
+    ]
+    
+    if registration_number:
+        where_clauses.append(f"registration_number = '{registration_number}'")
+    
+    if spv:
+        where_clauses.append(f"spv = '{spv}'")
+    
+    if start_epoch_ms and end_epoch_ms:
+        where_clauses.append(f"gps_time >= {start_epoch_ms}")
+        where_clauses.append(f"gps_time < {end_epoch_ms}")
+    
+    where_clause = " AND ".join(where_clauses)
+    
+    # Query to get latest record per vehicle with non-null distance
+    query = f"""
+    WITH ranked_data AS (
+        SELECT 
+            {get_mcu_columns()},
+            ROW_NUMBER() OVER (
+                PARTITION BY registration_number 
+                ORDER BY gps_time DESC
+            ) as rn
+        FROM "unified"."mcu"
+        WHERE {where_clause}
+    )
+    SELECT 
+        registration_number,
+        vendor,
+        spv,
+        gps_time,
+        event_datetime,
+        total_vehicle_distance
+    FROM ranked_data
+    WHERE rn = 1
+    ORDER BY registration_number
+    """
+    
+    try:
+        data = athena.execute_query(query)
+        
+        return {
+            "vendor": vendor,
+            "spv": spv if spv else "all",
+            "registration_number": registration_number if registration_number else "all",
+            "start_date": start_date if start_date else "not specified",
+            "end_date": end_date if end_date else "not specified",
+            "count": len(data),
+            "data": data
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Query execution failed: {str(e)}")
