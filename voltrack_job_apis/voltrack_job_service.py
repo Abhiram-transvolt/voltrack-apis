@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from .db_connection import get_db
+from api_auth_service import get_db as get_auth_db
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta
 
@@ -108,3 +109,100 @@ def get_vehicle_soh_daily(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Database query failed: {str(e)}")
+
+
+@router.get("/driver-assignment")
+def get_driver_assignment(
+    driver_code: Optional[str] = Query(default=None, description="Driver code (optional)"),
+    horse_number: Optional[str] = Query(default=None, description="Horse number (optional)"),
+    place: Optional[str] = Query(default=None, description="Place (optional)"),
+    route: Optional[str] = Query(default=None, description="Route (optional)"),
+    lr_number: Optional[str] = Query(default=None, description="LR number (optional)"),
+    assigned_date: Optional[str] = Query(default=None, description="Assigned date in format YYYY-MM-DD (optional)"),
+    db: Session = Depends(get_auth_db)
+):
+    """
+    Get driver assignment details from horse_trolley_assignment table
+    
+    Returns all records if no filters provided, otherwise filters based on provided parameters.
+    """
+    try:
+        # Build WHERE clause based on parameters
+        where_clauses = []
+        params = {}
+        
+        
+        if driver_code:
+            where_clauses.append("driver_code = :driver_code")
+            params["driver_code"] = driver_code
+        
+        if horse_number:
+            where_clauses.append("horse_number = :horse_number")
+            params["horse_number"] = horse_number
+        
+        if place:
+            where_clauses.append("lower(place) = lower(:place)")
+            params["place"] = place
+        
+        if route:
+            where_clauses.append("lower(route) = lower(:route)")
+            params["route"] = route
+        
+        if lr_number:
+            where_clauses.append("lr_number = :lr_number")
+            params["lr_number"] = lr_number
+        
+        if assigned_date:
+            try:
+                date_obj = datetime.strptime(assigned_date, '%Y-%m-%d')
+                start_datetime = datetime.combine(date_obj.date(), datetime.min.time())
+                end_datetime = datetime.combine(date_obj.date(), datetime.max.time())
+                where_clauses.append("assigned_date >= :start_datetime AND assigned_date <= :end_datetime")
+                params["start_datetime"] = start_datetime
+                params["end_datetime"] = end_datetime
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Invalid assigned_date format. Use YYYY-MM-DD")
+        
+        # Build final query
+        where_clause = " AND ".join(where_clauses) if where_clauses else "1=1"
+        
+        query = text(f"""
+            SELECT id, assigned_date, driver_code, horse_number, place, route, lr_number
+            FROM horse_trolley_assignment
+            WHERE {where_clause}
+            ORDER BY assigned_date DESC, id DESC
+        """)
+
+        db_name = db.execute(text("SELECT current_database()")).scalar()
+        schema = db.execute(text("SHOW search_path")).scalar()
+
+        print("DB NAME:", db_name)
+        print("SEARCH PATH:", schema)
+
+
+
+        result = db.execute(query, params)
+        
+        # Convert to list of dictionaries
+        columns = result.keys()
+        data = [dict(zip(columns, row)) for row in result.fetchall()]
+        
+        return {
+            "count": len(data),
+            "filters": {
+                "driver_code": driver_code,
+                "horse_number": horse_number,
+                "place": place,
+                "route": route,
+                "lr_number": lr_number,
+                "assigned_date": assigned_date
+            },
+            "data": data
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Database query failed: {str(e)}")
+
+
