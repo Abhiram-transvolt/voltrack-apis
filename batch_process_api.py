@@ -410,7 +410,7 @@ def batch_export_vcu(
     unload_query = f"""
     UNLOAD (
         SELECT {get_vcu_columns()}
-        FROM "unified"."vcu_core"
+        FROM "unified"."vcu"
         WHERE {where_clause}
         ORDER BY registration_number, gps_time DESC
     )
