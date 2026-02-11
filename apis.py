@@ -17,10 +17,11 @@ def get_bms_and_location(
     spv: str = Query(..., description="SPV name"),
     vendor: str = Query(..., description="Vendor name"),
     registration_number: str = Query(default=None, description="Vehicle registration number (optional)"),
-    limit: int = Query(default=10000, le=10000, description="Max records")
+    cursor: int = Query(default=None, description="Cursor for pagination (last gps_time from previous response)"),
+    limit: int = Query(default=5000, description="Max records to return")
 ):
     """
-    Get combined Location + BMS data using nearest gps_time match
+    Get combined Location + BMS + MCU data using nearest gps_time match with cursor pagination
     """
 
     # -------------------------
@@ -110,6 +111,10 @@ def get_bms_and_location(
     if registration_number:
         where_clauses.insert(0, f"l.registration_number = '{registration_number}'")
     
+    # Add cursor condition for pagination
+    if cursor:
+        where_clauses.append(f"l.gps_time < {cursor}")
+    
     where_clause = " AND ".join(where_clauses)
     
     combined_query = f"""
@@ -190,19 +195,31 @@ SELECT
 
 FROM joined_data
 WHERE rn = 1
-ORDER BY gps_time DESC;
-
+ORDER BY gps_time DESC
+LIMIT {limit}
 """
 
     try:
         data = athena.execute_query(combined_query)
+        
+        # Get next cursor (last gps_time in results)
+        next_cursor = None
+        has_more = False
+        if data and len(data) == limit:
+            next_cursor = data[-1].get('gps_time')
+            has_more = True
 
         return {
             "registration_number": registration_number if registration_number else "all",
             "start_date": start_date,
             "end_date": end_date,
             "count": len(data),
-            "data": data
+            "data": data,
+            "pagination": {
+                "has_more": has_more,
+                "next_cursor": next_cursor,
+                "limit": limit
+            }
         }
 
     except Exception as e:

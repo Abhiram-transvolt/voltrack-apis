@@ -75,8 +75,21 @@ def batch_export_location(
     # Build WHERE clause conditionally
     where_clauses = [
         f"lower(vendor) = lower('{vendor}')",
-        f"gps_time >= {start_epoch_ms}",
-        f"gps_time < {end_epoch_ms}",
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) >= {start_epoch_ms}
+        """,
+
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) < {end_epoch_ms}
+        """,
         "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
     ]
     
@@ -182,8 +195,21 @@ def batch_export_bms(
     # Build WHERE clause conditionally
     where_clauses = [
         f"lower(vendor) = lower('{vendor}')",
-        f"gps_time >= {start_epoch_ms}",
-        f"gps_time < {end_epoch_ms}",
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) >= {start_epoch_ms}
+        """,
+
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) < {end_epoch_ms}
+        """,
         "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
     ]
     
@@ -289,8 +315,21 @@ def batch_export_mcu(
     # Build WHERE clause conditionally
     where_clauses = [
         f"lower(vendor) = lower('{vendor}')",
-        f"gps_time >= {start_epoch_ms}",
-        f"gps_time < {end_epoch_ms}",
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) >= {start_epoch_ms}
+        """,
+
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) < {end_epoch_ms}
+        """,
         "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
     ]
     
@@ -396,8 +435,21 @@ def batch_export_vcu(
     # Build WHERE clause conditionally
     where_clauses = [
         f"lower(vendor) = lower('{vendor}')",
-        f"gps_time >= {start_epoch_ms}",
-        f"gps_time < {end_epoch_ms}",
+       f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) >= {start_epoch_ms}
+        """,
+
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) < {end_epoch_ms}
+        """,
         "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
     ]
     
@@ -511,8 +563,21 @@ def batch_export_telemetry(
     where_clauses = [
         f"l.spv = '{spv}'",
         f"lower(l.vendor) = lower('{vendor}')",
-        f"l.gps_time >= {start_epoch_ms}",
-        f"l.gps_time < {end_epoch_ms}",
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) >= {start_epoch_ms}
+        """,
+
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) < {end_epoch_ms}
+        """,
         "l.gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
     ]
     
