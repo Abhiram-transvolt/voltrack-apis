@@ -103,8 +103,20 @@ def get_bms_and_location(
     where_clauses = [
         f"l.spv = '{spv}'",
         f"lower(l.vendor) = lower('{vendor}')",
-        f"l.gps_time >= {start_epoch_ms}",
-        f"l.gps_time < {end_epoch_ms}",
+        f"""
+        (CASE
+            WHEN l.gps_time < 1000000000000
+                THEN l.gps_time * 1000
+            ELSE l.gps_time
+        END) >= {start_epoch_ms}
+        """,
+        f"""
+        (CASE
+            WHEN l.gps_time < 1000000000000
+                THEN l.gps_time * 1000
+            ELSE l.gps_time
+        END) < {end_epoch_ms}
+        """,
         "l.gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
     ]
     
@@ -288,8 +300,20 @@ def get_location(
         f"spv = '{spv}'",
         f"lower(vendor) = lower('{vendor}')",
         f"registration_number = '{registration_number}'",
-        f"gps_time >= {start_epoch_ms}",
-        f"gps_time < {end_epoch_ms}",
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) >= {start_epoch_ms}
+        """,
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) < {end_epoch_ms}
+        """,
         "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
     ]
     
@@ -392,8 +416,20 @@ def get_bms(
         f"spv = '{spv}'",
         f"lower(vendor) = lower('{vendor}')",
         f"registration_number = '{registration_number}'",
-        f"gps_time >= {start_epoch_ms}",
-        f"gps_time < {end_epoch_ms}",
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) >= {start_epoch_ms}
+        """,
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) < {end_epoch_ms}
+        """,
         "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
     ]
     
@@ -496,8 +532,20 @@ def get_mcu(
         f"spv = '{spv}'",
         f"lower(vendor) = lower('{vendor}')",
         f"registration_number = '{registration_number}'",
-        f"gps_time >= {start_epoch_ms}",
-        f"gps_time < {end_epoch_ms}",
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) >= {start_epoch_ms}
+        """,
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) < {end_epoch_ms}
+        """,
         "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
     ]
     
@@ -600,8 +648,20 @@ def get_vcu(
         f"spv = '{spv}'",
         f"lower(vendor) = lower('{vendor}')",
         f"registration_number = '{registration_number}'",
-        f"gps_time >= {start_epoch_ms}",
-        f"gps_time < {end_epoch_ms}",
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) >= {start_epoch_ms}
+        """,
+        f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) < {end_epoch_ms}
+        """,
         "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
     ]
     
@@ -726,8 +786,20 @@ def get_latest_vehicle_distance(
         where_clauses.append(f"spv = '{spv}'")
     
     if start_epoch_ms and end_epoch_ms:
-        where_clauses.append(f"gps_time >= {start_epoch_ms}")
-        where_clauses.append(f"gps_time < {end_epoch_ms}")
+        where_clauses.append(f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) >= {start_epoch_ms}
+        """)
+        where_clauses.append(f"""
+        (CASE
+            WHEN gps_time < 1000000000000
+                THEN gps_time * 1000
+            ELSE gps_time
+        END) < {end_epoch_ms}
+        """)
     
     where_clause = " AND ".join(where_clauses)
     
