@@ -156,7 +156,81 @@ VCU_COLUMNS = [
     "tcs_thermistor"
 ]
 
+MCU_RAW_PARSED_COLUMNS = [
+    'registration_number',
+    'gps_time',
+    'event_datetime',
+    'vendor',
+    'spv',
+    'imei',
+    'motor_speed',
+    'mcu_temperature',
+    'motor_temperature'
+]
 
+VCU_RAW_PARSED_COLUMNS = [
+    'registration_number',
+    'gps_time',
+    'event_datetime',
+    'vendor',
+    'spv',
+    'vehicle_speed',
+    'vcu_odometer'
+]
+
+BMS_RAW_PARSED_COLUMNS = [
+    'registration_number',
+    'gps_time',
+    'event_datetime',
+    'vendor',
+    'spv',
+    'a_battery_pack_current',
+    'a_battery_pack_voltage',
+    'a_battery_pack_soc',
+    'a_max_cell_volt',
+    'a_min_cell_volt',
+    'a_cell_temperature_highest',
+    'a_cell_temperature_lowest',
+    'soh_a_battery',
+    'b_battery_pack_current',
+    'b_battery_pack_voltage',
+    'b_battery_pack_soc',
+    'b_max_cell_volt',
+    'b_min_cell_volt',
+    'b_cell_temperature_highest',
+    'b_cell_temperature_lowest',
+    'soh_b_battery',    
+    'c_battery_pack_current',    
+    'c_battery_pack_voltage',    
+    'c_battery_pack_soc',    
+    'c_max_cell_volt',    
+    'c_min_cell_volt',    
+    'c_cell_temperature_highest',    
+    'c_cell_temperature_lowest',    
+    'soh_c_battery',    
+	'charging_status_2',	
+	'charger_gun_detected_2',	
+	'imei',	
+	'charging_status_1',	
+	'charger_gun_detected_1',	
+	'device_id',	
+	'voltage',	
+	'current',	
+	'soc',	
+	'soh',	
+	'battery_operating_state',	
+	'status_heating_control',	
+	'status_cooling_control',	
+	'status_charge_relay_off',	
+	'status_charge_relay_on',	
+	'status_precharge_relay',	
+	'status_positive_relay',	
+	'status_negative_relay',	
+	'max_discharge_power_limit',	
+	'max_charge_power_limit',	
+	'max_discharge_current_limit',	
+	'max_charge_current_limit'
+]
 
 # Helper functions to get column strings
 def get_location_columns():
@@ -174,3 +248,15 @@ def get_mcu_columns():
 def get_vcu_columns():
     """Returns comma-separated VCU Core columns"""
     return ",".join(VCU_COLUMNS)    
+
+def get_mcu_raw_parsed_columns():
+    """Returns comma-separated MCU raw parsed columns"""
+    return ",".join(MCU_RAW_PARSED_COLUMNS)
+
+def get_vcu_raw_parsed_columns():
+    """Returns comma-separated VCU raw parsed columns"""
+    return ",".join(VCU_RAW_PARSED_COLUMNS)
+
+def get_bms_raw_parsed_columns():
+    """Returns comma-separated BMS raw parsed columns"""
+    return ",".join(BMS_RAW_PARSED_COLUMNS)
