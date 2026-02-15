@@ -1,0 +1,31 @@
+services:
+
+  voltrack-apis:
+    image: voltrack-apis:v1.0.0
+    container_name: voltrack-apis
+    restart: always
+    ports:
+      - "8017:8017"
+    env_file:
+      - .env
+    depends_on:
+      - redis-api
+    networks:
+      - voltrack-api-network
+
+  redis-api:
+    image: redis:7-alpine
+    container_name: voltrack-redis-api
+    restart: always
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_api_data:/data
+    networks:
+      - voltrack-api-network
+
+networks:
+  voltrack-api-network:
+    driver: bridge
+
+volumes:
+  redis_api_data:
