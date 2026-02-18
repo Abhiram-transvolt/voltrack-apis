@@ -204,5 +204,6 @@ def get_driver_assignment(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Database query failed: {str(e)}")
+    
 
 
