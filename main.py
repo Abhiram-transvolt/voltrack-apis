@@ -12,10 +12,10 @@ app = FastAPI(
 )
 
 # Add authentication middleware
-# app.add_middleware(
-#     AuthMiddleware,
-#     exclude_paths=["/", "/docs", "/redoc", "/openapi.json"]
-# )
+app.add_middleware(
+    AuthMiddleware,
+    exclude_paths=["/", "/docs", "/redoc", "/openapi.json"]
+)
 
 app.include_router(router, prefix="/api/v1")
 app.include_router(batch_router, prefix="/api/v1")
