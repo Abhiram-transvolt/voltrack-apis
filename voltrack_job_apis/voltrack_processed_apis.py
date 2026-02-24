@@ -428,11 +428,11 @@ def get_soc_jump_drop(
 
 @router.get("/energy-efficiency")
 def get_energy_efficiency(
-    vendor: str = Query(..., description="Vendor name (required)"),
+    spv: str = Query(..., description="SPV name (required)"),
     start_date: Optional[str] = Query(default=None, description="Start date in format YYYY-MM-DD (optional, defaults to 7 days ago)"),
     end_date: Optional[str] = Query(default=None, description="End date in format YYYY-MM-DD (optional, defaults to today)"),
     registration_number: Optional[str] = Query(default=None, description="Vehicle registration number (optional)"),
-    spv: Optional[str] = Query(default=None, description="SPV name (optional)"),
+    vendor: Optional[str] = Query(default=None, description="Vendor name (optional)"),
     page: int = Query(default=1, ge=1, description="Page number (default: 1)"),
     page_size: int = Query(default=100, ge=1, le=100, description="Items per page (default: 100, max: 100)"),
     db: Session = Depends(get_db)
@@ -440,8 +440,8 @@ def get_energy_efficiency(
     """
     Get energy efficiency data
     
-    Required: vendor
-    Optional: start_date, end_date, registration_number, spv
+    Required: spv
+    Optional: start_date, end_date, registration_number, vendor
     If dates not provided, returns last 7 days of data
     """
     try:
@@ -449,9 +449,9 @@ def get_energy_efficiency(
         where_clauses = []
         params = {}
         
-        # Required: vendor
-        where_clauses.append("lower(vendor) = lower(:vendor)")
-        params["vendor"] = vendor
+        # Required: spv
+        where_clauses.append("spv = :spv")
+        params["spv"] = spv
         
         # Date range (default to last 7 days if not provided)
         if start_date:
@@ -486,10 +486,10 @@ def get_energy_efficiency(
             where_clauses.append("registration_number = :registration_number")
             params["registration_number"] = registration_number
         
-        # Optional: spv
-        if spv:
-            where_clauses.append("spv = :spv")
-            params["spv"] = spv
+        # Optional: vendor
+        if vendor:
+            where_clauses.append("lower(vendor) = lower(:vendor)")
+            params["vendor"] = vendor
         
         # Build final query
         where_clause = " AND ".join(where_clauses)
@@ -549,9 +549,9 @@ def get_energy_efficiency(
             "page_size": page_size,
             "total_pages": total_pages,
             "filters": {
-                "vendor": vendor,
-                "registration_number": registration_number,
                 "spv": spv,
+                "registration_number": registration_number,
+                "vendor": vendor,
                 "start_date": start_date,
                 "end_date": end_date
             },
@@ -566,11 +566,11 @@ def get_energy_efficiency(
 
 @router.get("/charging-sessions")
 def get_charging_sessions(
-    vendor: str = Query(..., description="Vendor name (required)"),
+    spv: str = Query(..., description="SPV name (required)"),
     start_date: Optional[str] = Query(default=None, description="Start date in format YYYY-MM-DD (optional, defaults to 7 days ago)"),
     end_date: Optional[str] = Query(default=None, description="End date in format YYYY-MM-DD (optional, defaults to today)"),
     registration_number: Optional[str] = Query(default=None, description="Vehicle registration number (optional)"),
-    spv: Optional[str] = Query(default=None, description="SPV name (optional)"),
+    vendor: Optional[str] = Query(default=None, description="Vendor name (optional)"),
     charging_type: Optional[str] = Query(default=None, description="Charging type (optional)"),
     page: int = Query(default=1, ge=1, description="Page number (default: 1)"),
     page_size: int = Query(default=100, ge=1, le=100, description="Items per page (default: 100, max: 100)"),
@@ -579,8 +579,8 @@ def get_charging_sessions(
     """
     Get charging sessions data
     
-    Required: vendor
-    Optional: start_date, end_date, registration_number, spv, charging_type
+    Required: spv
+    Optional: start_date, end_date, registration_number, vendor, charging_type
     If dates not provided, returns last 7 days of data
     """
     try:
@@ -588,9 +588,9 @@ def get_charging_sessions(
         where_clauses = []
         params = {}
         
-        # Required: vendor
-        where_clauses.append("lower(vendor) = lower(:vendor)")
-        params["vendor"] = vendor
+        # Required: spv
+        where_clauses.append("spv = :spv")
+        params["spv"] = spv
         
         # Date range (default to last 7 days if not provided)
         if start_date:
@@ -625,10 +625,10 @@ def get_charging_sessions(
             where_clauses.append("registration_number = :registration_number")
             params["registration_number"] = registration_number
         
-        # Optional: spv
-        if spv:
-            where_clauses.append("spv = :spv")
-            params["spv"] = spv
+        # Optional: vendor
+        if vendor:
+            where_clauses.append("lower(vendor) = lower(:vendor)")
+            params["vendor"] = vendor
         
         # Optional: charging_type
         if charging_type:
@@ -671,7 +671,7 @@ def get_charging_sessions(
                 energy_per_soc,
                 readings_count,
                 merged_sessions_count,
-                charging_type,
+                charging_efficiency,
                 average_charging_power
             FROM charging_sessions
             WHERE {where_clause}
@@ -694,9 +694,9 @@ def get_charging_sessions(
             "page_size": page_size,
             "total_pages": total_pages,
             "filters": {
-                "vendor": vendor,
-                "registration_number": registration_number,
                 "spv": spv,
+                "registration_number": registration_number,
+                "vendor": vendor,
                 "charging_type": charging_type,
                 "start_date": start_date,
                 "end_date": end_date
