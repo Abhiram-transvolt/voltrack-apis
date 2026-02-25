@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: voltrack-apis
+  namespace: {{ .Values.namespace }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: voltrack-apis
+  template:
+    metadata:
+      labels:
+        app: voltrack-apis
+    spec:
+      imagePullSecrets:
+        - name: ecr-secret
+      containers:
+        - name: voltrack-apis
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: 8017
+          envFrom:
+            - secretRef:
+                name: voltrack-api-env
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}

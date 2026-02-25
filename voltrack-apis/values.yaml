@@ -1,0 +1,27 @@
+namespace: voltrack
+
+image:
+  repository: 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-apis
+  tag: v1.3.0
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+service:
+  type: NodePort
+  port: 80
+  nodePort: 30017
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 200m
+    memory: 256Mi
+
+redis:
+  enabled: true
+  image: redis:7-alpine
+  memoryLimit: 256Mi
+  memoryRequest: 128Mi
