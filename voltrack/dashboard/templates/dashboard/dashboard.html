@@ -1,10 +1,251 @@
 {% extends 'dashboard/base/base.html' %}
 
 {% block breadcrumb_block %}
-{# Dashboard is the home page, no breadcrumb needed #}
 {% endblock %}
 
 {% block content %}
-{# Include the placeholder dashboard for now #}
-{% include 'dashboard/placeholder_dashboard.html' %}
+
+<div class="min-h-screen bg-gray-100 p-6">
+
+  <!-- ================= Header ================= -->
+  <div class="flex flex-col items-center text-center mb-8">
+    <div>
+      <h1 class="text-3xl font-bold text-gray-900">
+        Battery Intelligence KPIs
+      </h1>
+      <!-- <p class="text-sm text-gray-500 mt-2">
+        Live fleet comparison across all Projects
+      </p> -->
+    </div>
+  </div>
+
+  <!-- ================= ULTRATECH PROJECT ================= -->
+  <div class="mb-6">
+    <h2 class="text-2xl font-bold text-gray-800 mb-3 border-l-4 border-blue-500 pl-3">
+      Ultratech
+    </h2>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+      
+      <!-- Total Count -->
+      <div class="bg-white rounded-lg shadow border p-4">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-semibold">
+            Total Count
+          </span>
+        </div>
+        <div class="text-right text-blue-600 mb-1">
+          <span class="text-4xl font-bold">56</span><span class="text-2xl font-normal text-gray-400">/69</span>
+        </div>
+        <p class="text-xs text-gray-500 text-right">
+          Active / Total vehicles
+        </p>
+      </div>
+
+      <!-- Average SOH -->
+      <div class="bg-white rounded-lg shadow border p-4">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-semibold">
+            Avg SOH
+          </span>
+        </div>
+        <div class="text-3xl font-bold text-green-600 mb-1 text-right">
+          97.7%
+        </div>
+        <p class="text-xs text-gray-500 text-right">
+          Average battery health
+        </p>
+      </div>
+
+      <!-- Average Energy Efficiency -->
+      <div class="bg-white rounded-lg shadow border p-4">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full font-semibold">
+            Avg Efficiency
+          </span>
+        </div>
+        <div class="text-3xl font-bold text-purple-600 mb-1 text-right">
+          1.83
+          <span class="text-base font-medium">kWh/km</span>
+        </div>
+        <p class="text-xs text-gray-500 text-right">
+          Energy consumption rate
+        </p>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ================= MBMT PROJECT ================= -->
+  <div class="mb-6">
+    <h2 class="text-xl font-bold text-gray-800 mb-3 border-l-4 border-orange-500 pl-3">
+      MBMT
+    </h2>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+      
+      <!-- Total Count -->
+      <div class="bg-white rounded-lg shadow border p-4">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-semibold">
+            Total Count
+          </span>
+        </div>
+        <div class="text-right text-blue-600 mb-1">
+          <span class="text-4xl font-bold">56</span><span class="text-2xl font-normal text-gray-400">/57</span>
+        </div>
+        <p class="text-xs text-gray-500 text-right">
+          Active / Total vehicles
+        </p>
+      </div>
+
+      <!-- Average SOH -->
+      <div class="bg-white rounded-lg shadow border p-4">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-semibold">
+            Avg SOH
+          </span>
+        </div>
+        <div class="text-3xl font-bold text-green-600 mb-1 text-right">
+          95.3%
+        </div>
+        <p class="text-xs text-gray-500 text-right">
+          Average battery health
+        </p>
+      </div>
+
+      <!-- Average Energy Efficiency -->
+      <div class="bg-white rounded-lg shadow border p-4">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full font-semibold">
+            Avg Efficiency
+          </span>
+        </div>
+        <div class="text-3xl font-bold text-purple-600 mb-1 text-right">
+          1.49
+          <span class="text-base font-medium">kWh/km</span>
+        </div>
+        <p class="text-xs text-gray-500 text-right">
+          Energy consumption rate
+        </p>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ================= UMT PROJECT ================= -->
+  <div class="mb-6">
+    <h2 class="text-xl font-bold text-gray-800 mb-3 border-l-4 border-teal-500 pl-3">
+      UMT
+    </h2>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+      
+      <!-- Total Count -->
+      <div class="bg-white rounded-lg shadow border p-4">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-semibold">
+            Total Count
+          </span>
+        </div>
+        <div class="text-right text-blue-600 mb-1">
+          <span class="text-4xl font-bold">19</span><span class="text-2xl font-normal text-gray-400">/20</span>
+        </div>
+        <p class="text-xs text-gray-500 text-right">
+          Active / Total vehicles
+        </p>
+      </div>
+
+      <!-- Average SOH -->
+      <div class="bg-white rounded-lg shadow border p-4">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-semibold">
+            Avg SOH
+          </span>
+        </div>
+        <div class="text-3xl font-bold text-green-600 mb-1 text-right">
+          97.1%
+        </div>
+        <p class="text-xs text-gray-500 text-right">
+          Average battery health
+        </p>
+      </div>
+
+      <!-- Average Energy Efficiency -->
+      <div class="bg-white rounded-lg shadow border p-4">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full font-semibold">
+            Avg Efficiency
+          </span>
+        </div>
+        <div class="text-3xl font-bold text-purple-600 mb-1 text-right">
+          1.52
+          <span class="text-base font-medium">kWh/km</span>
+        </div>
+        <p class="text-xs text-gray-500 text-right">
+          Energy consumption rate
+        </p>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ================= NAGPUR PROJECT ================= -->
+  <div class="mb-6">
+    <h2 class="text-xl font-bold text-gray-800 mb-3 border-l-4 border-indigo-500 pl-3">
+      Nagpur
+    </h2>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+      
+      <!-- Total Count -->
+      <div class="bg-white rounded-lg shadow border p-4">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-semibold">
+            Total Count
+          </span>
+        </div>
+        <div class="text-right text-blue-600 mb-1">
+          <span class="text-4xl font-bold">130</span><span class="text-2xl font-normal text-gray-400">/143</span>
+        </div>
+        <p class="text-xs text-gray-500 text-right">
+          Active / Total vehicles
+        </p>
+      </div>
+
+      <!-- Average SOH -->
+      <div class="bg-white rounded-lg shadow border p-4">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-semibold">
+            Avg SOH
+          </span>
+        </div>
+        <div class="text-3xl font-bold text-green-600 mb-1 text-right">
+          94.2%
+        </div>
+        <p class="text-xs text-gray-500 text-right">
+          Average battery health
+        </p>
+      </div>
+
+      <!-- Average Energy Efficiency -->
+      <div class="bg-white rounded-lg shadow border p-4">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full font-semibold">
+            Avg Efficiency
+          </span>
+        </div>
+        <div class="text-3xl font-bold text-purple-600 mb-1 text-right">
+          1.38
+          <span class="text-base font-medium">kWh/km</span>
+        </div>
+        <p class="text-xs text-gray-500 text-right">
+          Energy consumption rate
+        </p>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Footer -->
+ 
+
+</div>
+
 {% endblock %}

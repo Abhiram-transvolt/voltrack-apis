@@ -1,43 +1,489 @@
 {% extends 'dashboard/base/base.html' %}
 {% load static %}
+{% load dict_extras %}
 
 {% block title %}Battery Energy Consumption - Voltrack{% endblock %}
 
 {% block content %}
-<div class="space-y-6">
-    <div class="flex justify-between items-center">
-        <div>
-            <h1 class="text-2xl font-bold">Battery Energy Consumption</h1>
-            <p class="text-gray-600">Energy usage trends and efficiency</p>
-        </div>
-        <div class="bg-orange-500 px-5 py-2 rounded-full font-bold shadow">
-            Under Construction
-        </div>
-    </div>
 
-    <!-- Metrics -->
-    <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
-        <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Total Energy Used</p>
-            <p class="text-2xl font-bold">-- kWh</p>
+<!-- Loading Overlay -->
+<div id="loadingOverlay" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden items-center justify-center backdrop-blur-sm">
+    <div class="bg-white rounded-xl shadow-2xl p-8 flex flex-col items-center gap-4">
+        <div class="relative">
+            <div class="w-16 h-16 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
         </div>
-        <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Avg / Vehicle</p>
-            <p class="text-2xl font-bold">-- kWh</p>
+        <div class="text-center">
+            <p class="text-lg font-semibold text-gray-800">Loading Data...</p>
+            <p class="text-sm text-gray-500 mt-1">Please wait while we fetch energy consumption data</p>
         </div>
-        <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Peak Usage</p>
-            <p class="text-2xl font-bold text-yellow-600">--</p>
-        </div>
-        <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Idle Consumption</p>
-            <p class="text-2xl font-bold text-red-600">--</p>
-        </div>
-    </div>
-
-    <!-- Chart -->
-    <div class="bg-white p-6 rounded-lg border shadow-sm h-72 flex items-center justify-center">
-        <p class="text-gray-500">Energy Consumption Over Time Chart Placeholder</p>
     </div>
 </div>
+
+<div class="space-y-6">
+    <!-- Header -->
+    <div class="flex justify-between items-center">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900">Battery Energy Consumption</h1>
+            <p class="text-sm text-gray-500 mt-1">Energy usage trends and efficiency metrics</p>
+        </div>
+    </div>
+
+    <!-- Filter Panel -->
+    <form method="GET" id="filterForm" class="bg-white p-6 rounded-lg border border-gray-200 shadow-sm space-y-4">
+        
+        <div class="grid grid-cols-1 md:grid-cols-{% if has_multiple_vendors %}4{% else %}3{% endif %} gap-6">
+            <!-- Vendor Switcher -->
+            {% if has_multiple_vendors %}
+            <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-2">Vendor</label>
+                <select name="vendor" onchange="clearFiltersAndSubmit()" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 font-medium">
+                    <option value="">All Vendors</option>
+                    {% for vendor in available_vendors %}
+                    <option value="{{ vendor }}" {% if selected_vendor == vendor %}selected{% endif %}>
+                        {{ vendor_display_map|get_item:vendor }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+
+            <!-- Vehicle Search -->
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Vehicle Search</label>
+                <input type="text" name="vehicle_search" placeholder="Search by registration..." value="{{ vehicle_search }}" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500">
+            </div>
+
+            <!-- Start Date -->
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Start Date</label>
+                <input type="date" name="start_date" id="start-date" value="{{ start_date|date:'Y-m-d' }}" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+
+            <!-- End Date -->
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">End Date</label>
+                <input type="date" name="end_date" id="end-date" value="{{ end_date|date:'Y-m-d' }}" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+        </div>
+
+        <!-- Submit Button -->
+        <div class="flex justify-end">
+            <button type="submit" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors">
+                Apply Filters
+            </button>
+        </div>
+    </form>
+
+  
+
+    <!-- Metrics -->
+    
+
+    <!-- Chart Section -->
+    {% if vehicles %}
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="bg-white p-6 rounded-lg border border-gray-200 shadow-sm">
+            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Total Energy Used</p>
+            <p class="text-3xl font-bold text-blue-600 text-right">
+                {% if summary.total_energy_kwh %}{{ summary.total_energy_kwh|floatformat:2 }}{% else %}--{% endif %}
+                <span class="text-lg font-normal text-gray-500 ml-1">kWh</span>
+            </p>
+        </div>
+        <div class="bg-white p-6 rounded-lg border border-gray-200 shadow-sm">
+            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Total Vehicles</p>
+            <p class="text-3xl font-bold text-green-600 text-right">
+                {% if summary.total_vehicles %}{{ summary.total_vehicles }}{% else %}--{% endif %}
+            </p>
+        </div>
+        <div class="bg-white p-6 rounded-lg border border-gray-200 shadow-sm">
+            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Avg Efficiency</p>
+            <p class="text-3xl font-bold text-purple-600 text-right">
+                {% if summary.avg_efficiency %}{{ summary.avg_efficiency|floatformat:2 }}{% else %}--{% endif %}
+                <span class="text-lg font-normal text-gray-500 ml-1">kWh/km</span>
+            </p>
+        </div>
+    </div>
+    <div class="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
+        <div class="mb-6">
+            <h2 class="text-lg font-semibold text-gray-900">Vehicle Efficiency Comparison</h2>
+            <p class="text-sm text-gray-500 mt-1">Energy Efficiency (kWh/km) by vehicle - Click on bars to highlight in table</p>
+            {% if selected_vehicle %}
+            <div class="mt-3 inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-50 text-blue-800 border border-blue-200">
+                Filtered: {{ selected_vehicle }}
+                <a href="?{% if selected_vendor %}vendor={{ selected_vendor }}&{% endif %}start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}" class="ml-2 text-purple-600 hover:text-purple-800">×</a>
+            </div>
+            {% endif %}
+        </div>
+        <div class="relative" style="height: 400px;">
+            <canvas id="efficiencyChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Data Table -->
+    <div class="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+        <div class="p-6 border-b border-gray-200">
+            <h2 class="text-lg font-semibold text-gray-900">Vehicle Energy Consumption Details</h2>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="bg-gray-50 border-b border-gray-200">
+                    <tr>
+                        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(0, 'string')" data-sort="none">
+                            <div class="flex items-center justify-between">
+                                <span>Registration Number</span>
+                                <span class="sort-indicator text-gray-400">⇅</span>
+                            </div>
+                        </th>
+                        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(1, 'string')" data-sort="none">
+                            <div class="flex items-center justify-between">
+                                <span>Vendor</span>
+                                <span class="sort-indicator text-gray-400">⇅</span>
+                            </div>
+                        </th>
+                        {% if showing_daily_records %}
+                        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(2, 'string')" data-sort="none">
+                            <div class="flex items-center justify-between">
+                                <span>📅 Date</span>
+                                <span class="sort-indicator text-gray-400">⇅</span>
+                            </div>
+                        </th>
+                        {% endif %}
+                        <th class="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable({% if showing_daily_records %}3{% else %}2{% endif %}, 'number')" data-sort="none">
+                            <div class="flex items-center justify-between">
+                                <span class="flex-grow text-right">Energy (kWh)</span>
+                                <span class="sort-indicator text-gray-400 ml-2">⇅</span>
+                            </div>
+                        </th>
+                        <th class="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable({% if showing_daily_records %}4{% else %}3{% endif %}, 'number')" data-sort="none">
+                            <div class="flex items-center justify-between">
+                                <span class="flex-grow text-right">Efficiency (kWh/km)</span>
+                                <span class="sort-indicator text-gray-400 ml-2">⇅</span>
+                            </div>
+                        </th>
+                        <th class="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable({% if showing_daily_records %}5{% else %}4{% endif %}, 'number')" data-sort="none">
+                            <div class="flex items-center justify-between">
+                                <span class="flex-grow text-right">Distance (km)</span>
+                                <span class="sort-indicator text-gray-400 ml-2">⇅</span>
+                            </div>
+                        </th>
+                        <th class="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable({% if showing_daily_records %}6{% else %}5{% endif %}, 'number')" data-sort="none">
+                            <div class="flex items-center justify-between">
+                                <span class="flex-grow text-right">SOC Discharge (%)</span>
+                                <span class="sort-indicator text-gray-400 ml-2">⇅</span>
+                            </div>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody" class="divide-y divide-gray-200">
+                    {% for vehicle in vehicles %}
+                    <tr class="hover:bg-gray-50 transition-colors {% if selected_vehicle and vehicle.registration_number == selected_vehicle %}bg-blue-50 border-l-4 border-blue-500{% endif %}" data-vehicle="{{ vehicle.registration_number }}">
+                        <td class="px-6 py-4">
+                            <span class="font-medium text-gray-900 {% if selected_vehicle and vehicle.registration_number == selected_vehicle %}text-blue-900{% endif %}">{{ vehicle.registration_number|default:'--' }}</span>
+                        </td>
+                        <td class="px-6 py-4">
+                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium 
+                                {% if vehicle.vendor == 'iplt' %}bg-green-100 text-green-800
+                                {% elif vehicle.vendor == 'intangles' %}bg-blue-100 text-blue-800
+                                {% else %}bg-gray-100 text-gray-800{% endif %}">
+                                {{ vendor_display_map|get_item:vehicle.vendor|default:vehicle.vendor|title }}
+                            </span>
+                        </td>
+                        {% if showing_daily_records %}
+                        <td class="px-6 py-4">
+                            <span class="text-sm font-medium text-gray-900">{{ vehicle.date|default:'--' }}</span>
+                        </td>
+                        {% endif %}
+                        <td class="px-6 py-4 text-right">
+                            <span class="font-semibold text-blue-600">{{ vehicle.energy_consumed_kwh|default:'--'|floatformat:2 }}</span>
+                        </td>
+                        <td class="px-6 py-4 text-right">
+                            <span class="font-semibold text-green-600">{{ vehicle.energy_efficiency_kwh_per_km|default:'--'|floatformat:2 }}</span>
+                        </td>
+                        <td class="px-6 py-4 text-right">
+                            <span class="text-gray-700">{{ vehicle.distance_km|default:'--'|floatformat:2 }}</span>
+                        </td>
+                        <td class="px-6 py-4 text-right">
+                            <span class="text-gray-700">{{ vehicle.total_discharge_percent|default:'--'|floatformat:2 }}</span>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    
+    {% else %}
+    <div class="bg-white border border-gray-200 rounded-lg p-16 flex items-center justify-center">
+        <div class="text-center">
+            <svg class="w-16 h-16 text-gray-300 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"></path>
+            </svg>
+            {% if start_date or end_date or selected_vendor or vehicle_search %}
+                <h3 class="text-lg font-semibold text-gray-700 mb-2">No Data Found</h3>
+                <p class="text-sm text-gray-500 mb-1">No energy consumption data available for the selected criteria:</p>
+                <div class="mt-3 text-xs text-gray-600 space-y-1">
+                    {% if selected_vendor %}
+                        <p>Vendor: <span class="font-medium">{% if selected_vendor == 'iplt' %}IP{% elif selected_vendor == 'intangles' %}IN{% else %}{{ selected_vendor|title }}{% endif %}</span></p>
+                    {% endif %}
+                    {% if vehicle_search %}
+                        <p>Vehicle: <span class="font-medium">{{ vehicle_search }}</span></p>
+                    {% endif %}
+                    <!-- {% if start_date and end_date %}
+                        <p>Date Range: <span class="font-medium">{{ start_date|date:"M d, Y" }} - {{ end_date|date:"M d, Y" }}</span></p>
+                    {% elif start_date %} -->
+                        <p>From: <span class="font-medium">{{ start_date|date:"M d, Y" }}</span></p>
+                    {% elif end_date %}
+                        <p>Until: <span class="font-medium">{{ end_date|date:"M d, Y" }}</span></p>
+                    {% endif %}
+                </div>
+                <p class="text-sm text-gray-500 mt-4">Try adjusting your filters or selecting a different date range.</p>
+            {% else %}
+                <h3 class="text-lg font-semibold text-gray-700 mb-2">Get Started</h3>
+                <p class="text-sm text-gray-500">Select filters and click Apply Filters to view energy consumption data</p>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+</div>
+
+<!-- Chart.js Library -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+<script>
+// Clear all filters when vendor/project is changed
+function clearFiltersAndSubmit() {
+    const form = document.getElementById('filterForm');
+    if (form) {
+        // Clear vehicle search
+        const vehicleSearch = form.querySelector('[name="vehicle_search"]');
+        if (vehicleSearch) vehicleSearch.value = '';
+        
+        // Clear date inputs
+        const startDate = form.querySelector('[name="start_date"]');
+        const endDate = form.querySelector('[name="end_date"]');
+        if (startDate) startDate.value = '';
+        if (endDate) endDate.value = '';
+        
+        // Submit the form
+        form.submit();
+    }
+}
+
+// Loading overlay management
+document.addEventListener('DOMContentLoaded', function() {
+    const filterForm = document.getElementById('filterForm');
+    const loadingOverlay = document.getElementById('loadingOverlay');
+    
+    if (filterForm) {
+        filterForm.addEventListener('submit', function() {
+            if (loadingOverlay) {
+                loadingOverlay.classList.remove('hidden');
+                loadingOverlay.classList.add('flex');
+            }
+        });
+    }
+    
+    // Hide loading on page load
+    if (loadingOverlay) {
+        loadingOverlay.classList.add('hidden');
+        loadingOverlay.classList.remove('flex');
+    }
+});
+
+// Table sorting functionality
+function sortTable(columnIndex, dataType) {
+    const table = document.getElementById('tableBody');
+    if (!table) return;
+    
+    const headers = document.querySelectorAll('thead th');
+    const currentHeader = headers[columnIndex];
+    const currentSort = currentHeader.getAttribute('data-sort');
+    
+    // Determine new sort direction
+    let newSort = 'asc';
+    if (currentSort === 'asc') {
+        newSort = 'desc';
+    } else if (currentSort === 'desc') {
+        newSort = 'none';
+    }
+    
+    // Reset all headers
+    headers.forEach(header => {
+        header.setAttribute('data-sort', 'none');
+        const indicator = header.querySelector('.sort-indicator');
+        if (indicator) {
+            indicator.textContent = '⇅';
+            indicator.classList.remove('text-blue-600');
+            indicator.classList.add('text-gray-400');
+        }
+    });
+    
+    // Update clicked header
+    currentHeader.setAttribute('data-sort', newSort);
+    const indicator = currentHeader.querySelector('.sort-indicator');
+    if (indicator) {
+        if (newSort === 'asc') {
+            indicator.textContent = '↑';
+            indicator.classList.remove('text-gray-400');
+            indicator.classList.add('text-blue-600');
+        } else if (newSort === 'desc') {
+            indicator.textContent = '↓';
+            indicator.classList.remove('text-gray-400');
+            indicator.classList.add('text-blue-600');
+        } else {
+            indicator.textContent = '⇅';
+            indicator.classList.add('text-gray-400');
+            indicator.classList.remove('text-blue-600');
+            // Restore original order - reload page without sort
+            return;
+        }
+    }
+    
+    // Get all rows
+    const rows = Array.from(table.querySelectorAll('tr'));
+    
+    // Sort rows
+    rows.sort((a, b) => {
+        let aValue = a.cells[columnIndex]?.textContent.trim() || '';
+        let bValue = b.cells[columnIndex]?.textContent.trim() || '';
+        
+        if (dataType === 'number') {
+            // Extract numeric values (handle formats like "1,234.56" or "--")
+            aValue = parseFloat(aValue.replace(/,/g, '')) || 0;
+            bValue = parseFloat(bValue.replace(/,/g, '')) || 0;
+            return newSort === 'asc' ? aValue - bValue : bValue - aValue;
+        } else {
+            // String comparison
+            if (newSort === 'asc') {
+                return aValue.localeCompare(bValue);
+            } else {
+                return bValue.localeCompare(aValue);
+            }
+        }
+    });
+    
+    // Re-append sorted rows
+    rows.forEach(row => table.appendChild(row));
+}
+
+// Date range selector functions
+function setDateRange(range) {
+    const today = new Date();
+    const startDate = document.getElementById('start-date');
+    const endDate = document.getElementById('end-date');
+    
+    endDate.valueAsDate = today;
+    
+    if (range === 'today') {
+        startDate.valueAsDate = today;
+    } else if (range === 'last7days') {
+        const sevenDaysAgo = new Date(today);
+        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+        startDate.valueAsDate = sevenDaysAgo;
+    } else if (range === 'thismonth') {
+        const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+        startDate.valueAsDate = firstDay;
+    }
+}
+
+// Initialize chart
+document.addEventListener('DOMContentLoaded', function() {
+    const chartCanvas = document.getElementById('efficiencyChart');
+    
+    if (chartCanvas) {
+        const labels = {{ chart_labels|safe }};
+        const chartType = '{{ chart_type|default:"single_vendor" }}';
+        const selectedVendor = {% if selected_vendor %}'{{ selected_vendor }}'{% else %}null{% endif %};
+        
+        if (labels && labels.length > 0) {
+            let chartConfig = {
+                type: 'bar',
+                data: {
+                    labels: labels
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    indexAxis: 'x',
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Energy Efficiency (kWh/km)'
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: chartType === 'multi_vendor',
+                            position: 'top'
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const vendorLabel = chartType === 'multi_vendor' ? context.dataset.label + ': ' : '';
+                                    return vendorLabel + context.parsed.y.toFixed(2) + ' kWh/km';
+                                }
+                            }
+                        }
+                    },
+                    onClick: function(event, elements) {
+                        if (elements.length > 0) {
+                            const index = elements[0].index;
+                            const vehicleReg = this.data.labels[index];
+                            
+                            // Navigate to filtered view with selected vehicle
+                            const url = new URL(window.location);
+                            url.searchParams.set('vehicle_search', vehicleReg);
+                            window.location.href = url.toString();
+                        }
+                    }
+                }
+            };
+            
+            if (chartType === 'single_vendor' || chartType === 'daily_records') {
+                // Single vendor chart or daily records chart
+                const data = {{ chart_data|safe|default:"[]" }};
+                const colors = {{ chart_colors|safe|default:"[]" }};
+                
+                chartConfig.data.datasets = [{
+                    label: chartType === 'daily_records' ? 'Daily Efficiency (kWh/km)' : 'Energy Efficiency (kWh/km)',
+                    data: data,
+                    backgroundColor: colors.length > 0 ? colors : 'rgba(59, 130, 246, 0.8)',
+                    borderColor: colors.length > 0 ? colors.map(color => color.replace('0.8', '1')) : 'rgba(59, 130, 246, 1)',
+                    borderWidth: 1,
+                    borderRadius: 4
+                }];
+            } else {
+                // Multi-vendor grouped chart
+                const intanglesData = {{ intangles_data|safe|default:"[]" }};
+                const ipltData = {{ iplt_data|safe|default:"[]" }};
+                
+                chartConfig.data.datasets = [
+                    {
+                        label: 'IN',
+                        data: intanglesData,
+                        backgroundColor: 'rgba(59, 130, 246, 0.8)',  // Blue
+                        borderColor: 'rgba(59, 130, 246, 1)',
+                        borderWidth: 1,
+                        borderRadius: 4
+                    },
+                    {
+                        label: 'IP',
+                        data: ipltData,
+                        backgroundColor: 'rgba(34, 197, 94, 0.8)',  // Bright Green
+                        borderColor: 'rgba(34, 197, 94, 1)',
+                        borderWidth: 1,
+                        borderRadius: 4
+                    }
+                ];
+            }
+            
+            new Chart(chartCanvas, chartConfig);
+        }
+    }
+});
+</script>
 {% endblock %}

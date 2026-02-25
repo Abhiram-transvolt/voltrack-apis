@@ -46,11 +46,21 @@ window.enterPlaybackMode = async function (registration_number) {
     showSpinner(true);
 
     // ✅ Corrected: Fetch playback data using the proper query param
-    const data = await fetchVehicleOneDay(registration_number);
+    let data = await fetchVehicleOneDay(registration_number);
 
     if (!Array.isArray(data) || data.length === 0) {
-      throw new Error('No playback data found.');
+      showSpinner(false);
+      const errorMsg = `No playback data available for vehicle ${registration_number}.\n\nThis vehicle may not have:\n• Location tracking enabled\n• GPS data in the system\n• 24-hour historical data available\n\nPlease select a different vehicle or contact support.`;
+      alert(errorMsg);
+      exitPlaybackMode();
+      return;
     }
+
+    // ✅ IMPORTANT: Reverse the data for playback
+    // fetchVehicleOneDay returns data sorted newest-first (for dashboard display)
+    // But for playback visualization, we need chronological order (oldest-first)
+    // so the marker progresses through time from past to future
+    data = data.reverse();
 
     playbackData = data;
     setupPlaybackUI();
@@ -125,6 +135,20 @@ function setupPlaybackUI() {
   mapDiv.style.cssText = `flex-grow: 1; width: 100%;`;
   playbackContainer.appendChild(mapDiv);
 
+  // Timeline area (added BEFORE map initialization)
+  const timelineDiv = document.createElement('div');
+  timelineDiv.id = 'playbackTimeline';
+  timelineDiv.style.cssText = `
+    width: 100%;
+    height: 80px;
+    background: #f5f5f5;
+    border-top: 1px solid #ddd;
+    display: flex;
+    flex-direction: column;
+    order: 10;
+  `;
+  playbackContainer.appendChild(timelineDiv);
+
   // Initialize playback map
   playbackMap = L.map(mapDiv).setView([20.59, 78.96], 5);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -164,10 +188,152 @@ function drawPlaybackPath() {
 
   if (playbackMarker) playbackMap.removeLayer(playbackMarker);
   playbackMarker = L.marker(latlngs[0], { icon: busIcon }).addTo(playbackMap);
-  playbackMarker.bindPopup(`Start: ${playbackData[0].gps_time}`).openPopup();
+  const startData = playbackData[0];
+  const startTime = startData.event_datetime ?? startData.gps_time ?? 'N/A';
+  playbackMarker.bindPopup(`<strong>Journey Start:</strong> ${startTime}`).openPopup();
 
   currentIndex = 0;
+  
+  // ✅ Draw the visual timeline bar
+  drawTimelineBar();
 }
+
+// ===================================================
+// 3.5️⃣ DRAW VISUAL TIMELINE BAR
+// ===================================================
+function drawTimelineBar() {
+  // Get existing timeline container (created in setupPlaybackUI)
+  const timelineContainer = document.getElementById('playbackTimeline');
+  if (!timelineContainer) return;
+
+  // Clear existing content
+  timelineContainer.innerHTML = '';
+  timelineContainer.style.cssText = `
+    width: 100%;
+    height: 80px;
+    background: #f5f5f5;
+    border-top: 1px solid #ddd;
+    display: flex;
+    flex-direction: column;
+    padding: 5px 0;
+    overflow-x: auto;
+  `;
+
+  // Status bar (colored segments)
+  const statusBar = document.createElement('div');
+  statusBar.style.cssText = `
+    display: flex;
+    height: 30px;
+    width: 100%;
+    border-bottom: 1px solid #ccc;
+  `;
+  timelineContainer.appendChild(statusBar);
+
+  // Group consecutive points with same status
+  if (playbackData.length === 0) return;
+
+  const segments = [];
+  let currentSegment = {
+    status: playbackData[0].vehicle_status || 'unknown',
+    startIdx: 0,
+    endIdx: 0,
+    count: 1
+  };
+
+  for (let i = 1; i < playbackData.length; i++) {
+    const status = playbackData[i].vehicle_status || 'unknown';
+    if (status === currentSegment.status) {
+      currentSegment.endIdx = i;
+      currentSegment.count++;
+    } else {
+      segments.push(currentSegment);
+      currentSegment = {
+        status: status,
+        startIdx: i,
+        endIdx: i,
+        count: 1
+      };
+    }
+  }
+  segments.push(currentSegment);
+
+  // Get color for status
+  const getStatusColor = (status) => {
+    const s = (status || '').toLowerCase();
+    if (s.includes('moving')) return INDUSTRY_COLORS.MOVING;      // Green
+    if (s.includes('stop')) return INDUSTRY_COLORS.STOPPED;        // Red
+    if (s.includes('charging')) return INDUSTRY_COLORS.CHARGING;   // Blue
+    if (s.includes('idle')) return INDUSTRY_COLORS.IDLING;         // Orange
+    return '#999';  // Gray for unknown
+  };
+
+  // Create colored segments for each status group
+  segments.forEach((seg, idx) => {
+    const segmentDiv = document.createElement('div');
+    const percentage = (seg.count / playbackData.length) * 100;
+    const color = getStatusColor(seg.status);
+    
+    segmentDiv.style.cssText = `
+      flex: ${percentage};
+      height: 100%;
+      background-color: ${color};
+      border-right: 1px solid #ddd;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    `;
+    
+    segmentDiv.title = `${seg.status}: ${seg.count} points (${percentage.toFixed(1)}%)`;
+    segmentDiv.addEventListener('click', () => {
+      // Jump to this segment when clicked
+      currentIndex = Math.floor((seg.startIdx + seg.endIdx) / 2);
+      if (!playbackInterval) {
+        // If paused, update marker position
+        const pt = playbackData[currentIndex];
+        if (pt.latitude && pt.longitude) {
+          playbackMarker.setLatLng([pt.latitude, pt.longitude]);
+          playbackMap.panTo([pt.latitude, pt.longitude]);
+        }
+      }
+    });
+    
+    segmentDiv.addEventListener('mouseenter', () => {
+      segmentDiv.style.opacity = '0.8';
+    });
+    
+    segmentDiv.addEventListener('mouseleave', () => {
+      segmentDiv.style.opacity = '1';
+    });
+    
+    statusBar.appendChild(segmentDiv);
+  });
+
+  // Time labels (bottom)
+  const timeLabels = document.createElement('div');
+  timeLabels.style.cssText = `
+    display: flex;
+    justify-content: space-between;
+    height: 30px;
+    padding: 0 10px;
+    align-items: center;
+    font-size: 11px;
+    color: #666;
+  `;
+
+  // Add first, middle, and last time labels
+  if (playbackData.length > 0) {
+    const firstTime = playbackData[0].event_datetime || 'Start';
+    const lastTime = playbackData[playbackData.length - 1].event_datetime || 'End';
+    const midTime = playbackData[Math.floor(playbackData.length / 2)].event_datetime || 'Mid';
+
+    timeLabels.innerHTML = `
+      <span>${firstTime}</span>
+      <span>${midTime}</span>
+      <span>${lastTime}</span>
+    `;
+  }
+  timelineContainer.appendChild(timeLabels);
+}
+
 
 // ===================================================
 // 4️⃣ PLAYBACK CONTROLS
@@ -187,18 +353,24 @@ function startPlayback() {
     const lng = parseFloat(pt.longitude);
     if (lat && lng) {
       playbackMarker.setLatLng([lat, lng]);
+      // Format timestamps with fallback
+      const gpsTime = pt.gps_time ? new Date(parseInt(pt.gps_time) * 1000).toLocaleString() : (pt.event_datetime ?? 'N/A');
+      const eventTime = pt.event_datetime ?? 'N/A';
+      
       playbackMarker.bindPopup(`
-       <strong>GPS Time:</strong> ${pt.gps_time}<br/>
-      <strong>Event Time:</strong> ${pt.event_datetime}<br/>
-      <strong>Speed:</strong> ${pt.speed ?? 'N/A'} km/h<br/>
-      <strong>SOC:</strong> ${pt.soc ?? 'N/A'}%<br/>
-      <strong>Latitude:</strong> ${pt.latitude}<br/>
-      <strong>Longitude:</strong> ${pt.longitude}<br/>
-      <strong>Altitude:</strong> ${pt.altitude ?? 'N/A'} m<br/>
-      <strong>Address:</strong> ${pt.address ?? 'N/A'}<br/>
-      <strong>Odometer:</strong> ${pt.odometer ?? 'N/A'} km<br/>
-      <strong>Heading:</strong> ${pt.head ?? 'N/A'}°<br/>
-      `);
+        <div style="max-width: 300px; font-size: 13px;">
+          <strong>Event Time:</strong> ${eventTime}<br/>
+          <strong>GPS Time:</strong> ${gpsTime}<br/>
+          <strong>Speed:</strong> ${pt.speed ?? 'N/A'} km/h<br/>
+          <strong>SOC:</strong> ${pt.soc ?? 'N/A'}%<br/>
+          <strong>Latitude:</strong> ${pt.latitude?.toFixed(6) ?? 'N/A'}<br/>
+          <strong>Longitude:</strong> ${pt.longitude?.toFixed(6) ?? 'N/A'}<br/>
+          <strong>Altitude:</strong> ${pt.altitude ?? 'N/A'} m<br/>
+          <strong>Odometer:</strong> ${pt.odometer ?? 'N/A'} km<br/>
+          <strong>Heading:</strong> ${pt.heading ?? pt.gps_heading ?? 'N/A'}°<br/>
+          <strong>Vehicle Status:</strong> ${pt.vehicle_status ?? 'N/A'}<br/>
+        </div>
+      `, { maxWidth: 350 }).openPopup();
       playbackMap.panTo([lat, lng], { animate: true });
     }
   }, playbackSpeed);

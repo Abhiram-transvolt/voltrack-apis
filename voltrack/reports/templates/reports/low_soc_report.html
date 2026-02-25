@@ -5,33 +5,629 @@
 
 {% block content %}
 <div class="space-y-6">
+
+    <!-- Loading Overlay -->
+    <div id="loadingOverlay" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden items-center justify-center backdrop-blur-sm">
+        <div class="bg-white rounded-xl shadow-2xl p-8 flex flex-col items-center gap-4">
+            <div class="relative">
+                <div class="w-16 h-16 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+            </div>
+            <div class="text-center">
+                <p class="text-lg font-semibold text-gray-800">Loading Data...</p>
+                <p class="text-sm text-gray-500 mt-1">Please wait while we fetch your report</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Header -->
     <div class="flex justify-between items-center">
         <div>
             <h1 class="text-2xl font-bold">Low SOC Report</h1>
-            <p class="text-gray-600">Vehicles frequently operating at low SOC</p>
-        </div>
-        <div class="bg-orange-500 px-6 py-2 rounded-full font-bold shadow">
-            Under Construction
+            <p class="text-gray-600">Vehicles frequently operating at low state of charge</p>
         </div>
     </div>
 
+    <!-- Filter Form -->
+    <form method="GET" class="bg-white p-5 rounded-lg border shadow-sm" id="filterForm">
+        <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 items-end">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Vendor <span class="text-red-500">*</span></label>
+                <select name="vendor" required
+                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                    <option value="" disabled {% if not vendor %}selected{% endif %}>Select Vendor</option>
+                    {% for spv in project_spv_list %}
+                    <option value="{{ spv|lower }}" {% if vendor == spv|lower %}selected{% endif %}>{{ spv }}</option>
+                    {% endfor %}
+                </select>
+                {% comment %} <p class="text-xs text-gray-500 mt-1">Project: <span class="font-medium">{{ selected_project }}</span></p> {% endcomment %}
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
+                <input type="date" name="start_date" value="{{ start_date }}"
+                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">End Date</label>
+                <input type="date" name="end_date" value="{{ end_date }}"
+                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Registration No.</label>
+                <input type="text" name="registration_number" value="{{ registration_number }}" placeholder="e.g. MH12AB1234"
+                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div>
+                <button type="submit"
+                    class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md text-sm transition-colors">
+                    Apply Filters
+                </button>
+            </div>
+        </div>
+    </form>
+
+    <!-- Error Banner -->
+    {% if error %}
+    <div class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg flex items-center gap-2">
+        <svg class="w-5 h-5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
+            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/>
+        </svg>
+        {{ error }}
+    </div>
+    {% endif %}
+
+   
+
+    {% if data %}
+     <!-- Summary Cards -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Low SOC Events</p>
-            <p class="text-2xl font-bold text-red-600">--</p>
+            <p class="text-sm text-gray-500 mb-1">Total Low SOC Events</p>
+            <p class="text-3xl font-bold text-red-600 text-right">{{ stats.total_events }}</p>
         </div>
         <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Most Affected Vehicle</p>
-            <p class="text-lg font-semibold">--</p>
+            <p class="text-sm text-gray-500 mb-1">Most Affected Vehicle</p>
+            <p class="text-lg font-semibold text-gray-800 truncate text-right">{{ stats.most_affected }}</p>
         </div>
         <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Avg SOC</p>
-            <p class="text-2xl font-bold text-yellow-600">-- %</p>
+            <p class="text-sm text-gray-500 mb-1">Avg Minimum SOC</p>
+            <p class="text-3xl font-bold text-yellow-600 text-right">
+                {% if stats.avg_min_soc != "--" %}{{ stats.avg_min_soc }}%{% else %}--{% endif %}
+            </p>
         </div>
     </div>
+    <!-- Charts Row -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-base font-semibold text-gray-700">Minimum SOC per Session</h2>
+                <button onclick="openModal('socModal')"
+                    class="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors" title="Expand chart">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+                    </svg>
+                </button>
+            </div>
+            <div style="overflow-x: auto;">
+                <div id="socChartWrap">
+                    <canvas id="socChart"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-base font-semibold text-gray-700">Low SOC Event Frequency by Vehicle</h2>
+                <button onclick="openModal('freqModal')"
+                    class="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors" title="Expand chart">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+                    </svg>
+                </button>
+            </div>
+            <div style="overflow-x: auto;">
+                <div id="freqChartWrap">
+                    <canvas id="freqChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
 
-    <div class="bg-white p-6 rounded-lg border shadow-sm h-72 flex items-center justify-center">
-        <p class="text-gray-500">SOC Distribution Chart Placeholder</p>
+    <!-- Data Table -->
+    <div class="bg-white rounded-lg border shadow-sm overflow-hidden">
+        <div class="px-6 py-4 border-b">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="font-semibold text-gray-700">
+                    Low SOC Sessions
+                    {% if total %}
+                        <span class="text-sm font-normal text-gray-500 ml-2">(<span id="tableCount">{{ total }}</span> sessions)</span>
+                    {% endif %}
+                </h2>
+            </div>
+            {% if data %}
+            <div class="flex items-center gap-3">
+                <div class="relative flex-1 max-w-md">
+                    <input type="text" id="tableSearch" placeholder="Search by registration number, SPV..." 
+                        class="w-full border border-gray-300 rounded-md px-3 py-2 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                    <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    </svg>
+                </div>
+                
+                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&export_csv=1"
+                   class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-green-600 hover:bg-green-700 text-white rounded-md transition-colors whitespace-nowrap ml-auto">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                    </svg>
+                    Download CSV
+                </a>
+            </div>
+            {% endif %}
+        </div>
+
+        {% if data %}
+        <div class="px-6 py-3 bg-gray-50 border-b">
+            <div class="flex items-center justify-between">
+                <p class="text-xs text-gray-600">Showing <span id="visibleCount">{{ total }}</span> of <span id="totalCount">{{ total }}</span> sessions</p>
+            </div>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200 text-sm" id="dataTable">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(0)" data-column="0">
+                            <div class="flex items-center gap-2">
+                                Registration
+                                <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(1)" data-column="1">
+                            <div class="flex items-center gap-2">
+                                SPV
+                                <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(2)" data-column="2">
+                            <div class="flex items-center gap-2">
+                                <div>
+                                    Start Time<br>
+                                    <span class="normal-case font-normal text-gray-400 text-xs">(IST)</span>
+                                </div>
+                                <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(3)" data-column="3">
+                            <div class="flex items-center gap-2">
+                                <div>
+                                    End Time<br>
+                                    <span class="normal-case font-normal text-gray-400 text-xs">(IST)</span>
+                                </div>
+                                <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(4)" data-column="4">
+                            <div class="flex items-center gap-2">
+                                <div>
+                                    Duration<br>
+                                    <span class="normal-case font-normal text-gray-400 text-xs">(HH:MM:SS)</span>
+                                </div>
+                                <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(5)" data-column="5">
+                            <div class="flex items-center gap-2">
+                                Min SOC
+                                <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(6)" data-column="6">
+                            <div class="flex items-center gap-2">
+                                <div>
+                                    Lowest SOC Time<br>
+                                    <span class="normal-case font-normal text-gray-400 text-xs">(IST)</span>
+                                </div>
+                                <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody class="bg-white divide-y divide-gray-100">
+                    {% for row in data %}
+                    <tr class="hover:bg-gray-50 transition-colors">
+                        <td class="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">{{ row.registration_number }}</td>
+                        <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ row.spv|default:"-" }}</td>
+                        <td class="px-4 py-3 text-gray-600">
+                            {% if row.start_time != "-" %}
+                                <div class="whitespace-nowrap">{{ row.start_time|slice:":11" }}</div>
+                                <div class="whitespace-nowrap text-gray-400 text-xs mt-0.5">{{ row.start_time|slice:"12:" }}</div>
+                            {% else %}-{% endif %}
+                        </td>
+                        <td class="px-4 py-3 text-gray-600">
+                            {% if row.end_time != "-" %}
+                                <div class="whitespace-nowrap">{{ row.end_time|slice:":11" }}</div>
+                                <div class="whitespace-nowrap text-gray-400 text-xs mt-0.5">{{ row.end_time|slice:"12:" }}</div>
+                            {% else %}-{% endif %}
+                        </td>
+                        <td class="px-4 py-3 text-gray-600">
+                            <div class="font-mono whitespace-nowrap">{{ row.duration }}</div>
+                        </td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                            {% if row.minimum_soc != None %}
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium
+                                    {% if row.minimum_soc < 10 %}bg-red-100 text-red-800
+                                    {% elif row.minimum_soc < 20 %}bg-orange-100 text-orange-800
+                                    {% else %}bg-yellow-100 text-yellow-800{% endif %}">
+                                    {{ row.minimum_soc }}%
+                                </span>
+                            {% else %}-{% endif %}
+                        </td>
+                        <td class="px-4 py-3 text-gray-600">
+                            {% if row.lowest_soc_time != "-" %}
+                                <div class="whitespace-nowrap">{{ row.lowest_soc_time|slice:":11" }}</div>
+                                <div class="whitespace-nowrap text-gray-400 text-xs mt-0.5">{{ row.lowest_soc_time|slice:"12:" }}</div>
+                            {% else %}-{% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Pagination -->
+        {% if total_pages > 1 %}
+        <div class="px-6 py-4 border-t flex items-center justify-between">
+            <p class="text-sm text-gray-500">
+                Page {{ page }} of {{ total_pages }} &mdash; {{ total }} records
+            </p>
+            <div class="flex gap-2">
+                {% if page > 1 %}
+                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&page={{ page|add:"-1" }}"
+                   class="px-3 py-1.5 text-sm border rounded-md hover:bg-gray-50">← Prev</a>
+                {% endif %}
+                {% if page < total_pages %}
+                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&page={{ page|add:"1" }}"
+                   class="px-3 py-1.5 text-sm border rounded-md hover:bg-gray-50">Next →</a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% elif vendor and not error %}
+        <div class="py-16 text-center text-gray-400">
+            <svg class="w-12 h-12 mx-auto mb-3 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+            <p class="text-sm">No low SOC sessions found for the selected filters.</p>
+        </div>
+        {% else %}
+        <div class="py-16 text-center text-gray-400">
+            <svg class="w-12 h-12 mx-auto mb-3 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2a1 1 0 01-.293.707L13 13.414V19a1 1 0 01-.553.894l-4 2A1 1 0 017 21v-7.586L3.293 6.707A1 1 0 013 6V4z"/>
+            </svg>
+            <p class="text-sm">Enter a vendor name and click Apply Filters to load data.</p>
+        </div>
+        {% endif %}
     </div>
 </div>
+
+<!-- Table Sorting Logic -->
+<script>
+    let sortDirection = {}; // Track sort direction for each column
+
+    function sortTable(columnIndex) {
+        const table = document.getElementById('dataTable');
+        if (!table) return;
+        
+        const tbody = table.querySelector('tbody');
+        const rows = Array.from(tbody.querySelectorAll('tr'));
+        
+        // Toggle sort direction
+        sortDirection[columnIndex] = sortDirection[columnIndex] === 'asc' ? 'desc' : 'asc';
+        const direction = sortDirection[columnIndex];
+        
+        // Update sort icons
+        document.querySelectorAll('.sort-icon').forEach((icon, idx) => {
+            if (idx === columnIndex) {
+                icon.textContent = direction === 'asc' ? '↑' : '↓';
+                icon.classList.remove('text-gray-400');
+                icon.classList.add('text-blue-600');
+            } else {
+                icon.textContent = '⇅';
+                icon.classList.remove('text-blue-600');
+                icon.classList.add('text-gray-400');
+            }
+        });
+        
+        // Sort rows
+        rows.sort((a, b) => {
+            let aValue = a.cells[columnIndex]?.textContent.trim() || '';
+            let bValue = b.cells[columnIndex]?.textContent.trim() || '';
+            
+            // Special handling for different column types
+            if (columnIndex === 5) { // Min SOC column
+                // Extract numeric value from badge (e.g., "10%")
+                aValue = parseFloat(aValue.replace('%', '')) || 0;
+                bValue = parseFloat(bValue.replace('%', '')) || 0;
+                return direction === 'asc' ? aValue - bValue : bValue - aValue;
+            } else if (columnIndex === 2 || columnIndex === 3 || columnIndex === 6) { // Time columns
+                // Parse date time for proper sorting
+                const parseDateTime = (text) => {
+                    if (text === '-') return 0;
+                    // Format: "DD MMM YYYY, HH:MM AM/PM"
+                    return new Date(text).getTime() || 0;
+                };
+                const aTime = parseDateTime(aValue);
+                const bTime = parseDateTime(bValue);
+                return direction === 'asc' ? aTime - bTime : bTime - aTime;
+            } else if (columnIndex === 4) { // Duration column
+                // Convert HH:MM:SS to seconds
+                const parseDuration = (text) => {
+                    if (text === '-') return 0;
+                    const parts = text.split(':');
+                    return parseInt(parts[0]) * 3600 + parseInt(parts[1]) * 60 + parseInt(parts[2]);
+                };
+                const aDuration = parseDuration(aValue);
+                const bDuration = parseDuration(bValue);
+                return direction === 'asc' ? aDuration - bDuration : bDuration - aDuration;
+            } else {
+                // String comparison for Registration and SPV
+                if (direction === 'asc') {
+                    return aValue.localeCompare(bValue);
+                } else {
+                    return bValue.localeCompare(aValue);
+                }
+            }
+        });
+        
+        // Re-append sorted rows
+        rows.forEach(row => tbody.appendChild(row));
+    }
+</script>
+
+<!-- Vendor-SPV Dropdown Logic -->
+<script>
+    // Loading overlay management
+    document.addEventListener('DOMContentLoaded', function() {
+        const filterForm = document.getElementById('filterForm');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        
+        // Show loading when form is submitted
+        if (filterForm) {
+            filterForm.addEventListener('submit', function() {
+                if (loadingOverlay) {
+                    loadingOverlay.classList.remove('hidden');
+                    loadingOverlay.classList.add('flex');
+                }
+            });
+        }
+        
+        // Hide loading on page load (in case of back button or cached page)
+        if (loadingOverlay) {
+            loadingOverlay.classList.add('hidden');
+            loadingOverlay.classList.remove('flex');
+        }
+    });
+
+    // Wait for DOM to be ready
+    document.addEventListener('DOMContentLoaded', function() {
+        // Table search functionality
+        const tableSearch = document.getElementById('tableSearch');
+        const tableBody = document.querySelector('#dataTable tbody');
+        const visibleCountEl = document.getElementById('visibleCount');
+        const tableCountEl = document.getElementById('tableCount');
+        
+        if (tableSearch && tableBody) {
+            tableSearch.addEventListener('input', function() {
+                const searchValue = this.value.toLowerCase().trim();
+                const rows = tableBody.querySelectorAll('tr');
+                let visibleCount = 0;
+                
+                rows.forEach(row => {
+                    const rowText = row.textContent.toLowerCase();
+                    if (searchValue === '' || rowText.includes(searchValue)) {
+                        row.style.display = '';
+                        visibleCount++;
+                    } else {
+                        row.style.display = 'none';
+                    }
+                });
+                
+                // Update counts
+                if (tableCountEl) tableCountEl.textContent = visibleCount;
+                if (visibleCountEl) visibleCountEl.textContent = visibleCount;
+            });
+        }
+    });
+</script>
+
+<!-- ===================== MODALS ===================== -->
+{% if data %}
+
+<!-- Modal: Minimum SOC -->
+<div id="socModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-60 p-4">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col">
+        <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
+            <h3 class="text-lg font-semibold text-gray-800">Minimum SOC per Session — All Sessions</h3>
+            <button onclick="closeModal('socModal')"
+                class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </div>
+        <div class="p-6 overflow-auto flex-1">
+            <div id="socModalWrap">
+                <canvas id="socChartModal"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Frequency -->
+<div id="freqModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-60 p-4">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col">
+        <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
+            <h3 class="text-lg font-semibold text-gray-800">Low SOC Event Frequency by Vehicle</h3>
+            <button onclick="closeModal('freqModal')"
+                class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </div>
+        <div class="p-6 overflow-auto flex-1">
+            <div id="freqModalWrap">
+                <canvas id="freqChartModal"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endif %}
+
+{% if data %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+    let socLabels = {{ chart_labels|safe }};
+    let socValues = {{ chart_min_soc|safe }};
+    const freqLabels = {{ chart_freq_labels|safe }};
+    const freqValues = {{ chart_freq_counts|safe }};
+
+    // Sort SOC data in ascending order by value
+    const socData = socLabels.map((label, index) => ({
+        label: label,
+        value: socValues[index]
+    }));
+    socData.sort((a, b) => a.value - b.value);
+    socLabels = socData.map(item => item.label);
+    socValues = socData.map(item => item.value);
+
+    const BAR_W = 44;       // px per bar group
+    const PREVIEW = 15;     // bars shown in inline chart
+
+    function setSize(canvasId, count) {
+        const c = document.getElementById(canvasId);
+        if (!c) return;
+        const w = Math.max(500, count * BAR_W);
+        c.width  = w;  c.style.width  = w + 'px';
+        c.height = 300; c.style.height = '300px';
+    }
+
+    function makeSocConfig(labels, values) {
+        return {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [{
+                    label: 'Minimum SOC (%)',
+                    data: values,
+                    backgroundColor: 'rgba(239, 68, 68, 0.7)',
+                    borderColor: 'rgba(239, 68, 68, 1)',
+                    borderWidth: 1, borderRadius: 4,
+                }]
+            },
+            options: {
+                responsive: false, maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: { label: ctx => `Min SOC: ${ctx.parsed.y}%` } }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 25,
+                        title: { display: true, text: 'SOC (%)' },
+                        ticks: { callback: v => v + '%' }
+                    },
+                    x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false } }
+                }
+            }
+        };
+    }
+
+    function makeFreqConfig(labels, values) {
+        return {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [{
+                    label: 'Low SOC Events',
+                    data: values,
+                    backgroundColor: 'rgba(249, 115, 22, 0.7)',
+                    borderColor: 'rgba(249, 115, 22, 1)',
+                    borderWidth: 1, borderRadius: 4,
+                }]
+            },
+            options: {
+                responsive: false, maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: { label: ctx => `Events: ${ctx.parsed.y}` } }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        title: { display: true, text: 'Number of Events' },
+                        ticks: { stepSize: 1 }
+                    },
+                    x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false } }
+                }
+            }
+        };
+    }
+
+    // ── Inline charts (preview) ──
+    setSize('socChart', Math.min(socLabels.length, PREVIEW));
+    setSize('freqChart', Math.min(freqLabels.length, PREVIEW));
+
+    new Chart(document.getElementById('socChart').getContext('2d'),
+        makeSocConfig(socLabels.slice(0, PREVIEW), socValues.slice(0, PREVIEW)));
+
+    new Chart(document.getElementById('freqChart').getContext('2d'),
+        makeFreqConfig(freqLabels.slice(0, PREVIEW), freqValues.slice(0, PREVIEW)));
+
+    // ── Modal charts (lazy, all data) ──
+    let socModalChart = null;
+    let freqModalChart = null;
+
+    function openModal(id) {
+        const modal = document.getElementById(id);
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        document.body.style.overflow = 'hidden';
+
+        if (id === 'socModal' && !socModalChart) {
+            setSize('socChartModal', socLabels.length);
+            socModalChart = new Chart(
+                document.getElementById('socChartModal').getContext('2d'),
+                makeSocConfig(socLabels, socValues));
+        }
+        if (id === 'freqModal' && !freqModalChart) {
+            setSize('freqChartModal', freqLabels.length);
+            freqModalChart = new Chart(
+                document.getElementById('freqChartModal').getContext('2d'),
+                makeFreqConfig(freqLabels, freqValues));
+        }
+    }
+
+    function closeModal(id) {
+        const modal = document.getElementById(id);
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        document.body.style.overflow = '';
+    }
+
+    document.querySelectorAll('[id$="Modal"]').forEach(m => {
+        m.addEventListener('click', e => { if (e.target === m) closeModal(m.id); });
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape')
+            document.querySelectorAll('[id$="Modal"]').forEach(m => {
+                if (!m.classList.contains('hidden')) closeModal(m.id);
+            });
+    });
+</script>
+{% endif %}
+
 {% endblock %}

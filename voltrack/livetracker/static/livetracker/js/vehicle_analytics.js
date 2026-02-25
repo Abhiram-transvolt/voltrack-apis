@@ -641,3 +641,207 @@ function renderSocChartZoom() {
     }
   });
 }
+
+// ===================================================
+// REPORT GENERATION
+// ===================================================
+/**
+ * Generate CSV report for charging sessions.
+ * Extracts charging events from SOC time series and downloads as CSV.
+ */
+function generateChargingReport() {
+  if (!currentSocTimeSeries || currentSocTimeSeries.length === 0) {
+    alert('No data available for charging report');
+    return;
+  }
+  
+  // Identify charging sessions (consecutive Charging status points)
+  const chargingSessions = [];
+  let currentSession = null;
+  
+  for (const point of currentSocTimeSeries) {
+    if (point.status === 'Charging') {
+      if (!currentSession) {
+        currentSession = {
+          startTime: point.timestamp,
+          startSOC: point.soc,
+          endTime: point.timestamp,
+          endSOC: point.soc,
+          points: 1
+        };
+      } else {
+        currentSession.endTime = point.timestamp;
+        currentSession.endSOC = point.soc;
+        currentSession.points += 1;
+      }
+    } else {
+      if (currentSession) {
+        currentSession.duration = calculateSessionDuration(currentSession.startTime, currentSession.endTime);
+        currentSession.socGain = currentSession.endSOC - currentSession.startSOC;
+        chargingSessions.push(currentSession);
+        currentSession = null;
+      }
+    }
+  }
+  
+  if (currentSession) {
+    currentSession.duration = calculateSessionDuration(currentSession.startTime, currentSession.endTime);
+    currentSession.socGain = currentSession.endSOC - currentSession.startSOC;
+    chargingSessions.push(currentSession);
+  }
+  
+  // Generate CSV
+  const csvHeader = 'Charging Session Report\nVehicle: ' + currentVehicle + '\nGenerated: ' + new Date().toISOString() + '\n\n';
+  const csvCols = ['Session #', 'Start Time', 'End Time', 'Duration (min)', 'Start SOC (%)', 'End SOC (%)', 'SOC Gain (%)', 'Data Points'];
+  const csvData = chargingSessions.map((session, idx) => [
+    idx + 1,
+    session.startTime,
+    session.endTime,
+    session.duration.toFixed(1),
+    session.startSOC,
+    session.endSOC,
+    session.socGain.toFixed(1),
+    session.points
+  ]);
+  
+  downloadCSV(csvHeader + csvCols.join(',') + '\n' + csvData.map(row => row.join(',')).join('\n'), 'charging-report-' + currentVehicle);
+}
+
+/**
+ * Generate CSV report for stoppage sessions.
+ * Extracts stopped events from SOC time series and downloads as CSV.
+ */
+function generateStoppageReport() {
+  if (!currentSocTimeSeries || currentSocTimeSeries.length === 0) {
+    alert('No data available for stoppage report');
+    return;
+  }
+  
+  // Identify stoppage sessions (consecutive Stop status points)
+  const stopSessions = [];
+  let currentSession = null;
+  
+  for (const point of currentSocTimeSeries) {
+    if (point.status === 'Stop') {
+      if (!currentSession) {
+        currentSession = {
+          startTime: point.timestamp,
+          startSOC: point.soc,
+          endTime: point.timestamp,
+          endSOC: point.soc,
+          points: 1
+        };
+      } else {
+        currentSession.endTime = point.timestamp;
+        currentSession.endSOC = point.soc;
+        currentSession.points += 1;
+      }
+    } else {
+      if (currentSession) {
+        currentSession.duration = calculateSessionDuration(currentSession.startTime, currentSession.endTime);
+        currentSession.socDrop = currentSession.startSOC - currentSession.endSOC;
+        stopSessions.push(currentSession);
+        currentSession = null;
+      }
+    }
+  }
+  
+  if (currentSession) {
+    currentSession.duration = calculateSessionDuration(currentSession.startTime, currentSession.endTime);
+    currentSession.socDrop = currentSession.startSOC - currentSession.endSOC;
+    stopSessions.push(currentSession);
+  }
+  
+  // Generate CSV
+  const csvHeader = 'Stoppage Session Report\nVehicle: ' + currentVehicle + '\nGenerated: ' + new Date().toISOString() + '\n\n';
+  const csvCols = ['Session #', 'Start Time', 'End Time', 'Duration (min)', 'Start SOC (%)', 'End SOC (%)', 'SOC Drop (%)', 'Data Points'];
+  const csvData = stopSessions.map((session, idx) => [
+    idx + 1,
+    session.startTime,
+    session.endTime,
+    session.duration.toFixed(1),
+    session.startSOC,
+    session.endSOC,
+    session.socDrop.toFixed(1),
+    session.points
+  ]);
+  
+  downloadCSV(csvHeader + csvCols.join(',') + '\n' + csvData.map(row => row.join(',')).join('\n'), 'stoppage-report-' + currentVehicle);
+}
+
+/**
+ * Calculate session duration in minutes from two ISO timestamps.
+ */
+function calculateSessionDuration(startTime, endTime) {
+  const start = new Date(startTime);
+  const end = new Date(endTime);
+  return (end - start) / (1000 * 60); // Convert ms to minutes
+}
+
+/**
+ * Download CSV string as file.
+ */
+function downloadCSV(csvContent, filename) {
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  
+  link.setAttribute('href', url);
+  link.setAttribute('download', filename + '.csv');
+  link.style.visibility = 'hidden';
+  
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  
+  // Show success notification
+  if (typeof toastr !== 'undefined') {
+    toastr.success('Report downloaded successfully', 'Download Complete', {
+      timeOut: 3000,
+      closeButton: true
+    });
+  }
+}
+
+// Export functions for global access
+window.generateChargingReport = generateChargingReport;
+window.generateStoppageReport = generateStoppageReport;
+
+// ===================================================
+// INITIALIZE EVENT LISTENERS
+// ===================================================
+/**
+ * Initialize event listeners for report buttons.
+ * Called when page loads.
+ */
+function initializeReportButtons() {
+  const chargingBtn = document.getElementById('downloadChargingReport');
+  const stoppageBtn = document.getElementById('downloadStoppageReport');
+  
+  if (chargingBtn) {
+    chargingBtn.addEventListener('click', function() {
+      console.log('Generating charging report...');
+      generateChargingReport();
+    });
+  }
+  
+  if (stoppageBtn) {
+    stoppageBtn.addEventListener('click', function() {
+      console.log('Generating stoppage report...');
+      generateStoppageReport();
+    });
+  }
+}
+
+// Auto-initialize when module loads
+document.addEventListener('DOMContentLoaded', initializeReportButtons);
+
+// Also try to initialize immediately (in case DOMContentLoaded already fired)
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initializeReportButtons);
+} else {
+  initializeReportButtons();
+}
+
+// Export for manual initialization if needed
+window.initializeReportButtons = initializeReportButtons;

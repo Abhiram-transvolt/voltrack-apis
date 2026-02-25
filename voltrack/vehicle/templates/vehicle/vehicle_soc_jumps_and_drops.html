@@ -1,43 +1,844 @@
 {% extends 'dashboard/base/base.html' %}
 {% load static %}
 
-{% block title %}Vehicle SOC Jumps & Drops - Voltrack{% endblock %}
+{% block title %}SOC Jumps & Drops Report - Voltrack{% endblock %}
 
 {% block content %}
+<!-- Loading Overlay -->
+<div id="loadingOverlay" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden items-center justify-center backdrop-blur-sm">
+    <div class="bg-white rounded-lg p-6 shadow-2xl flex flex-col items-center gap-4">
+        <div class="relative">
+            <div class="w-16 h-16 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+        </div>
+        <p class="text-gray-700 font-medium">Loading SOC data...</p>
+        <p class="text-sm text-gray-500">Please wait</p>
+    </div>
+</div>
+
 <div class="space-y-6">
+
+    <!-- Header -->
     <div class="flex justify-between items-center">
         <div>
             <h1 class="text-2xl font-bold">SOC Jumps & Drops Report</h1>
             <p class="text-gray-600">Abnormal SOC fluctuations detection</p>
         </div>
-        <div class="bg-orange-500 px-6 py-2 rounded-full font-bold shadow">
-            Under Construction
-        </div>
     </div>
 
-    <!-- Summary -->
-    <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
+    <!-- Filter Form -->
+    <form method="GET" class="bg-white p-5 rounded-lg border shadow-sm" id="filterForm">
+        <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4 items-end">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Vendor <span class="text-red-500">*</span></label>
+                <select name="vendor" required
+                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                    <option value="" disabled {% if not vendor %}selected{% endif %}>Select Vendor</option>
+                    {% for spv in project_spv_list %}
+                    <option value="{{ spv|lower }}" {% if vendor == spv|lower %}selected{% endif %}>{{ spv }}</option>
+                    {% endfor %}
+                </select>
+                {% comment %} <p class="text-xs text-gray-500 mt-1">Project: <span class="font-medium">{{ selected_project }}</span></p> {% endcomment %}
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
+                <input type="date" name="start_date" value="{{ start_date }}"
+                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">End Date</label>
+                <input type="date" name="end_date" value="{{ end_date }}"
+                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Registration No.</label>
+                <input type="text" name="registration_number" value="{{ registration_number }}" placeholder="e.g. MH12AB1234"
+                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Event Type</label>
+                <select name="event_type"
+                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                    <option value="">All Events</option>
+                    <option value="JUMP" {% if event_type == "JUMP" %}selected{% endif %}>JUMP</option>
+                    <option value="DROP" {% if event_type == "DROP" %}selected{% endif %}>DROP</option>
+                </select>
+            </div>
+            <div>
+                <button type="submit" id="filterSubmitBtn"
+                    class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md text-sm transition-colors flex items-center justify-center gap-2">
+                    <span>Apply Filters</span>
+                </button>
+            </div>
+        </div>
+    </form>
+
+    <!-- Error Banner -->
+    {% if error %}
+    <div class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg flex items-center gap-2">
+        <svg class="w-5 h-5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
+            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/>
+        </svg>
+        {{ error }}
+    </div>
+    {% endif %}
+
+    <!-- Fallback Notice -->
+    {% if fallback_notice %}
+    <div class="bg-yellow-50 border border-yellow-200 text-yellow-800 px-4 py-3 rounded-lg flex items-center gap-2">
+        <svg class="w-5 h-5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
+            <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
+        </svg>
+        <span>
+            No data found for the last 7 days. Showing most recent available data:
+            <strong>{{ fallback_start }}</strong> to <strong>{{ fallback_end }}</strong>.
+        </span>
+    </div>
+    {% endif %}
+
+    <!-- Summary Cards -->
+   
+
+    {% if data %}
+     <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
         <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">SOC Jump Events</p>
-            <p class="text-2xl font-bold text-yellow-600">--</p>
+            <p class="text-sm text-gray-500 mb-1">Total Events</p>
+            <p class="text-3xl font-bold text-blue-600 text-right">{{ stats.total_events }}</p>
         </div>
         <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">SOC Drop Events</p>
-            <p class="text-2xl font-bold text-red-600">--</p>
+            <p class="text-sm text-gray-500 mb-1">JUMP Events</p>
+            <p class="text-3xl font-bold text-green-600 text-right">{{ stats.jump_events }}</p>
         </div>
         <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Most Affected Vehicle</p>
-            <p class="text-lg font-semibold">--</p>
+            <p class="text-sm text-gray-500 mb-1">DROP Events</p>
+            <p class="text-3xl font-bold text-red-600 text-right">{{ stats.drop_events }}</p>
         </div>
         <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Data Stability</p>
-            <p class="text-2xl font-bold text-green-600">-- %</p>
+            <p class="text-sm text-gray-500 mb-1">Most Affected Vehicle</p>
+            <p class="text-base font-semibold text-gray-800 truncate">{{ stats.most_affected }}</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <p class="text-sm text-gray-500 mb-1">Avg SOC Change</p>
+            <p class="text-3xl font-bold text-orange-600 text-right">
+                {% if stats.avg_soc_change != "--" %}{{ stats.avg_soc_change }}%{% else %}--{% endif %}
+            </p>
         </div>
     </div>
+    <!-- Charts Row -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
-    <!-- Chart -->
-    <div class="bg-white p-6 rounded-lg border shadow-sm h-72 flex items-center justify-center">
-        <p class="text-gray-500">SOC Jump & Drop Timeline Placeholder</p>
+        <!-- Chart 1 -->
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-base font-semibold text-gray-700">Jump vs Drop Events by Vehicle</h2>
+                <button onclick="openModal('jumpDropModal')"
+                    class="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors" title="Expand chart">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+                    </svg>
+                </button>
+            </div>
+            <div style="overflow-x: auto;">
+                <div id="jumpDropChartWrap">
+                    <canvas id="jumpDropChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Chart 2 -->
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-base font-semibold text-gray-700">SOC Change Magnitude (%)</h2>
+                <div class="flex items-center gap-2">
+                    <select id="chartFilter" class="text-xs border border-gray-300 rounded-md px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                        <option value="all">All Events</option>
+                        <option value="JUMP">↑ Jump Only</option>
+                        <option value="DROP">↓ Drop Only</option>
+                    </select>
+                    <button onclick="openModal('changeModal')"
+                        class="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors" title="Expand chart">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+            <!-- Custom colour key -->
+            <div class="flex items-center gap-4 mb-3 text-xs text-gray-600">
+                <span class="flex items-center gap-1.5">
+                    <span class="inline-block w-3 h-3 rounded-sm" style="background:rgba(234,179,8,0.75);"></span> Jump
+                </span>
+                <span class="flex items-center gap-1.5">
+                    <span class="inline-block w-3 h-3 rounded-sm" style="background:rgba(239,68,68,0.75);"></span> Drop
+                </span>
+            </div>
+            <div style="overflow-x: auto;">
+                <div id="changeChartWrap">
+                    <canvas id="changeChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+    </div>
+    {% endif %}
+
+    <!-- Data Table -->
+    <div class="bg-white rounded-lg border shadow-sm overflow-hidden">
+        <div class="px-6 py-4 border-b">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="font-semibold text-gray-700">
+                    SOC Jump & Drop Events
+                    {% if filtered_total %}
+                        <span class="text-sm font-normal text-gray-500 ml-2">(<span id="tableCount">{{ filtered_total }}</span> events)</span>
+                    {% endif %}
+                </h2>
+            </div>
+            {% if data %}
+            <div class="flex items-center gap-3">
+                <div class="relative max-w-md">
+                    <input type="text" id="tableSearch" placeholder="Search by registration number, SPV..." 
+                        class="w-full border border-gray-300 rounded-md px-3 py-2 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                    <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    </svg>
+                </div>
+                <div class="flex items-center gap-2">
+                    <label class="text-xs text-gray-600 whitespace-nowrap">Filter:</label>
+                    <select id="tableFilter" class="text-sm border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                        <option value="all">All Events</option>
+                        <option value="JUMP">↑ Jump Only</option>
+                        <option value="DROP">↓ Drop Only</option>
+                    </select>
+                </div>
+                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&event_type={{ event_type }}&export_csv=1"
+                   class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-green-600 hover:bg-green-700 text-white rounded-md transition-colors whitespace-nowrap ml-auto">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                    </svg>
+                    Download CSV
+                </a>
+            </div>
+            {% endif %}
+        </div>
+
+        {% if data %}
+        <div class="px-6 py-3 bg-gray-50 border-b">
+            <div class="flex items-center justify-between">
+                <p class="text-xs text-gray-600">Showing <span id="visibleCount">{{ filtered_total }}</span> of <span id="totalCount">{{ filtered_total }}</span> events</p>
+            </div>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200 text-sm">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(0, 'text')" data-sort="none">
+                            <div class="flex items-center gap-1.5">
+                                <span>Registration</span>
+                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
+                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
+                                </span>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(1, 'text')" data-sort="none">
+                            <div class="flex items-center gap-1.5">
+                                <span>SPV</span>
+                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
+                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
+                                </span>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(2, 'text')" data-sort="none">
+                            <div class="flex items-center gap-1.5">
+                                <span>Event</span>
+                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
+                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
+                                </span>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(3, 'number')" data-sort="none">
+                            <div class="flex items-center gap-1.5">
+                                <span>SOC Before</span>
+                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
+                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
+                                </span>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(4, 'number')" data-sort="none">
+                            <div class="flex items-center gap-1.5">
+                                <span>SOC After</span>
+                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
+                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
+                                </span>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(5, 'number')" data-sort="none">
+                            <div class="flex items-center gap-1.5">
+                                <span>SOC Change</span>
+                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
+                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
+                                </span>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(6, 'date')" data-sort="none">
+                            <div class="flex items-center gap-1.5">
+                                <span>Time Before<br><span class="normal-case font-normal text-gray-400 text-xs">(IST)</span></span>
+                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
+                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
+                                </span>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(7, 'date')" data-sort="none">
+                            <div class="flex items-center gap-1.5">
+                                <span>Time After<br><span class="normal-case font-normal text-gray-400 text-xs">(IST)</span></span>
+                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
+                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
+                                </span>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(8, 'number')" data-sort="none">
+                            <div class="flex items-center gap-1.5">
+                                <span>Time Delta<br><span class="normal-case font-normal text-gray-400 text-xs">(seconds)</span></span>
+                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
+                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
+                                </span>
+                            </div>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody class="bg-white divide-y divide-gray-100">
+                    {% for row in data %}
+                    <tr class="hover:bg-gray-50 transition-colors">
+                        <td class="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">{{ row.registration_number }}</td>
+                        <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ row.spv|default:"-" }}</td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                            {% if row.event_class == "JUMP" %}
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">↑ Jump</span>
+                            {% elif row.event_class == "DROP" %}
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800">↓ Drop</span>
+                            {% else %}
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-600">{{ row.event_type|default:"-" }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                            {% if row.soc_before != None %}<span class="font-medium text-gray-700">{{ row.soc_before }}%</span>{% else %}-{% endif %}
+                        </td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                            {% if row.soc_after != None %}<span class="font-medium text-gray-700">{{ row.soc_after }}%</span>{% else %}-{% endif %}
+                        </td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                            {% if row.soc_change != None %}
+                                {% if row.event_class == "JUMP" %}
+                                    <span class="font-semibold text-yellow-600">+{{ row.soc_change }}%</span>
+                                {% else %}
+                                    <span class="font-semibold text-red-600">{{ row.soc_change }}%</span>
+                                {% endif %}
+                            {% else %}-{% endif %}
+                        </td>
+                        <td class="px-4 py-3 text-gray-600">
+                            {% if row.time_before != "-" %}
+                                <div class="whitespace-nowrap">{{ row.time_before|slice:":11" }}</div>
+                                <div class="whitespace-nowrap text-gray-400 text-xs mt-0.5">{{ row.time_before|slice:"12:" }}</div>
+                            {% else %}-{% endif %}
+                        </td>
+                        <td class="px-4 py-3 text-gray-600">
+                            {% if row.time_after != "-" %}
+                                <div class="whitespace-nowrap">{{ row.time_after|slice:":11" }}</div>
+                                <div class="whitespace-nowrap text-gray-400 text-xs mt-0.5">{{ row.time_after|slice:"12:" }}</div>
+                            {% else %}-{% endif %}
+                        </td>
+                        <td class="px-4 py-3 text-gray-600 whitespace-nowrap font-mono">
+                            {{ row.time_delta_seconds|default:"-" }}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% if total_pages > 1 %}
+        <div class="px-6 py-4 border-t flex items-center justify-between">
+            <p class="text-sm text-gray-500">Page {{ page }} of {{ total_pages }} &mdash; {{ filtered_total }} events</p>
+            <div class="flex gap-2">
+                {% if page > 1 %}
+                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&event_type={{ event_type }}&page={{ page|add:"-1" }}"
+                   class="px-3 py-1.5 text-sm border rounded-md hover:bg-gray-50">← Prev</a>
+                {% endif %}
+                {% if page < total_pages %}
+                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&event_type={{ event_type }}&page={{ page|add:"1" }}"
+                   class="px-3 py-1.5 text-sm border rounded-md hover:bg-gray-50">Next →</a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% else %}
+        <div class="py-16 text-center text-gray-400">
+            <svg class="w-12 h-12 mx-auto mb-3 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2a1 1 0 01-.293.707L13 13.414V19a1 1 0 01-.553.894l-4 2A1 1 0 017 21v-7.586L3.293 6.707A1 1 0 013 6V4z"/>
+            </svg>
+            <p class="text-sm">Select filters and click Apply Filters to view SOC jump/drop events.</p>
+        </div>
+        {% endif %}
     </div>
 </div>
+
+<!-- Loading and Event Management Scripts -->
+<script>
+    // Loading overlay management
+    const loadingOverlay = document.getElementById('loadingOverlay');
+    const filterForm = document.getElementById('filterForm');
+    const filterSubmitBtn = document.getElementById('filterSubmitBtn');
+
+    function showLoading() {
+        if (loadingOverlay) {
+            loadingOverlay.classList.remove('hidden');
+            loadingOverlay.classList.add('flex');
+        }
+    }
+
+    function hideLoading() {
+        if (loadingOverlay) {
+            loadingOverlay.classList.add('hidden');
+            loadingOverlay.classList.remove('flex');
+        }
+    }
+
+    // Show loading when form is submitted
+    if (filterForm) {
+        filterForm.addEventListener('submit', function(e) {
+            const vendorSelect = document.querySelector('select[name="vendor"]');
+            if (vendorSelect && vendorSelect.value) {
+                showLoading();
+                // Update button text
+                if (filterSubmitBtn) {
+                    filterSubmitBtn.innerHTML = `
+                        <svg class="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        <span>Loading...</span>
+                    `;
+                    filterSubmitBtn.disabled = true;
+                }
+            }
+        });
+    }
+
+    // Hide loading when page fully loads (for navigation/back button)
+    window.addEventListener('load', function() {
+        hideLoading();
+        if (filterSubmitBtn) {
+            filterSubmitBtn.disabled = false;
+            filterSubmitBtn.innerHTML = '<span>Apply Filters</span>';
+        }
+    });
+
+    // Handle browser back/forward navigation
+    window.addEventListener('pageshow', function(event) {
+        if (event.persisted) {
+            hideLoading();
+            if (filterSubmitBtn) {
+                filterSubmitBtn.disabled = false;
+                filterSubmitBtn.innerHTML = '<span>Apply Filters</span>';
+            }
+        }
+    });
+</script>
+
+<!-- ===================== MODALS ===================== -->
+{% if data %}
+
+<!-- Modal: Jump vs Drop -->
+<div id="jumpDropModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-60 p-4">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col">
+        <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
+            <h3 class="text-lg font-semibold text-gray-800">Jump vs Drop Events by Vehicle — All Vehicles</h3>
+            <button onclick="closeModal('jumpDropModal')"
+                class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </div>
+        <div class="p-6 overflow-auto flex-1">
+            <div id="jumpDropModalWrap">
+                <canvas id="jumpDropChartModal"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: SOC Change Magnitude -->
+<div id="changeModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-60 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col">
+        <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
+            <h3 class="text-lg font-semibold text-gray-800">SOC Change Magnitude (%) — All Events</h3>
+            <div class="flex items-center gap-3">
+                <select id="chartFilterModal" class="text-xs border border-gray-300 rounded-md px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                    <option value="all">All Events</option>
+                    <option value="JUMP">↑ Jump Only</option>
+                    <option value="DROP">↓ Drop Only</option>
+                </select>
+                <button onclick="closeModal('changeModal')"
+                    class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+        <!-- Key inside modal too -->
+        <div class="flex items-center gap-4 px-6 pt-4 text-xs text-gray-600">
+            <span class="flex items-center gap-1.5">
+                <span class="inline-block w-3 h-3 rounded-sm" style="background:rgba(234,179,8,0.75);"></span> Jump
+            </span>
+            <span class="flex items-center gap-1.5">
+                <span class="inline-block w-3 h-3 rounded-sm" style="background:rgba(239,68,68,0.75);"></span> Drop
+            </span>
+        </div>
+        <div class="p-6 overflow-auto flex-1">
+            <div id="changeModalWrap">
+                <canvas id="changeChartModal"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+    const regLabels     = {{ chart_reg_labels|safe }};
+    const jumpCounts    = {{ chart_jump_counts|safe }};
+    const dropCounts    = {{ chart_drop_counts|safe }};
+    const changeLabels  = {{ chart_change_labels|safe }};
+    const changeRegNumbers = {{ chart_change_reg_numbers|safe }};
+    const changeValues  = {{ chart_change_values|safe }};
+    const changeFullTimes = {{ chart_change_full_times|safe }};
+    const changeEventClasses = {{ chart_change_event_classes|safe }};
+    const changeColors  = {{ chart_change_colors|safe }};
+    const changeBorders = {{ chart_change_border_colors|safe }};
+
+    const BAR_W = 44;       // px per bar group
+    const PREVIEW = 15;     // bars shown in inline chart
+
+    // ── Filter data helper ──
+    function filterChartData(eventFilter) {
+        if (eventFilter === 'all') {
+            return {
+                labels: changeLabels,
+                regNumbers: changeRegNumbers,
+                values: changeValues,
+                colors: changeColors,
+                borders: changeBorders,
+                fullTimes: changeFullTimes
+            };
+        }
+        const indices = [];
+        for (let i = 0; i < changeEventClasses.length; i++) {
+            if (changeEventClasses[i] === eventFilter) indices.push(i);
+        }
+        return {
+            labels: indices.map(i => changeLabels[i]),
+            regNumbers: indices.map(i => changeRegNumbers[i]),
+            values: indices.map(i => changeValues[i]),
+            colors: indices.map(i => changeColors[i]),
+            borders: indices.map(i => changeBorders[i]),
+            fullTimes: indices.map(i => changeFullTimes[i])
+        };
+    }
+
+    function setSize(canvasId, count, grouped) {
+        const c = document.getElementById(canvasId);
+        if (!c) return;
+        const w = Math.max(500, count * BAR_W * (grouped ? 2 : 1));
+        c.width  = w;  c.style.width  = w + 'px';
+        c.height = 300; c.style.height = '300px';
+    }
+
+    function makeJumpDropConfig(labels, jumps, drops) {
+        return {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [
+                    { label: '↑ Jump', data: jumps,
+                      backgroundColor: 'rgba(234,179,8,0.75)', borderColor: 'rgba(234,179,8,1)',
+                      borderWidth: 1, borderRadius: 4 },
+                    { label: '↓ Drop', data: drops,
+                      backgroundColor: 'rgba(239,68,68,0.75)', borderColor: 'rgba(239,68,68,1)',
+                      borderWidth: 1, borderRadius: 4 }
+                ]
+            },
+            options: {
+                responsive: false, maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'top' },
+                    tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y}` } }
+                },
+                scales: {
+                    y: { beginAtZero: true, title: { display: true, text: 'Events' }, ticks: { stepSize: 1 } },
+                    x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false } }
+                }
+            }
+        };
+    }
+
+    function makeChangeConfig(labels, values, colors, borders, fullTimes, regNumbers) {
+        return {
+            type: 'bar',
+            data: {
+                labels: regNumbers, // Use registration numbers as x-axis labels
+                datasets: [{
+                    label: 'SOC Change (%)',
+                    data: values,
+                    backgroundColor: colors,
+                    borderColor: borders,
+                    borderWidth: 1, borderRadius: 4,
+                }]
+            },
+            options: {
+                responsive: false, maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            title: ctx => {
+                                const idx = ctx[0].dataIndex;
+                                return regNumbers[idx] + '\n' + fullTimes[idx];
+                            },
+                            label: ctx => `SOC Change: ${ctx.parsed.y.toFixed(1)}%`,
+                            afterLabel: ctx => colors[ctx.dataIndex].includes('234') ? 'Event: Jump' : 'Event: Drop'
+                        }
+                    }
+                },
+                scales: {
+                    y: { beginAtZero: true, title: { display: true, text: 'SOC Change (%)' },
+                         ticks: { callback: v => v + '%' } },
+                    x: { 
+                        title: { display: true, text: 'Registration Number' },
+                        ticks: { maxRotation: 45, minRotation: 30, autoSkip: false }
+                    }
+                }
+            }
+        };
+    }
+
+    // ── Inline charts (preview) ──
+    setSize('jumpDropChart', Math.min(regLabels.length, PREVIEW), true);
+    setSize('changeChart',   Math.min(changeLabels.length, PREVIEW), false);
+
+    new Chart(document.getElementById('jumpDropChart').getContext('2d'),
+        makeJumpDropConfig(regLabels.slice(0, PREVIEW), jumpCounts.slice(0, PREVIEW), dropCounts.slice(0, PREVIEW)));
+
+    let changeChartInstance = new Chart(document.getElementById('changeChart').getContext('2d'),
+        makeChangeConfig(changeLabels.slice(0, PREVIEW), changeValues.slice(0, PREVIEW),
+                         changeColors.slice(0, PREVIEW), changeBorders.slice(0, PREVIEW),
+                         changeFullTimes.slice(0, PREVIEW), changeRegNumbers.slice(0, PREVIEW)));
+
+    // ── Modal charts (lazy, all data) ──
+    let jumpDropModalChart = null;
+    let changeModalChart   = null;
+
+    // ── Chart filter handlers ──
+    document.getElementById('chartFilter')?.addEventListener('change', function(e) {
+        const filter = e.target.value;
+        const filtered = filterChartData(filter);
+        const preview = Math.min(filtered.labels.length, PREVIEW);
+        
+        changeChartInstance.destroy();
+        setSize('changeChart', preview, false);
+        changeChartInstance = new Chart(document.getElementById('changeChart').getContext('2d'),
+            makeChangeConfig(
+                filtered.labels.slice(0, preview),
+                filtered.values.slice(0, preview),
+                filtered.colors.slice(0, preview),
+                filtered.borders.slice(0, preview),
+                filtered.fullTimes.slice(0, preview),
+                filtered.regNumbers.slice(0, preview)
+            ));
+    });
+
+    document.getElementById('chartFilterModal')?.addEventListener('change', function(e) {
+        if (!changeModalChart) return;
+        const filter = e.target.value;
+        const filtered = filterChartData(filter);
+        
+        changeModalChart.destroy();
+        setSize('changeChartModal', filtered.labels.length, false);
+        changeModalChart = new Chart(document.getElementById('changeChartModal').getContext('2d'),
+            makeChangeConfig(filtered.labels, filtered.values, filtered.colors, filtered.borders, filtered.fullTimes, filtered.regNumbers));
+    });
+
+    function openModal(id) {
+        const modal = document.getElementById(id);
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        document.body.style.overflow = 'hidden';
+
+        if (id === 'jumpDropModal' && !jumpDropModalChart) {
+            setSize('jumpDropChartModal', regLabels.length, true);
+            jumpDropModalChart = new Chart(
+                document.getElementById('jumpDropChartModal').getContext('2d'),
+                makeJumpDropConfig(regLabels, jumpCounts, dropCounts));
+        }
+        if (id === 'changeModal' && !changeModalChart) {
+            const filter = document.getElementById('chartFilter')?.value || 'all';
+            const filtered = filterChartData(filter);
+            document.getElementById('chartFilterModal').value = filter;
+            
+            setSize('changeChartModal', filtered.labels.length, false);
+            changeModalChart = new Chart(
+                document.getElementById('changeChartModal').getContext('2d'),
+                makeChangeConfig(filtered.labels, filtered.values, filtered.colors, filtered.borders, filtered.fullTimes, filtered.regNumbers));
+        }
+    }
+
+    // ── Table filter and search ──
+    const tableFilter = document.getElementById('tableFilter');
+    const tableSearch = document.getElementById('tableSearch');
+    const tableRows = document.querySelectorAll('tbody tr');
+    const totalCount = document.getElementById('totalCount');
+    const visibleCountEl = document.getElementById('visibleCount');
+    const tableCountEl = document.getElementById('tableCount');
+    
+    function filterTable() {
+        const filterValue = tableFilter?.value || 'all';
+        const searchValue = tableSearch?.value.toLowerCase() || '';
+        let visibleCount = 0;
+        
+        tableRows.forEach(row => {
+            const eventBadge = row.querySelector('td:nth-child(3) span');
+            if (!eventBadge) return;
+            
+            const isJump = eventBadge.textContent.includes('Jump');
+            const isDrop = eventBadge.textContent.includes('Drop');
+            
+            // Check filter match
+            const filterMatch = filterValue === 'all' || 
+                (filterValue === 'JUMP' && isJump) || 
+                (filterValue === 'DROP' && isDrop);
+            
+            // Check search match
+            const rowText = row.textContent.toLowerCase();
+            const searchMatch = searchValue === '' || rowText.includes(searchValue);
+            
+            if (filterMatch && searchMatch) {
+                row.style.display = '';
+                visibleCount++;
+            } else {
+                row.style.display = 'none';
+            }
+        });
+        
+        if (tableCountEl) tableCountEl.textContent = visibleCount;
+        if (visibleCountEl) visibleCountEl.textContent = visibleCount;
+    }
+    
+    tableFilter?.addEventListener('change', filterTable);
+    tableSearch?.addEventListener('input', filterTable);
+
+    // ── Table sorting functionality ──
+    function sortTable(columnIndex, dataType) {
+        const table = document.querySelector('tbody');
+        const headers = document.querySelectorAll('thead th');
+        const currentHeader = headers[columnIndex];
+        const currentSort = currentHeader.getAttribute('data-sort');
+        
+        // Determine new sort direction
+        let newSort = 'asc';
+        if (currentSort === 'asc') {
+            newSort = 'desc';
+        }
+        
+        // Reset all headers
+        headers.forEach(header => {
+            header.setAttribute('data-sort', 'none');
+            const indicator = header.querySelector('.sort-indicator');
+            if (indicator) {
+                indicator.innerHTML = '<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>';
+                indicator.classList.remove('opacity-100', 'text-blue-600');
+                indicator.classList.add('opacity-0', 'group-hover:opacity-40');
+            }
+        });
+        
+        // Update clicked header
+        currentHeader.setAttribute('data-sort', newSort);
+        const indicator = currentHeader.querySelector('.sort-indicator');
+        if (indicator) {
+            indicator.classList.remove('opacity-0', 'group-hover:opacity-40');
+            indicator.classList.add('opacity-100', 'text-blue-600');
+            
+            if (newSort === 'asc') {
+                indicator.innerHTML = '<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>';
+            } else {
+                indicator.innerHTML = '<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M15 10l-5 5-5-5h10z"/></svg>';
+            }
+        }
+        
+        // Get all visible rows (respecting current filter)
+        const rows = Array.from(table.querySelectorAll('tr')).filter(row => row.style.display !== 'none');
+        
+        // Sort rows
+        rows.sort((a, b) => {
+            let aValue = a.cells[columnIndex].textContent.trim();
+            let bValue = b.cells[columnIndex].textContent.trim();
+            
+            // Extract numeric value from cells (remove %, +, etc.)
+            if (dataType === 'number') {
+                aValue = parseFloat(aValue.replace(/[^0-9.-]/g, '')) || 0;
+                bValue = parseFloat(bValue.replace(/[^0-9.-]/g, '')) || 0;
+                
+                if (newSort === 'asc') {
+                    return aValue - bValue;
+                } else {
+                    return bValue - aValue;
+                }
+            }
+            
+            // Date sorting - parse the date text
+            if (dataType === 'date') {
+                // Handle "-" values
+                if (aValue === '-') aValue = '';
+                if (bValue === '-') bValue = '';
+                
+                // Simple date comparison (works with DD MMM YYYY format)
+                if (newSort === 'asc') {
+                    return aValue.localeCompare(bValue);
+                } else {
+                    return bValue.localeCompare(aValue);
+                }
+            }
+            
+            // Text sorting (default)
+            if (newSort === 'asc') {
+                return aValue.localeCompare(bValue);
+            } else {
+                return bValue.localeCompare(aValue);
+            }
+        });
+        
+        // Re-append sorted rows
+        rows.forEach(row => table.appendChild(row));
+    }
+
+    function closeModal(id) {
+        const modal = document.getElementById(id);
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        document.body.style.overflow = '';
+    }
+
+    document.querySelectorAll('[id$="Modal"]').forEach(m => {
+        m.addEventListener('click', e => { if (e.target === m) closeModal(m.id); });
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape')
+            document.querySelectorAll('[id$="Modal"]').forEach(m => {
+                if (!m.classList.contains('hidden')) closeModal(m.id);
+            });
+    });
+</script>
+{% endif %}
+
 {% endblock %}

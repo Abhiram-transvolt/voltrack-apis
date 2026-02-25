@@ -1,0 +1,53 @@
+services:
+
+  redis:
+    image: redis:7-alpine
+    container_name: voltrack-redis
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+
+  web:
+    build:
+      context: .
+    image: voltrack-dashboard:v2.0.0
+    container_name: voltrack-dashboard
+    restart: unless-stopped
+    command: >
+      gunicorn voltrack.wsgi:application
+      --bind 0.0.0.0:8003
+      --workers 3
+    ports:
+      - "8003:8003"
+    env_file:
+      - voltrack/.env
+    depends_on:
+      - redis
+
+  worker:
+    image: voltrack-dashboard:v2.0.0
+    container_name: voltrack-worker
+    restart: unless-stopped
+    command: >
+      celery -A voltrack worker
+      --loglevel=info
+    env_file:
+      - voltrack/.env
+    depends_on:
+      - redis
+
+  beat:
+    image: voltrack-dashboard:v2.0.0
+    container_name: voltrack-beat
+    restart: unless-stopped
+    command: >
+      celery -A voltrack beat
+      --loglevel=info
+      --scheduler django_celery_beat.schedulers:DatabaseScheduler
+    env_file:
+      - voltrack/.env
+    depends_on:
+      - redis
+
+volumes:
+  redis_data:

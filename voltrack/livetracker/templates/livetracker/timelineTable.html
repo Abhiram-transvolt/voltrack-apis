@@ -3,11 +3,11 @@
 {% block title %}TIME BOX — LiveTracker{% endblock %}
 
 {% block content %}
-<div class="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-2">
-    <div class="max-w-[95%] mx-auto px-2">
+<div class="h-screen overflow-auto bg-gradient-to-br from-slate-50 to-slate-100">
+    <div class="w-full max-w-[95%] mx-auto px-2">
         
-        <!-- Header -->
-        <div class="mb-3 relative z-10">
+        <!-- Header - Sticky -->
+        <div class="sticky top-0 z-[1100] bg-gradient-to-br from-slate-50 to-slate-100 pb-3 pt-2">
             <!-- Title with Back and Help Buttons -->
             <div class="mb-2 flex items-center justify-between">
                 <!-- Back Button (Left) -->
@@ -70,26 +70,40 @@
                         <div class="h-6 w-px bg-slate-300"></div>
                         
                         <!-- Filter Buttons -->
-                        <div class="flex items-center gap-2">
-                            <button id="filter-all" class="filter-btn px-2.5 py-1 text-xs rounded-md bg-blue-600 hover:bg-blue-700 hover:text-white text-white font-medium transition shadow-sm">
-                                All
-                            </button>
-                            <button id="filter-dhar-to-dhule" class="filter-btn px-2.5 py-1 text-xs rounded-md bg-slate-200 hover:bg-blue-600 text-slate-700 hover:text-white font-medium transition shadow-sm">
-                                Dhar → Dhule
-                            </button>
-                            <button id="filter-dhule-to-dhar" class="filter-btn px-2.5 py-1 text-xs rounded-md bg-slate-200 hover:bg-blue-600 text-slate-700 hover:text-white font-medium transition shadow-sm">
-                                Dhule → Dhar
-                            </button>
-                        </div>
+                       <div class="flex items-center gap-3">
+    <button id="filter-all"
+        class="filter-btn px-4 py-2 text-sm rounded-md 
+               bg-blue-600 text-white font-medium 
+               hover:bg-blue-700 hover:text-white 
+              transition duration-200 shadow">
+        All
+    </button>
+
+    <button id="filter-dhar-to-dhule"
+        class="filter-btn px-4 py-2 text-sm rounded-md 
+               bg-slate-200 text-slate-700 font-medium 
+               hover:bg-blue-600 hover:text-white 
+               transition duration-200 shadow">
+        Dhar → Dhule
+    </button>
+
+    <button id="filter-dhule-to-dhar"
+        class="filter-btn px-4 py-2 text-sm rounded-md 
+               bg-slate-200 text-slate-700 font-medium 
+               hover:bg-blue-600 hover:text-white 
+               transition duration-200 shadow">
+        Dhule → Dhar
+    </button>
+</div>
                         
                         <div class="h-6 w-px bg-slate-300"></div>
                         
                         <!-- Trend Button -->
                        
-                        <button id="trendToggle" class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md bg-slate-200 hover:bg-blue-600 text-slate-700 hover:text-white font-medium transition shadow-sm" title="Show Avg Delay Trend (Alt+T)">
-                            <i data-lucide="line-chart" class="w-3.5 h-3.5"></i>
+                        <button id="trendToggle" class="flex items-center gap-2 px-4 py-2 text-sm rounded-md bg-slate-100 text-slate-700 font-medium hover:bg-blue-600 hover:text-white transition duration-200 shadow" title="Show Avg Delay Trend (Alt+T)">
+                            <i data-lucide="line-chart" class="w-4 h-4"></i>
                             <span>Trend</span>
-                            <span class="inline-flex items-center justify-center px-1 py-0.1 bg-red-600 text-white text-[8px] font-extrabold tracking-wide shadow-sm rounded-sm animate-pulse-slow">
+                            <span class="inline-flex items-center justify-center px-1.5 py-0.5 bg-red-600 text-white text-[9px] font-extrabold tracking-wide shadow-sm rounded-sm animate-pulse-slow">
                                 NEW
                             </span>
                         </button>
@@ -121,7 +135,7 @@
                         
                         <!-- Legend -->
                         <div class="flex items-center gap-2">
-                            <span class="text-[9px] text-slate-500 font-semibold">Legend:</span>
+                            <span class="text-[11px] text-slate-800 font-bold">Legend:</span>
                             <div class="flex items-center gap-1.5">
                                 <div class="w-5 h-4 bg-green-500 rounded-sm border border-slate-700"></div>
                                 <span class="text-[8px] text-slate-700 font-medium">On Time</span>
@@ -140,12 +154,10 @@
             </div>
         </div>
 
-
-
         <!-- Timeline Table -->
-        <div class="bg-white rounded-lg shadow-lg border border-slate-200 overflow-hidden">
-            <div id="timelineTableContainer" class="overflow-x-visible">
-                <table class="w-full">
+        <div class="bg-white rounded-lg shadow-lg border border-slate-200 overflow-hidden mb-4">
+            <div id="timelineTableContainer" class="overflow-x-auto">
+                <table class="w-full min-w-[1400px]">
                     <thead>
                         <tr class="bg-gradient-to-r from-blue-600 to-blue-700 text-white">
                             <th class="px-2 py-1.5 text-left font-semibold text-xs uppercase tracking-wide" style="width: 10%;">
@@ -157,8 +169,11 @@
                             <th class="px-2 py-1.5 text-center font-semibold text-xs uppercase tracking-wide cursor-pointer hover:bg-blue-800 transition-colors" 
                                 style="width: 30%;"
                                 id="timeColumnHeader"
-                                title="Click to toggle between Duration and Delay">
-                                <span id="timeColumnTitle">Duration</span>
+                                title="Click to sort by Duration">
+                                <div class="flex items-center justify-center gap-1">
+                                    <span id="timeColumnTitle">Duration</span>
+                                    <i data-lucide="arrow-down" id="sortArrow" class="w-3 h-3"></i>
+                                </div>
                                 <span class="text-[9px] block">(HH:MM)</span>
                             </th>
                         </tr>
@@ -167,9 +182,9 @@
                         {% for truck in trucks %}
                         <tr class="transition-colors
                             {% if truck.route == 'dhule_to_dhar' %}
-                            
+                            bg-green-50 hover:bg-green-100
                             {% else %}
-                             
+                            bg-blue-50 hover:bg-blue-100
                             {% endif %}">
                             <!-- Vehicle Number Column -->
                             <td class="px-2 py-2">
@@ -202,13 +217,13 @@
                             
                             <!-- TIME BOX Column -->
                             <td class="px-2 py-2">
-                                <div class="flex items-end gap-2 flex-nowrap">
+                                <div class="flex items-center gap-2 flex-nowrap">
                                     {% for item in truck.checkpoints %}
                                         {% if item.type == 'group' %}
                                             <!-- Location Group Container -->
-                                            <div class="border-2 border-gray-400 rounded-lg px-2 pt-1 pb-2 bg-gray-50">
+                                            <div class="border-2 border-gray-400 rounded-lg px-2 pt-1 pb-2 bg-gray-50 flex flex-col justify-center">
                                                 <div class="text-[10px] font-semibold text-gray-600 mb-1 text-center">{{ item.location }}</div>
-                                                <div class="flex gap-1 items-end">
+                                                <div class="flex gap-1 items-center justify-center">
                                                     {% for checkpoint in item.checkpoints %}
                                                     <div class="flex flex-col items-center gap-0.5">
                                                         <div class="timeline-box border border-slate-800 rounded 
@@ -218,14 +233,14 @@
                                                             title="{{ checkpoint.name }}{% if checkpoint.status == 'pending' %}: Not yet reached{% elif checkpoint.status == 'completed_historical' %}: Completed Previously{% endif %}{% if checkpoint.time %} | Start: {{ checkpoint.time }}{% elif checkpoint.raw_display_start %} | Start: {{ checkpoint.raw_display_start|slice:':16' }}{% elif checkpoint.raw_start %} | Start: {{ checkpoint.raw_start|slice:':16' }}{% endif %}{% if checkpoint.end_time %} | End: {{ checkpoint.end_time }}{% elif checkpoint.raw_display_end %} | End: {{ checkpoint.raw_display_end|slice:':16' }}{% elif checkpoint.raw_end %} | End: {{ checkpoint.raw_end|slice:':16' }}{% endif %}{% if checkpoint.duration_hhmm %}&#10;Duration: {{ checkpoint.duration_hhmm }}{% endif %}{% if checkpoint.delay_hhmm %} | Delay: {{ checkpoint.delay_hhmm }}{% endif %}{% if checkpoint.is_current %}&#10;Click to view driver info{% endif %}">
                                                             {% if checkpoint.is_current %}<span class="absolute -top-1 right-0 bg-blue-500 text-white text-[8px] px-0.5 rounded">LIVE</span>{% endif %}
                                                         </div>
-                                                        <span class="text-[7px] text-slate-600">{{ checkpoint.name|truncatechars:12 }}</span>
+                                                        <span class="text-[7px] text-slate-600">{{ checkpoint.name|truncatechars:9 }}</span>
                                                     </div>
                                                     {% endfor %}
                                                 </div>
                                             </div>
                                         {% else %}
                                             <!-- Single Transit Checkpoint -->
-                                            <div class="flex flex-col items-center gap-0.5 mb-2">
+                                            <div class="flex flex-col items-center gap-0.5">
                                                 <div class="timeline-box border border-slate-800 rounded 
                                                     {% if item.checkpoint.status == 'delayed' %}bg-red-500{% elif item.checkpoint.status == 'warning' %}bg-amber-500{% elif item.checkpoint.status == 'pending' %}bg-gray-300 border-dashed{% elif item.checkpoint.status == 'completed_historical' %}bg-blue-400 opacity-70{% else %}bg-green-500{% endif %}
                                                     {% if item.checkpoint.is_current %} ring-4 ring-blue-400 animate-pulse cursor-pointer{% endif %} w-12 h-6 shadow-sm"
@@ -233,13 +248,13 @@
                                                     title="{{ item.checkpoint.name }}{% if item.checkpoint.status == 'pending' %}: Not yet reached{% elif item.checkpoint.status == 'completed_historical' %}: Completed Previously{% endif %}{% if item.checkpoint.time %} | Start: {{ item.checkpoint.time }}{% elif item.checkpoint.raw_display_start %} | Start: {{ item.checkpoint.raw_display_start|slice:':16' }}{% elif item.checkpoint.raw_start %} | Start: {{ item.checkpoint.raw_start|slice:':16' }}{% endif %}{% if item.checkpoint.end_time %} | End: {{ item.checkpoint.end_time }}{% elif item.checkpoint.raw_display_end %} | End: {{ item.checkpoint.raw_display_end|slice:':16' }}{% elif item.checkpoint.raw_end %} | End: {{ item.checkpoint.raw_end|slice:':16' }}{% endif %}{% if item.checkpoint.duration_hhmm %}&#10;Duration: {{ item.checkpoint.duration_hhmm }}{% endif %}{% if item.checkpoint.delay_hhmm %} | Delay: {{ item.checkpoint.delay_hhmm }}{% endif %}{% if item.checkpoint.is_current %}&#10;Click to view driver info{% endif %}">
                                                     {% if item.checkpoint.is_current %}<span class="absolute -top-2 right-0 bg-blue-500 text-white text-[10px] px-1 rounded">LIVE</span>{% endif %}
                                                 </div>
-                                                <span class="text-[8px] text-slate-600">{{ item.checkpoint.name }}</span>
+                                                <span class="text-[8px] text-slate-600">{{ item.checkpoint.name|truncatechars:9 }}</span>
                                             </div>
                                         {% endif %}
                                         
                                         <!-- Double Chevron Arrow Between Items -->
                                         {% if not forloop.last %}
-                                        <div class="flex items-end mb-5">
+                                        <div class="flex items-center">
                                             <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" class="text-slate-600" fill="currentColor">
                                                 <path d="M383-480 200-664l56-56 240 240-240 240-56-56 183-184Zm264 0L464-664l56-56 240 240-240 240-56-56 183-184Z"/>
                                             </svg>
@@ -308,12 +323,7 @@
     <div id="wikiOverlay" class="fixed inset-0 bg-black bg-opacity-50 hidden z-40"></div>
 
     <!-- Analytics Dock (minimized by default) -->
-    <button id="analyticsDockToggle" class="fixed bottom-3 right-3 z-[10050] px-3 py-1.5 rounded-full bg-slate-800 text-white text-xs font-semibold shadow-lg hover:bg-slate-700 transition" title="Show Analytics Panel">
-        <span class="inline-flex items-center gap-1">
-            <i data-lucide="bar-chart-2" class="w-3 h-3"></i>
-            <span>Analytics <span id="analyticsCount">0</span></span>
-        </span>
-    </button>
+    
 
     <div id="analyticsDockPanel" class="fixed bottom-12 right-3 z-[10050] hidden">
         <div class="relative w-[90vw] max-w-[1600px] h-[70vh] bg-white border border-slate-300 rounded-lg shadow-2xl flex flex-col overflow-hidden" id="analyticsDockShell">
@@ -352,7 +362,7 @@
     <div id="dockOverlay" class="fixed inset-0 bg-black bg-opacity-0 hidden z-[10040] pointer-events-none"></div>
     
     <!-- Trend Graph Modal -->
-    <div id="trendModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center">
+    <div id="trendModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-[1200] flex items-center justify-center">
         <div class="bg-white rounded-lg shadow-xl max-w-5xl w-full mx-4 transform transition-all">
             <div class="bg-gradient-to-r from-blue-600 to-blue-700 px-4 py-3 rounded-t-lg">
                 <div class="flex items-center justify-between">
@@ -394,7 +404,7 @@
                         </div>
                     </div>
                     <div id="trendDrillControls" class="flex items-center gap-2 hidden">
-                        <button id="trendBack" class="text-xs px-3 py-1.5 rounded bg-slate-600 text-white hover:bg-slate-700 transition flex items-center gap-1">
+                        <button id="trendBack" class="text-xs px-3 py-1.5 rounded bg-slate-700 text-white hover:bg-slate-700 transition flex items-center gap-1">
                             <i data-lucide="arrow-left" class="w-3 h-3"></i>
                             <span>Back</span>
                         </button>
@@ -403,7 +413,17 @@
                 </div>
                 
                 <!-- Chart Container -->
-                <div class="w-full bg-white rounded-lg border border-slate-200 p-4" style="height: 450px;">
+                <div class="w-full bg-white rounded-lg border border-slate-200 p-4 relative" style="height: 450px;">
+                    <!-- Loading Overlay -->
+                    <div id="chartLoading" class="absolute inset-0 bg-white bg-opacity-90 flex items-center justify-center hidden z-10">
+                        <div class="text-center">
+                            <svg class="animate-spin h-10 w-10 text-blue-600 mx-auto mb-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                            </svg>
+                            <p class="text-sm text-slate-600 font-medium">Loading trend data...</p>
+                        </div>
+                    </div>
                     <canvas id="avgDelayChart"></canvas>
                 </div>
             </div>
@@ -411,7 +431,7 @@
     </div>
 
     <!-- Information Panel Modal -->
-    <div id="driverInfoModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center">
+    <div id="driverInfoModal" class="fixed inset-0 bg-black bg-opacity-50 backdrop-blur-sm hidden z-[1200] flex items-center justify-center">
         <div class="bg-white rounded-lg shadow-xl max-w-md w-full mx-4 transform transition-all">
             <div class="bg-slate-800 px-3 py-2 rounded-t-lg">
                 <div class="flex items-center justify-between">
@@ -600,12 +620,12 @@ document.addEventListener('DOMContentLoaded', function() {
     function updateFilterButtonStyles(activeFilter) {
         document.querySelectorAll('.filter-btn').forEach(btn => {
             if (btn.id === activeFilter) {
-                // Active state: blue background
-                btn.classList.remove('bg-slate-200', 'text-slate-700');
+                // Active state: blue background with white text
+                btn.classList.remove('bg-slate-200', 'bg-slate-100', 'text-slate-700', 'text-black');
                 btn.classList.add('bg-blue-600', 'text-white');
             } else {
-                // Inactive state: light gray background
-                btn.classList.remove('bg-blue-600', 'text-white');
+                // Inactive state: light gray background with dark text
+                btn.classList.remove('bg-blue-600', 'bg-blue-700', 'text-white');
                 btn.classList.add('bg-slate-200', 'text-slate-700');
             }
         });
@@ -864,52 +884,107 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     });
     
-    // Toggle between Duration and Delay on column header click
-    let showingDuration = true;
+    // Sort by Duration on column header click
+    let sortAscending = false; // Start with descending (highest first)
     document.getElementById('timeColumnHeader')?.addEventListener('click', function() {
-        showingDuration = !showingDuration;
+        sortAscending = !sortAscending;
         
-        // Toggle visibility of duration and delay displays
-        document.querySelectorAll('.duration-display').forEach(el => {
-            el.classList.toggle('hidden');
-        });
-        document.querySelectorAll('.delay-display').forEach(el => {
-            el.classList.toggle('hidden');
-        });
-        
-        // Update column header text
-        const titleElement = document.getElementById('timeColumnTitle');
-        if (titleElement) {
-            titleElement.textContent = showingDuration ? 'Duration' : 'Delay';
+        // Update arrow icon
+        const sortArrow = document.getElementById('sortArrow');
+        if (sortArrow) {
+            sortArrow.setAttribute('data-lucide', sortAscending ? 'arrow-up' : 'arrow-down');
+            if (typeof lucide !== 'undefined') {
+                lucide.createIcons();
+            }
         }
         
-        // Visual feedback
-        if (typeof toastr !== 'undefined') {
-            toastr.info(`Showing ${showingDuration ? 'Duration' : 'Delay'}`, 'View Changed', {
-                timeOut: 1500
-            });
-        }
+        // Get all rows and sort them
+        const tbody = document.querySelector('tbody');
+        if (!tbody) return;
+        
+        const rows = Array.from(tbody.querySelectorAll('tr'));
+        
+        // Parse duration from each row (format: HH:MM)
+        const parseTime = (timeStr) => {
+            if (!timeStr) return 0;
+            const parts = timeStr.split(':');
+            if (parts.length !== 2) return 0;
+            const hours = parseInt(parts[0]) || 0;
+            const minutes = parseInt(parts[1]) || 0;
+            return hours * 60 + minutes;
+        };
+        
+        rows.sort((a, b) => {
+            // Find the duration display in each row - it's in the first metric box with "Duration" label
+            const durationBoxA = a.querySelector('td:last-child .border-blue-500 p.text-2xl');
+            const durationBoxB = b.querySelector('td:last-child .border-blue-500 p.text-2xl');
+            
+            const durationA = durationBoxA?.textContent?.trim() || '00:00';
+            const durationB = durationBoxB?.textContent?.trim() || '00:00';
+            
+            const minutesA = parseTime(durationA);
+            const minutesB = parseTime(durationB);
+            
+            return sortAscending ? minutesA - minutesB : minutesB - minutesA;
+        });
+        
+        // Re-append rows in sorted order
+        rows.forEach(row => tbody.appendChild(row));
     });
     
-    // Refresh button handler
-    document.getElementById('refreshTimeline')?.addEventListener('click', function() {
-        // console.log('Refreshing timeline data...');
-        // Add your refresh logic here
-        if (typeof toastr !== 'undefined') {
-            toastr.info('Refreshing timeline data...', 'Update', {
-                timeOut: 2000
-            });
+    // Auto-refresh mechanism - refresh every 30 seconds
+    const REFRESH_INTERVAL = 30000; // 30 seconds
+    let autoRefreshTimer = null;
+    let isManualRefreshInProgress = false;
+
+    function performTimelineRefresh(isAutomatic = false) {
+        if (isManualRefreshInProgress) return;
+        
+        const refreshBtn = document.getElementById('refreshTimeline');
+        if (!refreshBtn) return;
+        
+        isManualRefreshInProgress = true;
+        
+        // Animate refresh icon
+        const icon = refreshBtn.querySelector('i');
+        if (icon) {
+            icon.style.animation = 'spin 1s linear';
         }
         
-        // Simulate refresh with animation
-        this.querySelector('i').style.animation = 'spin 1s linear';
+        if (!isAutomatic && typeof toastr !== 'undefined') {
+            toastr.info('Refreshing timeline data...', 'Update', { timeOut: 2000 });
+        }
+        
+        // Reload the page to get fresh data
         setTimeout(() => {
-            this.querySelector('i').style.animation = '';
-            if (typeof toastr !== 'undefined') {
-                toastr.success('Timeline updated successfully!', 'Success');
-            }
-        }, 1000);
+            location.reload();
+        }, 800);
+    }
+
+    // Manual refresh button handler
+    document.getElementById('refreshTimeline')?.addEventListener('click', function() {
+        performTimelineRefresh(false);
     });
+
+    // Start auto-refresh when page loads
+    function startAutoRefresh() {
+        if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+        autoRefreshTimer = setInterval(() => {
+            performTimelineRefresh(true);
+        }, REFRESH_INTERVAL);
+    }
+
+    // Auto-refresh page on load
+    document.addEventListener('DOMContentLoaded', () => {
+        startAutoRefresh();
+    });
+
+    // Also start immediately if already loaded
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', startAutoRefresh);
+    } else {
+        startAutoRefresh();
+    }
 
     // In-page minimized Analytics Dock (kept as fallback if popup blocked)
     const dockToggle = document.getElementById('analyticsDockToggle');
@@ -1335,7 +1410,11 @@ document.head.appendChild(style);
         });
     }
     async function loadSeries(group, days, months, monthParam) {
+        const loadingEl = document.getElementById('chartLoading');
         try {
+            // Show loading
+            if (loadingEl) loadingEl.classList.remove('hidden');
+            
             let url = `${window.location.origin}/livetracker/api/timebox/avg-delay-series/?group_by=${group}`;
             if (group === 'day') {
                 if (monthParam) url += `&month=${encodeURIComponent(monthParam)}`;
@@ -1350,6 +1429,12 @@ document.head.appendChild(style);
             renderChart(labels, values);
         } catch (e) {
             // swallow
+            if (typeof toastr !== 'undefined') {
+                toastr.error('Failed to load trend data');
+            }
+        } finally {
+            // Hide loading
+            if (loadingEl) loadingEl.classList.add('hidden');
         }
     }
     document.addEventListener('DOMContentLoaded', function() {
@@ -1412,12 +1497,12 @@ document.head.appendChild(style);
 
         // Toggle button to show modal and lazy init
         trendToggle?.addEventListener('click', async () => {
+            showTrendModal();
             if (!trendInitialized) {
                 currentGroup = grpSel.value;
                 await refresh();
                 trendInitialized = true;
             }
-            showTrendModal();
         });
 
         // Keyboard shortcuts: Alt+T for Trend toggle, Alt+A opens dock and focuses vehicle selector

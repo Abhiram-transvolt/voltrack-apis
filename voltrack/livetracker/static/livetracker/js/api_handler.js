@@ -70,7 +70,7 @@ export async function fetchVehicleDayStoppageHeatmap(reg_no, date) {
  * API wrapper for LiveTracker frontend with comprehensive error handling.
  * 
  * RESPONSIBILITIES:
- * - Fetch all vehicles data from SmartFastAPI
+ * - Fetch all vehicles data from TWINS API (via Django proxy)
  * - Fetch single vehicle data for playback
  * - Handle network errors, timeouts, and malformed data
  * - Provide graceful degradation on failures
@@ -91,17 +91,30 @@ export async function fetchVehicleDayStoppageHeatmap(reg_no, date) {
 // ===================================================
 
 /**
- * API endpoints using Django proxy for secure credential handling.
- * All requests go through /livetracker/api/smartfastapi/ which handles API keys server-side.
+ * API endpoints configuration for secure backend proxies:
+ * - TWINS API: Current/recent vehicle positions (via Django proxy)
+ * - Telemetry API: Historical vehicle data (via Django proxy)
+ * All authentication handled server-side - no credentials exposed to client
+ */
+// ===== SECURITY: All API authentication handled server-side =====
+// Django backend proxies handle all external API authentication
+// No API keys or credentials exposed to client-side code
+
+/**
+ * API endpoints using multiple backends
  */
 const API = {
-  ALL: '/livetracker/api/smartfastapi/?endpoint=vehicleiplt&limit=6',
-  ONE_DAY: reg => `/livetracker/api/smartfastapi/?endpoint=vehicleiplt&vehicle_no=${encodeURIComponent(reg)}`,
-  HISTORICAL: (date, vehicleNo) => `/livetracker/api/smartfastapi/?endpoint=vehicleiplt&vehicle_no=${encodeURIComponent(vehicleNo)}&date=${date}`,
+  ALL: `/livetracker/api/twins/latest-points/?limit=2`,  // Local Django proxy (avoids CSP issues)
+  ONE_DAY: reg => `/livetracker/api/twins/24hr-route/?registration_number=${encodeURIComponent(reg)}&vendor=iplt&spv=ultratech`,  // Django proxy for TWINS full 24hr route
+  // Django API endpoint for historical data - uses Telemetry API with start_date and end_date
+  HISTORICAL: (date, vehicleNo) => {
+    // For a single date, use Telemetry API with that date as both start and end date
+    return `/livetracker/api/vehicle/${encodeURIComponent(vehicleNo)}/historical/?start_date=${date}&end_date=${date}`;
+  },
 };
 
 
-const DEFAULT_TIMEOUT = 20000; // 20 seconds
+const DEFAULT_TIMEOUT = 60000; // 60 seconds (matches backend timeout for large datasets)
 const MAX_RETRIES = 3;
 const RETRY_DELAY = 1000; // 1 second, will use exponential backoff
 
@@ -149,7 +162,7 @@ async function fetchWithTimeout(url, opts = {}, timeout = DEFAULT_TIMEOUT, retri
       );
     }
 
-    // Set up headers (no API key needed - backend proxy handles authentication)
+    // Django backend proxies handle all authentication - no client-side credentials
     const headers = {
       'Content-Type': 'application/json',
       ...(opts.headers || {})
@@ -203,12 +216,12 @@ async function fetchWithTimeout(url, opts = {}, timeout = DEFAULT_TIMEOUT, retri
       // Retry on timeout
       if (retries > 0) {
         const delay = RETRY_DELAY * (MAX_RETRIES - retries + 1); // Exponential backoff
-        console.warn(`⚠️ Timeout, retrying in ${delay}ms... (${retries} retries left)`);
+        // console.warn(`⚠️ Timeout, retrying in ${delay}ms... (${retries} retries left)`);
         await new Promise(resolve => setTimeout(resolve, delay));
         return fetchWithTimeout(url, opts, timeout, retries - 1);
       }
       
-      console.error(`❌ ${timeoutError.message} for ${url}`);
+      // console.error(`❌ ${timeoutError.message} for ${url}`);
       throw timeoutError;
     }
 
@@ -224,18 +237,18 @@ async function fetchWithTimeout(url, opts = {}, timeout = DEFAULT_TIMEOUT, retri
       // Retry on network error
       if (retries > 0) {
         const delay = RETRY_DELAY * (MAX_RETRIES - retries + 1);
-        console.warn(`⚠️ Network error, retrying in ${delay}ms... (${retries} retries left)`);
+        // console.warn(`⚠️ Network error, retrying in ${delay}ms... (${retries} retries left)`);
         await new Promise(resolve => setTimeout(resolve, delay));
         return fetchWithTimeout(url, opts, timeout, retries - 1);
       }
       
-      console.error(`❌ ${networkError.message}`);
+      // console.error(`❌ ${networkError.message}`);
       throw networkError;
     }
 
     // Re-throw APIError instances
     if (err instanceof APIError) {
-      console.error(`❌ API Error [${err.type}]:`, err.message);
+      // console.error(`❌ API Error [${err.type}]:`, err.message);
       throw err;
     }
 
@@ -246,7 +259,7 @@ async function fetchWithTimeout(url, opts = {}, timeout = DEFAULT_TIMEOUT, retri
       null,
       url
     );
-    console.error(`❌ Unknown error for ${url}:`, err);
+    // console.error(`❌ Unknown error for ${url}:`, err);
     throw unknownError;
   }
 }
@@ -409,7 +422,7 @@ function calculateVectorHeading(points) {
     headingDegrees += 360;
   }
   
-  // console.log(`📐 Calculated vector heading: ${headingDegrees.toFixed(1)}° from ${validVectors} movement vectors`);
+  console.log(`📐 Calculated vector heading: ${headingDegrees.toFixed(1)}° from ${validVectors} movement vectors`);
   
   return headingDegrees;
 }
@@ -434,13 +447,37 @@ export async function fetchAllVehicles() {
   const url = API.ALL;
   
   try {
-    const rows = await fetchWithTimeout(url);
+    // Django proxy endpoint handles authentication server-side
+    // No need to pass TWINS_API_TOKEN - the proxy already has backend credentials
+    const response = await fetchWithTimeout(url);
 
-    // Validate response format
-    if (!Array.isArray(rows)) {
-      console.error('❌ fetchAllVehicles: Expected array, got:', typeof rows);
+    // Handle nested vehicle object structure from TWINS API
+    // Response format: { vendor_filter, total_vehicles, vehicles: { reg: [points] } }
+    let rows = [];
+    
+    if (Array.isArray(response)) {
+      // Flat array format (fallback for older API)
+      rows = response;
+    } else if (response && typeof response === 'object' && response.vehicles) {
+      // Nested object format from TWINS API
+      // console.log(`📊 API returned ${response.total_vehicles || '?'} total vehicles`);
+      
+      // Flatten the nested structure: iterate vehicles object, collect all points
+      for (const [reg, points] of Object.entries(response.vehicles)) {
+        if (Array.isArray(points)) {
+          // Add registration_number/vehicle_no to each point for reference
+          rows.push(...points.map(p => ({
+            ...p,
+            registration_number: reg,
+            vehicle_no: reg
+          })));
+        }
+      }
+      // console.log(`✅ Flattened ${rows.length} total points from nested vehicle structure`);
+    } else {
+      // console.error('❌ fetchAllVehicles: Unexpected response format:', response);
       throw new APIError(
-        'Invalid API response format: expected array',
+        'Invalid API response format',
         'validation',
         null,
         url
@@ -448,18 +485,26 @@ export async function fetchAllVehicles() {
     }
 
     if (rows.length === 0) {
-      console.warn('⚠️ fetchAllVehicles: API returned empty array');
+      // console.warn('⚠️ fetchAllVehicles: API returned no data');
       return {};
     }
 
-    // console.log(`📊 Processing ${rows.length} vehicle data points...`);
+    // API already filters to spv=ultratech, so no additional filtering needed
+    const filteredRows = rows;
+
+    if (filteredRows.length === 0) {
+      // console.warn(`⚠️ fetchAllVehicles: API returned no vehicles for spv=ultratech`);
+      return {};
+    }
+
+    // console.log(`✅ fetchAllVehicles: Got ${filteredRows.length} vehicles (spv=ultratech filtered at source)`);
 
     // Group rows by vehicle_no and transform into the payload shape used by map.js
     const grouped = {};
     let validPoints = 0;
     let invalidPoints = 0;
 
-    for (const row of rows) {
+    for (const row of filteredRows) {
       try {
         // Get vehicle identifier
         const vehicle_no = getVehicleIdentifier(row);
@@ -471,7 +516,7 @@ export async function fetchAllVehicles() {
         // Parse and validate GPS coordinates
         const coords = parseGPSCoordinates(row);
         if (!coords) {
-          console.warn(`⚠️ Invalid GPS for vehicle ${vehicle_no}:`, row.gps_location);
+          // console.warn(`⚠️ Invalid GPS for vehicle ${vehicle_no}:`, row.gps_location);
           invalidPoints++;
           continue;
         }
@@ -515,12 +560,12 @@ export async function fetchAllVehicles() {
         validPoints++;
 
       } catch (rowErr) {
-        console.warn(`⚠️ Error processing row:`, rowErr.message);
+        // console.warn(`⚠️ Error processing row:`, rowErr.message);
         invalidPoints++;
       }
     }
 
-    // console.log(`✅ Processed ${validPoints} valid points, skipped ${invalidPoints} invalid points`);
+    console.log(`✅ Processed ${validPoints} valid points, skipped ${invalidPoints} invalid points`);
 
     // Sort each vehicle's points newest-first and calculate headings
     for (const vehicle_no of Object.keys(grouped)) {
@@ -546,29 +591,29 @@ export async function fetchAllVehicles() {
                 latest.gps_heading = calculated;
               }
             } catch (headingErr) {
-              console.warn(`⚠️ Error calculating heading for ${vehicle_no}:`, headingErr.message);
+              // console.warn(`⚠️ Error calculating heading for ${vehicle_no}:`, headingErr.message);
             }
           }
         }
       } catch (sortErr) {
-        console.warn(`⚠️ Error sorting points for ${vehicle_no}:`, sortErr.message);
+        // console.warn(`⚠️ Error sorting points for ${vehicle_no}:`, sortErr.message);
       }
     }
 
-    // console.log(`✅ Successfully fetched data for ${Object.keys(grouped).length} vehicles`);
+    console.log(`✅ Successfully fetched data for ${Object.keys(grouped).length} vehicles`);
     return grouped;
 
   } catch (err) {
     // Log detailed error
     if (err instanceof APIError) {
-      console.error(`❌ fetchAllVehicles failed [${err.type}]:`, err.message);
+      // console.error(`❌ fetchAllVehicles failed [${err.type}]:`, err.message);
     } else {
-      console.error('❌ fetchAllVehicles failed with unexpected error:', err);
+      // console.error('❌ fetchAllVehicles failed with unexpected error:', err);
     }
     
     // Graceful degradation: return empty object instead of throwing
     // This prevents the entire map from breaking if API is down
-    console.warn('⚠️ Returning empty vehicle data due to error');
+    // console.warn('⚠️ Returning empty vehicle data due to error');
     return {};
   }
 }
@@ -594,32 +639,42 @@ export async function fetchAllVehicles() {
 export async function fetchVehicleOneDay(reg_no, date = null) {
   // Validate input
   if (!reg_no || typeof reg_no !== 'string') {
-    console.error('❌ Invalid registration number:', reg_no);
+    // console.error('❌ Invalid registration number:', reg_no);
     return [];
   }
 
   // Use historical endpoint if date is provided, otherwise use live endpoint
   const url = date ? API.HISTORICAL(date, reg_no) : API.ONE_DAY(reg_no);
   
-  // console.log('🌐 fetchVehicleOneDay called with:');
-  // console.log('  - reg_no:', reg_no);
-  // console.log('  - date:', date);
-  // console.log('  - date type:', typeof date);
-  // console.log('  - date is null:', date === null);
-  // console.log('  - date is empty string:', date === '');
-  // console.log('  - Using URL:', url);
-  // console.log(date ? `📅 Fetching historical data for ${reg_no} on ${date}...` : `📊 Fetching live data for ${reg_no}...`);
+  // Django backend handles all API authentication - no client-side keys needed
+  const opts = {};
+  
+  console.log('🌐 fetchVehicleOneDay called with:');
+  console.log('  - reg_no:', reg_no);
+  console.log('  - date:', date);
+  console.log('  - date type:', typeof date);
+  console.log('  - date is null:', date === null);
+  console.log('  - date is empty string:', date === '');
+  console.log('  - Using URL:', url);
+  console.log(date ? `📅 Fetching historical data for ${reg_no} on ${date}...` : `📊 Fetching live data for ${reg_no}...`);
   
   try {
-    // console.log('🔄 Starting fetch request...');
-    const rows = await fetchWithTimeout(url);
-    // console.log('✅ Fetch completed, received:', rows ? (Array.isArray(rows) ? `${rows.length} rows` : typeof rows) : 'null/undefined');
+    console.log('🔄 Starting fetch request...');
+    let response = await fetchWithTimeout(url, opts);
+    console.log('✅ Fetch completed, received:', response ? (Array.isArray(response) ? `${response.length} rows` : typeof response) : 'null/undefined');
 
-    // Validate response format
-    if (!Array.isArray(rows)) {
-      console.error('❌ fetchVehicleOneDay: Expected array, got:', typeof rows);
+    // Handle two response formats:
+    // 1. Direct array from Telemetry API: [record1, record2, ...]
+    // 2. Object with points key from Django API: {points: [...], count: ..., registration_number: ...}
+    let rows;
+    if (Array.isArray(response)) {
+      rows = response;
+    } else if (response && typeof response === 'object' && Array.isArray(response.points)) {
+      rows = response.points;
+    } else {
+      // console.error('❌ fetchVehicleOneDay: Expected array or object with points key, got:', typeof response, response);
       throw new APIError(
-        `Invalid API response format for vehicle ${reg_no}: expected array`,
+        `Invalid API response format for vehicle ${reg_no}: expected array or {points: [...]}`,
         'validation',
         null,
         url
@@ -627,11 +682,11 @@ export async function fetchVehicleOneDay(reg_no, date = null) {
     }
 
     if (rows.length === 0) {
-      console.warn(`⚠️ No data available for vehicle ${reg_no}`);
+      // console.warn(`⚠️ No data available for vehicle ${reg_no}`);
       return [];
     }
 
-    // console.log(`📊 Processing ${rows.length} data points for vehicle ${reg_no}...`);
+    console.log(`📊 Processing ${rows.length} data points for vehicle ${reg_no}...`);
 
     // Map rows into playback points with validation
     const points = [];
@@ -643,7 +698,7 @@ export async function fetchVehicleOneDay(reg_no, date = null) {
         // Parse and validate GPS coordinates
         const coords = parseGPSCoordinates(row);
         if (!coords) {
-          console.warn(`⚠️ Skipping point with invalid GPS:`, row.gps_location);
+          // console.warn(`⚠️ Skipping point with invalid GPS:`, row.gps_location);
           invalidCount++;
           continue;
         }
@@ -679,15 +734,15 @@ export async function fetchVehicleOneDay(reg_no, date = null) {
         validCount++;
 
       } catch (rowErr) {
-        console.warn(`⚠️ Error processing row:`, rowErr.message);
+        // console.warn(`⚠️ Error processing row:`, rowErr.message);
         invalidCount++;
       }
     }
 
-    // console.log(`✅ Processed ${validCount} valid points, skipped ${invalidCount} invalid points for ${reg_no}`);
+    console.log(`✅ Processed ${validCount} valid points, skipped ${invalidCount} invalid points for ${reg_no}`);
 
     if (points.length === 0) {
-      console.warn(`⚠️ No valid points found for vehicle ${reg_no}`);
+      // console.warn(`⚠️ No valid points found for vehicle ${reg_no}`);
       return [];
     }
 
@@ -710,25 +765,25 @@ export async function fetchVehicleOneDay(reg_no, date = null) {
             latest.gps_heading = calculated;
           }
         } catch (headingErr) {
-          console.warn(`⚠️ Error calculating heading for ${reg_no}:`, headingErr.message);
+          // console.warn(`⚠️ Error calculating heading for ${reg_no}:`, headingErr.message);
         }
       }
     }
 
-    // console.log(`✅ Successfully fetched ${points.length} points for vehicle ${reg_no}`);
+    console.log(`✅ Successfully fetched ${points.length} points for vehicle ${reg_no}`);
     return points;
 
   } catch (err) {
     // Log detailed error
     if (err instanceof APIError) {
-      console.error(`❌ fetchVehicleOneDay failed for ${reg_no} [${err.type}]:`, err.message);
+      // console.error(`❌ fetchVehicleOneDay failed for ${reg_no} [${err.type}]:`, err.message);
     } else {
-      console.error(`❌ fetchVehicleOneDay failed for ${reg_no} with unexpected error:`, err);
+      // console.error(`❌ fetchVehicleOneDay failed for ${reg_no} with unexpected error:`, err);
     }
     
     // Graceful degradation: return empty array instead of throwing
     // This prevents playback from breaking if API is down
-    console.warn(`⚠️ Returning empty data for vehicle ${reg_no} due to error`);
+    // console.warn(`⚠️ Returning empty data for vehicle ${reg_no} due to error`);
     return [];
   }
 }

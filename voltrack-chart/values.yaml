@@ -1,0 +1,44 @@
+namespace: voltrack
+
+image:
+  repository: 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-dashboard
+  tag: v2.1.0
+  pullPolicy: Always
+
+imagePullSecrets:
+  - name: ecr-secret
+
+replicaCount:
+  dashboard: 2
+  worker: 1
+  beat: 1
+
+resources:
+  dashboard:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      cpu: "2000m"
+      memory: "2Gi"
+
+  worker:
+    requests:
+      cpu: "1000m"
+      memory: "2Gi"
+    limits:
+      cpu: "4000m"
+      memory: "4Gi"
+
+  beat:
+    requests:
+      cpu: "200m"
+      memory: "256Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+
+service:
+  type: NodePort
+  port: 8003
+  nodePort: 30003

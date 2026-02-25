@@ -10,6 +10,7 @@ from typing import Dict, List, Any, Optional
 
 # Constants for SOC calculations
 EPSILON_SOC_STEP = 0.5  # Minimum SOC drop to consider as discharge (0.5%)
+MAX_REALISTIC_DISCHARGE_STEP = 2  # Maximum realistic discharge in one step (2%), filter larger drops as errors
 
 
 def compute_soc_discharge_from_series(
@@ -21,8 +22,7 @@ def compute_soc_discharge_from_series(
      than a specified epsilon.
 
     Args:
-        s: A pandas Series containing SOC values, typically for a single
-           vehicle and day, sorted by time.
+        s: A pandas Series containing SOC values in ANY order
         epsilon: The minimum percentage drop in SOC to consider as discharge
                  in a single step. Smaller drops are ignored to filter noise.
                  Defaults to EPSILON_SOC_STEP (0.5%).
@@ -31,15 +31,40 @@ def compute_soc_discharge_from_series(
         The total SOC discharge in percentage points as a float. Returns np.nan
         if the input Series is empty or has only one data point after dropping NaNs.
     """
+    import logging
+    logger = logging.getLogger(__name__)
+    
     # Drop NaN values and reset index to ensure contiguous access for iteration.
     s = s.dropna().astype(float).reset_index(drop=True)
     # If there are 1 or fewer valid SOC points, discharge cannot be calculated.
     if len(s) <= 1:
         return np.nan
-    # Calculate the difference between consecutive SOC values (previous - current).
+    
+    logger.debug(f"🔋 SOC discharge calculation: {len(s)} valid points")
+    logger.debug(f"   First value: {s.iloc[0]:.1f}%, Last value: {s.iloc[-1]:.1f}%")
+    
+    # Calculate the difference between consecutive SOC values (i - i+1).
+    # This works regardless of data order: if sorted chronologically oldest→newest,
+    # we get discharge drops. If newest→oldest, we get charge gains that we filter.
     drops = [s.iloc[i] - s.iloc[i + 1] for i in range(len(s) - 1)]
-    # Sum only the positive drops (discharge) that are greater than epsilon.
-    total_drop = sum(d for d in drops if d > epsilon)
+    
+    # Count all drops for logging
+    discharge_drops = [d for d in drops if epsilon < d <= MAX_REALISTIC_DISCHARGE_STEP]
+    charge_gains = [d for d in drops if -MAX_REALISTIC_DISCHARGE_STEP <= d < -epsilon]
+    
+    logger.debug(f"   All transitions: {len(drops)}, Discharge: {len(discharge_drops)}, Charge: {len(charge_gains)}")
+    
+    # If we got mostly negative differences (charge gains), data is reversed
+    # In that case, use negative drops instead
+    if len(charge_gains) > len(discharge_drops):
+        logger.debug(f"   Data appears to be in reversed order, using charge gains as discharge")
+        discharge_drops = [abs(d) for d in charge_gains]
+    
+    # Sum discharge drops
+    total_drop = sum(discharge_drops)
+    
+    logger.debug(f"   Total discharge: {total_drop:.2f}%")
+    
     return float(total_drop)
 
 
@@ -49,11 +74,14 @@ def calculate_soc_analytics(vehicle_data: List[Dict[str, Any]]) -> Dict[str, Any
 
     Args:
         vehicle_data: List of vehicle data points with SOC information
-                     (in descending order - newest first, as received from API)
+                     (can be in any order - will be sorted by timestamp)
 
     Returns:
         Dictionary containing detailed SOC analytics
     """
+    import logging
+    logger = logging.getLogger(__name__)
+    
     if not vehicle_data:
         return {
             "current_soc": 0,
@@ -71,10 +99,16 @@ def calculate_soc_analytics(vehicle_data: List[Dict[str, Any]]) -> Dict[str, Any
             "soc_stability": "Unknown",
         }
 
-    # Extract SOC values in CHRONOLOGICAL ORDER (oldest to newest)
-    # API gives us data in descending order, so we reverse it for proper analysis
+    # Sort by timestamp to ensure chronological order (oldest→newest)
+    def get_timestamp(point):
+        ts = point.get('gps_time') or point.get('last_connected') or point.get('timestamp') or ''
+        return str(ts)
+    
+    sorted_data = sorted(vehicle_data, key=get_timestamp)
+    
+    # Extract SOC values in CHRONOLOGICAL ORDER
     soc_values = []
-    for point in reversed(vehicle_data):  # REVERSE to get chronological order
+    for point in sorted_data:
         soc = point.get("soc")
         if soc is not None and isinstance(soc, (int, float)) and soc >= 0:
             soc_values.append(soc)
@@ -100,12 +134,32 @@ def calculate_soc_analytics(vehicle_data: List[Dict[str, Any]]) -> Dict[str, Any
     soc_series = pd.Series(soc_values)
 
     # Basic SOC metrics - now in CHRONOLOGICAL order
-    # vehicle_data[0] = newest (END of trip)
-    # vehicle_data[-1] = oldest (START of trip)
-    start_soc = vehicle_data[-1].get("soc", 0)  # Trip START (oldest point)
-    end_soc = vehicle_data[0].get("soc", 0)  # Trip END (newest point)
-    current_soc = end_soc  # Current SOC is the most recent value
-    starting_soc = start_soc  # Starting SOC is the oldest value
+    # Find first and last VALID (non-null) SOC values
+    start_soc = None
+    end_soc = None
+    
+    # Start SOC = first valid value in chronological order (oldest valid point)
+    for point in sorted_data:  # Iterate from oldest to newest
+        soc = point.get("soc")
+        if soc is not None and isinstance(soc, (int, float)) and soc >= 0:
+            start_soc = soc
+            break
+    
+    # End SOC = last valid value in chronological order (newest valid point)
+    for point in reversed(sorted_data):  # Iterate from newest to oldest
+        soc = point.get("soc")
+        if soc is not None and isinstance(soc, (int, float)) and soc >= 0:
+            end_soc = soc
+            break
+    
+    # Fallback if no valid SOC found
+    if start_soc is None:
+        start_soc = 0
+    if end_soc is None:
+        end_soc = 0
+    
+    current_soc = end_soc  # Current SOC is the most recent valid value
+    starting_soc = start_soc  # Starting SOC is the oldest valid value
 
     # Calculate change from START to END
     soc_change = end_soc - start_soc
@@ -129,15 +183,16 @@ def calculate_soc_analytics(vehicle_data: List[Dict[str, Any]]) -> Dict[str, Any
     if pd.isna(total_discharge):
         total_discharge = 0
 
-    # Count discharge and charge events
+    # Count discharge and charge events (filtering out unrealistic jumps)
     discharge_events = 0
     charge_events = 0
 
     for i in range(1, len(soc_values)):
         diff = soc_values[i - 1] - soc_values[i]  # Previous - Current
-        if diff > EPSILON_SOC_STEP:  # Discharge event
+        # Only count if within realistic range (not sensor errors/reboots)
+        if EPSILON_SOC_STEP < diff <= MAX_REALISTIC_DISCHARGE_STEP:  # Discharge event
             discharge_events += 1
-        elif diff < -EPSILON_SOC_STEP:  # Charge event (negative discharge)
+        elif -MAX_REALISTIC_DISCHARGE_STEP <= diff < -EPSILON_SOC_STEP:  # Charge event
             charge_events += 1
 
     # Determine SOC stability

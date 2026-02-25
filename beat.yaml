@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: voltrack-beat
+  namespace: voltrack
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: voltrack-beat
+  template:
+    metadata:
+      labels:
+        app: voltrack-beat
+    spec:
+      imagePullSecrets:
+        - name: ecr-secret
+      containers:
+        - name: beat
+          image: 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-dashboard:v2.0.0
+          imagePullPolicy: Always
+          command:
+            - "celery"
+          args:
+            - "-A"
+            - "voltrack"
+            - "beat"
+            - "--loglevel=info"
+            - "--scheduler"
+            - "django_celery_beat.schedulers:DatabaseScheduler"
+          envFrom:
+            - secretRef:
+                name: voltrack-env
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"

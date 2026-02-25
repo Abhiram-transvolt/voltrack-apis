@@ -1,0 +1,620 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}Speed Violation Report - Voltrack{% endblock %}
+
+{% block content %}
+<style>
+    .chart-card {
+        background: #fff;
+        border-radius: 16px;
+        border: 1px solid #f0f0f0;
+        box-shadow: 0 2px 12px rgba(0,0,0,0.06);
+        padding: 24px;
+    }
+    .chart-title {
+        font-size: 0.875rem;
+        font-weight: 600;
+        color: #374151;
+        letter-spacing: 0.01em;
+    }
+    .chart-subtitle {
+        font-size: 0.72rem;
+        color: #9ca3af;
+        margin-top: 2px;
+    }
+    .legend-dot {
+        width: 8px; height: 8px;
+        border-radius: 50%;
+        display: inline-block;
+        flex-shrink: 0;
+    }
+    .expand-btn {
+        width: 28px; height: 28px;
+        display: inline-flex; align-items: center; justify-content: center;
+        border-radius: 8px;
+        color: #9ca3af;
+        background: transparent;
+        border: 1px solid transparent;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+    .expand-btn:hover {
+        background: #f3f4f6;
+        border-color: #e5e7eb;
+        color: #4b5563;
+    }
+    .stat-card {
+        background: #fff;
+        border-radius: 14px;
+        border: 1px solid #f0f0f0;
+        box-shadow: 0 1px 6px rgba(0,0,0,0.05);
+        padding: 20px 22px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+    .stat-label {
+        font-size: 0.72rem;
+        font-weight: 500;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #9ca3af;
+    }
+    .stat-value {
+        font-size: 2rem;
+        font-weight: 700;
+        line-height: 1;
+    }
+    .stat-unit {
+        font-size: 0.8rem;
+        font-weight: 400;
+        color: #9ca3af;
+        margin-left: 3px;
+    }
+    .chart-scroll-hint {
+        font-size: 0.68rem;
+        color: #d1d5db;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+</style>
+
+<div class="space-y-6">
+
+    <!-- Header -->
+    <div class="flex justify-between items-center">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900">Speed Violation Report</h1>
+            <p class="text-gray-400 text-sm mt-0.5">Vehicles exceeding speed thresholds</p>
+        </div>
+    </div>
+
+    <!-- Filter Form -->
+    <form method="GET" class="bg-white p-5 rounded-xl border border-gray-100 shadow-sm">
+        <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 items-end">
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Vendor <span class="text-red-400">*</span></label>
+                <select name="vendor" required
+                    class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition bg-white">
+                    <option value="" disabled {% if not vendor %}selected{% endif %}>Select Vendor</option>
+                    {% for spv in project_spv_list %}
+                    <option value="{{ spv|lower }}" {% if vendor == spv|lower %}selected{% endif %}>{{ spv }}</option>
+                    {% endfor %}
+                </select>
+                {% comment %} <p class="text-xs text-gray-500 mt-1">Project: <span class="font-medium">{{ selected_project }}</span></p> {% endcomment %}
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Start Date</label>
+                <input type="date" name="start_date" value="{{ start_date }}"
+                    class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition" />
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">End Date</label>
+                <input type="date" name="end_date" value="{{ end_date }}"
+                    class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition" />
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Registration No.</label>
+                <input type="text" name="registration_number" value="{{ registration_number }}" placeholder="e.g. MH12AB1234"
+                    class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition" />
+            </div>
+            <div>
+                <button type="submit"
+                    class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg text-sm transition-colors shadow-sm">
+                    Apply Filters
+                </button>
+            </div>
+        </div>
+    </form>
+
+    <!-- Error Banner -->
+    {% if error %}
+    <div class="bg-red-50 border border-red-100 text-red-700 px-4 py-3 rounded-xl flex items-center gap-2.5 text-sm">
+        <svg class="w-4 h-4 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
+            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/>
+        </svg>
+        {{ error }}
+    </div>
+    {% endif %}
+
+    <!-- Fallback Notice -->
+    {% if fallback_notice %}
+    <div class="bg-amber-50 border border-amber-100 text-amber-800 px-4 py-3 rounded-xl flex items-center gap-2.5 text-sm">
+        <svg class="w-4 h-4 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
+            <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
+        </svg>
+        <span>
+            No data found for the last 7 days. Showing most recent available data:
+            <strong>{{ fallback_start }}</strong> to <strong>{{ fallback_end }}</strong>.
+        </span>
+    </div>
+    {% endif %}
+
+    <!-- Summary Cards -->
+    
+
+    {% if data %}
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="stat-card">
+            <p class="stat-label">Total Violations</p>
+            <p class="stat-value text-red-500 text-right">{{ stats.total_violations }}</p>
+        </div>
+        <div class="stat-card">
+            <p class="stat-label">Most Violations</p>
+            <p class="text-base font-semibold text-gray-800 truncate mt-1 text-right">{{ stats.most_violations }}</p>
+        </div>
+        <div class="stat-card">
+            <p class="stat-label">Avg Max Speed</p>
+            <p class="stat-value text-orange-400 text-right">
+                {% if stats.avg_max_speed != "--" %}{{ stats.avg_max_speed }}<span class="stat-unit">km/h</span>{% else %}<span class="text-gray-300">—</span>{% endif %}
+            </p>
+        </div>
+        <div class="stat-card">
+            <p class="stat-label">Highest Speed</p>
+            <p class="stat-value text-red-600 text-right">
+                {% if stats.highest_speed != "--" %}{{ stats.highest_speed }}<span class="stat-unit">km/h</span>{% else %}<span class="text-gray-300">—</span>{% endif %}
+            </p>
+        </div>
+    </div>
+    <!-- Charts Row -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+
+        <!-- Chart 1: Violations per vehicle -->
+        <div class="chart-card">
+            <div class="flex justify-between items-start mb-4">
+                <div>
+                    <p class="chart-title">Violations by Vehicle</p>
+                    <p class="chart-subtitle">Top {{ data|length }} vehicles shown</p>
+                </div>
+                <button onclick="openModal('violationModal')" class="expand-btn" title="Expand">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+                    </svg>
+                </button>
+            </div>
+            <div style="overflow-x: auto; padding-bottom: 4px;">
+                <div id="violationChartWrap">
+                    <canvas id="violationChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Chart 2: Max speed per event -->
+        <div class="chart-card">
+            <div class="flex justify-between items-start mb-4">
+                <div>
+                    <p class="chart-title">Max Speed per Event</p>
+                    <p class="chart-subtitle">km/h — latest events shown</p>
+                </div>
+                <button onclick="openModal('speedModal')" class="expand-btn" title="Expand">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+                    </svg>
+                </button>
+            </div>
+            <!-- Legend -->
+            <div class="flex items-center gap-4 mb-4">
+                <span class="flex items-center gap-1.5 text-xs text-gray-500">
+                    <span class="legend-dot" style="background:#ef4444;"></span> Max Speed
+                </span>
+                <span class="flex items-center gap-1.5 text-xs text-gray-500">
+                    <span class="legend-dot" style="background:#f59e0b;"></span> Threshold
+                </span>
+            </div>
+            <div style="overflow-x: auto; padding-bottom: 4px;">
+                <div id="speedChartWrap">
+                    <canvas id="speedChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+    </div>
+    {% endif %}
+
+    <!-- Data Table -->
+    <div class="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
+        <div class="px-6 py-4 border-b border-gray-100">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="font-semibold text-gray-800 text-sm">
+                    Speed Violation Events
+                    {% if filtered_total %}
+                        <span class="text-xs font-normal text-gray-400 ml-2">(<span id="tableCount">{{ filtered_total }}</span> events)</span>
+                    {% endif %}
+                </h2>
+            </div>
+            {% if data %}
+            <div class="flex items-center gap-3">
+                <div class="relative max-w-md">
+                    <input type="text" id="tableSearch" placeholder="Search by registration number, SPV..." 
+                        class="w-full border border-gray-200 rounded-lg px-3 py-2 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition">
+                    <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    </svg>
+                </div>
+                
+                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&export_csv=1"
+                   class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-green-600 hover:bg-green-700 text-white rounded-md transition-colors whitespace-nowrap ml-auto">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                    </svg>
+                    Download CSV
+                </a>
+            </div>
+            {% endif %}
+        </div>
+
+        {% if data %}
+        <div class="px-6 py-3 bg-gray-50 border-b border-gray-100">
+            <div class="flex items-center justify-between">
+                <p class="text-xs text-gray-600">Showing <span id="visibleCount">{{ filtered_total }}</span> of <span id="totalCount">{{ filtered_total }}</span> events</p>
+            </div>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full text-sm">
+                <thead>
+                    <tr class="bg-gray-50 border-b border-gray-100">
+                        <th class="px-5 py-3 text-left text-xs font-semibold text-gray-400 uppercase tracking-wider">Registration</th>
+                        <th class="px-5 py-3 text-left text-xs font-semibold text-gray-400 uppercase tracking-wider">SPV</th>
+                        <th class="px-5 py-3 text-left text-xs font-semibold text-gray-400 uppercase tracking-wider">Start Time <span class="normal-case font-normal text-gray-300">(IST)</span></th>
+                        <th class="px-5 py-3 text-left text-xs font-semibold text-gray-400 uppercase tracking-wider">End Time <span class="normal-case font-normal text-gray-300">(IST)</span></th>
+                        <th class="px-5 py-3 text-left text-xs font-semibold text-gray-400 uppercase tracking-wider">Duration</th>
+                        <th class="px-5 py-3 text-left text-xs font-semibold text-gray-400 uppercase tracking-wider">Start Speed</th>
+                        <th class="px-5 py-3 text-left text-xs font-semibold text-gray-400 uppercase tracking-wider">Max Speed</th>
+                        <th class="px-5 py-3 text-left text-xs font-semibold text-gray-400 uppercase tracking-wider">Peak Time <span class="normal-case font-normal text-gray-300">(IST)</span></th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-50">
+                    {% for row in data %}
+                    <tr class="hover:bg-gray-50/70 transition-colors">
+                        <td class="px-5 py-3.5 font-semibold text-gray-900 whitespace-nowrap">{{ row.registration_number }}</td>
+                        <td class="px-5 py-3.5 text-gray-500 whitespace-nowrap">{{ row.spv|default:"-" }}</td>
+                        <td class="px-5 py-3.5 text-gray-600">
+                            {% if row.start_time != "-" %}
+                                <div class="whitespace-nowrap font-medium">{{ row.start_time|slice:":11" }}</div>
+                                <div class="whitespace-nowrap text-gray-400 text-xs mt-0.5">{{ row.start_time|slice:"12:" }}</div>
+                            {% else %}<span class="text-gray-300">—</span>{% endif %}
+                        </td>
+                        <td class="px-5 py-3.5 text-gray-600">
+                            {% if row.end_time != "-" %}
+                                <div class="whitespace-nowrap font-medium">{{ row.end_time|slice:":11" }}</div>
+                                <div class="whitespace-nowrap text-gray-400 text-xs mt-0.5">{{ row.end_time|slice:"12:" }}</div>
+                            {% else %}<span class="text-gray-300">—</span>{% endif %}
+                        </td>
+                        <td class="px-5 py-3.5 text-gray-600 font-mono whitespace-nowrap text-xs">{{ row.duration }}</td>
+                        <td class="px-5 py-3.5 whitespace-nowrap">
+                            {% if row.start_speed != None %}
+                                <span class="text-gray-600">{{ row.start_speed }} <span class="text-gray-400 text-xs">km/h</span></span>
+                            {% else %}<span class="text-gray-300">—</span>{% endif %}
+                        </td>
+                        <td class="px-5 py-3.5 whitespace-nowrap">
+                            {% if row.max_speed != None %}
+                                {% if row.speed_threshold and row.max_speed > row.speed_threshold %}
+                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-red-50 text-red-600 border border-red-100">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-red-500 inline-block"></span>
+                                        {{ row.max_speed }} km/h
+                                    </span>
+                                {% else %}
+                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-orange-50 text-orange-600 border border-orange-100">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-orange-400 inline-block"></span>
+                                        {{ row.max_speed }} km/h
+                                    </span>
+                                {% endif %}
+                            {% else %}<span class="text-gray-300">—</span>{% endif %}
+                        </td>
+                        <td class="px-5 py-3.5 text-gray-600">
+                            {% if row.max_speed_time != "-" %}
+                                <div class="whitespace-nowrap font-medium">{{ row.max_speed_time|slice:":11" }}</div>
+                                <div class="whitespace-nowrap text-gray-400 text-xs mt-0.5">{{ row.max_speed_time|slice:"12:" }}</div>
+                            {% else %}<span class="text-gray-300">—</span>{% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% if total_pages > 1 %}
+        <div class="px-6 py-4 border-t border-gray-100 flex items-center justify-between">
+            <p class="text-xs text-gray-400">Page {{ page }} of {{ total_pages }} &mdash; {{ filtered_total }} events</p>
+            <div class="flex gap-2">
+                {% if page > 1 %}
+                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&page={{ page|add:"-1" }}"
+                   class="px-3 py-1.5 text-xs font-medium border border-gray-200 rounded-lg hover:bg-gray-50 text-gray-600 transition-colors">← Prev</a>
+                {% endif %}
+                {% if page < total_pages %}
+                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&page={{ page|add:"1" }}"
+                   class="px-3 py-1.5 text-xs font-medium border border-gray-200 rounded-lg hover:bg-gray-50 text-gray-600 transition-colors">Next →</a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% elif vendor and not error %}
+        <div class="py-16 text-center text-gray-300">
+            <svg class="w-10 h-10 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+            <p class="text-sm text-gray-400">No speed violation events found for the selected filters.</p>
+        </div>
+        {% else %}
+        <div class="py-16 text-center text-gray-300">
+            <svg class="w-10 h-10 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2a1 1 0 01-.293.707L13 13.414V19a1 1 0 01-.553.894l-4 2A1 1 0 017 21v-7.586L3.293 6.707A1 1 0 013 6V4z"/>
+            </svg>
+            <p class="text-sm text-gray-400">Enter a vendor name and click Apply Filters to load data.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Table Search Logic -->
+<script>
+    // Wait for DOM to be ready
+    document.addEventListener('DOMContentLoaded', function() {
+        // Table search functionality
+        const tableSearch = document.getElementById('tableSearch');
+        const tableRows = document.querySelectorAll('tbody tr');
+        const totalCount = document.getElementById('totalCount');
+        const visibleCountEl = document.getElementById('visibleCount');
+        const tableCountEl = document.getElementById('tableCount');
+        
+        if (tableSearch) {
+            tableSearch.addEventListener('input', function() {
+                const searchValue = this.value.toLowerCase();
+                let visibleCount = 0;
+                
+                tableRows.forEach(row => {
+                    const rowText = row.textContent.toLowerCase();
+                    if (searchValue === '' || rowText.includes(searchValue)) {
+                        row.style.display = '';
+                        visibleCount++;
+                    } else {
+                        row.style.display = 'none';
+                    }
+                });
+                
+                if (tableCountEl) tableCountEl.textContent = visibleCount;
+                if (visibleCountEl) visibleCountEl.textContent = visibleCount;
+            });
+        }
+    });
+</script>
+
+<!-- ===================== MODALS ===================== -->
+{% if data %}
+
+<!-- Modal: Violations per vehicle -->
+<div id="violationModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4" style="background:rgba(15,23,42,0.5); backdrop-filter: blur(4px);">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col" style="border:1px solid #e5e7eb;">
+        <div class="flex justify-between items-center px-6 py-4 border-b border-gray-100 flex-shrink-0">
+            <div>
+                <h3 class="font-semibold text-gray-800">Violations by Vehicle</h3>
+                <p class="text-xs text-gray-400 mt-0.5">All vehicles — full dataset</p>
+            </div>
+            <button onclick="closeModal('violationModal')" class="expand-btn">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </div>
+        <div class="p-6 overflow-auto flex-1">
+            <div id="violationModalWrap"><canvas id="violationChartModal"></canvas></div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Max speed per event -->
+<div id="speedModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4" style="background:rgba(15,23,42,0.5); backdrop-filter: blur(4px);">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col" style="border:1px solid #e5e7eb;">
+        <div class="flex justify-between items-center px-6 py-4 border-b border-gray-100 flex-shrink-0">
+            <div>
+                <h3 class="font-semibold text-gray-800">Max Speed per Event</h3>
+                <p class="text-xs text-gray-400 mt-0.5">All events — full dataset</p>
+            </div>
+            <button onclick="closeModal('speedModal')" class="expand-btn">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </div>
+        <div class="flex items-center gap-4 px-6 pt-4">
+            <span class="flex items-center gap-1.5 text-xs text-gray-500">
+                <span class="legend-dot" style="background:#ef4444;"></span> Max Speed
+            </span>
+            <span class="flex items-center gap-1.5 text-xs text-gray-500">
+                <span class="legend-dot" style="background:#f59e0b;"></span> Threshold
+            </span>
+        </div>
+        <div class="p-6 overflow-auto flex-1">
+            <div id="speedModalWrap"><canvas id="speedChartModal"></canvas></div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+    const regLabels       = {{ chart_reg_labels|safe }};
+    const regCounts       = {{ chart_reg_counts|safe }};
+    const speedLabels     = {{ chart_speed_labels|safe }};
+    const speedValues     = {{ chart_speed_values|safe }};
+    const thresholdValues = {{ chart_threshold_values|safe }};
+
+    const BAR_W  = 44;
+    const PREVIEW = 15;
+
+    function setSize(canvasId, count) {
+        const c = document.getElementById(canvasId);
+        if (!c) return;
+        const w = Math.max(500, count * BAR_W);
+        c.width  = w; c.style.width  = w + 'px';
+        c.height = 300; c.style.height = '300px';
+    }
+
+    function makeViolationConfig(labels, counts) {
+        return {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [{
+                    label: 'Violations',
+                    data: counts,
+                    backgroundColor: 'rgba(239, 68, 68, 0.7)',
+                    borderColor: 'rgba(239, 68, 68, 1)',
+                    borderWidth: 1,
+                    borderRadius: 4,
+                    maxBarThickness: 20,
+                    barThickness: 16,
+                }]
+            },
+            options: {
+                responsive: false,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: { label: ctx => `Violations: ${ctx.parsed.y}` } }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        title: { display: true, text: 'Number of Violations' },
+                        ticks: { stepSize: 1 }
+                    },
+                    x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false } }
+                }
+            }
+        };
+    }
+
+    function makeSpeedConfig(labels, speeds, thresholds) {
+        return {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [
+                    {
+                        label: 'Max Speed (km/h)',
+                        data: speeds,
+                        backgroundColor: 'rgba(239, 68, 68, 0.7)',
+                        borderColor: 'rgba(239, 68, 68, 1)',
+                        borderWidth: 1,
+                        borderRadius: 4,
+                        maxBarThickness: 20,
+                        barThickness: 16,
+                        order: 2,
+                    },
+                    {
+                        label: 'Speed Threshold (km/h)',
+                        data: thresholds.map(t => t !== null ? t : null),
+                        type: 'line',
+                        borderColor: 'rgba(249, 115, 22, 1)',
+                        backgroundColor: 'rgba(249, 115, 22, 0.08)',
+                        borderWidth: 2,
+                        borderDash: [6, 3],
+                        pointRadius: 0,
+                        fill: false,
+                        tension: 0,
+                        order: 1,
+                    }
+                ]
+            },
+            options: {
+                responsive: false,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx => ctx.dataset.label === 'Max Speed (km/h)'
+                                ? `Max Speed: ${ctx.parsed.y} km/h`
+                                : `Threshold: ${ctx.parsed.y} km/h`
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: false,
+                        title: { display: true, text: 'Speed (km/h)' },
+                        ticks: { callback: v => v + ' km/h' }
+                    },
+                    x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false } }
+                }
+            }
+        };
+    }
+
+    // Render preview charts
+    setSize('violationChart', Math.min(regLabels.length, PREVIEW));
+    setSize('speedChart', Math.min(speedLabels.length, PREVIEW));
+    new Chart(document.getElementById('violationChart').getContext('2d'),
+        makeViolationConfig(regLabels.slice(0, PREVIEW), regCounts.slice(0, PREVIEW)));
+    new Chart(document.getElementById('speedChart').getContext('2d'),
+        makeSpeedConfig(speedLabels.slice(0, PREVIEW), speedValues.slice(0, PREVIEW), thresholdValues.slice(0, PREVIEW)));
+
+    // Modal charts
+    let violationModalChart = null;
+    let speedModalChart     = null;
+
+    function openModal(id) {
+        const modal = document.getElementById(id);
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        document.body.style.overflow = 'hidden';
+
+        if (id === 'violationModal' && !violationModalChart) {
+            setSize('violationChartModal', regLabels.length);
+            violationModalChart = new Chart(
+                document.getElementById('violationChartModal').getContext('2d'),
+                makeViolationConfig(regLabels, regCounts));
+        }
+        if (id === 'speedModal' && !speedModalChart) {
+            setSize('speedChartModal', speedLabels.length);
+            speedModalChart = new Chart(
+                document.getElementById('speedChartModal').getContext('2d'),
+                makeSpeedConfig(speedLabels, speedValues, thresholdValues));
+        }
+    }
+
+    function closeModal(id) {
+        const modal = document.getElementById(id);
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        document.body.style.overflow = '';
+    }
+
+    document.querySelectorAll('[id$="Modal"]').forEach(m => {
+        m.addEventListener('click', e => { if (e.target === m) closeModal(m.id); });
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape')
+            document.querySelectorAll('[id$="Modal"]').forEach(m => {
+                if (!m.classList.contains('hidden')) closeModal(m.id);
+            });
+    });
+</script>
+{% endif %}
+
+{% endblock %}

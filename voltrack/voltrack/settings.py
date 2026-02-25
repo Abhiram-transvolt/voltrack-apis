@@ -14,11 +14,14 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv()
-
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Load environment variables from .env file (root directory)
+# ENV_FILE = BASE_DIR.parent / '.env'
+# load_dotenv(dotenv_path=ENV_FILE, override=True)
+
+load_dotenv()
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
@@ -34,11 +37,13 @@ if PROJECT_ENV == "dev":
 else:
     DEBUG = False  # Production Environment
 
-ALLOWED_HOSTS = ["*", "https://dev-voltrack.transvolt.org"]
+ALLOWED_HOSTS = ["*","https://voltrack.transvolt.org","https://uat-voltrack.transvolt.org","https://dev-voltrack.transvolt.org"]
 CSRF_TRUSTED_ORIGINS = [
+    'https://voltrack.transvolt.org',
+    "https://uat-voltrack.transvolt.org",
     'https://dev-voltrack.transvolt.org',
     # You can add more trusted origins here if needed
-]  
+]
 
 # Application definition
 
@@ -62,12 +67,12 @@ INSTALLED_APPS = [
     "battery",
     "reports",
     "vehicle",
-    "debug_toolbar",
-    'csp',
+    "csp",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     'csp.middleware.CSPMiddleware',
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -75,10 +80,15 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
-    # "debug_toolbar.middleware.DebugToolbarMiddleware",
     "dashboard.middleware.UserActionLoggerMiddleware",  # User action logging
-    "dashboard.middleware.ProjectRBACMiddleware"
+    "dashboard.middleware.ProjectRBACMiddleware",
 ]
+
+
+if DEBUG:
+    INSTALLED_APPS += ["debug_toolbar"]
+    MIDDLEWARE.insert(3, "debug_toolbar.middleware.DebugToolbarMiddleware")
+
 
 ROOT_URLCONF = "voltrack.urls"
 
@@ -93,6 +103,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "dashboard.context_processors.depot_list",
+                "dashboard.context_processors.project_spv_context",
                 "dashboard.context_processors.rbac_context",
                 "livetracker.context_processors.environment_variables",
                 "livetracker.context_processors.vehicle_mapping",
@@ -100,6 +111,10 @@ TEMPLATES = [
         },
     },
 ]
+
+# Voltrack API Configuration
+VOLTRACK_VENDOR = os.environ.get("VOLTRACK_VENDOR", "intangles")
+
 
 WSGI_APPLICATION = "voltrack.wsgi.application"
 MICROSOFT_CLIENT_ID = os.getenv("MICROSOFT_CLIENT_ID")
@@ -112,6 +127,8 @@ MICROSOFT_REDIRECT_URI = os.getenv("MICROSOFT_REDIRECT_URI")
 MICROSOFT_SCOPE = ["User.Read"]
 CNS_ACCESS_KEY = os.getenv("CNS_ACCESS_KEY")
 CNS_BASE_URL = os.getenv("CNS_BASE_URL")
+VOLTRACK_API_BASE_URL = os.getenv("VOLTRACK_API_BASE_URL")
+VOLTRACK_API_TOKEN = os.getenv("VOLTRACK_API_TOKEN")
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
@@ -130,57 +147,89 @@ CONTENT_SECURITY_POLICY = {
         "default-src": ["'self'"],
         "script-src": [
             "'self'",
-            "'unsafe-inline'",  # Required for inline scripts in templates
-            "'unsafe-eval'",  # Required by Tailwind CSS CDN
-            "cdn.tailwindcss.com",  # Tailwind CSS
-            "cdn.jsdelivr.net",  # Chart.js CDN
-            "cdnjs.cloudflare.com",  # Toastr, other libraries
-            "unpkg.com",  # Lucide icons, Leaflet, Lottie
-            "code.jquery.com",  # jQuery CDN
+            "'unsafe-inline'",  # inline scripts in templates
+            "'unsafe-eval'",  # Tailwind CDN
+            "cdn.tailwindcss.com",
+            "cdn.jsdelivr.net",
+            "cdnjs.cloudflare.com",
+            "unpkg.com",
+            "code.jquery.com",
+            "https://lottie.host",  # Add Lottie animations
         ],
         "style-src": [
             "'self'",
-            "'unsafe-inline'",  # Required for inline styles in templates
-            "cdn.tailwindcss.com",  # Tailwind CSS
-            "cdnjs.cloudflare.com",  # Toastr CSS
-            "unpkg.com",  # Leaflet CSS
+            "'unsafe-inline'",
+            "cdn.tailwindcss.com",
+            "cdnjs.cloudflare.com",
+            "unpkg.com",
         ],
         "img-src": [
             "'self'",
-            "data:",  # For data URIs in images
-            "blob:",  # For blob URLs
-            "https:",  # Allow HTTPS images (for map tiles, etc.)
+            "data:",
+            "blob:",
+            "https:",  # For map tiles or external images
         ],
         "font-src": [
             "'self'",
-            "data:",  # For data URIs in fonts
+            "data:",
             "cdnjs.cloudflare.com",
             "unpkg.com",
         ],
         "connect-src": [
-            "'self'",  # Allow AJAX/fetch to same origin
-            "cdn.tailwindcss.com",
-            "cdn.jsdelivr.net",  # For WASM files and source maps
-            "cdnjs.cloudflare.com",
-            "unpkg.com",  # For WASM files and source maps
-            "code.jquery.com",  # jQuery CDN
-        ],
-        "frame-src": [
-            "'self'",  # Allow iframes from same origin (analytics dock)
-        ],
-        "frame-ancestors": [
-            "'self'",  # Allow page to be embedded in iframes from same origin
-        ],
-        "worker-src": [
             "'self'",
-            "blob:",  # Required for web workers
+            "cdn.tailwindcss.com",
+            "cdn.jsdelivr.net",
+            "cdnjs.cloudflare.com",
+            "unpkg.com",
+            "code.jquery.com",
+            "https://lottie.host",  # Lottie API requests
+            # Add any other API domains here if needed
         ],
+        "frame-src": ["'self'"],
+        "frame-ancestors": ["'self'"],
+        "worker-src": ["'self'", "blob:"],
     }
 }
+
 
 # SmartFastAPI Backend URL
 SMARTFASTAPI_DOMAIN = os.getenv("SMARTFASTAPI_DOMAIN")
 SMARTFASTAPI_ACCESS_KEY = os.getenv("SMARTFASTAPI_ACCESS_KEY")
+PROCESSED_API_TOKEN = os.getenv("PROCESSED_API_TOKEN")
+PROCESSED_API_BASE_URL = os.getenv("PROCESSED_API_BASE_URL")
+
+# ============================
+# DYNAMIC VENDOR CONFIGURATION
+# ============================
+# Import vendor configuration - completely configurable, no hardcoding
+from .vendor_config import VENDOR_DISPLAY_NAMES, COMMON_VENDORS
+
+# Allow environment override for vendor display names
+# Format: VENDOR_DISPLAY_NAMES='{"intangles": "IN", "iplt": "IP", "newvendor": "NV"}'
+import json
+env_vendor_names = os.getenv("VENDOR_DISPLAY_NAMES")
+if env_vendor_names:
+    try:
+        VENDOR_DISPLAY_NAMES.update(json.loads(env_vendor_names))
+    except json.JSONDecodeError:
+        pass  # Use default if invalid JSON
+
+# Allow environment override for common vendors 
+# Format: COMMON_VENDORS='["intangles", "iplt", "newvendor"]'
+env_common_vendors = os.getenv("COMMON_VENDORS")
+if env_common_vendors:
+    try:
+        COMMON_VENDORS = json.loads(env_common_vendors)
+    except json.JSONDecodeError:
+        pass  # Use default if invalid JSON
+
+# TWINS API Configuration
+TWINS_API_URL = os.getenv("TWINS_API_URL")
+TWINS_API_TOKEN = os.getenv("TWINS_API_TOKEN", "")
+
+# Telemetry API Configuration (loaded from .env)
+TELEMETRY_API_URL = os.getenv("TELEMETRY_API_URL")
+TELEMETRY_API_KEY = os.getenv("TELEMETRY_API_KEY")
 
 # Use PostgreSQL if credentials are provided, otherwise fallback to SQLite
 if DB_NAME and DB_USER and DB_PASSWORD and DB_HOST:
@@ -192,9 +241,6 @@ if DB_NAME and DB_USER and DB_PASSWORD and DB_HOST:
             "PASSWORD": DB_PASSWORD,
             "HOST": DB_HOST,
             "PORT": DB_PORT,
-            # "OPTIONS": {
-            #     "sslmode": DB_SSLMODE,
-            # },
         }
     }
 else:
@@ -242,13 +288,11 @@ USE_TZ = True
 
 STATIC_URL = "/static/"
 
-STATICFILES_DIRS = [
-    BASE_DIR / "static",
-]
-
+STATICFILES_DIRS = []
 STATIC_ROOT = BASE_DIR / "staticfiles"
 NPM_BIN_PATH = "C:\\Program Files\\nodejs\\npm.cmd"
 
+STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 
 # Media files (user uploaded)
 MEDIA_URL = "/media/"
@@ -301,8 +345,8 @@ JAZZMIN_UI_TWEAKS = {
 }
 
 # Celery configuration (defaults; override via env)
-CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")
-CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", "redis://localhost:6379/0")
+CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL")
+CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND")
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_ALWAYS_EAGER = False
@@ -329,12 +373,14 @@ X_FRAME_OPTIONS = "SAMEORIGIN"
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 WEBHOOK_API_KEY = os.getenv("WEBHOOK_API_KEY")
 WEBHOOK_ENABLED = os.getenv("WEBHOOK_ENABLED").lower() == "true"
-WEBHOOK_TIMEOUT = int(os.getenv("WEBHOOK_TIMEOUT"))  
+WEBHOOK_TIMEOUT = int(os.getenv("WEBHOOK_TIMEOUT"))
 WEBHOOK_RETRY_COUNT = int(os.getenv("WEBHOOK_RETRY_COUNT"))
 WEBHOOK_VENDOR_NAME = os.getenv("WEBHOOK_VENDOR_NAME")
 WEBHOOK_EVENT_PAGE_URL = os.getenv("WEBHOOK_EVENT_PAGE_URL")
-TWINS_API_URL = os.getenv("TWINS_BASE_URL")
-TWINS_API_TOKEN = os.getenv("TWINS_API_TOKEN")
+
+VEHICLE_DATABASE_URL = os.environ.get("VEHICLE_DATABASE_URL", "")
+VEHICLE_MASTER_TABLE = os.environ.get("VEHICLE_MASTER_TABLE", "Vehicle_Master2")
+
 # ===== LOGGING CONFIGURATION =====
 # Quiet noisy runtime logs by default; override via env if needed
 LOGGING = {
@@ -403,19 +449,19 @@ LOGGING = {
 
 # Elevate livetracker logs in development for debugging
 if DEBUG:
-    LOGGING['loggers']['livetracker'] = {
-        'handlers': ['console'],
-        'level': 'INFO',
-        'propagate': False,
+    LOGGING["loggers"]["livetracker"] = {
+        "handlers": ["console"],
+        "level": "INFO",
+        "propagate": False,
     }
     # Be explicit for module-specific loggers
-    LOGGING['loggers']['livetracker.views'] = {
-        'handlers': ['console'],
-        'level': 'INFO',
-        'propagate': False,
+    LOGGING["loggers"]["livetracker.views"] = {
+        "handlers": ["console"],
+        "level": "INFO",
+        "propagate": False,
     }
-    LOGGING['loggers']['livetracker.timebox'] = {
-        'handlers': ['console'],
-        'level': 'INFO',
-        'propagate': False,
+    LOGGING["loggers"]["livetracker.timebox"] = {
+        "handlers": ["console"],
+        "level": "INFO",
+        "propagate": False,
     }

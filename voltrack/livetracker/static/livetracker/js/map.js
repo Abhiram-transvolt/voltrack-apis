@@ -250,7 +250,7 @@ if (mapEl && !isVehiclePage) {
       
       // Create evenly distributed watermarks across map area (excluding sidebar)
       let watermarkHTML = '';
-      const rows = 8; // Number of rows to cover full height
+      const rows = 4; // Number of rows to cover full height
       const cols = 4; // Number of columns to cover full width
       
       for (let i = 0; i < rows; i++) {
@@ -728,23 +728,39 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
       displayStatus = 'Stopped';
     }
 
+    // Use gps_time as fallback if last_connected is not available
+    const lastUpdateTime = latest.last_connected || latest.gps_time;
+
     // Create popup with coordinates initially
-    const initialContent = buildPopupHTML(displayNumber, latest, displayStatus, `${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+    const initialContent = buildPopupHTML(displayNumber, latest, displayStatus, `${lat.toFixed(4)}, ${lng.toFixed(4)}`, lastUpdateTime);
     
     marker.bindPopup(initialContent, { 
       autoClose: false, 
       closeOnClick: false,
       closeButton: false, 
       maxWidth: 260,
-      className: 'simple-vehicle-popup'
+      className: 'simple-vehicle-popup',
+      autoPan: false, // Prevent map from panning when popup opens
+      offset: [0, -10] // Closer to marker, easier to reach with mouse
     });
 
     // Store the coordinates for which address was fetched (to detect location changes)
     marker.lastFetchedCoords = null;
     
-    // Fetch address on hover - checks if location changed
+    // Store close timeout on marker itself to persist across events
+    marker.popupCloseTimeout = null;
+    
     marker.on('mouseover', function() {
+      // Clear any pending close timeout
+      if (marker.popupCloseTimeout) {
+        clearTimeout(marker.popupCloseTimeout);
+        marker.popupCloseTimeout = null;
+      }
+      
       const currentCoords = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+      
+      // Open popup
+      marker.openPopup();
       
       // Only fetch if we haven't fetched for these exact coordinates yet
       if (marker.lastFetchedCoords !== currentCoords) {
@@ -752,13 +768,55 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
         
         fetchReverseGeocode(lat, lng).then(address => {
           if (address) {
-            const updatedContent = buildPopupHTML(displayNumber, latest, displayStatus, address);
+            const updatedContent = buildPopupHTML(displayNumber, latest, displayStatus, address, lastUpdateTime);
             marker.getPopup().setContent(updatedContent);
             // If popup is currently open, refresh it
             if (marker.isPopupOpen()) {
               marker.getPopup().update();
             }
           }
+        });
+      }
+    });
+    
+    marker.on('mouseout', function() {
+      // Longer delay to allow hovering over the popup
+      marker.popupCloseTimeout = setTimeout(() => {
+        marker.closePopup();
+      }, 1000); // 1 second - plenty of time to move mouse to popup
+    });
+    
+    // Keep popup open when hovering over it
+    marker.on('popupopen', function() {
+      const popup = marker.getPopup();
+      const popupElement = popup._container;
+      
+      if (popupElement) {
+        // Remove pointer-events:none from popup to make it hoverable
+        popupElement.style.pointerEvents = 'auto';
+        
+        // Mouse enter popup - cancel close
+        const onPopupMouseEnter = function() {
+          if (marker.popupCloseTimeout) {
+            clearTimeout(marker.popupCloseTimeout);
+            marker.popupCloseTimeout = null;
+          }
+        };
+        
+        // Mouse leave popup - close after delay
+        const onPopupMouseLeave = function() {
+          marker.popupCloseTimeout = setTimeout(() => {
+            marker.closePopup();
+          }, 500); // Increased delay for smoother UX
+        };
+        
+        popupElement.addEventListener('mouseenter', onPopupMouseEnter);
+        popupElement.addEventListener('mouseleave', onPopupMouseLeave);
+        
+        // Clean up event listeners when popup closes
+        marker.once('popupclose', function() {
+          popupElement.removeEventListener('mouseenter', onPopupMouseEnter);
+          popupElement.removeEventListener('mouseleave', onPopupMouseLeave);
         });
       }
     });
@@ -775,6 +833,9 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
       displayStatus = 'Stopped';
     }
 
+    // Use gps_time as fallback if last_connected is not available
+    const lastUpdateTime = latest.last_connected || latest.gps_time;
+
     const currentCoords = `${lat.toFixed(4)},${lng.toFixed(4)}`;
     
     // Check if vehicle moved to new location (coordinates changed)
@@ -787,12 +848,12 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
     if (marker.isPopupOpen()) {
       marker.lastFetchedCoords = currentCoords;
       fetchReverseGeocode(lat, lng).then(address => {
-        const updatedContent = buildPopupHTML(displayNumber, latest, displayStatus, address || `${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+        const updatedContent = buildPopupHTML(displayNumber, latest, displayStatus, address || `${lat.toFixed(4)}, ${lng.toFixed(4)}`, lastUpdateTime);
         marker.getPopup().setContent(updatedContent);
       });
     } else {
       // Just update the popup content with coordinates, don't fetch address yet
-      const updatedContent = buildPopupHTML(displayNumber, latest, displayStatus, `${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+      const updatedContent = buildPopupHTML(displayNumber, latest, displayStatus, `${lat.toFixed(4)}, ${lng.toFixed(4)}`, lastUpdateTime);
       marker.getPopup().setContent(updatedContent);
     }
   }
@@ -800,7 +861,7 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
   /**
    * Build popup HTML content
    */
-  function buildPopupHTML(displayNumber, latest, displayStatus, locationText) {
+  function buildPopupHTML(displayNumber, latest, displayStatus, locationText, lastUpdateTime = null) {
     // Determine battery color based on SOC (subtle colors)
     const soc = latest.soc ?? 0;
     let batteryColor = '#059669'; // Subtle green
@@ -867,7 +928,7 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
     <!-- Last Updated -->
     <div style="font-size: 8.5px; color: #6b7280; padding-top: 5px; border-top: 1px solid #f1f5f9;">
       <span style="font-weight: 600; text-transform: uppercase; letter-spacing: 0.2px;">Updated:</span>
-      <span style="color: #111827; font-weight: 500; margin-left: 3px;">${formatTimeAgo(latest.last_connected)}</span>
+      <span style="color: #111827; font-weight: 500; margin-left: 3px;">${formatTimeAgo(lastUpdateTime || latest.last_connected || latest.gps_time)}</span>
     </div>
 
   </div>
@@ -1183,7 +1244,23 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
   function formatTimeAgo(timeString) {
     if (!timeString) return 'N/A';
     try {
-      const diffMs = new Date() - new Date(timeString);
+      let dateObj = null;
+      
+      // Handle numeric timestamps (milliseconds or seconds)
+      if (typeof timeString === 'number') {
+        // If timestamp is less than year 2100 in seconds, convert to milliseconds
+        dateObj = timeString < 4102444800 ? new Date(timeString * 1000) : new Date(timeString);
+      } else if (typeof timeString === 'string') {
+        // Try parsing as ISO string or standard format
+        dateObj = new Date(timeString);
+      }
+      
+      // Validate parsed date
+      if (!dateObj || isNaN(dateObj.getTime())) {
+        return 'N/A';
+      }
+      
+      const diffMs = new Date() - dateObj;
       const diffMins = Math.floor(diffMs / 60000);
 
       if (diffMins < 1) return 'Just now';
@@ -1193,6 +1270,39 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
       if (diffHours < 24) return `${diffHours}h ago`;
 
       return `${Math.floor(diffHours / 24)}d ago`;
+    } catch {
+      return 'N/A';
+    }
+  }
+
+  // Format timestamp to IST (for quickLastUpdate display)
+  function formatTimestampToIST(timeString) {
+    if (!timeString) return 'N/A';
+    try {
+      let dateObj = null;
+      
+      // Handle numeric timestamps (milliseconds or seconds)
+      if (typeof timeString === 'number') {
+        // If timestamp is less than year 2100 in seconds, convert to milliseconds
+        dateObj = timeString < 4102444800 ? new Date(timeString * 1000) : new Date(timeString);
+      } else if (typeof timeString === 'string') {
+        // Try parsing as ISO string or standard format
+        dateObj = new Date(timeString);
+      }
+      
+      // Validate parsed date
+      if (!dateObj || isNaN(dateObj.getTime())) {
+        return 'N/A';
+      }
+      
+      // Format to IST (en-IN locale)
+      return dateObj.toLocaleString('en-IN', {
+        month: 'short', 
+        day: 'numeric', 
+        hour: '2-digit', 
+        minute: '2-digit',
+        second: '2-digit'
+      });
     } catch {
       return 'N/A';
     }
@@ -1340,19 +1450,14 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
 
     // Calculate distance covered today
     const startOdo = latestPoint.start_odometer ?? 0;
-    const endOdo = latestPoint.end_odometer ?? 0;
+    const endOdo = latestPoint.end_odometer ?? latestPoint.odometer ?? 0;
     const distanceCovered = endOdo - startOdo;
 
-    // Format last update time
+    // Format last update time - try gps_time first, then last_connected
     let lastUpdate = 'N/A';
-    if (latestPoint.last_connected) {
-      try {
-        lastUpdate = new Date(latestPoint.last_connected).toLocaleString('en-IN', {
-          month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
-        });
-      } catch (e) {
-        lastUpdate = latestPoint.last_connected;
-      }
+    const timeToFormat = latestPoint.gps_time || latestPoint.last_connected;
+    if (timeToFormat) {
+      lastUpdate = formatTimestampToIST(timeToFormat);
     }
 
     // Parse coordinates - try multiple sources

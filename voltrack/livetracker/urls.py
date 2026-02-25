@@ -1,7 +1,6 @@
 # livetracker/urls.py
 from django.urls import path
 from . import views
-from .views_timebox_reason import save_timebox_reason
 
 app_name = "livetracker"
 
@@ -12,6 +11,11 @@ urlpatterns = [
         views.vehicle_analytics_api,
         name="analytics_api",
     ),  # /livetracker/api/analytics/<id>/
+    path(
+        "api/vehicle/<str:registration_number>/historical/",
+        views.api_vehicle_historical_data,
+        name="vehicle_historical_api",
+    ),  # /livetracker/api/vehicle/<id>/historical/?start_date=...&end_date=...
     path(
         "api/geocode/", views.reverse_geocode, name="reverse_geocode"
     ),  # /livetracker/api/geocode/?lat=x&lon=y
@@ -36,6 +40,13 @@ urlpatterns = [
     path(
         "api/alerts/<int:alert_id>/seen/", views.mark_alert_seen, name="mark_alert_seen"
     ),  # /livetracker/api/alerts/<id>/seen/
+    # TWINS API proxy (avoids CSP issues)
+    path(
+        "api/twins/latest-points/", views.twins_api_proxy, name="twins_api_proxy"
+    ),  # /livetracker/api/twins/latest-points/?limit=5
+    path(
+        "api/twins/24hr-route/", views.twins_24hr_route_proxy, name="twins_24hr_route"
+    ),  # /livetracker/api/twins/24hr-route/?registration_number=ABC123
     # New TIME BOX route (preferred)
     path("timebox/", views.timeline_table_view, name="timebox"),  # /livetracker/timebox/
     # Removed legacy /timeline/ route (migrated to /timebox/)
@@ -68,6 +79,4 @@ urlpatterns = [
         views.dashboard_report_view,
         name="download_dashboard_report",
     ),
-    path('api/smartfastapi/', views.smartfastapi_proxy, name='smartfastapi_proxy'),
-    path('api/timebox/save-reason/', save_timebox_reason, name='save_timebox_reason'),
 ]

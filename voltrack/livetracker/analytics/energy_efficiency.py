@@ -30,24 +30,26 @@ def compute_energy_and_eff(
         'energy_kwh': Estimated energy consumption in kWh.
         'eff_kwh_per_km': Energy efficiency in kWh per kilometer (kWh/km) - industry standard. Returns NaN if distance is zero.
         'eff_km_per_soc': SOC efficiency in kilometers per %SOC discharge. Returns NaN if SOC discharge is zero.
-        Returns a dictionary with all values as np.nan if either distance_km or soc_discharge is NaN.
+        Returns a dictionary with energy_kwh even if distance/SOC are NaN.
     """
-    # If either distance or SOC discharge is NaN, return NaN for all computed values.
-    if pd.isna(soc_discharge) or pd.isna(distance_km):
+    # If SOC discharge is invalid, return NaN for all
+    if pd.isna(soc_discharge) or soc_discharge <= 0:
         return {
             "energy_kwh": np.nan,
             "eff_kwh_per_km": np.nan,
             "eff_km_per_soc": np.nan,
         }
 
-    # Calculate estimated energy consumption based on SOC discharge and battery capacity.
+    # ✅ Always calculate energy consumption from SOC discharge
+    # This is valid even without distance data
     energy = (soc_discharge / 100.0) * battery_kwh
 
     # Calculate efficiency in kWh/km (energy consumption per kilometer) - INDUSTRY STANDARD
-    # This tells us how much energy is consumed per kilometer traveled
-    eff_kwh = energy / distance_km if distance_km > 0 else np.nan
+    # Returns NaN if distance is zero or not provided
+    eff_kwh = energy / distance_km if distance_km and distance_km > 0 else np.nan
 
-    # Calculate efficiency in km/%SOC. Avoid division by zero.
+    # Calculate efficiency in km/%SOC
+    # This is valid if we have distance, even if distance is 0
     eff_soc = distance_km / soc_discharge if soc_discharge > 0 else np.nan
 
     return {"energy_kwh": energy, "eff_kwh_per_km": eff_kwh, "eff_km_per_soc": eff_soc}

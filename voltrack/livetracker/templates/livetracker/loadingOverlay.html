@@ -1,17 +1,19 @@
 <!-- Loading Overlay Component -->
 <div id="loadingOverlay" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[99999] flex items-center justify-center">
-  <div class="flex flex-col items-center gap-1 p-2 select-none">
+  <div class="flex flex-col items-center gap-4 p-4 select-none max-w-full">
 
-    <!-- Lottie Animation (Bigger & nicely aligned) -->
-    <dotlottie-wc
-      src="https://lottie.host/c0cf72e9-3e59-4aae-a1ea-00ba96cdf4d0/goZbhn1KV9.lottie"
-      autoplay
-      loop
-      style="width: 460px; height: 400px; margin-bottom: -10px;">
-    </dotlottie-wc>
+    <!-- Lottie Animation Wrapper -->
+    <div class="w-[460px] max-w-full h-auto">
+      <dotlottie-wc
+        src="https://lottie.host/c0cf72e9-3e59-4aae-a1ea-00ba96cdf4d0/goZbhn1KV9.lottie"
+        autoplay
+        loop
+        style="width: 100%; height: auto; display: block; object-fit: contain;">
+      </dotlottie-wc>
+    </div>
 
     <!-- Text Container -->
-    <div class="text-center -mt-2">
+    <div class="text-center mt-2">
       <p id="loadingMainText" class="text-2xl font-semibold text-white transition-opacity duration-500 opacity-100">
         Fetching real-time data...
       </p>

@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: voltrack-worker
+  namespace: {{ .Values.namespace }}
+spec:
+  replicas: {{ .Values.replicaCount.worker }}
+  selector:
+    matchLabels:
+      app: voltrack-worker
+  template:
+    metadata:
+      labels:
+        app: voltrack-worker
+    spec:
+      imagePullSecrets:
+{{ toYaml .Values.imagePullSecrets | indent 8 }}
+      containers:
+        - name: worker
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          command: ["celery"]
+          args:
+            - "-A"
+            - "voltrack"
+            - "worker"
+            - "--loglevel=info"
+          envFrom:
+            - secretRef:
+                name: voltrack-env
+          resources:
+{{ toYaml .Values.resources.worker | indent 12 }}

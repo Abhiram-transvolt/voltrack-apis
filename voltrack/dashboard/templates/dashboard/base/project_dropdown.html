@@ -8,11 +8,7 @@
         </svg>
 
         <span id="selected-project" class="font-medium hidden sm:inline">
-            {% if active_project %}
-            {{ active_project.name }}
-            {% else %}
-            Select Project
-            {% endif %}
+            {{ selected_project }}
         </span>
 
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -24,31 +20,23 @@
     <div id="project-dropdown"
         class="absolute right-0 mt-2 w-56 bg-white border border-gray-200 rounded-lg shadow-lg hidden z-50 max-h-80 overflow-y-auto">
         <div class="py-2">
-            {% if user_projects %}
-            {% for project in user_projects %}
-            <form method="POST" action="{% url 'dashboard:set_active_project' project.id %}" class="project-form">
-                {% csrf_token %}
-                <button type="submit"
-                    class="project-item block w-full text-left px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition {% if active_project.id == project.id %}bg-blue-50 text-blue-700 font-semibold{% endif %}"
-                    data-project-id="{{ project.id }}" data-project-name="{{ project.name }}">
-                    <div class="flex items-center justify-between">
-                        <span>{{ project.name }}</span>
-                        {% if active_project.id == project.id %}
-                        <svg class="w-4 h-4 text-blue-600" fill="currentColor" viewBox="0 0 20 20">
-                            <path fill-rule="evenodd"
-                                d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-                                clip-rule="evenodd" />
-                        </svg>
-                        {% endif %}
-                    </div>
-                </button>
-            </form>
+            {% for project in all_projects %}
+            <button type="button"
+                class="project-item block w-full text-left px-4 py-2 hover:bg-gray-50 transition-colors {% if project == selected_project %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700{% endif %}"
+                data-project="{{ project }}"
+                {% if project == selected_project %}disabled{% endif %}>
+                <div class="flex items-center justify-between">
+                    <span>{{ project }}</span>
+                    {% if project == selected_project %}
+                    <svg class="w-4 h-4 text-blue-600" fill="currentColor" viewBox="0 0 20 20">
+                        <path fill-rule="evenodd"
+                            d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+                            clip-rule="evenodd" />
+                    </svg>
+                    {% endif %}
+                </div>
+            </button>
             {% endfor %}
-            {% else %}
-            <div class="px-4 py-3 text-sm text-gray-500 text-center">
-                No projects assigned
-            </div>
-            {% endif %}
         </div>
     </div>
 </div>
@@ -71,42 +59,57 @@
             }
         });
 
-        // Handle form submission via AJAX for smoother UX
-        document.querySelectorAll(".project-form").forEach((form) => {
-            form.addEventListener("submit", async (e) => {
-                e.preventDefault();
+        // Handle project selection
+        const projectItems = document.querySelectorAll('.project-item');
+        projectItems.forEach(item => {
+            item.addEventListener('click', function() {
+                const project = this.dataset.project;
+                if (!project || this.disabled) return;
 
-                const formData = new FormData(form);
-                const button = form.querySelector('button');
-                const projectName = button.dataset.projectName;
+                // Get CSRF token
+                const csrftoken = document.querySelector('[name=csrfmiddlewaretoken]')?.value || 
+                                  getCookie('csrftoken');
 
-                try {
-                    const response = await fetch(form.action, {
-                        method: 'POST',
-                        body: formData,
-                        headers: {
-                            'X-Requested-With': 'XMLHttpRequest'
-                        }
-                    });
-
-                    if (response.ok) {
-                        const result = await response.json();
-
-                        // Update selected project display
-                        document.getElementById("selected-project").textContent = projectName;
-
-                        // Close dropdown
-                        projectDropdown.classList.add("hidden");
-
-                        // Reload page to update content based on new project
+                // Send AJAX request to set project
+                fetch('{% url "dashboard:set_project" %}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                        'X-CSRFToken': csrftoken
+                    },
+                    body: `project=${encodeURIComponent(project)}`
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        // Reload page to apply new project context
                         window.location.reload();
+                    } else {
+                        console.error('Failed to set project:', data.error);
+                        alert('Failed to change project. Please try again.');
                     }
-                } catch (error) {
-                    console.error('Error switching project:', error);
-                    // Fallback to normal form submission
-                    form.submit();
-                }
+                })
+                .catch(error => {
+                    console.error('Error:', error);
+                    alert('An error occurred. Please try again.');
+                });
             });
         });
+    }
+
+    // Helper function to get CSRF cookie
+    function getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== '') {
+            const cookies = document.cookie.split(';');
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
     }
 </script>

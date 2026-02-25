@@ -9,6 +9,7 @@ import logging
 import pandas as pd
 import numpy as np
 from .distance_utils import calculate_trip_analytics, parse_gps_location
+from livetracker.data_sources import detect_charging_sessions, detect_stoppage_sessions
 from .soc_analytics import (
     calculate_soc_analytics as calc_soc_analytics,
     get_soc_insights,
@@ -240,22 +241,51 @@ def calculate_event_summary(vehicle_data: List[Dict[str, Any]]) -> Dict[str, Any
                 # Get vehicle status for this segment
                 status = current_point.get("vehicle_status", "Unknown").lower()
                 
-                # Categorize time based on status
-                if "charging" in status:
-                    charging_time += time_diff
-                elif "stop" in status or "idle" in status or "offline" in status:
-                    stopped_time += time_diff
-                elif "moving" in status or "run" in status:
+                # Categorize time based on status (case-insensitive check)
+                # NOTE: Do not accumulate charging/stopped here; we'll derive them from session detectors below
+                if "move" in status or "running" in status or "moving" in status:
                     moving_time += time_diff
                 else:
-                    # If status is unclear, check if vehicle is actually moving based on speed or position change
-                    # For now, treat unknown status as stopped
-                    stopped_time += time_diff
+                    # If status is unclear, do not assign to stopped; detectors will handle stoppage
+                    pass
                     
             except Exception as e:
                 logger.warning(f"Error calculating time segment: {e}")
                 continue
         
+        # Derive charging duration from session detectors (in minutes → seconds)
+        try:
+            charging_sessions = detect_charging_sessions(vehicle_data)
+            print(f"🔌 DEBUG: detect_charging_sessions returned {len(charging_sessions)} sessions")
+            for i, s in enumerate(charging_sessions):
+                print(f"   Session {i}: {s}")
+            charging_time = sum([(s.get('duration') or 0) * 60 for s in charging_sessions])
+            print(f"🔌 DEBUG: Total charging_time = {charging_time}s")
+            logger.info(f"🔌 Charging sessions found: {len(charging_sessions)}, total time: {charging_time}s")
+        except Exception as e:
+            logger.error(f"Error detecting charging sessions: {e}")
+            charging_time = 0
+
+        # Derive stoppage duration from session detectors (in minutes → seconds)
+        try:
+            stoppage_sessions = detect_stoppage_sessions(vehicle_data)
+            print(f"⏹️  DEBUG: detect_stoppage_sessions returned {len(stoppage_sessions)} sessions")
+            for i, s in enumerate(stoppage_sessions):
+                print(f"   Session {i}: {s}")
+            stopped_time = sum([(s.get('duration') or 0) * 60 for s in stoppage_sessions])
+            print(f"⏹️  DEBUG: Total stopped_time = {stopped_time}s")
+            logger.info(f"⏹️  Stoppage sessions found: {len(stoppage_sessions)}, total time: {stopped_time}s")
+        except Exception as e:
+            logger.error(f"Error detecting stoppage sessions: {e}")
+            stopped_time = 0
+
+        # Debug: Show sample vehicle status values
+        try:
+            sample_statuses = [str(p.get('vehicle_status', 'N/A')).lower() for p in vehicle_data[:10]]
+            logger.info(f"📊 Sample vehicle statuses (first 10): {sample_statuses}")
+        except Exception:
+            pass
+
         total_time = moving_time + stopped_time + charging_time
         
         logger.info(f"Event summary calculated: Moving={moving_time}s, Stopped={stopped_time}s, Charging={charging_time}s")
@@ -284,6 +314,7 @@ def calculate_energy_efficiency_analytics(
 ) -> Dict[str, Any]:
     """
     Calculate energy efficiency analytics for the vehicle trip using proper SOC discharge calculation.
+    More lenient filtering: prioritizes SOC discharge calculation even if GPS data is sparse.
 
     Args:
         vehicle_data: List of vehicle data points (in descending order - newest first)
@@ -305,27 +336,34 @@ def calculate_energy_efficiency_analytics(
         }
 
     try:
-    
-
-        # Prepare data for pandas processing
-        processed_data = []
-        for point in vehicle_data:
-            # Parse GPS location
+        logger = logging.getLogger(__name__)
+        
+        # ========================================
+        # STEP 1: Extract SOC values (most important for efficiency)
+        # ========================================
+        # NOTE: vehicle_data comes from API in descending order (newest first)
+        # But compute_soc_discharge_from_series() needs chronological order (oldest first)
+        # So we MUST reverse the data before extracting SOC values
+        soc_values = []
+        gps_points = []
+        
+        for point in reversed(vehicle_data):  # REVERSE to chronological order
+            soc = point.get("soc")
+            if soc and soc > 0:  # Only include valid positive SOC values
+                soc_values.append(soc)
+            
+            # Separately collect GPS points for distance calculation
             lat, lng = parse_gps_location(point.get("gps_location", ""))
-            soc = point.get("soc", 0)
-
-            # Only include points with valid GPS and SOC data
-            if lat is not None and lng is not None and soc > 0:
-                processed_data.append(
-                    {
-                        "lat": lat,
-                        "lng": lng,
-                        "soc": soc,
-                        "last_connected": point.get("last_connected"),
-                    }
-                )
-
-        if len(processed_data) < 2:
+            if lat is not None and lng is not None and lat != 0 and lng != 0:
+                gps_points.append({
+                    "lat": lat,
+                    "lng": lng,
+                    "last_connected": point.get("last_connected"),
+                })
+        
+        # Ensure we have valid SOC data
+        if len(soc_values) < 2:
+            logger.warning(f"⚠️ Insufficient valid SOC values: {len(soc_values)}")
             return {
                 "energy_kwh": None,
                 "eff_kwh_per_km": None,
@@ -335,59 +373,69 @@ def calculate_energy_efficiency_analytics(
                     "eff_kwh_per_km": None,
                     "eff_km_per_soc": None,
                 },
-                "status": "Insufficient valid GPS/SOC data",
+                "status": f"Insufficient valid SOC data ({len(soc_values)} points)",
             }
-
-        # Convert to pandas DataFrame for proper calculations
-        df = pd.DataFrame(processed_data)
-
-        # IMPORTANT: Reverse the data to chronological order (oldest first)
-        # This ensures distance and SOC calculations are in correct time sequence
-        df = df.iloc[::-1].reset_index(drop=True)
-
-        # Calculate total distance using the proper segment distance function
-        segment_distances = compute_segment_distances(df, "lat", "lng")
-        total_distance_km = segment_distances.sum()
-
-        # Calculate SOC discharge using the proper function that handles noise
-        soc_series = df["soc"]
+        
+        # ========================================
+        # STEP 2: Calculate SOC discharge (primary metric)
+        # ========================================
+        soc_series = pd.Series(soc_values)
         soc_discharge = compute_soc_discharge_from_series(soc_series)
-
-        # Handle NaN SOC discharge
-        if pd.isna(soc_discharge) or soc_discharge <= 0:
-            return {
-                "energy_kwh": None,
-                "eff_kwh_per_km": None,
-                "eff_km_per_soc": None,
-                "raw_data": {
-                    "energy_kwh": None,
-                    "eff_kwh_per_km": None,
-                    "eff_km_per_soc": None,
-                },
-                "trip_distance_km": (
-                    f"{total_distance_km:.2f} km" if total_distance_km > 0 else None
-                ),
-                "soc_discharge": (
-                    f"{soc_discharge:.2f}%" if not pd.isna(soc_discharge) else None
-                ),
-                "status": "No significant SOC discharge detected",
-            }
-
-        # Calculate efficiency metrics using the energy efficiency function
-        efficiency_data = compute_energy_and_eff(total_distance_km, soc_discharge)
-
-        # Format for display
+        
+        logger.info(f"SOC Analysis: {len(soc_values)} points, discharge={soc_discharge}%")
+        
+        # ========================================
+        # STEP 3: Calculate distance from available GPS points
+        # ========================================
+        total_distance_km = 0
+        if len(gps_points) >= 2:
+            # Create dataframe from GPS points
+            gps_df = pd.DataFrame(gps_points)
+            # Reverse to chronological order (oldest first)
+            gps_df = gps_df.iloc[::-1].reset_index(drop=True)
+            # Calculate distances
+            segment_distances = compute_segment_distances(gps_df, "lat", "lng")
+            total_distance_km = segment_distances.sum()
+            logger.info(f"Distance calculation: {len(gps_points)} GPS points, total={total_distance_km:.2f} km")
+        else:
+            logger.warning(f"⚠️ Insufficient GPS points for distance: {len(gps_points)}")
+        
+        # ========================================
+        # STEP 4: Calculate efficiency metrics
+        # ========================================
+        from .energy_efficiency import compute_energy_and_eff
+        
+        # Get battery capacity (default 280 kWh)
+        battery_kwh = 280.0
+        
+        # Calculate energy efficiency
+        efficiency_data = compute_energy_and_eff(
+            distance_km=total_distance_km if total_distance_km > 0 else 0,
+            soc_discharge=soc_discharge,
+            battery_kwh=battery_kwh
+        )
+        
+        logger.info(f"Efficiency calculated: energy={efficiency_data.get('energy_kwh')}, eff_kwh/km={efficiency_data.get('eff_kwh_per_km')}")
+        
+        from .energy_efficiency import format_efficiency_stats
         formatted_data = format_efficiency_stats(efficiency_data)
-
-        return {
+        
+        response = {
             **formatted_data,
             "raw_data": efficiency_data,
-            "trip_distance_km": f"{total_distance_km:.2f} km",
-            "soc_discharge": f"{soc_discharge:.2f}%",
+            "trip_distance_km": f"{total_distance_km:.2f} km" if total_distance_km > 0 else "No GPS data",
+            "soc_discharge": f"{soc_discharge:.2f}%" if not pd.isna(soc_discharge) else "N/A",
+            "soc_points_count": len(soc_values),
+            "gps_points_count": len(gps_points),
             "status": "Success",
         }
+        
+        logger.info(f"Efficiency response: {response}")
+        return response
 
     except Exception as e:
+        logger = logging.getLogger(__name__)
+        logger.error(f"❌ Error calculating efficiency: {str(e)}", exc_info=True)
         return {
             "energy_kwh": None,
             "eff_kwh_per_km": None,
@@ -397,7 +445,7 @@ def calculate_energy_efficiency_analytics(
                 "eff_kwh_per_km": None,
                 "eff_km_per_soc": None,
             },
-            "status": f"Calculation error: {str(e)}",
+            "status": f"Error: {str(e)}",
         }
 
 

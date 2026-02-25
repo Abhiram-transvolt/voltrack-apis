@@ -4,12 +4,40 @@
 {% block title %}Battery Health Overview - Voltrack{% endblock %}
 
 {% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <style>
     .stat-card {
         transition: transform 0.2s;
     }
     .stat-card:hover {
         transform: translateY(-2px);
+    }
+    
+    .status-badge-healthy {
+        background-color: #dcfce7;
+        color: #166534;
+    }
+    
+    .status-badge-warning {
+        background-color: #fef3c7;
+        color: #92400e;
+    }
+    
+    .status-badge-critical {
+        background-color: #fee2e2;
+        color: #991b1b;
+    }
+    
+    .health-bar-green {
+        background-color: #22c55e;
+    }
+    
+    .health-bar-yellow {
+        background-color: #eab308;
+    }
+    
+    .health-bar-red {
+        background-color: #ef4444;
     }
 </style>
 {% endblock %}
@@ -21,30 +49,43 @@
         <div>
             <h1 class="text-2xl font-bold text-gray-900">Battery Health Overview</h1>
             <p class="text-gray-600 mt-1">Monitor battery health metrics across your fleet</p>
-            
         </div>
-         <!-- Under Construction Badge - Centered and Prominent -->
-    <div class="flex items-center justify-center gap-3 bg-orange-500 text-black px-6 py-3 rounded-full text-base font-bold shadow-lg">
-      <span>Under Construction – Live Data Coming Soon</span>
-    </div>
+        
+        {% if total_vehicles == 0 %}
+        <!-- Under Construction Badge -->
+        <div class="flex items-center justify-center gap-3 bg-orange-500 text-black px-6 py-3 rounded-full text-base font-bold shadow-lg">
+            <span>Under Construction – Live Data Coming Soon</span>
+        </div>
+        {% endif %}
+        
         <button class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2">
             <i data-lucide="download" class="w-4 h-4"></i>
             Export Report
         </button>
     </div>
 
+    {% if error_message %}
+    <!-- Error Alert -->
+    <div class="bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg">
+        <div class="flex items-center gap-2">
+            <i data-lucide="alert-circle" class="w-5 h-5"></i>
+            <span>{{ error_message }}</span>
+        </div>
+    </div>
+    {% endif %}
+
     <!-- Summary Stats -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <!-- Total Vehicles -->
+        <!-- Average Fleet SOH -->
         <div class="stat-card bg-white p-6 rounded-lg shadow-sm border border-gray-200">
             <div class="flex items-center justify-between">
                 <div>
-                    <p class="text-sm font-medium text-gray-600">Total Vehicles</p>
-                    <p class="text-3xl font-bold text-gray-900 mt-2">--</p>
-                    <p class="text-xs text-gray-500 mt-1">Active fleet</p>
+                    <p class="text-sm font-medium text-gray-600">Average Fleet SOH</p>
+                    <p class="text-3xl font-bold text-blue-600 mt-2 text-right">{{ avg_fleet_soh }}%</p>
+                    <p class="text-xs text-gray-500 mt-1 text-right">{{ total_vehicles }} vehicles</p>
                 </div>
                 <div class="p-3 bg-blue-100 rounded-lg">
-                    <i data-lucide="truck" class="w-6 h-6 text-blue-600"></i>
+                    <i data-lucide="activity" class="w-6 h-6 text-blue-600"></i>
                 </div>
             </div>
         </div>
@@ -54,8 +95,8 @@
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-sm font-medium text-gray-600">Healthy Batteries</p>
-                    <p class="text-3xl font-bold text-green-600 mt-2">--</p>
-                    <p class="text-xs text-gray-500 mt-1">Above 80% health</p>
+                    <p class="text-3xl font-bold text-green-600 mt-2 text-right">{{ healthy_count }}</p>
+                    <p class="text-xs text-gray-500 mt-1 text-right">Above 80% health</p>
                 </div>
                 <div class="p-3 bg-green-100 rounded-lg">
                     <i data-lucide="battery-charging" class="w-6 h-6 text-green-600"></i>
@@ -68,8 +109,8 @@
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-sm font-medium text-gray-600">Warning Status</p>
-                    <p class="text-3xl font-bold text-yellow-600 mt-2">--</p>
-                    <p class="text-xs text-gray-500 mt-1">50-80% health</p>
+                    <p class="text-3xl font-bold text-yellow-600 mt-2 text-right">{{ warning_count }}</p>
+                    <p class="text-xs text-gray-500 mt-1 text-right">50-80% health</p>
                 </div>
                 <div class="p-3 bg-yellow-100 rounded-lg">
                     <i data-lucide="alert-triangle" class="w-6 h-6 text-yellow-600"></i>
@@ -82,8 +123,8 @@
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-sm font-medium text-gray-600">Critical Status</p>
-                    <p class="text-3xl font-bold text-red-600 mt-2">--</p>
-                    <p class="text-xs text-gray-500 mt-1">Below 50% health</p>
+                    <p class="text-3xl font-bold text-red-600 mt-2 text-right">{{ critical_count }}</p>
+                    <p class="text-xs text-gray-500 mt-1 text-right">Below 50% health</p>
                 </div>
                 <div class="p-3 bg-red-100 rounded-lg">
                     <i data-lucide="battery-warning" class="w-6 h-6 text-red-600"></i>
@@ -100,11 +141,17 @@
                 <h2 class="text-lg font-semibold text-gray-900">Battery Health Distribution</h2>
                 <i data-lucide="pie-chart" class="w-5 h-5 text-gray-400"></i>
             </div>
-            <div class="h-64 flex items-center justify-center bg-gray-50 rounded-lg">
-                <div class="text-center">
-                    <i data-lucide="bar-chart-3" class="w-12 h-12 text-gray-300 mx-auto mb-2"></i>
-                    <p class="text-gray-500">Chart placeholder</p>
+            <div class="h-64">
+                {% if total_vehicles > 0 %}
+                <canvas id="healthDistributionChart"></canvas>
+                {% else %}
+                <div class="h-full flex items-center justify-center bg-gray-50 rounded-lg">
+                    <div class="text-center">
+                        <i data-lucide="bar-chart-3" class="w-12 h-12 text-gray-300 mx-auto mb-2"></i>
+                        <p class="text-gray-500">No data available</p>
+                    </div>
                 </div>
+                {% endif %}
             </div>
         </div>
 
@@ -114,14 +161,40 @@
                 <h2 class="text-lg font-semibold text-gray-900">Health Trend (Last 30 Days)</h2>
                 <i data-lucide="trending-up" class="w-5 h-5 text-gray-400"></i>
             </div>
-            <div class="h-64 flex items-center justify-center bg-gray-50 rounded-lg">
-                <div class="text-center">
-                    <i data-lucide="activity" class="w-12 h-12 text-gray-300 mx-auto mb-2"></i>
-                    <p class="text-gray-500">Chart placeholder</p>
+            <div class="h-64">
+                {% if trend_data %}
+                <canvas id="healthTrendChart"></canvas>
+                {% else %}
+                <div class="h-full flex items-center justify-center bg-gray-50 rounded-lg">
+                    <div class="text-center">
+                        <i data-lucide="activity" class="w-12 h-12 text-gray-300 mx-auto mb-2"></i>
+                        <p class="text-gray-500">No trend data available</p>
+                    </div>
                 </div>
+                {% endif %}
             </div>
         </div>
     </div>
+
+    <!-- SOH vs Odometer Scatter Plot -->
+<div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200 lg:col-span-2">
+    <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-semibold text-gray-900">SOH vs Odometer Reading</h2>
+        <i data-lucide="scatter-chart" class="w-5 h-5 text-gray-400"></i>
+    </div>
+    <div class="h-96">
+        {% if scatter_data %}
+        <canvas id="sohOdometerScatterChart"></canvas>
+        {% else %}
+        <div class="h-full flex items-center justify-center bg-gray-50 rounded-lg">
+            <div class="text-center">
+                <i data-lucide="scatter-chart" class="w-12 h-12 text-gray-300 mx-auto mb-2"></i>
+                <p class="text-gray-500">No scatter data available</p>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
 
     <!-- Battery Details Table -->
     <div class="bg-white rounded-lg shadow-sm border border-gray-200">
@@ -129,12 +202,12 @@
             <div class="flex items-center justify-between">
                 <h2 class="text-lg font-semibold text-gray-900">Battery Details</h2>
                 <div class="flex gap-2">
-                    <input type="text" placeholder="Search vehicles..." class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
-                    <select class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
-                        <option>All Status</option>
-                        <option>Healthy</option>
-                        <option>Warning</option>
-                        <option>Critical</option>
+                    <input type="text" id="searchInput" placeholder="Search vehicles..." class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                    <select id="statusFilter" class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        <option value="all">All Status</option>
+                        <option value="healthy">Healthy</option>
+                        <option value="warning">Warning</option>
+                        <option value="critical">Critical</option>
                     </select>
                 </div>
             </div>
@@ -144,45 +217,53 @@
             <table class="w-full">
                 <thead class="bg-gray-50 border-b border-gray-200">
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Vehicle ID</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Battery Health</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Charge Cycles</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Current SOC</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Temperature</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Registration No.</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">SPV</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Battery Health (SOH)</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Last Updated</th>
+                        <!-- <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th> -->
                     </tr>
                 </thead>
-                <tbody class="bg-white divide-y divide-gray-200">
-                    <!-- Placeholder rows -->
-                    <tr class="hover:bg-gray-50">
-                        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">--</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                            <div class="flex items-center gap-2">
-                                <div class="w-24 bg-gray-200 rounded-full h-2">
-                                    <div class="bg-gray-400 h-2 rounded-full" style="width: 0%"></div>
+                <tbody id="batteryTableBody" class="bg-white divide-y divide-gray-200">
+                    {% if battery_data %}
+                        {% for vehicle in battery_data %}
+                        <tr class="hover:bg-gray-50 vehicle-row" data-status="{{ vehicle.status_class }}" data-registration="{{ vehicle.registration_number|lower }}" data-vendor="{{ vehicle.vendor|lower }}" data-spv="{{ vehicle.spv|lower }}">
+                            <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                                {{ vehicle.registration_number }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                {{ vehicle.spv }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                <div class="flex items-center gap-2">
+                                    <div class="w-24 bg-gray-200 rounded-full h-2">
+                                        <div class="health-bar-{{ vehicle.status_color }} h-2 rounded-full" style="width: {{ vehicle.soh }}%"></div>
+                                    </div>
+                                    <span class="font-semibold">{{ vehicle.soh }}%</span>
                                 </div>
-                                <span>--</span>
-                            </div>
-                        </td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">--</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">--</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">--</td>
-                        <td class="px-6 py-4 whitespace-nowrap">
-                            <span class="px-2 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-800">
-                                No Data
-                            </span>
-                        </td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm">
-                            <button class="text-blue-600 hover:text-blue-900">View Details</button>
-                        </td>
-                    </tr>
-                    <tr class="hover:bg-gray-50">
-                        <td colspan="7" class="px-6 py-8 text-center text-gray-500">
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                <span class="px-2 py-1 text-xs font-semibold rounded-full status-badge-{{ vehicle.status_class }}">
+                                    {{ vehicle.health_status|title }}
+                                </span>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                {{ vehicle.snapshot_datetime }}
+                            </td>
+                            <!-- <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                <button class="text-blue-600 hover:text-blue-900">View Details</button>
+                            </td> -->
+                        </tr>
+                        {% endfor %}
+                    {% else %}
+                    <tr>
+                        <td colspan="5" class="px-6 py-8 text-center text-gray-500">
                             <i data-lucide="inbox" class="w-12 h-12 text-gray-300 mx-auto mb-2"></i>
                             <p>No battery data available. Connect vehicles to start monitoring.</p>
                         </td>
                     </tr>
+                    {% endif %}
                 </tbody>
             </table>
         </div>
@@ -196,6 +277,252 @@
     document.addEventListener('DOMContentLoaded', function() {
         if (typeof lucide !== 'undefined') {
             lucide.createIcons();
+        }
+        
+        {% if total_vehicles > 0 %}
+        // Health Distribution Pie Chart
+        const distributionCtx = document.getElementById('healthDistributionChart');
+        if (distributionCtx) {
+            new Chart(distributionCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Healthy (>80%)', 'Warning (50-80%)', 'Critical (<50%)'],
+                    datasets: [{
+                        data: [
+                            {{ health_distribution.healthy }},
+                            {{ health_distribution.warning }},
+                            {{ health_distribution.critical }}
+                        ],
+                        backgroundColor: [
+                            'rgb(34, 197, 94)',   // Green
+                            'rgb(234, 179, 8)',   // Yellow
+                            'rgb(239, 68, 68)'    // Red
+                        ],
+                        borderColor: [
+                            'rgb(22, 163, 74)',
+                            'rgb(202, 138, 4)',
+                            'rgb(220, 38, 38)'
+                        ],
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                padding: 15,
+                                font: {
+                                    size: 12
+                                }
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const label = context.label || '';
+                                    const value = context.parsed || 0;
+                                    const total = {{ total_vehicles }};
+                                    const percentage = ((value / total) * 100).toFixed(1);
+                                    return `${label}: ${value} vehicles (${percentage}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        {% endif %}
+        
+        {% if trend_data %}
+        // Health Trend Line Chart
+        const trendCtx = document.getElementById('healthTrendChart');
+        if (trendCtx) {
+            new Chart(trendCtx, {
+                type: 'line',
+                data: {
+                    labels: {{ trend_labels|safe }},
+                    datasets: [{
+                        label: 'Average SOH (%)',
+                        data: {{ trend_values|safe }},
+                        borderColor: 'rgb(59, 130, 246)',
+                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: false,
+                            min: 90,
+                            max: 100,
+                            ticks: {
+                                callback: function(value) {
+                                    return value + '%';
+                                }
+                            },
+                            title: {
+                                display: true,
+                                text: 'SOH (%)'
+                            }
+                        },
+                        x: {
+                            ticks: {
+                                maxRotation: 45,
+                                minRotation: 45
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        {% endif %}
+        {% if scatter_data %}
+// SOH vs Odometer Scatter Chart
+const scatterCtx = document.getElementById('sohOdometerScatterChart');
+if (scatterCtx) {
+    // Parse the scatter data
+    const scatterData = {{ scatter_data_json|safe }};
+    
+    console.log('Scatter data points:', scatterData.length);
+    console.log('Sample data:', scatterData.slice(0, 3));
+    
+    // Prepare data points with colors
+    const dataPoints = scatterData.map(item => ({
+        x: item.odometer,
+        y: item.soh,
+        label: item.registration_number,
+        backgroundColor: item.status_color === 'green' ? 'rgba(34, 197, 94, 0.6)' :
+                        item.status_color === 'yellow' ? 'rgba(234, 179, 8, 0.6)' :
+                        'rgba(239, 68, 68, 0.6)',
+        borderColor: item.status_color === 'green' ? 'rgb(22, 163, 74)' :
+                    item.status_color === 'yellow' ? 'rgb(202, 138, 4)' :
+                    'rgb(220, 38, 38)'
+    }));
+    
+    new Chart(scatterCtx, {
+        type: 'scatter',
+        data: {
+            datasets: [{
+                label: 'Fleet Vehicles',
+                data: dataPoints,
+                backgroundColor: dataPoints.map(p => p.backgroundColor),
+                borderColor: dataPoints.map(p => p.borderColor),
+                borderWidth: 2,
+                pointRadius: 6,
+                pointHoverRadius: 8
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    display: false
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            const point = dataPoints[context.dataIndex];
+                            return [
+                                `Vehicle: ${point.label}`,
+                                `SOH: ${context.parsed.y}%`,
+                                `Odometer: ${context.parsed.x.toLocaleString()} km`
+                            ];
+                        }
+                    }
+                }
+            },
+            scales: {
+            x: {
+                title: {
+                    display: true,
+                    text: 'Odometer Reading (km)',
+                    font: {
+                        size: 14,
+                        weight: 'bold'
+                    }
+                },
+                ticks: {
+                    callback: function(value) {
+                        return value.toLocaleString();
+                    }
+                }
+            },
+            y: {
+                title: {
+                    display: true,
+                    text: 'State of Health (%)',
+                    font: {
+                        size: 14,
+                        weight: 'bold'
+                    }
+                },
+                min: {{ scatter_y_min }},
+                max: {{ scatter_y_max }},
+                ticks: {
+                    stepSize: 1,
+                    callback: function(value) {
+                        return value + '%';
+                    }
+                }
+            }
+        }
+
+        }
+    });
+    
+}
+{% endif %}
+        // Table filtering functionality
+        const searchInput = document.getElementById('searchInput');
+        const statusFilter = document.getElementById('statusFilter');
+        const tableRows = document.querySelectorAll('.vehicle-row');
+        
+        function filterTable() {
+            const searchTerm = searchInput.value.toLowerCase();
+            const statusValue = statusFilter.value;
+            
+            tableRows.forEach(row => {
+                const registration = row.dataset.registration;
+                const vendor = row.dataset.vendor;
+                const spv = row.dataset.spv;
+                const status = row.dataset.status;
+                
+                const matchesSearch = registration.includes(searchTerm) || 
+                                    vendor.includes(searchTerm) || 
+                                    spv.includes(searchTerm);
+                const matchesStatus = statusValue === 'all' || status === statusValue;
+                
+                if (matchesSearch && matchesStatus) {
+                    row.style.display = '';
+                } else {
+                    row.style.display = 'none';
+                }
+            });
+        }
+        
+        if (searchInput) {
+            searchInput.addEventListener('input', filterTable);
+        }
+        
+        if (statusFilter) {
+            statusFilter.addEventListener('change', filterTable);
         }
     });
 </script>

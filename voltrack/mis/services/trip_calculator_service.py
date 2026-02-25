@@ -92,7 +92,9 @@ class TripCalculator:
                         gc.collect()
                         
                 except Exception as e:
+                    import traceback
                     logger.error(f"Error processing vehicle {vehicle_no}: {str(e)}")
+                    logger.error(f"Traceback: {traceback.format_exc()}")
                     # Continue with other vehicles instead of failing completely
                     continue
             
@@ -301,9 +303,10 @@ class TripCalculator:
         manawar_charging_fence = manawar1_df[
             manawar1_df["geofence"] == "Manawar Charging Point"
         ] if not manawar1_df.empty else pd.DataFrame()
+        # Use proper charging session detection instead of status=='Charging'
         sub_charge_M = manawar_charging_fence[
-            manawar_charging_fence["status"] == "Charging"
-        ] if not manawar_charging_fence.empty else pd.DataFrame()
+            manawar_charging_fence["is_charging"] == True
+        ] if (not manawar_charging_fence.empty and "is_charging" in manawar_charging_fence.columns) else pd.DataFrame()
         manawar_loading_fence = manawar1_df[
             manawar1_df["geofence"] == "Manawar Loading Area"
         ] if not manawar1_df.empty else pd.DataFrame()
@@ -322,17 +325,22 @@ class TripCalculator:
         row["manawar_out_time"] = manawar_out_ts
         row["vehicle_out_time"] = manawar_out_ts
         
+        # Start SOC = SOC when entering Manawar geofence (before any charging)
         if not manawar1_df.empty:
             try:
                 first_row = manawar1_df.iloc[0]
-                soc_val = first_row.get('soc') if hasattr(first_row, 'get') else None
-                odo_val = first_row.get('odometer') if hasattr(first_row, 'get') else None
-                row["start_soc"] = float(soc_val) if soc_val is not None and pd.notna(soc_val) else None
-                row["trip_start_km"] = float(odo_val) if odo_val is not None and pd.notna(odo_val) else None
-            except (IndexError, ValueError, TypeError) as e:
-                logger.warning(f"Error extracting start values for {vehicle_no}: {e}")
+                soc_val = first_row['soc'].item() if 'soc' in first_row.index and pd.notna(first_row['soc']) else None
+                # If first row has no SOC, look ahead for first valid SOC value
+                if soc_val is None and 'soc' in manawar1_df.columns:
+                    valid_socs = manawar1_df[manawar1_df['soc'].notna()]['soc']
+                    if not valid_socs.empty:
+                        soc_val = valid_socs.iloc[0]
+                row["start_soc"] = float(soc_val) if soc_val is not None else None
+            except (IndexError, ValueError, TypeError, AttributeError, KeyError):
                 row["start_soc"] = None
-                row["trip_start_km"] = None
+        
+        # Trip start km (odometer at trip start)
+        row["trip_start_km"] = None  # Odometer data not available from API
         
         charge_M_sec = sub_charge_M["duration_s"].sum() if not sub_charge_M.empty else 0
         row["dhar_charging_duration"] = seconds_to_hhmm(charge_M_sec)
@@ -343,11 +351,30 @@ class TripCalculator:
             row["dhar_charging_start_date"] = charge_start_M.date()
             row["dhar_charging_start_time"] = charge_start_M.time()
             row["dhar_charging_end_time"] = charge_end_M.time()
-            start_soc = sub_charge_M.iloc[0].get('soc', 0)
-            end_soc = sub_charge_M.iloc[-1].get('soc_next', start_soc)
-            if pd.notna(start_soc) and pd.notna(end_soc):
-                row["dhar_kwh"] = (end_soc - start_soc) / 100.0 * BATTERY_CAPACITY_KWH
-                row["closing_soc"] = end_soc
+            try:
+                # Charging energy: SOC before charging -> max SOC after charging
+                charge_start_soc = sub_charge_M.iloc[0]['soc'] if 'soc' in sub_charge_M.columns else 0
+                charge_end_soc = sub_charge_M[['soc', 'soc_next']].max().max() if 'soc' in sub_charge_M.columns else charge_start_soc
+            except (KeyError, TypeError, IndexError):
+                charge_start_soc = 0
+                charge_end_soc = 0
+            if pd.notna(charge_start_soc) and pd.notna(charge_end_soc) and charge_end_soc >= charge_start_soc:
+                row["dhar_kwh"] = (charge_end_soc - charge_start_soc) / 100.0 * BATTERY_CAPACITY_KWH
+            # Closing SOC = SOC when charging ended (fully charged state)
+            try:
+                closing_soc = sub_charge_M[['soc', 'soc_next']].max().max() if 'soc' in sub_charge_M.columns else None
+                row["closing_soc"] = float(closing_soc) if pd.notna(closing_soc) else None
+            except (KeyError, TypeError, IndexError):
+                row["closing_soc"] = None
+        else:
+            # No charging at Manawar: closing_soc = SOC when exiting Manawar geofence
+            if not manawar1_df.empty:
+                try:
+                    last_row = manawar1_df.iloc[-1]
+                    closing_soc_val = last_row['soc'].item() if 'soc' in last_row.index and pd.notna(last_row['soc']) else None
+                    row["closing_soc"] = float(closing_soc_val) if closing_soc_val is not None else None
+                except (IndexError, ValueError, TypeError, AttributeError, KeyError):
+                    row["closing_soc"] = None
         
         if not manawar_loading_fence.empty:
             load_entry_ts = manawar_loading_fence.iloc[0]['start_ts']
@@ -381,10 +408,11 @@ class TripCalculator:
         julwaniya_charging_fence = julwaniya_df[
             julwaniya_df["geofence"] == "Jhulwania Charging Point"
         ] if not julwaniya_df.empty else pd.DataFrame()
+        # Use proper charging session detection instead of status=='Charging'
         sub_charge_J = julwaniya_df[
             (julwaniya_df["geofence"] == "Jhulwania Charging Point") &
-            (julwaniya_df["status"] == "Charging")
-        ] if not julwaniya_df.empty else pd.DataFrame()
+            (julwaniya_df["is_charging"] == True)
+        ] if (not julwaniya_df.empty and "is_charging" in julwaniya_df.columns) else pd.DataFrame()
         exit_timestamps = [julwaniya_df.iloc[-1]['end_ts']] if not julwaniya_df.empty else [J["end_ts"]]
         if not julwaniya_charging_fence.empty:
             exit_timestamps.append(julwaniya_charging_fence.iloc[-1]['end_ts'])
@@ -396,10 +424,19 @@ class TripCalculator:
         row["julwaniya_exit_time"] = julwaniya_out_ts_actual
         
         if not julwaniya_df.empty:
-            odo_val = julwaniya_df.iloc[0].get('odometer')
-            soc_val = julwaniya_df.iloc[0].get('soc')
-            row["closing_km_julwaniya"] = float(odo_val) if odo_val is not None else None
-            row["start_soc_julwaniya"] = float(soc_val) if soc_val is not None else None
+            try:
+                odo_val = julwaniya_df.iloc[0]['odometer'] if 'odometer' in julwaniya_df.columns and pd.notna(julwaniya_df.iloc[0]['odometer']) else None
+                soc_val = julwaniya_df.iloc[0]['soc'] if 'soc' in julwaniya_df.columns and pd.notna(julwaniya_df.iloc[0]['soc']) else None
+                row["closing_km_julwaniya"] = float(odo_val) if odo_val is not None else None
+                # If first row has no SOC, look ahead for first valid SOC value
+                if soc_val is None and 'soc' in julwaniya_df.columns:
+                    valid_socs = julwaniya_df[julwaniya_df['soc'].notna()]['soc']
+                    if not valid_socs.empty:
+                        soc_val = valid_socs.iloc[0]
+                row["start_soc_julwaniya"] = float(soc_val) if soc_val is not None else None
+            except (KeyError, TypeError, ValueError):
+                row["closing_km_julwaniya"] = None
+                row["start_soc_julwaniya"] = None
         
         charge_J_sec = sub_charge_J["duration_s"].sum() if not sub_charge_J.empty else 0
         row["julwaniya_charging_duration"] = seconds_to_hhmm(charge_J_sec)
@@ -411,11 +448,29 @@ class TripCalculator:
             row["julwaniya_charging_start_time"] = charge_start_ts.time()
             row["julwaniya_charging_end_time"] = charge_end_ts.time()
             
-            start_soc = sub_charge_J.iloc[0].get('soc', 0)
-            end_soc = sub_charge_J.iloc[-1].get('soc_next', start_soc)
-            if pd.notna(start_soc) and pd.notna(end_soc):
-                row["julwaniya_kwh"] = (end_soc - start_soc) / 100.0 * BATTERY_CAPACITY_KWH
-                row["closing_soc_julwaniya"] = end_soc
+            try:
+                charge_start_soc = sub_charge_J.iloc[0]['soc'] if 'soc' in sub_charge_J.columns else 0
+                charge_end_soc = sub_charge_J[['soc', 'soc_next']].max().max() if 'soc' in sub_charge_J.columns else charge_start_soc
+            except (KeyError, TypeError, IndexError):
+                charge_start_soc = 0
+                charge_end_soc = 0
+            if pd.notna(charge_start_soc) and pd.notna(charge_end_soc) and charge_end_soc >= charge_start_soc:
+                row["julwaniya_kwh"] = (charge_end_soc - charge_start_soc) / 100.0 * BATTERY_CAPACITY_KWH
+            # Closing SOC = SOC when charging ended
+            try:
+                closing_soc = sub_charge_J[['soc', 'soc_next']].max().max() if 'soc' in sub_charge_J.columns else None
+                row["closing_soc_julwaniya"] = float(closing_soc) if pd.notna(closing_soc) else None
+            except (KeyError, TypeError, IndexError):
+                row["closing_soc_julwaniya"] = None
+        else:
+            # No charging: closing_soc = SOC when exiting Julwaniya
+            if not julwaniya_df.empty:
+                try:
+                    last_row = julwaniya_df.iloc[-1]
+                    closing_soc_val = last_row['soc'].item() if 'soc' in last_row.index and pd.notna(last_row['soc']) else None
+                    row["closing_soc_julwaniya"] = float(closing_soc_val) if closing_soc_val is not None else None
+                except (IndexError, ValueError, TypeError, AttributeError, KeyError):
+                    row["closing_soc_julwaniya"] = None
         
         julwaniya_tat_sec = (julwaniya_out_ts_actual - julwaniya_in_ts_actual).total_seconds()
         idle_J_sec = max(julwaniya_tat_sec - charge_J_sec, 0)
@@ -439,8 +494,11 @@ class TripCalculator:
         row["julwaniya_dhule_stoppage"] = seconds_to_hhmm(road2_stoppage_sec)
         
         if not road2.empty:
-            odo_val = road2.iloc[0].get('odometer')
-            row["start_km_after_julwaniya"] = float(odo_val) if odo_val is not None else None
+            try:
+                odo_val = road2.iloc[0]['odometer'] if 'odometer' in road2.columns and pd.notna(road2.iloc[0]['odometer']) else None
+                row["start_km_after_julwaniya"] = float(odo_val) if odo_val is not None else None
+            except (KeyError, TypeError, ValueError):
+                row["start_km_after_julwaniya"] = None
         
         # ========== DHULE BLOCK (D) ==========
         dhule_unloading_fence = dhule_df[
@@ -449,12 +507,17 @@ class TripCalculator:
         dhule_charging_fence = dhule_df[
             (dhule_df["geofence"] == "Dhule Charging Point 1") |
             (dhule_df["geofence"] == "Dhule Charging Point 2") |
-            (dhule_df["geofence"] == "Dhule Charging Point 3")
+            (dhule_df["geofence"] == "Dhule Charging Point 3") |
+            (dhule_df["geofence"] == "Charging Fence Dhule")
         ] if not dhule_df.empty else pd.DataFrame()
+        # Use proper charging session detection instead of status=='Charging'
         sub_charge_D = dhule_df[
-            (dhule_df["geofence"] == "Charging Fence Dhule") &
-            (dhule_df["status"] == "Charging")
-        ] if not dhule_df.empty else pd.DataFrame()
+            ((dhule_df["geofence"] == "Dhule Charging Point 1") |
+             (dhule_df["geofence"] == "Dhule Charging Point 2") |
+             (dhule_df["geofence"] == "Dhule Charging Point 3") |
+             (dhule_df["geofence"] == "Charging Fence Dhule")) &
+            (dhule_df["is_charging"] == True)
+        ] if (not dhule_df.empty and "is_charging" in dhule_df.columns) else pd.DataFrame()
         exit_timestamps = [D["end_ts"]]
         if not dhule_unloading_fence.empty:
             exit_timestamps.append(dhule_unloading_fence.iloc[-1]['end_ts'])
@@ -468,10 +531,19 @@ class TripCalculator:
         row["dhule_exit_time"] = dhule_out_ts
         
         if not dhule_df.empty:
-            odo_val = dhule_df.iloc[0].get('odometer')
-            soc_val = dhule_df.iloc[0].get('soc')
-            row["closing_km_dhule"] = float(odo_val) if odo_val is not None else None
-            row["start_soc_dhule"] = float(soc_val) if soc_val is not None else None
+            try:
+                odo_val = dhule_df.iloc[0]['odometer'] if 'odometer' in dhule_df.columns and pd.notna(dhule_df.iloc[0]['odometer']) else None
+                soc_val = dhule_df.iloc[0]['soc'] if 'soc' in dhule_df.columns and pd.notna(dhule_df.iloc[0]['soc']) else None
+                row["closing_km_dhule"] = float(odo_val) if odo_val is not None else None
+                # If first row has no SOC, look ahead for first valid SOC value
+                if soc_val is None and 'soc' in dhule_df.columns:
+                    valid_socs = dhule_df[dhule_df['soc'].notna()]['soc']
+                    if not valid_socs.empty:
+                        soc_val = valid_socs.iloc[0]
+                row["start_soc_dhule"] = float(soc_val) if soc_val is not None else None
+            except (KeyError, TypeError, ValueError):
+                row["closing_km_dhule"] = None
+                row["start_soc_dhule"] = None
         
         charge_D_sec = sub_charge_D["duration_s"].sum() if not sub_charge_D.empty else 0
         row["dhule_charging_duration"] = seconds_to_hhmm(charge_D_sec)
@@ -483,11 +555,29 @@ class TripCalculator:
             row["dhule_charging_start_time"] = charge_start_D.time()
             row["dhule_charging_end_time"] = charge_end_D.time()
             
-            start_soc = sub_charge_D.iloc[0].get('soc', 0)
-            end_soc = sub_charge_D.iloc[-1].get('soc_next', start_soc)
-            if pd.notna(start_soc) and pd.notna(end_soc):
-                row["dhule_kwh"] = (end_soc - start_soc) / 100.0 * BATTERY_CAPACITY_KWH
-                row["closing_soc_dhule"] = end_soc
+            try:
+                charge_start_soc = sub_charge_D.iloc[0]['soc'] if 'soc' in sub_charge_D.columns else 0
+                charge_end_soc = sub_charge_D[['soc', 'soc_next']].max().max() if 'soc' in sub_charge_D.columns else charge_start_soc
+            except (KeyError, TypeError, IndexError):
+                charge_start_soc = 0
+                charge_end_soc = 0
+            if pd.notna(charge_start_soc) and pd.notna(charge_end_soc) and charge_end_soc >= charge_start_soc:
+                row["dhule_kwh"] = (charge_end_soc - charge_start_soc) / 100.0 * BATTERY_CAPACITY_KWH
+            # Closing SOC = SOC when charging ended
+            try:
+                closing_soc = sub_charge_D[['soc', 'soc_next']].max().max() if 'soc' in sub_charge_D.columns else None
+                row["closing_soc_dhule"] = float(closing_soc) if pd.notna(closing_soc) else None
+            except (KeyError, TypeError, IndexError):
+                row["closing_soc_dhule"] = None
+        else:
+            # No charging: closing_soc = SOC when exiting Dhule
+            if not dhule_df.empty:
+                try:
+                    last_row = dhule_df.iloc[-1]
+                    closing_soc_val = last_row['soc'].item() if 'soc' in last_row.index and pd.notna(last_row['soc']) else None
+                    row["closing_soc_dhule"] = float(closing_soc_val) if closing_soc_val is not None else None
+                except (IndexError, ValueError, TypeError, AttributeError, KeyError):
+                    row["closing_soc_dhule"] = None
         
         dhule_tat_sec = (dhule_out_ts - dhule_in_ts).total_seconds()
         idle_D_sec = max(dhule_tat_sec - charge_D_sec, 0)
@@ -504,8 +594,11 @@ class TripCalculator:
         row["dhar_reach_time"] = back_mnwr_ts  # Use full datetime, not just time
         
         if not manawar2_df.empty:
-            odo_val = manawar2_df.iloc[0].get('odometer')
-            row["trip_closed_km"] = float(odo_val) if odo_val is not None else None
+            try:
+                odo_val = manawar2_df.iloc[0]['odometer'] if 'odometer' in manawar2_df.columns and pd.notna(manawar2_df.iloc[0]['odometer']) else None
+                row["trip_closed_km"] = float(odo_val) if odo_val is not None else None
+            except (KeyError, TypeError, ValueError):
+                row["trip_closed_km"] = None
         
         # Calculate total charging in return segment (including shuttles)
         return_charging_sec = 0
@@ -545,19 +638,34 @@ class TripCalculator:
                 total_distance_km = trip_intervals['distance_m'].sum() / 1000.0
                 row["total_distance_km"] = round(total_distance_km, 3) if pd.notna(total_distance_km) else 0.0
                 
-                # Energy calculation with error handling
-                def safe_energy_calc(r):
-                    try:
-                        if pd.notna(r.get('soc')) and pd.notna(r.get('soc_next')):
-                            delta = (r['soc'] - r['soc_next']) / 100.0 * BATTERY_CAPACITY_KWH
-                            return max(0.0, delta)
-                        return 0.0
-                    except (TypeError, ValueError, KeyError):
-                        return 0.0
+                # Energy calculation: Sum SOC decreases during actual transit (moving/idle on roads only)
+                # Only count valid SOC pairs (exclude NaN/None values which shouldn't count as discharge)
+                # Focus on road segments between geofences
+                try:
+                    total_soc_decrease = 0.0
+                    
+                    # Sum SOC decreases only in ROAD segments (between geofences)
+                    # These represent actual travel discharge, not idle/charging
+                    for segment_df in [road1, road2, road3]:
+                        if not segment_df.empty:
+                            # Only process rows where BOTH soc and soc_next are valid (not NaN)
+                            # AND filter out unrealistic discharge values (>10% per segment = data corruption)
+                            valid_rows = segment_df[(segment_df['soc'].notna()) & 
+                                                     (segment_df['soc_next'].notna()) &
+                                                     (segment_df['soc'] > segment_df['soc_next']) &
+                                                     ((segment_df['soc'] - segment_df['soc_next']) <= 10)]
+                            
+                            if not valid_rows.empty:
+                                discharges = valid_rows['soc'] - valid_rows['soc_next']
+                                total_soc_decrease += discharges.sum()
+                    
+                    # Convert SOC % to kWh
+                    total_energy_kwh = (total_soc_decrease / 100.0) * BATTERY_CAPACITY_KWH
+                    
+                except (TypeError, ValueError, KeyError, AttributeError):
+                    total_energy_kwh = 0.0
                 
-                trip_intervals['energy_kwh'] = trip_intervals.apply(safe_energy_calc, axis=1)
-                total_energy_kwh = trip_intervals['energy_kwh'].sum()
-                row["total_kwh"] = round(total_energy_kwh, 3) if pd.notna(total_energy_kwh) else 0.0
+                row["total_kwh"] = round(total_energy_kwh, 3) if pd.notna(total_energy_kwh) and total_energy_kwh > 0 else 0.0
                 
                 # Efficiency calculation with division by zero protection
                 if total_distance_km > 0 and pd.notna(total_energy_kwh) and total_energy_kwh > 0:
@@ -588,5 +696,3 @@ class TripCalculator:
         # for any deviation analysis outside MIS flows.
         
         return row
-    
-    # Debug file writer removed

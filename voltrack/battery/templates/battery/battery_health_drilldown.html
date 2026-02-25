@@ -4,7 +4,13 @@
 {% block title %}Battery Health Drilldown - Voltrack{% endblock %}
 
 {% block content %}
+
 <div class="space-y-6">
+       <!-- Toolbar -->
+    <form method="GET" action="">
+        {% include "dashboard/components/toolbar.html" with show_search=True show_single_date=False show_date_range=True show_submit=True show_download=True show_wiki=True wiki_url="https://your-wiki-link.com" download_url="/battery/export/" %}
+    </form>
+    
     <!-- Header -->
     <div class="flex items-center justify-between">
         <div>
@@ -15,6 +21,8 @@
             Under Construction
         </div>
     </div>
+
+ 
 
     <!-- Vehicle Info -->
     <div class="bg-white p-6 rounded-lg border shadow-sm grid grid-cols-1 md:grid-cols-3 gap-6">

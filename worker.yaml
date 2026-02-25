@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: voltrack-worker
+  namespace: voltrack
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: voltrack-worker
+  template:
+    metadata:
+      labels:
+        app: voltrack-worker
+    spec:
+      imagePullSecrets:
+        - name: ecr-secret
+      containers:
+        - name: worker
+          image: 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-dashboard:v2.0.0
+          imagePullPolicy: Always
+          command:
+            - "celery"
+          args:
+            - "-A"
+            - "voltrack"
+            - "worker"
+            - "--loglevel=info"
+          envFrom:
+            - secretRef:
+                name: voltrack-env
+          resources:
+            requests:
+              cpu: "1000m"
+              memory: "2Gi"
+            limits:
+              cpu: "4000m"
+              memory: "4Gi"

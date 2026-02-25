@@ -84,7 +84,13 @@ def get_geofence_status(lat: float, lon: float, vehicle_status: str) -> str:
         return 'dhule_charging' if s == 'charging' else 'dhule_yard'
     if _point_in_circle(lat, lon, *MAHA_BORDER):
         return 'maha_border'
-    return 'transit'
+    # If not in any geofence, use vehicle_status as fallback
+    if s == 'charging':
+        return 'charging_unknown'
+    elif s == 'yard':
+        return 'yard_unknown'
+    else:
+        return 'transit'
 
 def _zone_from_phase(phase: str) -> str:
     # Normalize the phase down to a zone name
@@ -110,13 +116,21 @@ ClusterName = str  # "manawar" | "jhulwania" | "dhule" | "maha_border" | "other"
 
 def _record_to_phase(rec: Dict[str, Any]) -> Optional[str]:
     try:
-        lat, lon = parse_gps_location(rec.get("gps_location") or "")
-    except Exception:
+        gps_loc = rec.get("gps_location") or ""
+        if not gps_loc or gps_loc == "0,0":
+            return None
+        lat, lon = parse_gps_location(gps_loc)
+        if lat == 0.0 and lon == 0.0:
+            return None
+    except Exception as e:
+        logger.debug(f"Failed to parse GPS location: {rec.get('gps_location')}, error: {e}")
         return None
     try:
         status = rec.get("vehicle_status", "")
-        return get_geofence_status(lat, lon, status)
-    except Exception:
+        phase = get_geofence_status(lat, lon, status)
+        return phase
+    except Exception as e:
+        logger.debug(f"Failed to get geofence status for lat={lat}, lon={lon}, status={status}: {e}")
         return None
 
 
@@ -132,19 +146,34 @@ def _build_intervals(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         records = sorted(records, key=lambda r: r.get("last_connected", ""))
     except Exception:
         pass
+    
     intervals: List[Dict[str, Any]] = []
     current_phase = None
     start_dt: Optional[datetime] = None
     last_dt: Optional[datetime] = None
+    phases_found = []
+    
     for rec in records:
         ts_str = rec.get("last_connected")
         try:
-            dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
+            # Handle different datetime formats:
+            # ISO format (e.g. "2026-02-05T09:52:03Z" or "2026-02-05T09:52:03+00:00")
+            # Space-separated format (e.g. "2026-02-05 09:52:03")
+            if isinstance(ts_str, str):
+                if 'T' in ts_str or '+' in ts_str:
+                    dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
+                else:
+                    dt = datetime.fromisoformat(ts_str)
+            else:
+                dt = ts_str
         except Exception:
             continue
+        
         phase = _record_to_phase(rec)
         if phase is None:
             continue
+        
+        phases_found.append(phase)
         if current_phase is None:
             current_phase = phase
             start_dt = dt
@@ -173,6 +202,7 @@ def _build_intervals(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             "end": last_dt.isoformat(),
             "duration_seconds": int((last_dt - start_dt).total_seconds()),
         })
+    
     return intervals
 
 
@@ -279,10 +309,11 @@ def _build_phases_from_intervals(intervals: List[Dict[str, Any]], direction: Opt
     """
     Convert intervals into UI phases with durations.
     We keep cluster dwells and derive transit phases between consecutive clusters.
+    If no cluster dwells are found, include transit phases as fallback.
     Gap-filling is intentionally not performed here.
     """
     phases: List[Dict[str, Any]] = []
-    # Add dwell intervals directly (skip generic 'transit' dwell)
+    # Add dwell intervals directly (skip generic 'transit' dwell initially)
     for itv in intervals:
         phase = itv.get("phase", "")
         if not phase or phase == "transit":
@@ -293,6 +324,19 @@ def _build_phases_from_intervals(intervals: List[Dict[str, Any]], direction: Opt
             "end": itv.get("end"),
             "duration_seconds": itv.get("duration_seconds"),
         })
+    
+    # If no cluster dwells found, use transit phases as fallback
+    if not phases:
+        for itv in intervals:
+            phase = itv.get("phase", "")
+            if phase == "transit":
+                phases.append({
+                    "phase": phase,
+                    "start": itv.get("start"),
+                    "end": itv.get("end"),
+                    "duration_seconds": itv.get("duration_seconds"),
+                })
+    
     # Derive transits between consecutive cluster dwells
     # Sort by start
     try:
@@ -318,32 +362,33 @@ def _build_phases_from_intervals(intervals: List[Dict[str, Any]], direction: Opt
         # Fallback to raw pair
         return f"{c1}_to_{c2}"
 
-    # Insert transits
-    i = 0
-    while i < len(phases) - 1:
-        p1 = phases[i]
-        p2 = phases[i + 1]
-        c1 = _zone_from_phase(p1.get("phase", ""))
-        c2 = _zone_from_phase(p2.get("phase", ""))
-        if c1 not in ("unknown", None) and c2 not in ("unknown", None) and c1 != c2:
-            # Transit name
-            transit = normalize_transit(c1, c2, direction)
-            # Use end of p1 and start of p2
-            try:
-                t1 = datetime.fromisoformat((p1.get("end") or p1.get("start")).replace("Z", "+00:00"))
-                t2 = datetime.fromisoformat((p2.get("start") or p2.get("end")).replace("Z", "+00:00"))
-                dur = max(0, int((t2 - t1).total_seconds()))
-                phases.insert(i + 1, {
-                    "phase": transit,
-                    "start": t1.isoformat(),
-                    "end": t2.isoformat(),
-                    "duration_seconds": dur,
-                })
-                i += 2
-                continue
-            except Exception:
-                pass
-        i += 1
+    # Insert transits between cluster dwells (skip if we're using transit as fallback)
+    if len(phases) > 1 and all(p.get('phase') != 'transit' for p in phases):
+        i = 0
+        while i < len(phases) - 1:
+            p1 = phases[i]
+            p2 = phases[i + 1]
+            c1 = _zone_from_phase(p1.get("phase", ""))
+            c2 = _zone_from_phase(p2.get("phase", ""))
+            if c1 not in ("unknown", None) and c2 not in ("unknown", None) and c1 != c2:
+                # Transit name
+                transit = normalize_transit(c1, c2, direction)
+                # Use end of p1 and start of p2
+                try:
+                    t1 = datetime.fromisoformat((p1.get("end") or p1.get("start")).replace("Z", "+00:00"))
+                    t2 = datetime.fromisoformat((p2.get("start") or p2.get("end")).replace("Z", "+00:00"))
+                    dur = max(0, int((t2 - t1).total_seconds()))
+                    phases.insert(i + 1, {
+                        "phase": transit,
+                        "start": t1.isoformat(),
+                        "end": t2.isoformat(),
+                        "duration_seconds": dur,
+                    })
+                    i += 2
+                    continue
+                except Exception:
+                    pass
+            i += 1
     return phases
 
 
@@ -463,7 +508,8 @@ def build_timebox_for_vehicle(records: List[Dict[str, Any]]) -> Dict[str, Any]:
                 continue
             status = (r1.get("vehicle_status") or "").strip().lower()
             # Consider only intervals where the vehicle was moving
-            if status != "moving":
+            # Accept both "moving" (legacy) and "move" (Twins/Telemetry adapters)
+            if status not in ("moving", "move"):
                 continue
             # Overlap the [t1, t2] segment with [start_dt, end_dt]
             s = max(start_dt, t1)
@@ -535,17 +581,34 @@ def build_timebox_for_vehicle(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def build_timebox_for_all(data: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Any]:
+def build_timebox_for_all(data: Dict[str, Any]) -> Dict[str, Any]:
     """
     Build timebox for all vehicles from multi-day data keyed by vehicle number.
+
+    Accepts both of the following input formats per vehicle key:
+    - List[Dict]: direct list of telemetry records
+    - Dict with 'points': {'points': List[Dict], ...} as returned by DataSourceManager/Twins/Telemetry adapters
     """
     results: Dict[str, Any] = {}
     for vehicle_no, records in data.items():
-        if not isinstance(records, list) or not records:
+        # Normalize records to a list of points
+        normalized_records: List[Dict[str, Any]] = []
+        try:
+            if isinstance(records, list):
+                normalized_records = records
+            elif isinstance(records, dict):
+                pts = records.get('points')
+                if isinstance(pts, list):
+                    normalized_records = pts
+            # If neither, leave as empty
+        except Exception:
+            normalized_records = []
+
+        if not normalized_records:
             results[vehicle_no] = {"direction": None, "timeline": []}
             continue
         try:
-            results[vehicle_no] = build_timebox_for_vehicle(records)
+            results[vehicle_no] = build_timebox_for_vehicle(normalized_records)
         except Exception as e:
             logger.error(f"Timebox error for {vehicle_no}: {e}")
             results[vehicle_no] = {"direction": None, "timeline": []}

@@ -19,6 +19,7 @@ from .analytics.charging_sessions import aggregate_charging_sessions, charging_s
 from .analytics.stoppage_sessions import aggregate_stoppage_sessions, stoppage_sessions_to_dataframe
 from .analytics.dashboard_report import download_dashboard_report
 from .timebox import build_timebox_for_vehicle
+from .data_sources import DataSourceManager
 from mis.services.route_corridor import load_corridor
 @login_required
 @require_http_methods(["GET"])
@@ -55,26 +56,118 @@ def _wait_for_rate_limit():
     _last_nominatim_request_time = time.time()
 
 
+def fetch_timebox_data_from_fetch_geo(
+    start_time: datetime = None,
+    end_time: datetime = None,
+    hours_back: int = 6,
+    batch_window_hours: int = 1
+) -> dict:
+    """
+    Fetch vehicle location data using fetch_geo API with proper pagination.
+    Designed specifically for timebox processing with consistent time ranges.
+    
+    Uses automatic pagination to handle server-side limitations:
+    - Splits time windows into smaller batches (default: 1-hour windows)
+    - Ensures complete data retrieval without gaps
+    - Handles all vehicles in a single call
+    
+    Args:
+        start_time: Explicit start datetime (optional)
+        end_time: Explicit end datetime (optional)
+        hours_back: If start/end not provided, fetch last N hours from now (default: 6)
+        batch_window_hours: Size of pagination batches in hours (default: 1)
+                           Smaller = safer but slower, Larger = faster but may fail
+    
+    Returns:
+        Dict[registration_number] = [
+            {
+                'latitude': float,
+                'longitude': float,
+                'vehicle_status': str,
+                'gps_time': datetime,
+                'event_datetime': datetime,
+                'speed': float,
+                'odometer': float,
+                'registration_number': str,
+                'last_connected': datetime,
+                'gps_location': str (lat,lon)
+            },
+            ...
+        ]
+    """
+    try:
+        # Determine time window
+        if start_time is None or end_time is None:
+            end_time = datetime.now()
+            start_time = end_time - timedelta(hours=hours_back)
+        
+        logger.info(
+            f"🔄 Fetching timebox data from fetch_geo API: "
+            f"{start_time} to {end_time} "
+            f"({(end_time - start_time).total_seconds() / 3600:.1f}h window, "
+            f"{batch_window_hours}h batch windows)"
+        )
+        
+        # Fetch data with automatic pagination
+        vehicles_data = DataSourceManager.fetch_fetch_geo_data(
+            start_time=start_time,
+            end_time=end_time,
+            batch_window_hours=batch_window_hours
+        )
+        
+        # Transform to timebox-compatible format
+        timebox_data = {}
+        for reg_no, points in vehicles_data.items():
+            timebox_points = []
+            for point in points:
+                timebox_points.append({
+                    'latitude': point.get('latitude'),
+                    'longitude': point.get('longitude'),
+                    'vehicle_status': point.get('vehicle_status', 'traveling'),
+                    'gps_time': point.get('gps_time'),
+                    'event_datetime': point.get('event_datetime'),
+                    'speed': point.get('speed', 0),
+                    'odometer': point.get('odometer', 0),
+                    'registration_number': reg_no,
+                    'last_connected': point.get('gps_time'),  # Use gps_time as last_connected
+                    'gps_location': f"{point.get('latitude', 0)},{point.get('longitude', 0)}",
+                })
+            timebox_data[reg_no] = timebox_points
+        
+        logger.info(
+            f"✅ Fetched timebox data: {len(timebox_data)} vehicles, "
+            f"{sum(len(p) for p in timebox_data.values())} total points"
+        )
+        
+        return timebox_data
+        
+    except Exception as e:
+        logger.error(f"❌ Error fetching timebox data from fetch_geo: {type(e).__name__}: {str(e)}")
+        return {}
+        sleep_time = 1.0 - time_since_last_request
+        logger.debug(f"⏱️ Rate limiting: sleeping for {sleep_time:.2f}s")
+        time.sleep(sleep_time)
+    
+    _last_nominatim_request_time = time.time()
+
+
 @login_required
 def all_view(request):
     # Returns the All Vehicles view (map with tails)
-    context = {
-        'SMARTFASTAPI_DOMAIN': settings.SMARTFASTAPI_DOMAIN,
-        'SMARTFASTAPI_ACCESS_KEY': getattr(settings, 'SMARTFASTAPI_ACCESS_KEY', ''),
-    }
+    # Uses TWINS API via Django proxies (/livetracker/api/twins/...)
+    context = {}
     return render(request, "livetracker/dashboard.html", context)
 
 
 @login_required
 def vehicle_view(request, registration_number):
     # Returns single-vehicle analytics + playback page
+    # Uses TWINS API via Django proxies (/livetracker/api/twins/...)
     return render(
         request,
         "livetracker/vehicle.html",
         {
             "registration_number": registration_number,
-            'SMARTFASTAPI_DOMAIN': settings.SMARTFASTAPI_DOMAIN,
-            'SMARTFASTAPI_ACCESS_KEY': getattr(settings, 'SMARTFASTAPI_ACCESS_KEY', ''),
         },
     )
 
@@ -84,6 +177,7 @@ def vehicle_history_view(request, registration_number, date):
     """
     Returns historical vehicle analytics + playback page for a specific date.
     Uses the same template as live view but with historical data.
+    Uses TWINS API via Django proxies (/livetracker/api/twins/...)
     """
     return render(
         request,
@@ -91,8 +185,6 @@ def vehicle_history_view(request, registration_number, date):
         {
             "registration_number": registration_number,
             "historical_date": date,
-            'SMARTFASTAPI_DOMAIN': settings.SMARTFASTAPI_DOMAIN,
-            'SMARTFASTAPI_ACCESS_KEY': getattr(settings, 'SMARTFASTAPI_ACCESS_KEY', ''),
         },
     )
 
@@ -121,11 +213,9 @@ def corridor_config_api(request):
         return JsonResponse({"segments": {"M_J": {"polyline": [], "buffer_m": 3000}, "J_D": {"polyline": [], "buffer_m": 3000}, "D_M": {"polyline": [], "buffer_m": 3000}}})
 @login_required
 def logs_view(request):
-    context = {
-        'SMARTFASTAPI_DOMAIN': settings.SMARTFASTAPI_DOMAIN,
-        'SMARTFASTAPI_ACCESS_KEY': getattr(settings, 'SMARTFASTAPI_ACCESS_KEY', ''),
-    }
-    return render(request, "livetracker/logs.html", context)
+    # Returns the message logs page
+    # Uses TWINS API via Django proxies
+    return render(request, "livetracker/logs.html", {})
 
 
 def send_message_telegram(request):
@@ -145,62 +235,152 @@ def send_message_telegram(request):
         return JsonResponse({"success": False, "error": str(e)}, status=500)
 
 
-@login_required
 @require_http_methods(["GET"])
 def vehicle_analytics_api(request, registration_number):
     """
-    Fetch vehicle data from external API, normalize it, and return analytics.
-    Gracefully handles API errors and returns a minimal response when unavailable.
+    Fetch vehicle data for analytics.
+    
+    Data Source Strategy:
+    - LIVE (today/no date): Use TWINS API exclusively (up to 24 hours of current data)
+    - HISTORICAL (past dates): Use Telemetry API exclusively (for specific date data)
+    
+    Query Parameters:
+    - date: YYYY-MM-DD (optional) - determines which API to use
+      - If omitted or today: uses TWINS API
+      - If past date: uses Telemetry API
     """
     try:
-        # Fetch data from smartfastapi (primary source used by alert service)
-        base_url = "https://smartfastapi.transvolt.org/vehicleiplt"
-        params = {"vehicle_no": registration_number}
-        headers = {"x-api-key": getattr(settings, "SMARTFASTAPI_ACCESS_KEY", "")}
-
-        try:
-            resp = requests.get(base_url, params=params, headers=headers, timeout=20)
-            resp.raise_for_status()
-            vehicle_data_raw = resp.json()
-        except requests.RequestException as e:
-            logger.error(f"Vehicle analytics fetch failed for {registration_number}: {str(e)}")
-            vehicle_data_raw = []
-
-        # Normalize raw records to expected schema for analytics_service
-        normalized: list = []
-        from datetime import datetime as _dt
-        for rec in (vehicle_data_raw if isinstance(vehicle_data_raw, list) else [vehicle_data_raw]):
+        from livetracker.data_sources import DataSourceManager
+        from datetime import date as _date
+        import requests
+        
+        # Get date from query parameters
+        date_param = request.GET.get('date')
+        today = _date.today().isoformat()
+        
+        vehicle_data = []
+        data_source_used = None
+        requested_date = date_param or today
+        is_historical = date_param and date_param != today
+        
+        # ✅ ROUTING: Historical vs Live
+        if is_historical:
+            # ========================================
+            # HISTORICAL DATA: Use Telemetry API
+            # ========================================
+            logger.info(f"📅 Historical analytics requested for {registration_number} on {date_param} - using Telemetry API")
             try:
-                vehicle_no = rec.get("vehicle_no") or registration_number
-                last_connected_str = rec.get("last_connected")
-                last_connected_iso = None
-                if last_connected_str:
-                    # Smartfastapi returns ISO format, use directly
-                    if 'T' in last_connected_str:
-                        last_connected_iso = last_connected_str
+                data_response = DataSourceManager.fetch_historical_data(
+                    registration_number=registration_number,
+                    start_date=date_param,
+                    end_date=date_param
+                )
+                
+                if data_response:
+                    vehicle_data = data_response.get('points', [])
+                    data_source_used = "Telemetry API (historical)"
+                    logger.info(f"✅ Telemetry API: Retrieved {len(vehicle_data)} points for {registration_number} on {date_param}")
+                else:
+                    logger.warning(f"⚠️ Telemetry API returned no data for {registration_number} on {date_param}")
+            except Exception as e:
+                logger.error(f"❌ Telemetry API error for {registration_number} on {date_param}: {str(e)}")
+        else:
+            # ========================================
+            # LIVE DATA: Use TWINS API
+            # ========================================
+            logger.info(f"📊 Live analytics for {registration_number} - using TWINS API")
+            try:
+                twins_url = settings.TWINS_API_URL
+                twins_token = settings.TWINS_API_TOKEN
+                
+                if twins_url and twins_token:
+                    # Use TWINS fetch_combined endpoint for 24hr data
+                    api_url = f"{twins_url}fetch_combined?vendor=iplt&spv=ultratech&registration_number={registration_number}"
+                    response = requests.get(
+                        api_url,
+                        headers={'Authorization': f'Bearer {twins_token}'},
+                        timeout=20
+                    )
+                    response.raise_for_status()
+                    data = response.json()
+                    
+                    # Extract points for the vehicle
+                    vehicles = data.get('vehicles', {})
+                    twins_points = vehicles.get(registration_number, [])
+                    
+                    if twins_points:
+                        # Map TWINS points to analytics-compatible format
+                        for point in twins_points:
+                            # Parse coordinates safely
+                            lat = float(point.get('latitude', 0)) if point.get('latitude') else None
+                            lng = float(point.get('longitude', 0)) if point.get('longitude') else None
+                            
+                            # Only include points with valid GPS coordinates
+                            if not (lat and lng and lat != 0 and lng != 0):
+                                continue
+                            
+                            # Get SOC and ensure it's a valid positive number
+                            soc = int(point.get('soc', 0)) if point.get('soc') else 0
+                            
+                            # Get speed safely
+                            speed = float(point.get('speed', 0)) if point.get('speed') is not None else 0
+                            
+                            mapped_point = {
+                                'registration_number': point.get('registration_number', registration_number),
+                                'vehicle_no': point.get('registration_number', registration_number),
+                                'latitude': lat,
+                                'longitude': lng,
+                                'gps_location': f"{lat},{lng}",
+                                'gps_time': point.get('gps_time'),
+                                'event_datetime': point.get('event_datetime'),
+                                'last_connected': point.get('event_datetime'),
+                                'heading': float(point.get('head', 0)) if point.get('head') else None,
+                                'gps_heading': float(point.get('head', 0)) if point.get('head') else None,
+                                'speed': speed,
+                                'gps_speed': speed,
+                                'soc': soc if soc > 0 else None,  # Only include valid SOC > 0
+                                'odometer': float(point.get('odometer', 0)) if point.get('odometer') else None,
+                                'altitude': float(point.get('altitude', 0)) if point.get('altitude') else None,
+                                'satellites': point.get('satellites'),
+                                'accuracy_level': point.get('accuracy_level'),
+                                'device_id': point.get('device_id'),
+                                'account_name': point.get('account_name'),
+                                'spv': point.get('spv'),
+                                'vendor': point.get('vendor'),
+                                # Set vehicle_status based on speed heuristic if not provided
+                                'vehicle_status': point.get('vehicle_status', 'moving' if speed > 1 else 'stopped'),
+                                'raw': point
+                            }
+                            vehicle_data.append(mapped_point)
+                        
+                        if vehicle_data:
+                            # ✅ IMPORTANT: Reverse to newest-first order
+                            # TWINS API returns points in chronological order (oldest-first)
+                            # But analytics functions expect newest-first order for proper time calculations
+                            vehicle_data.reverse()
+                            data_source_used = "TWINS API (live 24h data)"
+                            logger.info(f"✅ TWINS API: Retrieved {len(vehicle_data)} points for {registration_number}")
+                        else:
+                            logger.warning(f"⚠️ TWINS API returned points but none had valid GPS coordinates")
                     else:
-                        # Fallback: try DD-MM-YYYY HH:MM format
-                        try:
-                            dt = _dt.strptime(last_connected_str, "%d-%m-%Y %H:%M")
-                            last_connected_iso = dt.strftime("%Y-%m-%dT%H:%M:%S+05:30")
-                        except Exception:
-                            last_connected_iso = None
-                status = rec.get("vehicle_status", "Unknown")
-                if status == "Offline":
-                    status = "Stop"
-                normalized.append({
-                    "vehicle_no": vehicle_no,
-                    "last_connected": last_connected_iso,
-                    "vehicle_status": status,
-                    "soc": rec.get("soc"),
-                    "gps_location": rec.get("gps_location"),
-                })
-            except Exception:
-                continue
-
-        analytics = format_analytics_response(normalized, registration_number)
-        logger.info(f"Analytics calculated for {registration_number}: points={analytics.get('data_points_count')}")
+                        logger.warning(f"⚠️ TWINS API returned no points for {registration_number}")
+            except Exception as e:
+                logger.error(f"❌ TWINS API failed for {registration_number}: {str(e)}")
+        
+        # Format and return analytics (empty data is OK - analytics service handles it gracefully)
+        analytics = format_analytics_response(vehicle_data, registration_number)
+        analytics['data_source'] = data_source_used or "No Data Available"
+        analytics['requested_date'] = requested_date
+        
+        logger.info(f"Analytics calculated for {registration_number}: source={analytics['data_source']}, points={analytics.get('data_points_count')}")
         return JsonResponse(analytics)
+        
+        # Format and return analytics
+        analytics = format_analytics_response(vehicle_data, registration_number)
+        analytics['data_source'] = data_source_used or "No Data"
+        logger.info(f"Analytics calculated for {registration_number}: source={analytics['data_source']}, points={analytics.get('data_points_count')}")
+        return JsonResponse(analytics)
+        
     except Exception as e:
         logger.exception(f"Vehicle analytics error for {registration_number}: {str(e)}")
         return JsonResponse({
@@ -208,6 +388,72 @@ def vehicle_analytics_api(request, registration_number):
             "data_points_count": 0,
             "message": f"Analytics unavailable: {str(e)}",
             "timestamp": datetime.now().isoformat(),
+        }, status=500)
+
+
+@require_http_methods(["GET"])
+def api_vehicle_historical_data(request, registration_number):
+    """
+    API endpoint to fetch historical vehicle data from Telemetry API.
+    
+    Query Parameters:
+    - start_date: YYYY-MM-DD (required)
+    - end_date: YYYY-MM-DD (required)
+    - spv: Supplier name (optional, default from settings)
+    - vendor: Vendor name (optional, default: intangles)
+    
+    Returns: JSON array of vehicle points with transformed data
+    """
+    try:
+        from livetracker.data_sources import DataSourceManager
+        
+        start_date = request.GET.get('start_date')
+        end_date = request.GET.get('end_date')
+        spv = request.GET.get('spv', getattr(settings, 'TELEMETRY_SPV', 'ULTRATECH'))
+        vendor = request.GET.get('vendor', 'intangles')
+        
+        if not start_date or not end_date:
+            return JsonResponse({
+                'error': 'Missing required parameters: start_date and end_date',
+                'example': '/api/vehicle/MH18BZ3034/historical/?start_date=2026-01-27&end_date=2026-01-28'
+            }, status=400)
+        
+        # Fetch historical data from Telemetry API
+        logger.info(f"Fetching historical data for {registration_number} from {start_date} to {end_date}")
+        
+        result = DataSourceManager.fetch_historical_data(
+            registration_number=registration_number,
+            start_date=start_date,
+            end_date=end_date,
+            spv=spv,
+            vendor=vendor
+        )
+        
+        if isinstance(result, dict) and 'points' in result:
+            points = result.get('points', [])
+            logger.info(f"Returned {len(points)} points for {registration_number}")
+            return JsonResponse({
+                'registration_number': registration_number,
+                'vehicle_no': registration_number,
+                'points': points,
+                'count': len(points),
+                'start_date': start_date,
+                'end_date': end_date,
+            })
+        else:
+            logger.warning(f"No data returned for {registration_number}")
+            return JsonResponse({
+                'registration_number': registration_number,
+                'points': [],
+                'count': 0,
+                'message': 'No data available for the specified date range'
+            })
+    
+    except Exception as e:
+        logger.exception(f"Historical data fetch error for {registration_number}: {str(e)}")
+        return JsonResponse({
+            'error': f'Failed to fetch historical data: {str(e)}',
+            'registration_number': registration_number
         }, status=500)
 
 
@@ -655,29 +901,99 @@ def report_deviation_alert(request):
 
 
 def fetch_day(vehicle_no, start_date, end_date):
-    """Fetch vehicle data for a date range using the API"""
-    load_dotenv()
-    API_DOMAIN = os.getenv("SMARTFASTAPI_DOMAIN", "http://127.0.0.1:9082")  # Default to test server
-    API_KEY = os.getenv("SMARTFASTAPI_ACCESS_KEY")
+    """
+    Fetch vehicle data for a date range using Telemetry API via DataSourceManager.
     
-    url = f"{API_DOMAIN}/vehicleiplt/range"
-    params = {"start_date": start_date, "end_date": end_date}
+    This function replaces the deprecated SmartFastAPI with the new Telemetry API.
     
-    # Only add vehicle_no if it's provided (for all vehicles, omit this parameter)
-    if vehicle_no:
-        params["vehicle_no"] = vehicle_no
+    Args:
+        vehicle_no: Vehicle registration number (can be None to fetch all vehicles)
+        start_date: Start date as YYYY-MM-DD string
+        end_date: End date as YYYY-MM-DD string
     
-    headers = {}
-    if API_KEY:
-        headers["x-api-key"] = API_KEY
-    
+    Returns:
+        List of vehicle data points transformed to SmartFastAPI-compatible format
+    """
     try:
-        resp = requests.get(url, headers=headers, params=params, timeout=60)
-        resp.raise_for_status()
-        return resp.json()
+        logger.info(f"fetch_day called for {vehicle_no} ({start_date} to {end_date})")
+        
+        if vehicle_no is None:
+            # Fetch all vehicles for the date range using fetch_geo API
+            logger.info(f"Fetching all vehicles data for {start_date} to {end_date}")
+            try:
+                start_dt = datetime.strptime(start_date, '%Y-%m-%d')
+                # end_date is exclusive, so we need to parse it as-is (no +1 day)
+                # because it's already the day AFTER the data we want
+                end_dt = datetime.strptime(end_date, '%Y-%m-%d')
+                
+                vehicles_data = DataSourceManager.fetch_fetch_geo_data(
+                    start_time=start_dt,
+                    end_time=end_dt,
+                    batch_window_hours=1
+                )
+                
+                # Flatten vehicles data to list of points
+                all_points = []
+                for vehicle_no_key, points in vehicles_data.items():
+                    for point in points:
+                        all_points.append({
+                            'vehicle_no': vehicle_no_key,
+                            'registration_number': vehicle_no_key,
+                            'latitude': point.get('latitude'),
+                            'longitude': point.get('longitude'),
+                            'vehicle_status': point.get('vehicle_status', 'traveling'),
+                            'gps_time': point.get('gps_time'),
+                            'event_datetime': point.get('event_datetime'),
+                            'last_connected': point.get('gps_time'),
+                            'speed': point.get('speed', 0),
+                            'odometer': point.get('odometer', 0),
+                            'gps_location': f"{point.get('latitude', 0)},{point.get('longitude', 0)}",
+                        })
+                
+                logger.info(f"Successfully fetched {len(all_points)} total points for all vehicles")
+                return all_points
+                
+            except Exception as e:
+                logger.error(f"Error fetching all vehicles from fetch_geo API: {e}")
+                return []
+        else:
+            # Fetch specific vehicle using Telemetry API
+            logger.info(f"Fetching vehicle {vehicle_no} data from {start_date} to {end_date}")
+            
+            result = DataSourceManager.fetch_historical_data(
+                registration_number=vehicle_no,
+                start_date=start_date,
+                end_date=end_date
+            )
+            
+            if isinstance(result, dict) and 'points' in result:
+                points = result.get('points', [])
+                logger.info(f"Successfully fetched {len(points)} points for {vehicle_no}")
+                
+                # Ensure points are in the expected format
+                formatted_points = []
+                for point in points:
+                    formatted_points.append({
+                        'vehicle_no': vehicle_no,
+                        'registration_number': vehicle_no,
+                        'latitude': point.get('latitude'),
+                        'longitude': point.get('longitude'),
+                        'vehicle_status': point.get('vehicle_status', 'traveling'),
+                        'gps_time': point.get('gps_time'),
+                        'event_datetime': point.get('event_datetime'),
+                        'last_connected': point.get('last_connected') or point.get('gps_time'),
+                        'speed': point.get('speed', 0),
+                        'odometer': point.get('odometer', 0),
+                        'gps_location': f"{point.get('latitude', 0)},{point.get('longitude', 0)}",
+                    })
+                return formatted_points
+            else:
+                logger.warning(f"No data returned for {vehicle_no}")
+                return []
+    
     except Exception as e:
-        logger.error(f"Error fetching data for {vehicle_no} from {start_date} to {end_date}: {e}")
-        return None
+        logger.error(f"Error in fetch_day for {vehicle_no}: {e}")
+        return []
 
 
 def fetch_all_vehicles_from_api():
@@ -860,39 +1176,91 @@ def timeline_table_view(request):
     timeline_data = {}
     
     try:
-        # Step 1: Fetch ALL vehicle data from API to discover new vehicles
-        logger.info("Fetching all vehicle data from API to sync vehicles")
-        all_api_data = fetch_all_vehicles_from_api()
+        # Step 1: Fetch vehicle data from fetch_geo API with proper pagination
+        logger.info("🔄 Fetching vehicle data from fetch_geo API with pagination")
         
-        # Step 2: Auto-sync vehicles from API to database
-        synced_vehicles = auto_sync_vehicles_from_api(all_api_data)
+        # Get last 24 hours of FRESH data for complete timeline
+        # Fetches from 24h ago to NOW (ensures fresh batches, not stale history)
+        # Live indicator only shows on latest detected phase (within 2-3 hours)
+        timebox_vehicles_data = fetch_timebox_data_from_fetch_geo(
+            hours_back=24,
+            batch_window_hours=1
+        )
         
-        # Step 3: Get updated vehicle list from database
-        vehicles = Vehicle.objects.all().values_list('registration_number', flat=True)
-        vehicle_numbers = list(vehicles)
-        
-        # Filter to specific vehicle if requested
-        if requested_vehicle:
-            if requested_vehicle in vehicle_numbers:
-                vehicle_numbers = [requested_vehicle]
-                logger.info(f"Filtering timeline data for specific vehicle: {requested_vehicle}")
-            else:
-                logger.warning(f"Requested vehicle {requested_vehicle} not found in database")
-                vehicle_numbers = []
-        
-        if not vehicle_numbers:
-            logger.warning("No vehicles found even after API sync")
+        if not timebox_vehicles_data:
+            logger.warning("❌ fetch_geo API returned no data")
             timeline_data = {}
         else:
-            logger.info(f"Processing timeline data for {len(vehicle_numbers)} vehicles (including {synced_vehicles} newly synced)")
+            logger.info(f"✅ fetch_geo API: {len(timebox_vehicles_data)} vehicles, {sum(len(p) for p in timebox_vehicles_data.values())} total points")
             
-            # Step 4: Process the API data we already fetched to create timeline data
-            # Feature flag: choose engine via query param; default to timebox
-            engine = request.GET.get('engine') or 'timebox'
-            logger.info(f"Timeline engine selected: {engine}")
-            timeline_data = process_api_data_to_timeline(all_api_data, vehicle_numbers, engine=engine)
+            # Step 2: Auto-sync vehicles from fetch_geo data to database
+            api_vehicles = set(timebox_vehicles_data.keys())
+            existing_vehicles = set(Vehicle.objects.values_list('registration_number', flat=True))
+            new_vehicles = api_vehicles - existing_vehicles
             
-            logger.info(f"Successfully processed timeline data for {len(timeline_data)} vehicles")
+            synced_vehicles = 0
+            if new_vehicles:
+                try:
+                    from dashboard.models import ModelType
+                    default_model_type = ModelType.objects.first()
+                    if default_model_type:
+                        vehicles_to_create = [
+                            Vehicle(registration_number=v, model=default_model_type)
+                            for v in new_vehicles
+                        ]
+                        created = Vehicle.objects.bulk_create(vehicles_to_create, ignore_conflicts=True)
+                        synced_vehicles = len(created)
+                        logger.info(f"✅ Auto-synced {synced_vehicles} new vehicles from fetch_geo API")
+                except Exception as e:
+                    logger.warning(f"⚠️ Could not auto-sync vehicles: {e}")
+            
+            # Step 3: Get updated vehicle list from database
+            vehicle_numbers = list(api_vehicles)  # Use vehicles we actually got data for
+            
+            # Filter to specific vehicle if requested
+            if requested_vehicle:
+                if requested_vehicle in vehicle_numbers:
+                    vehicle_numbers = [requested_vehicle]
+                    logger.info(f"Filtering timeline data for specific vehicle: {requested_vehicle}")
+                else:
+                    logger.warning(f"Requested vehicle {requested_vehicle} not found in fetch_geo data")
+                    vehicle_numbers = []
+            
+            if not vehicle_numbers:
+                logger.warning("No vehicles to process")
+                timeline_data = {}
+            else:
+                logger.info(f"🚀 Processing timeline data for {len(vehicle_numbers)} vehicles (including {synced_vehicles} newly synced)")
+                
+                # Step 4: Convert fetch_geo data to timeline format and process with timebox
+                # Feature flag: choose engine via query param; default to timebox
+                engine = request.GET.get('engine') or 'timebox'
+                logger.info(f"Timeline engine selected: {engine}")
+                
+                # Convert fetch_geo format to the format expected by build_timebox_for_vehicle
+                timebox_input = {}
+                for vehicle_no, points in timebox_vehicles_data.items():
+                    if vehicle_no in vehicle_numbers:
+                        timebox_input[vehicle_no] = points
+                
+                # Process with timebox engine
+                timeline_data = {}
+                for vehicle_no, records in timebox_input.items():
+                    try:
+                        from .timebox import build_timebox_for_vehicle
+                        result = build_timebox_for_vehicle(records)
+                        timeline_data[vehicle_no] = {
+                            'direction': result.get('direction'),
+                            'timeline': result.get('timeline', []),
+                            'latest_trip_duration_seconds': result.get('latest_trip_duration_seconds'),
+                            'current_trip_duration_seconds': result.get('current_trip_duration_seconds'),
+                            'data_source': 'fetch_geo (real-time GPS)'
+                        }
+                    except Exception as e:
+                        logger.warning(f"⚠️ Timebox processing failed for {vehicle_no}: {e}")
+                        timeline_data[vehicle_no] = {'timeline': [], 'direction': None, 'data_source': 'fetch_geo (error)'}
+                
+                logger.info(f"✅ Successfully processed timeline data for {len(timeline_data)} vehicles")
         
     except Exception as e:
         logger.error(f"Error fetching real-time data: {e}")
@@ -989,7 +1357,7 @@ def timeline_table_view(request):
             'manawar_charging':  ('manawar_charging', 'Manawar Charging'),
             'manawar_loading':   ('manawar_loading', 'Loading'),
         }
-        direction = entry.get('direction', '').lower()
+        direction = (entry.get('direction') or '').lower()
         timeline = entry.get('timeline', [])
         checkpoints = []
         current_transit = None
@@ -1106,14 +1474,14 @@ def timeline_table_view(request):
         current_phase_idx = -1
         latest_phase_idx = -1
         if most_recent_phase_key and most_recent_activity:
-            # Check if the most recent activity is within 2 hours
+            # Check if the most recent activity is within 3 hours (show live blue flickering only for recent phases)
             if most_recent_activity == current_time:
                 # Currently active - always show as live
                 live_eligible = True
             else:
-                # Recently completed - check recency
+                # Recently completed - check recency (only show live for activity within last 3 hours)
                 time_since_activity = (current_time - most_recent_activity).total_seconds() / 3600
-                live_eligible = (time_since_activity <= 2.0)
+                live_eligible = (time_since_activity <= 3.0)
             
             if live_eligible:
                 # Find this phase in the canonical order
@@ -1584,18 +1952,60 @@ def timeline_table_view(request):
             return all_checkpoints
         
         all_flat_checkpoints = extract_all_checkpoints(grouped_checkpoints)
-        total_delay_seconds = sum(cp['delay_minutes'] * 60 for cp in all_flat_checkpoints if cp['delay_minutes'] > 0)
+        # Calculate total delay properly: delay per phase should not exceed that phase's duration
+        # Total delay = sum of (max(0, phase_duration - phase_sla)) for all phases
+        total_delay_seconds = 0
+        ultratech_delay_seconds = 0
+        driver_delay_seconds = 0
+        
+        # Phase SLA map for reference
+        phase_sla_map = {
+            'manawar_loading': PHASE_SLA.get('manawar_loading', 0),
+            'dhule_unloading': PHASE_SLA.get('dhule_unloading', 0),
+            'manawar_charging': PHASE_SLA.get('manawar_charging', 0),
+            'dhule_charging': PHASE_SLA.get('dhule_charging', 0),
+            'jhulwania_charging': PHASE_SLA.get('jhulwania_charging', 0),
+            'maha_border': PHASE_SLA.get('maha_border', 0),
+            'manawar_to_jhulwania': PHASE_SLA.get('manawar_to_jhulwania', 0),
+            'jhulwania_to_manawar': PHASE_SLA.get('jhulwania_to_manawar', 0),
+            'jhulwania_to_maha_border': PHASE_SLA.get('jhulwania_to_maha_border', 0),
+            'maha_border_to_dhule': PHASE_SLA.get('maha_border_to_dhule', 0),
+            'dhule_to_maha_border': PHASE_SLA.get('dhule_to_maha_border', 0),
+            'maha_border_to_jhulwania': PHASE_SLA.get('maha_border_to_jhulwania', 0),
+            'manawar_yard': PHASE_SLA.get('manawar_yard', 0),
+            'jhulwania_yard': PHASE_SLA.get('jhulwania_yard', 0),
+            'dhule_yard': PHASE_SLA.get('dhule_yard', 0),
+        }
+        
         # Split delay into Ultratech (Manawar + Dhule locations) vs Driver (rest)
         ultratech_phase_keys = set([
             'manawar_yard', 'manawar_charging', 'manawar_loading',
             'dhule_yard', 'dhule_charging', 'dhule_unloading'
         ])
-        ultratech_delay_seconds = sum(
-            cp['delay_minutes'] * 60
-            for cp in all_flat_checkpoints
-            if cp.get('phase_key') in ultratech_phase_keys and cp.get('delay_minutes', 0) > 0
-        )
-        driver_delay_seconds = max(0, total_delay_seconds - ultratech_delay_seconds)
+        
+        # Calculate delay correctly: delay = max(0, duration - sla)
+        for cp in all_flat_checkpoints:
+            phase_key = cp.get('phase_key', '')
+            duration_minutes = cp.get('duration_minutes', 0)
+            duration_seconds = duration_minutes * 60 if isinstance(duration_minutes, int) else 0
+            
+            # Get SLA for this phase
+            sla_seconds = phase_sla_map.get(phase_key, 0)
+            
+            # Calculate delay for this phase: max(0, duration - sla)
+            phase_delay_seconds = max(0, duration_seconds - sla_seconds)
+            
+            # Add to totals
+            total_delay_seconds += phase_delay_seconds
+            
+            if phase_key in ultratech_phase_keys:
+                ultratech_delay_seconds += phase_delay_seconds
+            else:
+                driver_delay_seconds += phase_delay_seconds
+        
+        # Ensure total delay doesn't exceed total duration
+        if total_duration_seconds is not None:
+            total_delay_seconds = min(total_delay_seconds, total_duration_seconds)
         total_delay = f"{total_delay_seconds//3600:02d}:{(total_delay_seconds%3600)//60:02d}"
         ultratech_delay = f"{ultratech_delay_seconds//3600:02d}:{(ultratech_delay_seconds%3600)//60:02d}"
         driver_delay = f"{driver_delay_seconds//3600:02d}:{(driver_delay_seconds%3600)//60:02d}"
@@ -1706,9 +2116,6 @@ def timeline_table_view(request):
         'avg_total_duration': total_duration_avg,
         'avg_total_delay': total_delay_avg,
         'avg_total_drive_time': total_drive_time_avg,
-        'total_trucks': len(trucks),
-        'SMARTFASTAPI_DOMAIN': settings.SMARTFASTAPI_DOMAIN,
-        'SMARTFASTAPI_ACCESS_KEY': getattr(settings, 'SMARTFASTAPI_ACCESS_KEY', ''),
     })
 
 
@@ -1798,132 +2205,134 @@ def submit_feedback(request):
 @require_http_methods(["GET"])
 def download_charging_report(request, registration_number):
     """
-    Download Excel report of charging sessions for a vehicle (optionally for a date).
+    Download CSV report of charging sessions for a vehicle (optionally for a date).
+
+    Detection logic (vehicle_status-based, accurate method):
+    - Detects charging sessions using vehicle_status field (primary indicator of charging state)
+    - Groups consecutive telemetry points where vehicle_status contains 'charging' (case-insensitive)
+    - Merges sessions with gaps < 5 minutes
+    - Calculates SOC gain where available
+    - Supports both live and historical data (date parameter optional)
+    
+    This approach is more reliable than SOC-trend analysis as it uses the vehicle's
+    actual reported status rather than derived indicators.
     """
     import logging
+    from livetracker.data_sources import DataSourceManager, detect_charging_sessions
+    from datetime import datetime
+    
     logger = logging.getLogger("livetracker.charging_report")
     date = request.GET.get("date")
-    domain = settings.SMARTFASTAPI_DOMAIN
-    headers = {}
-    if hasattr(settings, 'SMARTFASTAPI_ACCESS_KEY') and settings.SMARTFASTAPI_ACCESS_KEY:
-        headers['x-api-key'] = settings.SMARTFASTAPI_ACCESS_KEY
-    api_url = f"{domain}/vehicleiplt"
-    params = {"vehicle_no": registration_number}
-    if date:
-        params["date"] = date
-    response = requests.get(api_url, params=params, headers=headers, timeout=15)
-    if response.status_code != 200:
-        logger.error(f"Failed to fetch vehicle data for {registration_number} (status {response.status_code})")
-        return HttpResponse("Failed to fetch vehicle data", status=400)
-    points = response.json()
-    logger.info(f"Fetched {len(points) if isinstance(points, list) else 0} points for {registration_number} (date={date})")
-    charging_points = [p for p in points if str(p.get('vehicle_status', '')).lower() == 'charging' and p.get('gps_time')]
-    logger.info(f"Found {len(charging_points)} charging points with valid gps_time")
-    sessions = aggregate_charging_sessions(points)
-    logger.info(f"Aggregated {len(sessions)} charging sessions")
-    df = charging_sessions_to_dataframe(sessions)
-    # Generate Excel in memory using BytesIO
-    import io
-    output = io.BytesIO()
-    with pd.ExcelWriter(output, engine="xlsxwriter") as writer:
-        df.to_excel(writer, index=False)
+    
+    try:
+        # Fetch historical data from Telemetry API (if date provided) or latest data
+        logger.info(f"Fetching charging data for {registration_number} on {date if date else 'today'}")
+        
+        if date:
+            result = DataSourceManager.fetch_historical_data(
+                registration_number=registration_number,
+                start_date=date,
+                end_date=date
+            )
+        else:
+            result = DataSourceManager.fetch_single_vehicle(registration_number)
+        
+        points = result.get('points', []) if isinstance(result, dict) else []
+        logger.info(f"Fetched {len(points)} telemetry points for {registration_number}")
 
-        # Auto-fit column widths
-        try:
-            workbook = writer.book
-            sheet_name = list(writer.sheets.keys())[0]
-            worksheet = writer.sheets[sheet_name]
-
-            for col_num, col_name in enumerate(df.columns):
-                try:
-                    series = df[col_name].fillna("").astype(str)
-                    max_content_len = int(series.map(len).max()) if not df.empty else 0
-                except Exception:
-                    max_content_len = 0
-
-                header_len = len(str(col_name))
-                max_len = max(max_content_len, header_len)
-
-                padding = 2
-                min_width = 8
-                max_width = 40
-                if "Time" in col_name or "Date" in col_name:
-                    min_width = max(min_width, 18)
-                    max_len = max(max_len, 18)
-                if ("KM" in col_name) or ("SOC" in col_name) or ("KWH" in col_name) or ("Duration" in col_name):
-                    min_width = max(min_width, 10)
-
-                width = max(min_width, min(max_len + padding, max_width))
-                worksheet.set_column(col_num, col_num, width)
-        except Exception:
-            pass
-    output.seek(0)
-    excel_data = output.read()
-    response = HttpResponse(excel_data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    response['Content-Disposition'] = f'attachment; filename="charging_report_{registration_number}.xlsx"'
-    return response
+        # Detect charging sessions using improved vehicle_status-based method
+        charging_sessions = detect_charging_sessions(points)
+        
+        # Generate CSV with session details
+        import csv
+        import io
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(['Start Time', 'End Time', 'Duration (minutes)', 'Start SOC (%)', 'End SOC (%)', 'SOC Gain (%)'])
+        
+        for session in charging_sessions:
+            writer.writerow([
+                session.get('start_time', ''),
+                session.get('end_time', ''),
+                round(session.get('duration', 0), 2),
+                round(session.get('start_soc', 0), 2),
+                round(session.get('end_soc', 0), 2),
+                round(session.get('soc_gain', 0), 2)
+            ])
+        
+        csv_data = output.getvalue()
+        response = HttpResponse(csv_data, content_type='text/csv')
+        response['Content-Disposition'] = f'attachment; filename="charging_report_{registration_number}_{date or "latest"}.csv"'
+        logger.info(f"Generated charging report with {len(charging_sessions)} sessions")
+        return response
+        
+    except Exception as e:
+        logger.error(f"Error generating charging report: {str(e)}", exc_info=True)
+        return HttpResponse(f"Error generating report: {str(e)}", status=500)
 
 @login_required
 @require_http_methods(["GET"])
 def download_stoppage_report(request, registration_number):
     """
-    Download Excel report of stoppage sessions for a vehicle (optionally for a date).
+        Download CSV report of stoppage sessions for a vehicle (optionally for a date).
+
+        New detection logic (time-sorted, speed-driven):
+        - Sort points by timestamp (ascending)
+        - Start when speed is exactly 0 (allowing noise),
+            continue while speed <= 5 km/h
+        - End when speed > 5 km/h
     """
+    import logging
+    from livetracker.data_sources import DataSourceManager, detect_stoppage_sessions
+    from datetime import datetime
+    
+    logger = logging.getLogger("livetracker.stoppage_report")
     date = request.GET.get("date")
-    domain = settings.SMARTFASTAPI_DOMAIN
-    headers = {}
-    if hasattr(settings, 'SMARTFASTAPI_ACCESS_KEY') and settings.SMARTFASTAPI_ACCESS_KEY:
-        headers['x-api-key'] = settings.SMARTFASTAPI_ACCESS_KEY
-    api_url = f"{domain}/vehicleiplt"
-    params = {"vehicle_no": registration_number}
-    if date:
-        params["date"] = date
-    response = requests.get(api_url, params=params, headers=headers, timeout=15)
-    if response.status_code != 200:
-        return HttpResponse("Failed to fetch vehicle data", status=400)
-    points = response.json()
-    sessions = aggregate_stoppage_sessions(points)
-    df = stoppage_sessions_to_dataframe(sessions)
-    # Generate Excel in memory using BytesIO
-    import io
-    output = io.BytesIO()
-    with pd.ExcelWriter(output, engine="xlsxwriter") as writer:
-        df.to_excel(writer, index=False)
+    
+    try:
+        # Fetch historical data from Telemetry API
+        logger.info(f"Fetching stoppage data for {registration_number} on {date}")
+        
+        if date:
+            result = DataSourceManager.fetch_historical_data(
+                registration_number=registration_number,
+                start_date=date,
+                end_date=date
+            )
+        else:
+            result = DataSourceManager.fetch_single_vehicle(registration_number)
+        
+        points = result.get('points', []) if isinstance(result, dict) else []
+        logger.info(f"Fetched {len(points)} telemetry points for {registration_number}")
 
-        # Auto-fit column widths
-        try:
-            workbook = writer.book
-            sheet_name = list(writer.sheets.keys())[0]
-            worksheet = writer.sheets[sheet_name]
+        # Use middleware utility for detection
+        stoppage_sessions = detect_stoppage_sessions(points)
 
-            for col_num, col_name in enumerate(df.columns):
-                try:
-                    series = df[col_name].fillna("").astype(str)
-                    max_content_len = int(series.map(len).max()) if not df.empty else 0
-                except Exception:
-                    max_content_len = 0
+        # Generate CSV
+        import csv
+        import io
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(['Start Time', 'End Time', 'Duration (minutes)', 'Min Speed (km/h)', 'Max Speed (km/h)'])
 
-                header_len = len(str(col_name))
-                max_len = max(max_content_len, header_len)
-
-                padding = 2
-                min_width = 8
-                max_width = 40
-                if "Time" in col_name or "Date" in col_name:
-                    min_width = max(min_width, 18)
-                    max_len = max(max_len, 18)
-                if ("KM" in col_name) or ("SOC" in col_name) or ("KWH" in col_name) or ("Duration" in col_name):
-                    min_width = max(min_width, 10)
-
-                width = max(min_width, min(max_len + padding, max_width))
-                worksheet.set_column(col_num, col_num, width)
-        except Exception:
-            pass
-    output.seek(0)
-    excel_data = output.read()
-    response = HttpResponse(excel_data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    response['Content-Disposition'] = f'attachment; filename="stoppage_report_{registration_number}.xlsx"'
-    return response
+        for session in stoppage_sessions:
+            writer.writerow([
+                session.get('start_time', ''),
+                session.get('end_time', ''),
+                round(session.get('duration', 0), 2),
+                round(session.get('min_speed', 0), 2),
+                round(session.get('max_speed', 0), 2),
+            ])
+        
+        csv_data = output.getvalue()
+        response = HttpResponse(csv_data, content_type='text/csv')
+        response['Content-Disposition'] = f'attachment; filename="stoppage_report_{registration_number}.csv"'
+        logger.info(f"Generated stoppage report with {len(stoppage_sessions)} sessions")
+        return response
+        
+    except Exception as e:
+        logger.error(f"Error generating stoppage report: {str(e)}", exc_info=True)
+        return HttpResponse(f"Error generating report: {str(e)}", status=500)
 
 
 @login_required
@@ -1964,23 +2373,40 @@ def timebox_avg_delay_series(request):
     }
 
     def _calc_vehicle_delay_seconds(timeline: list) -> int:
+        """
+        Calculate total delay for a vehicle journey.
+        
+        Delay = time spent OVER the SLA for each phase.
+        - Transit phases (sla=0): No delay counted
+        - Yard phases (sla=0): No delay counted  
+        - Charging/Loading phases (sla>0): Delay = max(0, duration - sla)
+        """
         total = 0
         for phase in timeline or []:
             name = (phase.get('phase') or '').lower()
             dur = int(phase.get('duration_seconds') or 0)
             if not name or dur <= 0:
                 continue
+            
+            # Normalize phase name
             key = name.replace('mahaborder', 'maha_border').replace('maha border', 'maha_border')
+            
+            # Get SLA for this phase
             sla = PHASE_SLA.get(key)
             if sla is None:
+                # If not in PHASE_SLA dict, check if it's a transit phase
                 if '_to_' in key:
-                    sla = 0
+                    sla = 0  # Transit phases have no SLA
                 else:
-                    continue
-            if sla == 0 and key in ['manawar_yard','jhulwania_yard','dhule_yard']:
-                total += dur
-            elif sla and dur > sla:
+                    continue  # Unknown phase, skip
+            
+            # Calculate delay: only count time OVER the SLA threshold
+            # sla can be 0 (for yards/transit) or positive (for charging/loading)
+            if sla is not None and sla > 0 and dur > sla:
+                # Count only the excess time beyond SLA
                 total += (dur - sla)
+            # Note: sla=0 phases (yards, transit) don't contribute to delay
+        
         return max(0, int(total))
 
     def _serialize_day_obj(date_obj, avg_minutes: int) -> dict:
@@ -2229,9 +2655,215 @@ def smartfastapi_proxy(request):
     except requests.Timeout:
         logger.error("SmartFastAPI proxy timeout")
         return JsonResponse({'error': 'Request timeout'}, status=504)
+
+
+@login_required
+@require_http_methods(["GET"])
+def twins_api_proxy(request):
+    """
+    Proxy endpoint for TWINS API to avoid CORS and CSP issues.
+    Fetches latest vehicle points with configurable limit.
+    
+    URL: /livetracker/api/twins/latest-points/
+    Params: ?limit=1 (optional, default 5)
+    
+    Returns: { vendor_filter, total_vehicles, vehicles: { reg: [points] } }
+    """
+    try:
+        limit = request.GET.get('limit', 5)
+        
+        # Validate limit
+        try:
+            limit = int(limit)
+            limit = max(1, min(limit, 20))  # Clamp between 1-20
+        except (ValueError, TypeError):
+            limit = 5
+        
+        twins_url = settings.TWINS_API_URL
+        twins_token = settings.TWINS_API_TOKEN
+        
+        if not twins_url or not twins_token:
+            logger.error("❌ TWINS API credentials not configured")
+            return JsonResponse(
+                {'error': 'TWINS API not configured'},
+                status=500
+            )
+        
+        # Build URL with spv=ultratech filter to get only Ultratech vehicles
+        api_url = f"{twins_url}latest_points_combined?vendor=iplt&spv=ultratech&limit={limit}"
+        
+        logger.info(f"🔄 Proxying TWINS API request: spv=ultratech, limit={limit}")
+        
+        # Make request to TWINS API with token
+        response = requests.get(
+            api_url,
+            headers={
+                'Authorization': f'Bearer {twins_token}',
+            },
+            timeout=20  # 20 second timeout
+        )
+        
+        response.raise_for_status()
+        
+        data = response.json()
+        logger.info(f"✅ TWINS API response: {data.get('total_vehicles', '?')} vehicles (spv=ultratech)")
+        
+        return JsonResponse(data, safe=True)
+        
+    except requests.Timeout:
+        logger.error("⏱️ TWINS API proxy timeout")
+        return JsonResponse({'error': 'TWINS API timeout'}, status=504)
+    except requests.RequestException as e:
+        logger.error(f"❌ TWINS API proxy error: {str(e)}")
+        return JsonResponse(
+            {'error': f'TWINS API error: {str(e)}'},
+            status=502
+        )
+    except ValueError as e:
+        logger.error(f"❌ TWINS API response parsing error: {str(e)}")
+        return JsonResponse(
+            {'error': 'Invalid TWINS API response'},
+            status=502
+        )
+    except Exception as e:
+        logger.error(f"❌ TWINS API proxy error: {str(e)}")
+        return JsonResponse(
+            {'error': 'Internal server error'},
+            status=500
+        )
     except requests.RequestException as e:
         logger.error(f"SmartFastAPI proxy error: {str(e)}")
         return JsonResponse({'error': str(e)}, status=500)
     except Exception as e:
         logger.error(f"SmartFastAPI proxy unexpected error: {str(e)}")
         return JsonResponse({'error': 'Internal server error'}, status=500)
+
+
+@login_required
+@require_http_methods(["GET"])
+def twins_24hr_route_proxy(request):
+    """
+    Proxy endpoint for TWINS API to fetch 24-hour route playback data.
+    Avoids CORS and CSP issues by proxying through Django backend.
+    
+    URL: /livetracker/api/twins/24hr-route/
+    Params: ?registration_number=ABC123 (required)
+    
+    Returns: { points: [{timestamp, lat, lon, soc, ...}, ...], vehicle_id, ... }
+    """
+    try:
+        registration_number = request.GET.get('registration_number', '').strip()
+        
+        # Validate registration_number
+        if not registration_number:
+            logger.warning("❌ Missing registration_number parameter for TWINS 24hr route")
+            return JsonResponse(
+                {'error': 'registration_number parameter is required'},
+                status=400
+            )
+        
+        twins_url = settings.TWINS_API_URL
+        twins_token = settings.TWINS_API_TOKEN
+        
+        if not twins_url or not twins_token:
+            logger.error("❌ TWINS API credentials not configured")
+            return JsonResponse(
+                {'error': 'TWINS API not configured'},
+                status=500
+            )
+        
+        # Build URL for 24hr full route data with vendor and spv filters
+        api_url = f"{twins_url}fetch_combined?vendor=iplt&spv=ultratech&registration_number={registration_number}"
+        
+        logger.info(f"🔄 Proxying TWINS 24hr route request: registration_number={registration_number}")
+        
+        # Make request to TWINS API with token
+        # Use stream=True to handle large responses better and avoid timeout during download
+        response = requests.get(
+            api_url,
+            headers={
+                'Authorization': f'Bearer {twins_token}',
+            },
+            timeout=90,  # 90 second timeout: 60s for API processing + 30s for download
+            stream=True
+        )
+        
+        # Handle 404 errors gracefully - vehicle may not have 24hr data available
+        if response.status_code == 404:
+            logger.warning(f"⚠️ Vehicle {registration_number} not found in TWINS 24hr data - may not have historical data available")
+            return JsonResponse({
+                'error': f'No 24-hour playback data available for vehicle {registration_number}. This vehicle may not have location tracking enabled or sufficient data.',
+                'points': [],
+                'registration_number': registration_number
+            }, status=200)  # Return 200 with empty points instead of 404
+        
+        response.raise_for_status()
+        
+        data = response.json()
+        
+        # Extract points for the specific vehicle from the response
+        # TWINS API returns: { vehicles: { reg_no: [points...] }, ... }
+        vehicles = data.get('vehicles', {})
+        vehicle_points = vehicles.get(registration_number, [])
+        
+        if not vehicle_points:
+            logger.warning(f"⚠️ No points returned from TWINS API for {registration_number}")
+            return JsonResponse({'points': [], 'registration_number': registration_number}, safe=True)
+        
+        point_count = len(vehicle_points)
+        logger.info(f"✅ TWINS 24hr route response: {point_count} points for {registration_number}")
+        
+        # Map TWINS API points to frontend-compatible format
+        # TWINS fields: head, speed, soc, event_datetime, gps_time, latitude, longitude, altitude, etc.
+        # Frontend expects: heading, gps_speed, soc, event_datetime, gps_time, latitude, longitude, etc.
+        mapped_points = []
+        for point in vehicle_points:
+            mapped_point = {
+                'registration_number': point.get('registration_number', registration_number),
+                'vehicle_no': point.get('registration_number', registration_number),
+                'latitude': float(point.get('latitude', 0)) if point.get('latitude') else 0,
+                'longitude': float(point.get('longitude', 0)) if point.get('longitude') else 0,
+                'gps_time': point.get('gps_time'),
+                'event_datetime': point.get('event_datetime'),
+                'last_connected': point.get('event_datetime'),  # Use event_datetime as fallback
+                'heading': float(point.get('head', 0)) if point.get('head') else None,  # TWINS uses 'head' for heading
+                'gps_heading': float(point.get('head', 0)) if point.get('head') else None,
+                'speed': float(point.get('speed', 0)) if point.get('speed') is not None else 0,
+                'gps_speed': float(point.get('speed', 0)) if point.get('speed') is not None else 0,
+                'soc': int(point.get('soc', 0)) if point.get('soc') else None,
+                'odometer': float(point.get('odometer', 0)) if point.get('odometer') else None,
+                'altitude': float(point.get('altitude', 0)) if point.get('altitude') else None,
+                'satellites': point.get('satellites'),
+                'accuracy_level': point.get('accuracy_level'),
+                'device_id': point.get('device_id'),
+                'account_name': point.get('account_name'),
+                'spv': point.get('spv'),
+                'vendor': point.get('vendor'),
+                'vehicle_status': point.get('vehicle_status'),  # Status from TWINS (Moving, Idle, Charging, etc.)
+                'raw': point
+            }
+            mapped_points.append(mapped_point)
+        
+        return JsonResponse({'points': mapped_points, 'registration_number': registration_number}, safe=True)
+        
+    except requests.Timeout:
+        logger.error("⏱️ TWINS 24hr route proxy timeout - TWINS API or network too slow")
+        return JsonResponse({'error': 'TWINS API timeout - request took too long'}, status=504)
+    except requests.RequestException as e:
+        logger.error(f"❌ TWINS 24hr route proxy error: {str(e)}")
+        return JsonResponse(
+            {'error': f'TWINS API error: {str(e)}'},
+            status=502
+        )
+    except ValueError as e:
+        logger.error(f"❌ TWINS 24hr route response parsing error: {str(e)}")
+        return JsonResponse(
+            {'error': 'Invalid TWINS API response'},
+            status=502
+        )
+    except Exception as e:
+        logger.error(f"❌ TWINS 24hr route proxy unexpected error: {str(e)}")
+        return JsonResponse(
+            {'error': 'Internal server error'},
+            status=500
+        )
