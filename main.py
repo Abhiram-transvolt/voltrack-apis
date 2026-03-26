@@ -1,15 +1,24 @@
 from fastapi import FastAPI
 from apis import router
+from api_auth_service import AuthMiddleware
 from raw_parsed_unified_apis import router as raw_parsed_router
 from batch_process_api import router as batch_router
 from voltrack_job_apis.voltrack_job_service import router as job_router
 from voltrack_job_apis.voltrack_processed_apis import router as processed_router
 from voltrack_job_apis.voltrack_raw_db_apis import router as raw_db_router
-from api_auth_service import AuthMiddleware
+from voltrack_job_apis.battery_voltage_apis import router as battery_router
+from voltrack_job_apis.charging_sessions_apis import router as charging_router
+from voltrack_job_apis.daily_soh_apis import router as soh_router
+from voltrack_job_apis.high_temperature_apis import router as high_temp_router
+from voltrack_job_apis.low_soc_sessions_apis import router as low_soc_router
+from voltrack_job_apis.soc_discharge_apis import router as soc_router
+from voltrack_job_apis.soc_jump_drop_apis import router as soc_jump_router
+from voltrack_job_apis.temperature_differential_apis import router as temp_diff_router
+from voltrack_job_apis.voltage_differential_apis import router as voltage_diff_router
 
 app = FastAPI(
     title="Voltrack APIs",
-    version="1.0.0"
+    version="1.5.1"
 )
 
 # Add authentication middleware
@@ -24,6 +33,16 @@ app.include_router(job_router, prefix="/api/v1/analytics", tags=["Analytics"])
 app.include_router(processed_router, prefix="/api/v1/processed", tags=["Processed Data"])
 app.include_router(raw_parsed_router, prefix="/api/v1/raw-parsed", tags=["Raw Parsed"])
 app.include_router(raw_db_router, prefix="/api/v1/raw-db", tags=["Raw DB Data"])
+
+app.include_router(battery_router, prefix="/api/v1/analytics", tags=["Battery Analytics"])
+app.include_router(charging_router,prefix="/api/v1/analytics", tags=["Charging Sessions"])
+app.include_router(soh_router,prefix="/api/v1/analytics",tags=["Battery SOH"])
+app.include_router(high_temp_router,prefix="/api/v1/analytics",tags=["Thermal Analytics"])
+app.include_router(low_soc_router, prefix="/api/v1/analytics", tags=["Low SOC Analytics"])
+app.include_router(soc_router,prefix="/api/v1/analytics",tags=["SOC Discharge Analytics"])
+app.include_router(soc_jump_router,prefix="/api/v1/analytics",tags=["SOC Anomaly Analytics"])
+app.include_router(temp_diff_router, prefix="/api/v1/analytics", tags=["Thermal Analytics"])
+app.include_router(voltage_diff_router, prefix="/api/v1/analytics", tags=["Voltage Analytics"])
 
 @app.get("/")
 def health_check():

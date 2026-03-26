@@ -2,112 +2,138 @@
 
 set -e
 
-# =====================================
-# CONFIG
-# =====================================
+#############################
+# CONFIGURATION
+#############################
 
-APP_NAME="voltrack-apis"              # Chart name
-RELEASE_NAME="voltrack-api"          # MUST match existing Helm release
+APP_NAME="voltrack-apis"
+HELM_RELEASE="voltrack-api"
+
+ECR_REGION="ap-south-1"
+ECR_ACCOUNT="654654496534"
+ECR_REPO="voltrack-apis"
+
 NAMESPACE="voltrack"
-REGION="ap-south-1"
-ACCOUNT_ID="654654496534"
-ECR_REPO="$ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/$APP_NAME"
 
-# =====================================
-# VERSION INPUT
-# =====================================
+CHART_PATH="./helm"
 
-read -p "Enter image version (e.g. v1.2.0): " VERSION
+ENV_FILE="./.env"
+APP_SECRET_NAME="voltrack-api-env"
+ECR_SECRET_NAME="ecr-secret"
 
-if [ -z "$VERSION" ]; then
-  echo "❌ Version cannot be empty"
+#############################
+# VALIDATE INPUT
+#############################
+
+if [ -z "$1" ]; then
+  echo "Usage: ./release.sh vX.Y.Z"
   exit 1
 fi
 
-IMAGE="$ECR_REPO:$VERSION"
+VERSION=$1
+IMAGE_URI="$ECR_ACCOUNT.dkr.ecr.$ECR_REGION.amazonaws.com/$ECR_REPO:$VERSION"
 
-echo "======================================"
-echo "🚀 Releasing $APP_NAME"
-echo "📦 Image: $IMAGE"
-echo "🎯 Helm Release: $RELEASE_NAME"
-echo "======================================"
+echo "=============================================="
+echo "🚀 Releasing $APP_NAME $VERSION"
+echo "📦 Image: $IMAGE_URI"
+echo "🎯 Helm Release: $HELM_RELEASE"
+echo "=============================================="
 
-# =====================================
-# 1️⃣ Build Docker Image
-# =====================================
+#############################
+# STEP 1: Recreate App Secret
+#############################
 
-echo "🔨 Building Docker image..."
-docker build --no-cache -t $APP_NAME:$VERSION .
+echo "🔐 Recreating application secret..."
 
-# =====================================
-# 2️⃣ ECR Login
-# =====================================
+kubectl delete secret $APP_SECRET_NAME -n $NAMESPACE --ignore-not-found
+
+kubectl create secret generic $APP_SECRET_NAME \
+  --from-env-file=$ENV_FILE \
+  -n $NAMESPACE
+
+echo "✅ Application secret recreated."
+
+#############################
+# STEP 2: Login to ECR
+#############################
 
 echo "🔐 Logging into AWS ECR..."
-aws ecr get-login-password --region $REGION \
-  | docker login --username AWS --password-stdin \
-    $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com
 
-# =====================================
-# 3️⃣ Tag Image
-# =====================================
+aws ecr get-login-password --region $ECR_REGION | \
+docker login --username AWS --password-stdin \
+$ECR_ACCOUNT.dkr.ecr.$ECR_REGION.amazonaws.com
 
-echo "🏷 Tagging image..."
-docker tag $APP_NAME:$VERSION $IMAGE
+#############################
+# STEP 3: Build Docker Image
+#############################
 
-# =====================================
-# 4️⃣ Push Image
-# =====================================
+echo "🔨 Building Docker image..."
 
-echo "📤 Pushing to ECR..."
-docker push $IMAGE
+docker build -t $ECR_REPO:$VERSION . --no-cache
 
-# =====================================
-# 5️⃣ Show Current Helm Releases
-# =====================================
+#############################
+# STEP 4: Tag and Push Image
+#############################
 
-echo "📋 Existing Helm Releases:"
-helm list -n $NAMESPACE
+echo "📤 Tagging and pushing image..."
 
+docker tag $ECR_REPO:$VERSION $IMAGE_URI
+docker push $IMAGE_URI
 
-echo "🔐 Refreshing ECR Secret..."
-PASSWORD=$(aws ecr get-login-password --region ap-south-1)
+#############################
+# STEP 5: Refresh Kubernetes ECR Secret
+#############################
 
-kubectl create secret docker-registry ecr-secret \
-  --docker-server=654654496534.dkr.ecr.ap-south-1.amazonaws.com \
+echo "🔑 Refreshing Kubernetes ECR secret..."
+
+kubectl delete secret $ECR_SECRET_NAME -n $NAMESPACE --ignore-not-found
+
+kubectl create secret docker-registry $ECR_SECRET_NAME \
+  --docker-server=$ECR_ACCOUNT.dkr.ecr.$ECR_REGION.amazonaws.com \
   --docker-username=AWS \
-  --docker-password="$PASSWORD" \
-  -n voltrack \
-  --dry-run=client -o yaml | kubectl apply -f -
+  --docker-password=$(aws ecr get-login-password --region $ECR_REGION) \
+  -n $NAMESPACE
 
-# =====================================
-# 6️⃣ Helm Upgrade (Safe)
-# =====================================
+echo "✅ ECR secret refreshed."
+
+#############################
+# STEP 6: Update Chart.yaml
+#############################
+
+echo "📝 Updating Chart.yaml appVersion..."
+
+sed -i "s/^appVersion:.*/appVersion: \"$VERSION\"/" \
+$CHART_PATH/Chart.yaml
+
+#############################
+# STEP 7: Deploy with Helm
+#############################
 
 echo "⛵ Deploying with Helm..."
 
-helm upgrade --install $RELEASE_NAME ./voltrack-apis \
+helm upgrade --install $HELM_RELEASE $CHART_PATH \
   --namespace $NAMESPACE \
-  --set image.tag=$VERSION \
-  --wait \
-  --timeout 120s
+  --create-namespace \
+  --set image.tag=$VERSION
 
-# =====================================
-# 7️⃣ Rollout Check
-# =====================================
+#############################
+# STEP 8: Restart Deployment
+#############################
 
-echo "🔄 Checking rollout..."
+echo "🔄 Restarting deployment to refresh env..."
+
+kubectl rollout restart deployment/$APP_NAME -n $NAMESPACE
+
+#############################
+# STEP 9: Wait for Rollout
+#############################
+
+echo "⏳ Waiting for rollout..."
 
 kubectl rollout status deployment/$APP_NAME -n $NAMESPACE
 
-# =====================================
-# 8️⃣ Final Status
-# =====================================
-
-echo "======================================"
-echo "✅ Deployment Successful!"
-echo "======================================"
+echo "=============================================="
+echo "✅ Deployment completed successfully."
+echo "=============================================="
 
 kubectl get pods -n $NAMESPACE
-kubectl get svc -n $NAMESPACE | grep voltrack
-

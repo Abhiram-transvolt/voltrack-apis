@@ -81,13 +81,13 @@ class AthenaService:
     # Internal helpers
     # --------------------------------------------------
     def _wait_for_query(self, query_execution_id: str):
-        """
-        Poll Athena until query finishes
-        """
+
         while True:
-            status = self.client.get_query_execution(
+            response = self.client.get_query_execution(
                 QueryExecutionId=query_execution_id
-            )["QueryExecution"]["Status"]["State"]
+            )
+
+            status = response["QueryExecution"]["Status"]["State"]
 
             if status in ("SUCCEEDED", "FAILED", "CANCELLED"):
                 break
@@ -95,7 +95,12 @@ class AthenaService:
             time.sleep(1)
 
         if status != "SUCCEEDED":
-            raise RuntimeError(f"Athena query failed with status: {status}")
+
+            reason = response["QueryExecution"]["Status"].get(
+                "StateChangeReason", "Unknown Athena Error"
+            )
+
+            raise RuntimeError(f"Athena query failed: {reason}")
 
     def _get_query_results(self, query_execution_id: str) -> List[Dict]:
         """

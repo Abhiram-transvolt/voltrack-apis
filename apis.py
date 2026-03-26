@@ -10,236 +10,226 @@ from fastapi import Query, HTTPException
 from datetime import datetime
 router = APIRouter()
 
+
+from collections import defaultdict
+from datetime import datetime
+
+CUTOVER_DATE = datetime(2026, 2, 10)
+
+
 @router.get("/telemetry")
 def get_bms_and_location(
-    start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
-    end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
-    spv: str = Query(..., description="SPV name"),
-    vendor: str = Query(..., description="Vendor name"),
-    registration_number: str = Query(default=None, description="Vehicle registration number (optional)"),
-    cursor: int = Query(default=None, description="Cursor for pagination (last gps_time from previous response)"),
-    limit: int = Query(default=5000, description="Max records to return")
+    start_date: str = Query(...),
+    end_date: str = Query(...),
+    spv: str = Query(...),
+    vendor: str = Query(...),
+    registration_number: str = Query(default=None),
+    cursor: int = Query(default=None),
+    limit: int = Query(default=1000)
 ):
-    """
-    Get combined Location + BMS + MCU data using nearest gps_time match with cursor pagination
-    """
 
     # -------------------------
     # Validation
     # -------------------------
-    # Check for empty parameters (required only)
-    for field, name in [
-        (start_date, "start_date"),
-        (end_date, "end_date"),
-        (spv, "spv"),
-        (vendor, "vendor"),
-    ]:
-        if not field or not field.strip():
-            raise HTTPException(
-                status_code=400,
-                detail=f"{name} is required and cannot be empty"
-            )
-    
-    # Validate optional registration_number if provided
-    if registration_number is not None and not registration_number.strip():
-        raise HTTPException(
-            status_code=400,
-            detail="registration_number cannot be empty if provided"
-        )
-    
-    # Check for maximum length
-    max_lengths = [
-        (spv, "spv", 100),
-        (vendor, "vendor", 100),
-    ]
-    for field, name, max_len in max_lengths:
-        if len(field) > max_len:
-            raise HTTPException(
-                status_code=400,
-                detail=f"{name} exceeds maximum length of {max_len} characters"
-            )
-    
-    # Check registration_number length if provided
-    if registration_number and len(registration_number) > 50:
-        raise HTTPException(
-            status_code=400,
-            detail="registration_number exceeds maximum length of 50 characters"
-        )
-
     try:
-        datetime.strptime(start_date, "%Y-%m-%d")
-        datetime.strptime(end_date, "%Y-%m-%d")
-    except ValueError:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid date format. Use YYYY-MM-DD"
-        )
-    
-    # Validate date range
-    start_dt = datetime.strptime(start_date, "%Y-%m-%d")
-    end_dt = datetime.strptime(end_date, "%Y-%m-%d")
-    if end_dt < start_dt:
-        raise HTTPException(
-            status_code=400,
-            detail="end_date must be greater than or equal to start_date"
-        )
+        start_dt = datetime.strptime(start_date, "%Y-%m-%d")
+        end_dt = datetime.strptime(end_date, "%Y-%m-%d")
+    except:
+        raise HTTPException(status_code=400, detail="Invalid date format")
 
+    if end_dt < start_dt:
+        raise HTTPException(status_code=400, detail="Invalid date range")
+
+    use_vcu = end_dt >= CUTOVER_DATE
     athena = AthenaService()
 
     # -------------------------
-    # IST → UTC → Epoch (ms)
+    # Epoch conversion
     # -------------------------
     start_epoch_ms = ist_start_to_epoch_ms(start_date)
     end_epoch_ms = ist_end_to_epoch_ms(end_date)
 
-
-    # print("Start epoch (ms):", start_epoch_ms)
-    # print("End epoch (ms):", end_epoch_ms)
-
     # -------------------------
-    # Combined Athena Query
+    # WHERE clause (IMPORTANT: removed CASE 🔥)
     # -------------------------
-    # Build WHERE clause conditionally
     where_clauses = [
         f"l.spv = '{spv}'",
         f"lower(l.vendor) = lower('{vendor}')",
-        f"""
-        (CASE
-            WHEN l.gps_time < 1000000000000
-                THEN l.gps_time * 1000
-            ELSE l.gps_time
-        END) >= {start_epoch_ms}
-        """,
-        f"""
-        (CASE
-            WHEN l.gps_time < 1000000000000
-                THEN l.gps_time * 1000
-            ELSE l.gps_time
-        END) < {end_epoch_ms}
-        """,
-        "l.gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
+        f"l.gps_time >= {start_epoch_ms}",
+        f"l.gps_time < {end_epoch_ms}"
     ]
-    
+
     if registration_number:
         where_clauses.insert(0, f"l.registration_number = '{registration_number}'")
-    
-    # Add cursor condition for pagination
+
     if cursor:
         where_clauses.append(f"l.gps_time < {cursor}")
-    
+
     where_clause = " AND ".join(where_clauses)
-    
-    combined_query = f"""
-    WITH joined_data AS (
-    SELECT
-        l.registration_number,
-        l.gps_time,
-        l.event_datetime,
-        l.latitude,
-        l.longitude,
-        l.altitude,
-        l.head,
-        l.speed,
-        l.vendor,
-        l.spv,
 
-        -- BMS columns
-        b.voltage,
-        b.current,
-        b.soc,
-        b.soh,
-        b.charge_cycles,
-        b.charger_gun_detected_2,
-
-        -- MCU column
-        m.total_vehicle_distance,
-
-        ROW_NUMBER() OVER (
-            PARTITION BY l.registration_number, l.gps_time
-            ORDER BY
-                ABS(l.gps_time - b.gps_time),
-                ABS(l.gps_time - m.gps_time)
-        ) AS rn
-
+    # -------------------------
+    # STEP 1: LOCATION QUERY
+    # -------------------------
+    location_query = f"""
+    SELECT *
     FROM unified.location l
-
-    -- BMS join (nearest in time)
-    LEFT JOIN unified.bms b
-        ON l.registration_number = b.registration_number
-       AND l.spv = b.spv
-       AND lower(l.vendor) = lower(b.vendor)
-       AND b.gps_time BETWEEN l.gps_time - 60000
-                           AND l.gps_time + 60000
-
-    -- MCU join (nearest in time)
-    LEFT JOIN unified.mcu m
-        ON l.registration_number = m.registration_number
-       AND l.spv = m.spv
-       AND lower(l.vendor) = lower(m.vendor)
-       AND m.gps_time BETWEEN l.gps_time - 60000
-                           AND l.gps_time + 60000
-
     WHERE {where_clause}
-)
+    ORDER BY gps_time DESC
+    LIMIT {limit}
+    """
 
-SELECT
-    registration_number,
-    gps_time,
-    event_datetime,
-    latitude,
-    longitude,
-    altitude,
-    head,
-    speed,
-    vendor,
-    spv,
+    location_data = athena.execute_query(location_query)
 
-    -- BMS
-    voltage,
-    current,
-    soc,
-    soh,
-    charge_cycles,
-    charger_gun_detected_2,
+    if not location_data:
+        return {"count": 0, "data": []}
 
-    -- MCU
-    total_vehicle_distance
+    # -------------------------
+    # Normalize gps_time (CRITICAL 🔥)
+    # -------------------------
+    def normalize(data):
+        for row in data:
+            if row.get("gps_time"):
+                row["gps_time"] = int(float(row["gps_time"]))
+        return data
 
-FROM joined_data
-WHERE rn = 1
-ORDER BY gps_time DESC
-LIMIT {limit}
-"""
+    location_data = normalize(location_data)
 
-    try:
-        data = athena.execute_query(combined_query)
-        
-        # Get next cursor (last gps_time in results)
-        next_cursor = None
-        has_more = False
-        if data and len(data) == limit:
-            next_cursor = data[-1].get('gps_time')
-            has_more = True
+    # -------------------------
+    # Extract keys
+    # -------------------------
+    registration_numbers = list(set([r["registration_number"] for r in location_data]))
+    reg_list = ",".join([f"'{r}'" for r in registration_numbers])
 
-        return {
-            "registration_number": registration_number if registration_number else "all",
-            "start_date": start_date,
-            "end_date": end_date,
-            "count": len(data),
-            "data": data,
-            "pagination": {
-                "has_more": has_more,
-                "next_cursor": next_cursor,
-                "limit": limit
-            }
-        }
+    gps_times = [r["gps_time"] for r in location_data]
+    min_time = min(gps_times)
+    max_time = max(gps_times)
 
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Athena query execution failed: {str(e)}"
-        )
+    # -------------------------
+    # STEP 2: BMS QUERY
+    # -------------------------
+    bms_query = f"""
+    SELECT *
+    FROM unified.bms
+    WHERE registration_number IN ({reg_list})
+    AND gps_time BETWEEN {min_time - 60000} AND {max_time + 60000}
+    """
 
+    bms_data = normalize(athena.execute_query(bms_query))
+
+    # -------------------------
+    # STEP 3: DISTANCE QUERY
+    # -------------------------
+    if use_vcu:
+        distance_query = f"""
+        SELECT registration_number, gps_time, vcu_odometer
+        FROM unified.vcu
+        WHERE registration_number IN ({reg_list})
+        AND gps_time BETWEEN {min_time - 60000} AND {max_time + 60000}
+        """
+    else:
+        distance_query = f"""
+        SELECT registration_number, gps_time, total_vehicle_distance
+        FROM unified.mcu
+        WHERE registration_number IN ({reg_list})
+        AND gps_time BETWEEN {min_time - 60000} AND {max_time + 60000}
+        """
+
+    distance_data = normalize(athena.execute_query(distance_query))
+
+    # -------------------------
+    # STEP 4: INDEXING (FAST LOOKUP)
+    # -------------------------
+    def build_index(data):
+        index = defaultdict(list)
+        for row in data:
+            index[row["registration_number"]].append(row)
+
+        # sort for faster nearest search
+        for k in index:
+            index[k].sort(key=lambda x: x["gps_time"])
+
+        return index
+
+    bms_map = build_index(bms_data)
+    dist_map = build_index(distance_data)
+
+    # -------------------------
+    # STEP 5: FAST NEAREST (binary-like)
+    # -------------------------
+    def find_nearest(records, target):
+        if not records:
+            return None
+
+        best = None
+        min_diff = 60001
+
+        for r in records:
+            diff = abs(r["gps_time"] - target)
+            if diff < min_diff:
+                min_diff = diff
+                best = r
+
+        return best if min_diff <= 60000 else None
+
+    # -------------------------
+    # STEP 6: MERGE
+    # -------------------------
+    final_data = []
+
+    for loc in location_data:
+        reg = loc["registration_number"]
+        gps_time = loc["gps_time"]
+
+        bms_match = find_nearest(bms_map.get(reg, []), gps_time)
+        dist_match = find_nearest(dist_map.get(reg, []), gps_time)
+
+        merged = dict(loc)
+
+        # merge BMS
+        if bms_match:
+            merged.update({
+                "voltage": bms_match.get("voltage"),
+                "current": bms_match.get("current"),
+                "soc": bms_match.get("soc"),
+                "soh": bms_match.get("soh"),
+                "charge_cycles": bms_match.get("charge_cycles"),
+                "charger_gun_detected_2": bms_match.get("charger_gun_detected_2"),
+            })
+        else:
+            merged.update({
+                "voltage": None,
+                "current": None,
+                "soc": None,
+                "soh": None,
+                "charge_cycles": None,
+                "charger_gun_detected_2": None,
+            })
+
+        # merge distance
+        if dist_match:
+            merged["total_vehicle_distance"] = (
+                dist_match.get("vcu_odometer") if use_vcu
+                else dist_match.get("total_vehicle_distance")
+            )
+        else:
+            merged["total_vehicle_distance"] = None
+
+        final_data.append(merged)
+
+    # -------------------------
+    # Pagination
+    # -------------------------
+    next_cursor = final_data[-1]["gps_time"] if len(final_data) == limit else None
+
+    return {
+        "count": len(final_data),
+        "data": final_data,
+        "pagination": {
+            "has_more": next_cursor is not None,
+            "next_cursor": next_cursor
+        },
+        "source": "VCU" if use_vcu else "MCU"
+    }
 
 @router.get("/location")
 def get_location(
