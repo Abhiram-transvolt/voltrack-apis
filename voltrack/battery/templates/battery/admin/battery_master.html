@@ -1,0 +1,217 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}Battery Master - Voltrack{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <!-- Header -->
+    <div class="flex justify-between items-start">
+        <div>
+            <h1 class="text-2xl font-bold">Battery Master</h1>
+            <p class="text-gray-600">Vehicle battery pack information and physical checks</p>
+        </div>
+        <!-- <a href="/admin/battery/batterymaster/" target="_blank" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition flex items-center gap-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+            </svg>
+            Manage in Admin
+        </a> -->
+    </div>
+
+    <!-- Summary Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-7 gap-4">
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <p class="text-sm text-gray-500">Total Vehicles</p>
+            <p class="text-2xl font-bold text-blue-600 text-right">{{ total_count }}</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <p class="text-sm text-gray-500">Filtered Results</p>
+            <p class="text-2xl font-bold text-green-600 text-right">{{ filtered_count }}</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg border shadow-sm">
+            <p class="text-sm text-gray-500">Vehicle Models</p>
+            <p class="text-2xl font-bold text-orange-600 text-right">{{ models|length }}</p>
+        </div>
+    </div>
+
+    <!-- Filters and Table -->
+    <div class="bg-white rounded-lg border shadow-sm">
+        <div class="p-4 border-b border-gray-200">
+    <h2 class="text-base font-semibold mb-3">Battery Records</h2>
+    
+    <!-- Filter Controls -->
+    <form method="get" class="flex items-center gap-2 flex-wrap">
+        
+        <input type="text" 
+               name="search" 
+               value="{{ search_query }}" 
+               placeholder="Search..." 
+               class="px-3 py-1.5 border rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 w-56">
+
+        <select name="model"
+                class="px-3 py-1.5 border rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 w-40">
+            <option value="all">All Models</option>
+            {% for model in models %}
+                <option value="{{ model }}" {% if model_filter == model %}selected{% endif %}>
+                    {{ model }}
+                </option>
+            {% endfor %}
+        </select>
+
+        <button type="submit"
+                class="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded transition">
+            Apply
+        </button>
+
+        {% if search_query or model_filter != 'all' %}
+        <a href="{% url 'battery:battery_master_list' %}"
+           class="px-4 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm rounded transition flex items-center gap-1">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+            </svg>
+            Clear
+        </a>
+        {% endif %}
+
+        {% if records %}
+        <button id="downloadCsvBtnBatteryMaster" type="button" title="Download CSV" aria-label="Download CSV"
+                class="ml-auto p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center">
+            <i data-lucide="download" class="w-4 h-4"></i>
+        </button>
+        {% endif %}
+
+    </form>
+</div>
+
+        <div class="overflow-x-auto">
+            <table class="w-full">
+                <thead class="bg-gray-50 border-b">
+                    <tr>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Registration</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Chassis No</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Pack A</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Pack B</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Pack C</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check A</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check B</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check C</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Model</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Depot</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y">
+                    {% if records %}
+                        {% for record in records %}
+                        <tr class="hover:bg-gray-50">
+                            <td class="px-6 py-4 text-sm font-medium text-gray-900">
+                                {{ record.registration_number }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-600">
+                                {{ record.chassis_no|default:"--" }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700 font-mono">
+                                {{ record.battery_pack_a|default:"--" }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700 font-mono">
+                                {{ record.battery_pack_b|default:"--" }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700 font-mono">
+                                {{ record.battery_pack_c|default:"--" }}
+                            </td>
+                            <td class="px-6 py-4 text-sm font-mono">
+                                {% if record.physical_check_pack_a and record.physical_check_pack_a != "N/A" %}
+                                    <span class="text-green-700">{{ record.physical_check_pack_a }}</span>
+                                {% else %}
+                                    <span class="text-gray-400">N/A</span>
+                                {% endif %}
+                            </td>
+                            <td class="px-6 py-4 text-sm font-mono">
+                                {% if record.physical_check_pack_b and record.physical_check_pack_b != "N/A" %}
+                                    <span class="text-green-700">{{ record.physical_check_pack_b }}</span>
+                                {% else %}
+                                    <span class="text-gray-400">N/A</span>
+                                {% endif %}
+                            </td>
+                            <td class="px-6 py-4 text-sm font-mono">
+                                {% if record.physical_check_pack_c and record.physical_check_pack_c != "N/A" %}
+                                    <span class="text-green-700">{{ record.physical_check_pack_c }}</span>
+                                {% else %}
+                                    <span class="text-gray-400">N/A</span>
+                                {% endif %}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700">
+                                {{ record.model|default:"--" }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700">
+                                <span class="px-2 py-1 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold">
+                                    {{ record.depot|default:"--" }}
+                                </span>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    {% else %}
+                        <tr>
+                            <td colspan="10" class="px-6 py-8 text-xl text-center text-gray-500">
+                                No records found. Try changing depot.
+                            </td>
+                        </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+// CSV export for battery master table
+document.addEventListener('DOMContentLoaded', function() {
+    const downloadBtn = document.getElementById('downloadCsvBtnBatteryMaster');
+    if (!downloadBtn) return;
+
+    downloadBtn.addEventListener('click', function() {
+        const targetTable = document.querySelector('table');
+        if (!targetTable) return;
+
+        const theadCells = Array.from(targetTable.querySelectorAll('thead th'));
+        const headers = theadCells.map(th => (th.textContent || '').trim()).filter(Boolean);
+
+        const tbodyRows = Array.from(targetTable.querySelectorAll('tbody tr'));
+        const dataRows = tbodyRows.filter(row => row.querySelectorAll('td').length > 0);
+
+        const csvEscape = (value) => {
+            const str = String(value ?? '').replace(/\r?\n/g, ' ').trim();
+            if (/[",\n\r]/.test(str)) {
+                return '"' + str.replace(/"/g, '""') + '"';
+            }
+            return str;
+        };
+
+        const lines = [];
+        if (headers.length) lines.push(headers.map(csvEscape).join(','));
+
+        dataRows.forEach(row => {
+            const cells = Array.from(row.querySelectorAll('td'));
+            const values = cells.map(td => (td.textContent || '').trim());
+            lines.push(values.map(csvEscape).join(','));
+        });
+
+        const csvContent = lines.join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+
+        const depotRaw = '{{ selected_project|default:""|escapejs }}';
+        const depot = (depotRaw || 'depot').replace(/[^a-zA-Z0-9_-]+/g, '_');
+        const fileName = `battery_master_${depot}_${new Date().toISOString().slice(0, 10)}.csv`;
+
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    });
+});
+</script>
+{% endblock %}

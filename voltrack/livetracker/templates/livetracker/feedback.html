@@ -9,7 +9,7 @@
           </div>
           <div>
             <h3 class="text-lg font-bold text-slate-800">Submit Feedback</h3>
-            <p class="text-xs text-slate-600">Help us improve LiveTracker</p>
+            <p class="text-xs text-slate-600">Help us improve Voltrack</p>
           </div>
         </div>
         <button onclick="closeFeedbackSidebar()" class="p-2 hover:bg-purple-100 rounded-lg transition-colors">
@@ -28,7 +28,7 @@
           </label>
           <div class="flex gap-2">
             <label class="flex-1 flex items-center justify-center gap-2 px-2 py-1.5 border-2 border-slate-300 rounded-lg hover:border-red-400 hover:bg-red-50 cursor-pointer transition-all has-[:checked]:border-red-500 has-[:checked]:bg-red-50">
-              <input type="radio" name="feedback_type" value="bug" id="feedbackTypeBug" class="w-3.5 h-3.5 text-red-600 focus:ring-red-500" required onchange="selectFeedbackType('bug')" />
+              <input type="radio" name="feedback_type" value="bug" id="feedbackTypeBug" class="w-3.5 h-3.5 text-red-600 focus:ring-red-500" required checked onchange="selectFeedbackType('bug')" />
               <span class="text-xs font-medium text-slate-700">Bug</span>
             </label>
             <label class="flex-1 flex items-center justify-center gap-2 px-2 py-1.5 border-2 border-slate-300 rounded-lg hover:border-blue-400 hover:bg-blue-50 cursor-pointer transition-all has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50">
@@ -117,8 +117,8 @@
        onclick="closeFeedbackSidebar()" style="z-index: 100000 !important;"></div>
 
   <script>
-    // Feedback Sidebar Functions
-    let selectedFeedbackType = null;
+    // Feedback Sidebar Functions - Initialize variables at script scope
+    let selectedFeedbackType = 'bug';
     let capturedScreenshot = null;
 
     function openFeedbackSidebar() {
@@ -235,7 +235,7 @@
     }
 
     function resetFeedbackForm() {
-      selectedFeedbackType = null;
+      selectedFeedbackType = 'bug';
       capturedScreenshot = null;
       document.getElementById('feedbackForm').reset();
       document.getElementById('feedbackSuccess').classList.add('hidden');
@@ -301,8 +301,14 @@
           if (screenshotInput.files.length > 0) {
             formData.append('screenshot', screenshotInput.files[0]);
           } else if (capturedScreenshot) {
-            // Convert base64 to blob for pasted images
-            const blob = await fetch(capturedScreenshot).then(r => r.blob());
+            // Convert base64 data URL to blob
+            const base64Data = capturedScreenshot.split(',')[1];
+            const byteCharacters = atob(base64Data);
+            const byteArray = new Uint8Array(byteCharacters.length);
+            for (let i = 0; i < byteCharacters.length; i++) {
+              byteArray[i] = byteCharacters.charCodeAt(i);
+            }
+            const blob = new Blob([byteArray], { type: 'image/png' });
             formData.append('screenshot', blob, 'pasted-screenshot.png');
           }
           
@@ -350,7 +356,7 @@
         }
       } catch (error) {
         console.error('Error submitting feedback:', error);
-        errorText.textContent = 'An error occurred. Please try again.';
+        errorText.textContent = error.message || 'An error occurred. Please try again.';
         errorDiv.classList.remove('hidden');
         lucide.createIcons();
       } finally {

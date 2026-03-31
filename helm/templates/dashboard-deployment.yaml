@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: voltrack-dashboard
+  namespace: {{ .Values.namespace }}
+spec:
+  replicas: {{ .Values.replicaCount.dashboard }}
+  selector:
+    matchLabels:
+      app: voltrack-dashboard
+  template:
+    metadata:
+      labels:
+        app: voltrack-dashboard
+    spec:
+      imagePullSecrets:
+{{ toYaml .Values.imagePullSecrets | indent 8 }}
+      containers:
+        - name: dashboard
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.service.port }}
+          envFrom:
+            - secretRef:
+                name: voltrack-env
+          volumeMounts:
+            - name: voltrack-dashboard-media-volume
+              mountPath: /app/voltrack/media
+          resources:
+{{ toYaml .Values.resources.dashboard | indent 12 }}
+      volumes:
+        - name: voltrack-dashboard-media-volume
+          hostPath:
+            path: /srv/apps/voltrack-dashboard/voltrack/media
+            type: Directory

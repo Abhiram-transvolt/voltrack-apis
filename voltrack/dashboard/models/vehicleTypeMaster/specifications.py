@@ -3,7 +3,7 @@ from .vehicleType import ModelType
 
 
 class ModelSpecification(models.Model):
-    vehicle_type = models.OneToOneField(
+    model_type = models.OneToOneField(
         ModelType, on_delete=models.CASCADE, related_name="specification"
     )
     specs = models.JSONField(
@@ -11,7 +11,7 @@ class ModelSpecification(models.Model):
     )
 
     def __str__(self):
-        return f"Specs for {self.vehicle_type.model_number}"
+        return f"Specs for {self.model_type.model_number}"
 
     class Meta:
         verbose_name = "Model specification"

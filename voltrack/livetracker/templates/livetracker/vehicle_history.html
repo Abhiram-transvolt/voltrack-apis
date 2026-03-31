@@ -4,6 +4,9 @@
 {% block title %}LiveTracker — {{ registration_number|display_vehicle_number }} — Historical Data ({{ historical_date }}){% endblock %}
 
 {% block content %}
+<!-- NOTE: vehicle_history.html is now identical to vehicle.html in structure & styling.
+     The only difference is the historical_date parameter passed to initializeVehiclePlayback() and loadVehicleAnalytics()
+     This ensures consistent UX across both live and historical vehicle views. -->
 {% include "livetracker/includes/chartjs_cdn.html" %}
 <div class="flex h-full">
 
@@ -396,58 +399,30 @@ document.addEventListener("DOMContentLoaded", function () {
     const regNo = "{{ registration_number }}";
     const historicalDate = "{{ historical_date }}";
 
-    // console.log("📋 Page Variables:");
-    // console.log("  - Registration Number:", regNo);
-    // console.log("  - Historical Date:", historicalDate);
-    // console.log("  - Type of historicalDate:", typeof historicalDate);
-    // console.log("  - historicalDate is empty?", historicalDate === "");
-
     /**
      * Wait for ES6 modules to load before initializing
      */
     setTimeout(() => {
-        // console.log("⏱️ Timeout triggered, checking for modules...");
-
         // Verify required functions are loaded
         const modulesReady = window.initializeVehiclePlayback && 
                            window.loadVehicleAnalytics && 
                            window.populateRideSummary;
-        
-        // console.log("🔍 Module Check:");
-        // console.log("  - initializeVehiclePlayback:", typeof window.initializeVehiclePlayback);
-        // console.log("  - loadVehicleAnalytics:", typeof window.loadVehicleAnalytics);
-        // console.log("  - populateRideSummary:", typeof window.populateRideSummary);
         
         if (!modulesReady) {
             console.error("❌ Required modules not loaded. Check base.html script imports.");
             return;
         }
 
-        // console.log("✅ All modules loaded successfully");
-
         /**
          * STEP 1: Initialize Vehicle Playback with Historical Date
-         * - Sets up Leaflet map
-         * - Creates playback controls
-         * - Fetches historical data
          */
-        // console.log("🚀 Calling initializeVehiclePlayback with:", regNo, historicalDate);
-        
         window.initializeVehiclePlayback(regNo, historicalDate).then(() => {
-            // console.log("✅ Vehicle playback initialized successfully for historical date:", historicalDate);
-            
             /**
-             * STEP 2: Load Historical Vehicle Analytics
-             * - Fetches data from /livetracker/api/analytics/{reg_no}/?date={date}
-             * - Updates sidebar metrics
-             * - Renders SOC chart
-             * - Populates ride summary panel
+             * STEP 2: Load Vehicle Analytics with Historical Date
              */
-            // console.log("🚀 Calling loadVehicleAnalytics with:", regNo, historicalDate);
             window.loadVehicleAnalytics(regNo, historicalDate);
         }).catch(error => {
             console.error("❌ Failed to initialize vehicle playback:", error);
-            console.error("Error details:", error.message, error.stack);
         });
     }, 150);
 
@@ -460,13 +435,75 @@ document.addEventListener("DOMContentLoaded", function () {
      * Manually triggers a fresh analytics load from the API
      */
     document.getElementById("refreshAnalytics")?.addEventListener('click', () => {
-        // console.log("🔄 Refreshing historical analytics for date:", historicalDate);
         window.loadVehicleAnalytics?.(regNo, historicalDate);
     });
 
     // ========================================
-    // MOBILE ANALYTICS OVERLAY
+    // DATE PICKER FOR HISTORICAL DATA
     // ========================================
+    
+    const datePickerModal = document.getElementById('datePickerModal');
+    const openDatePickerBtn = document.getElementById('openDatePicker');
+    const closeDatePickerBtn = document.getElementById('closeDatePicker');
+    const cancelDatePickerBtn = document.getElementById('cancelDatePicker');
+    const loadHistoricalBtn = document.getElementById('loadHistoricalData');
+    const historicalDateInput = document.getElementById('historicalDateInput');
+    
+    // Set max date to today
+    if (historicalDateInput) {
+        const today = new Date().toISOString().split('T')[0];
+        historicalDateInput.max = today;
+        historicalDateInput.value = historicalDate;
+    }
+    
+    // Open date picker modal
+    if (openDatePickerBtn && datePickerModal) {
+        openDatePickerBtn.addEventListener('click', () => {
+            datePickerModal.classList.remove('hidden');
+            setTimeout(() => {
+                if (typeof lucide !== 'undefined') {
+                    lucide.createIcons();
+                }
+            }, 50);
+        });
+    }
+    
+    // Close date picker modal
+    function closeDatePickerModal() {
+        if (datePickerModal) {
+            datePickerModal.classList.add('hidden');
+        }
+    }
+    
+    if (closeDatePickerBtn) {
+        closeDatePickerBtn.addEventListener('click', closeDatePickerModal);
+    }
+    
+    if (cancelDatePickerBtn) {
+        cancelDatePickerBtn.addEventListener('click', closeDatePickerModal);
+    }
+    
+    // Close on backdrop click
+    if (datePickerModal) {
+        datePickerModal.addEventListener('click', (e) => {
+            if (e.target === datePickerModal) {
+                closeDatePickerModal();
+            }
+        });
+    }
+    
+    // Load historical data
+    if (loadHistoricalBtn && historicalDateInput) {
+        loadHistoricalBtn.addEventListener('click', () => {
+            const selectedDate = historicalDateInput.value;
+            if (selectedDate) {
+                // Navigate to historical page
+                window.location.href = `/livetracker/vehicle/${encodeURIComponent(regNo)}/history/${selectedDate}/`;
+            } else {
+                alert('Please select a date');
+            }
+        });
+    }
     
     /**
      * Mobile Analytics Toggle

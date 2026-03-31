@@ -53,12 +53,12 @@ class VoltrackAPIService:
         }
         
         try:
-            logger.info(f"Calling Voltrack API: {endpoint} with params: {params}")
+            # logger.info(f"Calling Voltrack API: {endpoint} with params: {params}")
             response = requests.get(endpoint, params=params, headers=headers, timeout=timeout)
             response.raise_for_status()
             
             data = response.json()
-            logger.info(f"Successfully retrieved vehicle SOH data")
+            # logger.info(f"Successfully retrieved vehicle SOH data")
             return data
             
         except requests.exceptions.Timeout:
@@ -98,12 +98,12 @@ class VoltrackAPIService:
         }
         
         try:
-            logger.info(f"Calling Voltrack API: {endpoint} with params: {params}")
+            # logger.info(f"Calling Voltrack API: {endpoint} with params: {params}")
             response = requests.get(endpoint, params=params, headers=headers, timeout=timeout)
             response.raise_for_status()
             
             data = response.json()
-            logger.info(f"Successfully retrieved vehicle distance data")
+            # logger.info(f"Successfully retrieved vehicle distance data")
             return data
             
         except requests.exceptions.Timeout:
@@ -114,4 +114,35 @@ class VoltrackAPIService:
             raise
         except ValueError as e:
             logger.error(f"Invalid JSON response from API: {str(e)}")
+            raise
+
+    def get_vehicle_soh_daily_new(self, start_date: str, end_date: str, spv: str) -> dict:
+        """
+        Fetch SOH data from the new /analytics/daily-soh endpoint.
+        Used for ULTRATECH (vendor=intangles) and NAGPUR (vendor=eka) only.
+        """
+        url = f"{settings.VOLTRACK_API_BASE_URL}/analytics/daily-soh"
+
+        vendor_map = {
+            'ULTRATECH': 'intangles',
+            'NAGPUR': 'eka',
+        }
+        vendor = vendor_map.get(spv, 'intangles')
+
+        headers = {
+            "X-API-Key": settings.VOLTRACK_API_TOKEN,  
+        }
+        params = {
+            "vendor": vendor,
+            "spv": spv,
+            "start_date": start_date,
+            "end_date": end_date,
+        }
+
+        try:
+            response = requests.get(url, headers=headers, params=params, timeout=30)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            logger.error("Error fetching new daily SOH data: %s", e)
             raise

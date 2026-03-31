@@ -23,7 +23,7 @@ _alert_templates_cache = None
 def load_alert_templates():
     global _alert_templates_cache
     if _alert_templates_cache is None:
-        with open(TEMPLATE_PATH, "r") as f:
+        with open(TEMPLATE_PATH, "r", encoding="utf-8") as f:
             _alert_templates_cache = json.load(f)
     return _alert_templates_cache
 
@@ -145,7 +145,7 @@ def create_alert_row(
     # even when callers don't supply an explicit `context` dict.
     priority = "medium"
     built_context = {
-        "vehicle_no": vehicle_id or vehicle_no or "",
+        "vehicle_no": vehicle_no or vehicle_id or "",
         "geofence": geofence_name or "",
         "lat": lat,
         "lon": lon,

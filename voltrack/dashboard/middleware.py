@@ -1,11 +1,56 @@
 import time
 from django.utils.deprecation import MiddlewareMixin
 from dashboard.models.user_action_log import UserActionLog
-from django.http import HttpResponseForbidden
-from dashboard.models import ProjectPage
-from dashboard.models import RolePage
-from dashboard.models import Project
-from django.shortcuts import get_object_or_404
+from django.http import Http404, HttpResponseForbidden, HttpResponseRedirect
+
+from .project_routing import (
+    build_project_prefixed_path,
+    get_default_project_code,
+    is_project_scoped_match,
+    normalize_project_code,
+    project_to_slug,
+    strip_project_prefix,
+)
+
+
+class ProjectURLMiddleware(MiddlewareMixin):
+    """
+    Keeps project selection in sync between the URL and the session.
+    Also redirects legacy unprefixed business URLs to their project-prefixed form.
+    """
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        project_from_url = normalize_project_code(view_kwargs.get("project"))
+
+        if view_kwargs.get("project") and not project_from_url:
+            raise Http404("Unknown project")
+
+        if project_from_url:
+            view_kwargs.pop("project", None)
+            request.project_code = project_from_url
+            request.project_slug = project_to_slug(project_from_url)
+            if request.session.get("selected_project") != project_from_url:
+                request.session["selected_project"] = project_from_url
+            return None
+
+        selected_project = (
+            normalize_project_code(request.session.get("selected_project"))
+            or get_default_project_code()
+        )
+        request.project_code = selected_project
+        request.project_slug = project_to_slug(selected_project)
+
+        if not is_project_scoped_match(getattr(request, "resolver_match", None)):
+            return None
+
+        target_url = build_project_prefixed_path(request.get_full_path(), selected_project)
+        if target_url == request.get_full_path():
+            return None
+
+        response = HttpResponseRedirect(target_url)
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            response.status_code = 307
+        return response
 
 class UserActionLoggerMiddleware(MiddlewareMixin):
     """
@@ -135,7 +180,7 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
         Extract section and action from the request.
         You can customize this logic based on your URL structure.
         """
-        path = request.path.strip('/')
+        path = strip_project_prefix(request.path).strip('/')
         path_parts = path.split('/')
 
         # Try to extract section from the first part of the path
@@ -160,10 +205,11 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
         return section, action
 
 
-class ProjectRBACMiddleware:
+class ProjectRBACMiddleware(MiddlewareMixin):
     """
     Middleware to enforce RBAC (Role-Based Access Control) for projects.
-    Checks if the user has access to the requested page within their active project.
+    Runs AFTER ProjectURLMiddleware to validate project access.
+    Prevents URL-based cross-project access by validating project_code against RBAC.
     """
     
     # URLs that should be excluded from RBAC checks
@@ -172,53 +218,75 @@ class ProjectRBACMiddleware:
         '/static/',
         '/media/',
         '/favicon.ico',
-        '/dashboard/project/set/',  # Allow project switching
-        '/dashboard/api/',  # Allow API endpoints
+        '/dashboard/project/set/',
+        '/dashboard/api/',
         '/dashboard/login/',
         '/dashboard/logout/',
         '/dashboard/microsoft/',
     ]
     
-    def __init__(self, get_response):
-        self.get_response = get_response
-
-    def __call__(self, request):
+    def process_request(self, request):
+        """
+        Validate project access early, BEFORE view execution.
+        BLOCKS all requests to projects the user doesn't have access to.
+        NO BYPASSES - APPLIES TO EVERYONE INCLUDING SUPERUSERS.
+        """
         # Skip RBAC for unauthenticated users
         if not request.user.is_authenticated:
-            return self.get_response(request)
+            return None
 
         # Skip RBAC for excluded paths
-        if any(request.path.startswith(path) for path in self.EXCLUDED_PATHS):
-            return self.get_response(request)
+        normalized_path = strip_project_prefix(request.path)
+        if any(normalized_path.startswith(path) for path in self.EXCLUDED_PATHS):
+            return None
 
-        # Skip RBAC if no active project (allow dashboard/project selection)
-        project_id = request.session.get("active_project")
-        if not project_id:
-            return self.get_response(request)
+        # Get project from URL
+        project_code = getattr(request, "project_code", None)
+        if not project_code:
+            return None
+
+        # Validate project access using RBAC service - APPLIES TO EVERYONE
+        from dashboard.services.rbacService import RBACService
+        
+        if not RBACService.can_access_project_url(request.user, project_code):
+            # BLOCK access - no exceptions, not even for superusers
+            print(f"[RBAC BLOCK] User {request.user.username} blocked from accessing project: {project_code}")
+            return HttpResponseForbidden(
+                "<h1>Access Denied</h1>"
+                "<p>You do not have permission to access this project.</p>"
+                "<p>Please contact your administrator if you believe this is an error.</p>"
+            )
+        
+        return None
+    
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        """
+        Additional validation at view level for extra security.
+        NO BYPASSES - APPLIES TO EVERYONE INCLUDING SUPERUSERS.
+        """
+        # Skip RBAC for unauthenticated users
+        if not request.user.is_authenticated:
+            return None
 
         # Skip RBAC if resolver_match is not available yet
         if not hasattr(request, 'resolver_match') or request.resolver_match is None:
-            return self.get_response(request)
+            return None
 
         # Get the URL name (page code)
         page_code = request.resolver_match.url_name
         
-        # Skip RBAC if no page code (shouldn't happen normally)
+        # Skip RBAC if no page code
         if not page_code:
-            return self.get_response(request)
+            return None
 
-        # Check if user has access to this page
-        from dashboard.services.rbacService import RBACService
-        
-        if not RBACService.has_page_access(request.user, project_id, page_code):
-            # Allow superusers and staff to bypass RBAC
-            if request.user.is_superuser or request.user.is_staff:
-                return self.get_response(request)
-            
-            return HttpResponseForbidden(
-                "<h1>Access Denied</h1>"
-                "<p>You do not have permission to access this page in the current project.</p>"
-                "<p>Please contact your administrator if you believe this is an error.</p>"
-            )
+        # Check if user has access to this page within the selected project
+        project_code = getattr(request, "project_code", None)
+        if project_code:
+            from dashboard.services.rbacService import RBACService
+            if not RBACService.can_access_project_url(request.user, project_code):
+                return HttpResponseForbidden(
+                    "<h1>Access Denied</h1>"
+                    "<p>You do not have permission to access this project.</p>"
+                )
 
-        return self.get_response(request)
+        return None

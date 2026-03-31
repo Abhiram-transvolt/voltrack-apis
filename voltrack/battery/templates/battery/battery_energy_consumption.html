@@ -1,6 +1,5 @@
 {% extends 'dashboard/base/base.html' %}
 {% load static %}
-{% load dict_extras %}
 
 {% block title %}Battery Energy Consumption - Voltrack{% endblock %}
 
@@ -29,91 +28,164 @@
     </div>
 
     <!-- Filter Panel -->
-    <form method="GET" id="filterForm" class="bg-white p-6 rounded-lg border border-gray-200 shadow-sm space-y-4">
-        
-        <div class="grid grid-cols-1 md:grid-cols-{% if has_multiple_vendors %}4{% else %}3{% endif %} gap-6">
-            <!-- Vendor Switcher -->
-            {% if has_multiple_vendors %}
-            <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">Vendor</label>
-                <select name="vendor" onchange="clearFiltersAndSubmit()" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 font-medium">
-                    <option value="">All Vendors</option>
-                    {% for vendor in available_vendors %}
-                    <option value="{{ vendor }}" {% if selected_vendor == vendor %}selected{% endif %}>
-                        {{ vendor_display_map|get_item:vendor }}
-                    </option>
-                    {% endfor %}
-                </select>
-            </div>
-            {% endif %}
+    <form method="GET" id="filterForm" class="bg-white p-3 rounded border border-gray-200 shadow-sm">
+        <div class="flex flex-wrap items-end gap-2">
 
             <!-- Vehicle Search -->
             <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">Vehicle Search</label>
-                <input type="text" name="vehicle_search" placeholder="Search by registration..." value="{{ vehicle_search }}" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500">
+                <label class="block text-xs text-gray-600 mb-1">Vehicle</label>
+                <input type="text"
+                       name="vehicle_search"
+                       placeholder="Registration..."
+                       value="{{ vehicle_search }}"
+                       data-vehicle-suggester
+                       class="border border-gray-300 rounded px-2 py-1 text-sm w-52 focus:outline-none focus:ring-1 focus:ring-purple-500">
             </div>
 
-            <!-- Start Date -->
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">Start Date</label>
-                <input type="date" name="start_date" id="start-date" value="{{ start_date|date:'Y-m-d' }}" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
-            </div>
-
-            <!-- End Date -->
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">End Date</label>
-                <input type="date" name="end_date" id="end-date" value="{{ end_date|date:'Y-m-d' }}" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
-            </div>
-        </div>
-
-        <!-- Submit Button -->
-        <div class="flex justify-end">
-            <button type="submit" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors">
-                Apply Filters
+            <!-- Start Date with Arrows -->
+        <div class="flex items-end gap-2">
+            <button type="button" id="prevStartDateBtn" 
+                    class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1 rounded transition"
+                    title="Previous period">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                </svg>
             </button>
+                <div>
+                    <label class="block text-xs text-gray-600 mb-1">Start</label>
+                    <input type="date"
+                           name="start_date"
+                           id="startDateInput"
+                           value="{{ start_date|date:'Y-m-d' }}"
+                           class="border border-gray-300 rounded px-2 py-1 text-sm w-40 focus:outline-none focus:ring-1 focus:ring-blue-500">
+            </div>
+            </div>
+
+            <!-- End Date with Arrows -->
+        <div class="flex items-end gap-2">
+                <div>
+                    <label class="block text-xs text-gray-600 mb-1">End</label>
+                    <input type="date"
+                           name="end_date"
+                           id="endDateInput"
+                           value="{{ end_date|date:'Y-m-d' }}"
+                           class="border border-gray-300 rounded px-2 py-1 text-sm w-40 focus:outline-none focus:ring-1 focus:ring-blue-500">
+            </div>
+            <button type="button" id="nextEndDateBtn" 
+                    class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1 rounded transition"
+                    title="Next period">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                </svg>
+            </button>
+            </div>
+
+            <!-- Quick Range -->
+            <div>
+                <label class="block text-xs text-gray-600 mb-1">Quick Range</label>
+                <div class="inline-flex rounded border border-gray-200 overflow-hidden">
+                    <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm px-3 py-1 transition" data-range="7d">7D</button>
+                    <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm px-3 py-1 transition border-l border-gray-200" data-range="14d">14D</button>
+                    <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm px-3 py-1 transition border-l border-gray-200" data-range="1m">1M</button>
+                </div>
+            </div>
+
+            <!-- Submit Button -->
+            <div>
+                <button type="submit"
+                        class="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-1 rounded transition">
+                    Apply
+                </button>
+            </div>
+
         </div>
     </form>
 
-  
-
-    <!-- Metrics -->
-    
-
-    <!-- Chart Section -->
     {% if vehicles %}
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+    <!-- Summary Cards -->
+    <div class="grid grid-cols-1 {% if selected_vehicle %}md:grid-cols-2{% else %}md:grid-cols-3{% endif %} gap-6">
         <div class="bg-white p-6 rounded-lg border border-gray-200 shadow-sm">
             <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Total Energy Used</p>
             <p class="text-3xl font-bold text-blue-600 text-right">
-                {% if summary.total_energy_kwh %}{{ summary.total_energy_kwh|floatformat:2 }}{% else %}--{% endif %}
+                {% if summary.total_energy_kwh %}<span class="energy-value">{{ summary.total_energy_kwh|floatformat:2 }}</span>{% else %}--{% endif %}
                 <span class="text-lg font-normal text-gray-500 ml-1">kWh</span>
             </p>
         </div>
+        {% if not selected_vehicle %}
         <div class="bg-white p-6 rounded-lg border border-gray-200 shadow-sm">
             <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Total Vehicles</p>
             <p class="text-3xl font-bold text-green-600 text-right">
-                {% if summary.total_vehicles %}{{ summary.total_vehicles }}{% else %}--{% endif %}
+                {% if summary.total_vehicles %}<span class="vehicles-value">{{ summary.total_vehicles }}</span>{% else %}--{% endif %}
             </p>
         </div>
+        {% endif %}
         <div class="bg-white p-6 rounded-lg border border-gray-200 shadow-sm">
-            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Avg Efficiency</p>
+            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Avg Daily Efficiency</p>
             <p class="text-3xl font-bold text-purple-600 text-right">
                 {% if summary.avg_efficiency %}{{ summary.avg_efficiency|floatformat:2 }}{% else %}--{% endif %}
                 <span class="text-lg font-normal text-gray-500 ml-1">kWh/km</span>
             </p>
         </div>
     </div>
+
+    <!-- Chart Section -->
     <div class="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
         <div class="mb-6">
             <h2 class="text-lg font-semibold text-gray-900">Vehicle Efficiency Comparison</h2>
-            <p class="text-sm text-gray-500 mt-1">Energy Efficiency (kWh/km) by vehicle - Click on bars to highlight in table</p>
+            <p class="text-sm text-gray-500 mt-1">
+                {% if showing_daily_records %}
+                    Energy Efficiency (kWh/km) by date
+                {% else %}
+                    Energy Efficiency (kWh/km) by vehicle - Click on bars to drill down
+                {% endif %}
+            </p>
+
+            <p class="text-xs text-gray-500 mt-2">
+                {% if showing_daily_records %}
+                    Date Range: {{ start_date|date:'Y-m-d' }} to {{ end_date|date:'Y-m-d' }}
+                {% else %}
+                    Period: {{ start_date|date:'Y-m-d' }} to {{ end_date|date:'Y-m-d' }}
+                {% endif %}
+            </p>
+
+            <!-- Colour legend with outlier range -->
+            <div class="flex flex-wrap items-center gap-4 mt-2">
+                <span class="flex items-center gap-1.5 text-xs text-gray-500">
+                    <span class="inline-block w-3 h-3 rounded-sm bg-blue-500"></span>
+                    Included in averages
+                </span>
+                <span class="flex items-center gap-1.5 text-xs text-gray-500">
+                    <span class="inline-block w-3 h-3 rounded-sm bg-orange-500"></span>
+                    Excluded (distance &lt; 10 km or discharge &lt; 10%)
+                </span>
+                <span class="flex items-center gap-1.5 text-xs text-gray-500">
+                    <span class="inline-block w-3 h-3 rounded-sm bg-red-500"></span>
+                    Outlier (&gt;2σ){% if outlier_low is not None %} <span class="ml-1 text-gray-400">({{ outlier_low }} – {{ outlier_high }} kWh/km)</span>{% endif %}
+                </span>
+                <span class="flex items-center gap-1.5 text-xs text-gray-500">
+                    <span class="inline-block w-7 border-t-2 border-dashed border-emerald-500"></span>
+                    Target
+                </span>
+            </div>
+
+            <p class="text-xs text-gray-400 mt-2">Use the chart legend to toggle outliers and excluded vehicles on/off</p>
+
             {% if selected_vehicle %}
-            <div class="mt-3 inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-50 text-blue-800 border border-blue-200">
-                Filtered: {{ selected_vehicle }}
-                <a href="?{% if selected_vendor %}vendor={{ selected_vendor }}&{% endif %}start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}" class="ml-2 text-purple-600 hover:text-purple-800">×</a>
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+                <a href="?start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}"
+                   class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-gray-800 border border-gray-200 hover:bg-gray-50">
+                    <span aria-hidden="true">←</span>
+                    Back to Fleet
+                </a>
+
+                <div class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-50 text-blue-800 border border-blue-200">
+                    Filtered: {{ selected_vehicle }}
+                    <a href="?start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}" class="ml-2 text-purple-600 hover:text-purple-800" title="Clear vehicle filter">×</a>
+                </div>
             </div>
             {% endif %}
         </div>
+
         <div class="relative" style="height: 400px;">
             <canvas id="efficiencyChart"></canvas>
         </div>
@@ -121,8 +193,16 @@
 
     <!-- Data Table -->
     <div class="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
-        <div class="p-6 border-b border-gray-200">
+        <div class="p-6 border-b border-gray-200 flex items-center justify-between">
             <h2 class="text-lg font-semibold text-gray-900">Vehicle Energy Consumption Details</h2>
+            <div class="flex items-center gap-2">
+                <input type="text" id="tableSearchEnergy" placeholder="Search..."
+                       class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-56 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
+                <button id="downloadCsvBtnEnergy" type="button" title="Download CSV" aria-label="Download CSV"
+                        class="p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                </button>
+            </div>
         </div>
         <div class="overflow-x-auto">
             <table class="w-full text-sm">
@@ -134,39 +214,33 @@
                                 <span class="sort-indicator text-gray-400">⇅</span>
                             </div>
                         </th>
+
                         <th class="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(1, 'string')" data-sort="none">
                             <div class="flex items-center justify-between">
-                                <span>Vendor</span>
+                                <span>Date</span>
                                 <span class="sort-indicator text-gray-400">⇅</span>
                             </div>
                         </th>
-                        {% if showing_daily_records %}
-                        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(2, 'string')" data-sort="none">
-                            <div class="flex items-center justify-between">
-                                <span>📅 Date</span>
-                                <span class="sort-indicator text-gray-400">⇅</span>
-                            </div>
-                        </th>
-                        {% endif %}
-                        <th class="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable({% if showing_daily_records %}3{% else %}2{% endif %}, 'number')" data-sort="none">
+                        
+                        <th class="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(2, 'number')" data-sort="none">
                             <div class="flex items-center justify-between">
                                 <span class="flex-grow text-right">Energy (kWh)</span>
                                 <span class="sort-indicator text-gray-400 ml-2">⇅</span>
                             </div>
                         </th>
-                        <th class="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable({% if showing_daily_records %}4{% else %}3{% endif %}, 'number')" data-sort="none">
+                        <th class="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(3, 'number')" data-sort="none">
                             <div class="flex items-center justify-between">
                                 <span class="flex-grow text-right">Efficiency (kWh/km)</span>
                                 <span class="sort-indicator text-gray-400 ml-2">⇅</span>
                             </div>
                         </th>
-                        <th class="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable({% if showing_daily_records %}5{% else %}4{% endif %}, 'number')" data-sort="none">
+                        <th class="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(4, 'number')" data-sort="none">
                             <div class="flex items-center justify-between">
                                 <span class="flex-grow text-right">Distance (km)</span>
                                 <span class="sort-indicator text-gray-400 ml-2">⇅</span>
                             </div>
                         </th>
-                        <th class="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable({% if showing_daily_records %}6{% else %}5{% endif %}, 'number')" data-sort="none">
+                        <th class="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(5, 'number')" data-sort="none">
                             <div class="flex items-center justify-between">
                                 <span class="flex-grow text-right">SOC Discharge (%)</span>
                                 <span class="sort-indicator text-gray-400 ml-2">⇅</span>
@@ -176,34 +250,29 @@
                 </thead>
                 <tbody id="tableBody" class="divide-y divide-gray-200">
                     {% for vehicle in vehicles %}
-                    <tr class="hover:bg-gray-50 transition-colors {% if selected_vehicle and vehicle.registration_number == selected_vehicle %}bg-blue-50 border-l-4 border-blue-500{% endif %}" data-vehicle="{{ vehicle.registration_number }}">
+                    <tr class="hover:bg-gray-50 transition-colors {% if not showing_daily_records %}cursor-pointer{% endif %} {% if selected_vehicle and vehicle.registration_number == selected_vehicle %}bg-blue-50 border-l-4 border-blue-500{% elif vehicle.is_outlier %}bg-red-50 border-l-4 border-red-500{% elif vehicle.is_excluded %}bg-orange-50 border-l-4 border-orange-400{% endif %}" data-vehicle="{{ vehicle.registration_number }}">
                         <td class="px-6 py-4">
-                            <span class="font-medium text-gray-900 {% if selected_vehicle and vehicle.registration_number == selected_vehicle %}text-blue-900{% endif %}">{{ vehicle.registration_number|default:'--' }}</span>
+                            <span class="font-semibold text-blue-600">{{ vehicle.registration_number|default:'--' }}</span>
                         </td>
+
                         <td class="px-6 py-4">
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium 
-                                {% if vehicle.vendor == 'iplt' %}bg-green-100 text-green-800
-                                {% elif vehicle.vendor == 'intangles' %}bg-blue-100 text-blue-800
-                                {% else %}bg-gray-100 text-gray-800{% endif %}">
-                                {{ vendor_display_map|get_item:vehicle.vendor|default:vehicle.vendor|title }}
-                            </span>
+                            {% with row_date=vehicle.dt|default:vehicle.date %}
+                                <span class="font-semibold text-blue-600">{{ row_date|default:'--'|slice:":10" }}</span>
+                            {% endwith %}
                         </td>
-                        {% if showing_daily_records %}
-                        <td class="px-6 py-4">
-                            <span class="text-sm font-medium text-gray-900">{{ vehicle.date|default:'--' }}</span>
-                        </td>
-                        {% endif %}
+                        
                         <td class="px-6 py-4 text-right">
                             <span class="font-semibold text-blue-600">{{ vehicle.energy_consumed_kwh|default:'--'|floatformat:2 }}</span>
                         </td>
                         <td class="px-6 py-4 text-right">
-                            <span class="font-semibold text-green-600">{{ vehicle.energy_efficiency_kwh_per_km|default:'--'|floatformat:2 }}</span>
+                            <span class="font-semibold text-blue-600">{{ vehicle.energy_efficiency_kwh_per_km|default:'--'|floatformat:2 }}</span>
+                            {% if vehicle.is_outlier %}<span class="ml-1 inline-block text-xs font-medium bg-red-100 text-red-700 px-1.5 py-0.5 rounded">outlier</span>{% endif %}
                         </td>
                         <td class="px-6 py-4 text-right">
-                            <span class="text-gray-700">{{ vehicle.distance_km|default:'--'|floatformat:2 }}</span>
+                            <span class="font-semibold text-blue-600">{{ vehicle.distance_km|default:'--'|floatformat:2 }}</span>
                         </td>
                         <td class="px-6 py-4 text-right">
-                            <span class="text-gray-700">{{ vehicle.total_discharge_percent|default:'--'|floatformat:2 }}</span>
+                            <span class="font-semibold text-blue-600">{{ vehicle.total_discharge_percent|default:'--'|floatformat:2 }}</span>
                         </td>
                     </tr>
                     {% endfor %}
@@ -211,20 +280,17 @@
             </table>
         </div>
     </div>
-    
+
     {% else %}
     <div class="bg-white border border-gray-200 rounded-lg p-16 flex items-center justify-center">
         <div class="text-center">
             <svg class="w-16 h-16 text-gray-300 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"></path>
             </svg>
-            {% if start_date or end_date or selected_vendor or vehicle_search %}
+            {% if start_date or end_date or vehicle_search %}
                 <h3 class="text-lg font-semibold text-gray-700 mb-2">No Data Found</h3>
                 <p class="text-sm text-gray-500 mb-1">No energy consumption data available for the selected criteria:</p>
                 <div class="mt-3 text-xs text-gray-600 space-y-1">
-                    {% if selected_vendor %}
-                        <p>Vendor: <span class="font-medium">{% if selected_vendor == 'iplt' %}IP{% elif selected_vendor == 'intangles' %}IN{% else %}{{ selected_vendor|title }}{% endif %}</span></p>
-                    {% endif %}
                     {% if vehicle_search %}
                         <p>Vehicle: <span class="font-medium">{{ vehicle_search }}</span></p>
                     {% endif %}
@@ -249,23 +315,20 @@
 
 <!-- Chart.js Library -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<!-- Vehicle Registration Number Suggester -->
+<script src="{% static 'js/vehicle-suggester.js' %}"></script>
 
 <script>
 // Clear all filters when vendor/project is changed
 function clearFiltersAndSubmit() {
     const form = document.getElementById('filterForm');
     if (form) {
-        // Clear vehicle search
         const vehicleSearch = form.querySelector('[name="vehicle_search"]');
         if (vehicleSearch) vehicleSearch.value = '';
-        
-        // Clear date inputs
         const startDate = form.querySelector('[name="start_date"]');
         const endDate = form.querySelector('[name="end_date"]');
         if (startDate) startDate.value = '';
         if (endDate) endDate.value = '';
-        
-        // Submit the form
         form.submit();
     }
 }
@@ -274,7 +337,7 @@ function clearFiltersAndSubmit() {
 document.addEventListener('DOMContentLoaded', function() {
     const filterForm = document.getElementById('filterForm');
     const loadingOverlay = document.getElementById('loadingOverlay');
-    
+
     if (filterForm) {
         filterForm.addEventListener('submit', function() {
             if (loadingOverlay) {
@@ -283,11 +346,31 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     }
-    
-    // Hide loading on page load
+
     if (loadingOverlay) {
         loadingOverlay.classList.add('hidden');
         loadingOverlay.classList.remove('flex');
+    }
+
+    // Set default date range and auto-submit if no dates are present
+    const startDateInput = document.getElementById('startDateInput');
+    const endDateInput = document.getElementById('endDateInput');
+    const hasData = {% if vehicles %}true{% else %}false{% endif %};
+
+    if (startDateInput && endDateInput && !startDateInput.value && !endDateInput.value && !hasData) {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const end = new Date(today);
+        end.setDate(end.getDate() - 1); // yesterday
+        const start = new Date(end);
+        start.setDate(start.getDate() - 7);
+        startDateInput.value = formatDateString(start);
+        endDateInput.value = formatDateString(end);
+        if (filterForm && loadingOverlay) {
+            loadingOverlay.classList.remove('hidden');
+            loadingOverlay.classList.add('flex');
+            filterForm.submit();
+        }
     }
 });
 
@@ -295,20 +378,15 @@ document.addEventListener('DOMContentLoaded', function() {
 function sortTable(columnIndex, dataType) {
     const table = document.getElementById('tableBody');
     if (!table) return;
-    
+
     const headers = document.querySelectorAll('thead th');
     const currentHeader = headers[columnIndex];
     const currentSort = currentHeader.getAttribute('data-sort');
-    
-    // Determine new sort direction
+
     let newSort = 'asc';
-    if (currentSort === 'asc') {
-        newSort = 'desc';
-    } else if (currentSort === 'desc') {
-        newSort = 'none';
-    }
-    
-    // Reset all headers
+    if (currentSort === 'asc') newSort = 'desc';
+    else if (currentSort === 'desc') newSort = 'none';
+
     headers.forEach(header => {
         header.setAttribute('data-sort', 'none');
         const indicator = header.querySelector('.sort-indicator');
@@ -318,8 +396,7 @@ function sortTable(columnIndex, dataType) {
             indicator.classList.add('text-gray-400');
         }
     });
-    
-    // Update clicked header
+
     currentHeader.setAttribute('data-sort', newSort);
     const indicator = currentHeader.querySelector('.sort-indicator');
     if (indicator) {
@@ -335,78 +412,553 @@ function sortTable(columnIndex, dataType) {
             indicator.textContent = '⇅';
             indicator.classList.add('text-gray-400');
             indicator.classList.remove('text-blue-600');
-            // Restore original order - reload page without sort
             return;
         }
     }
-    
-    // Get all rows
+
     const rows = Array.from(table.querySelectorAll('tr'));
-    
-    // Sort rows
     rows.sort((a, b) => {
         let aValue = a.cells[columnIndex]?.textContent.trim() || '';
         let bValue = b.cells[columnIndex]?.textContent.trim() || '';
-        
         if (dataType === 'number') {
-            // Extract numeric values (handle formats like "1,234.56" or "--")
             aValue = parseFloat(aValue.replace(/,/g, '')) || 0;
             bValue = parseFloat(bValue.replace(/,/g, '')) || 0;
             return newSort === 'asc' ? aValue - bValue : bValue - aValue;
         } else {
-            // String comparison
-            if (newSort === 'asc') {
-                return aValue.localeCompare(bValue);
-            } else {
-                return bValue.localeCompare(aValue);
-            }
+            return newSort === 'asc' ? aValue.localeCompare(bValue) : bValue.localeCompare(aValue);
         }
     });
-    
-    // Re-append sorted rows
     rows.forEach(row => table.appendChild(row));
 }
 
-// Date range selector functions
-function setDateRange(range) {
+// CSV export
+document.addEventListener('DOMContentLoaded', function() {
+    const downloadBtn = document.getElementById('downloadCsvBtnEnergy');
+    const tableSearch = document.getElementById('tableSearchEnergy');
+    if (!downloadBtn) return;
+
+    if (tableSearch) {
+        const filterRows = () => {
+            const term = (tableSearch.value || '').trim().toLowerCase();
+            const tbody = document.getElementById('tableBody');
+            if (!tbody) return;
+            Array.from(tbody.querySelectorAll('tr')).forEach(row => {
+                const haystack = (row.innerText || row.textContent || '').toLowerCase();
+                row.style.display = (!term || haystack.includes(term)) ? '' : 'none';
+            });
+        };
+        tableSearch.addEventListener('input', filterRows);
+    }
+
+    downloadBtn.addEventListener('click', function() {
+        const tbody = document.getElementById('tableBody');
+        if (!tbody) return;
+        const rows = Array.from(tbody.querySelectorAll('tr')).filter(row => row.style.display !== 'none');
+        const headers = [
+            'Registration Number',
+            'Date',
+            'Energy (kWh)',
+            'Efficiency (kWh/km)',
+            'Distance (km)',
+            'SOC Discharge (%)'
+        ];
+        const escapeCsv = (value) => {
+            const str = String(value ?? '').replace(/"/g, '""');
+            return `"${str}"`;
+        };
+        const lines = [headers.map(escapeCsv).join(',')];
+        rows.forEach(row => {
+            const cols = row.querySelectorAll('td');
+            if (!cols || cols.length === 0) return;
+            const record = [];
+            record.push(cols[0].innerText.trim());
+            record.push((cols[1]?.innerText || '').trim());
+            record.push((cols[2]?.innerText || '').trim());
+            record.push((cols[3]?.innerText || '').trim());
+            record.push((cols[4]?.innerText || '').trim());
+            record.push((cols[5]?.innerText || '').trim());
+            lines.push(record.map(escapeCsv).join(','));
+        });
+        const csvContent = lines.join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const depotRaw = '{{ selected_project|default:""|escapejs }}';
+        const depot = (depotRaw || 'depot').replace(/[^a-zA-Z0-9_-]+/g, '_');
+        a.download = `battery_energy_consumption_${depot}_${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    });
+});
+
+// Date picker arrow functionality
+const prevStartDateBtn = document.getElementById('prevStartDateBtn');
+const nextEndDateBtn = document.getElementById('nextEndDateBtn');
+
+function formatDateString(date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+function updateDateArrowStates() {
+    const startDateInput = document.getElementById('startDateInput');
+    const endDateInput = document.getElementById('endDateInput');
+    if (!startDateInput || !endDateInput) return;
+    
     const today = new Date();
-    const startDate = document.getElementById('start-date');
-    const endDate = document.getElementById('end-date');
+    today.setHours(0, 0, 0, 0);
     
-    endDate.valueAsDate = today;
+    const endDate = endDateInput.value ? new Date(endDateInput.value + 'T00:00:00') : null;
     
-    if (range === 'today') {
-        startDate.valueAsDate = today;
-    } else if (range === 'last7days') {
-        const sevenDaysAgo = new Date(today);
-        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-        startDate.valueAsDate = sevenDaysAgo;
-    } else if (range === 'thismonth') {
-        const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
-        startDate.valueAsDate = firstDay;
+    if (nextEndDateBtn) {
+        if (endDate && endDate >= today) {
+            nextEndDateBtn.disabled = true;
+            nextEndDateBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        } else {
+            nextEndDateBtn.disabled = false;
+            nextEndDateBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+        }
     }
 }
 
-// Initialize chart
+if (prevStartDateBtn) {
+    prevStartDateBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        const startDateInput = document.getElementById('startDateInput');
+        const endDateInput = document.getElementById('endDateInput');
+        if (!startDateInput || !startDateInput.value) return;
+        if (!endDateInput || !endDateInput.value) return;
+        
+        const startDate = new Date(startDateInput.value + 'T00:00:00');
+        const endDate = new Date(endDateInput.value + 'T00:00:00');
+
+        startDate.setDate(startDate.getDate() - 1);
+        endDate.setDate(endDate.getDate() - 1);
+
+        startDateInput.value = formatDateString(startDate);
+        endDateInput.value = formatDateString(endDate);
+
+        updateDateArrowStates();
+        syncQuickRangeSelection();
+    });
+}
+
+if (nextEndDateBtn) {
+    nextEndDateBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        const startDateInput = document.getElementById('startDateInput');
+        const endDateInput = document.getElementById('endDateInput');
+        if (!startDateInput || !startDateInput.value) return;
+        if (!endDateInput || !endDateInput.value) return;
+        
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        
+        const startDate = new Date(startDateInput.value + 'T00:00:00');
+        const endDate = new Date(endDateInput.value + 'T00:00:00');
+
+        const newEndDate = new Date(endDate);
+        newEndDate.setDate(newEndDate.getDate() + 1);
+        
+        if (newEndDate > today) {
+            newEndDate.setTime(today.getTime());
+        }
+
+        startDate.setDate(startDate.getDate() + 1);
+        
+        startDateInput.value = formatDateString(startDate);
+        endDateInput.value = formatDateString(newEndDate);
+
+        updateDateArrowStates();
+        syncQuickRangeSelection();
+    });
+}
+
+window.addEventListener('load', updateDateArrowStates);
+const startDateInput = document.getElementById('startDateInput');
+const endDateInput = document.getElementById('endDateInput');
+if (startDateInput) startDateInput.addEventListener('change', updateDateArrowStates);
+if (endDateInput) endDateInput.addEventListener('change', updateDateArrowStates);
+
+// Date range selector functions
+function syncQuickRangeSelection() {
+    const startDateInput = document.getElementById('startDateInput');
+    const endDateInput = document.getElementById('endDateInput');
+    if (!startDateInput || !endDateInput) return;
+
+    const startVal = (startDateInput.value || '').trim();
+    const endVal = (endDateInput.value || '').trim();
+
+    if (!startVal || !endVal) {
+        document.querySelectorAll('.date-range-btn').forEach(btn => {
+            btn.classList.remove('bg-blue-600', 'text-white');
+            btn.classList.add('bg-gray-100', 'text-gray-700');
+        });
+        return;
+    }
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const end = new Date(today);
+    end.setDate(end.getDate() - 1); // yesterday
+
+    const expected = {
+        '7d': (() => { const s = new Date(end); s.setDate(s.getDate() - 7); return { s, e: end }; })(),
+        '14d': (() => { const s = new Date(end); s.setDate(s.getDate() - 14); return { s, e: end }; })(),
+        '1m': (() => { const s = new Date(end); s.setMonth(s.getMonth() - 1); return { s, e: end }; })(),
+    };
+
+    const matched = Object.entries(expected).find(([key, v]) => (
+        formatDateString(v.s) === startVal && formatDateString(v.e) === endVal
+    ));
+
+    const activeKey = matched ? matched[0] : null;
+    document.querySelectorAll('.date-range-btn').forEach(btn => {
+        const isActive = btn.getAttribute('data-range') === activeKey;
+        btn.classList.toggle('bg-blue-600', isActive);
+        btn.classList.toggle('text-white', isActive);
+        btn.classList.toggle('bg-gray-100', !isActive);
+        btn.classList.toggle('text-gray-700', !isActive);
+    });
+}
+
+function setQuickRange(range) {
+    const startDateInput = document.getElementById('startDateInput');
+    const endDateInput = document.getElementById('endDateInput');
+    if (!startDateInput || !endDateInput) return;
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const end = new Date(today);
+    end.setDate(end.getDate() - 1); // yesterday
+
+    const start = new Date(end);
+    if (range === '7d') {
+        start.setDate(start.getDate() - 7);
+    } else if (range === '14d') {
+        start.setDate(start.getDate() - 14);
+    } else if (range === '1m') {
+        start.setMonth(start.getMonth() - 1);
+    } else {
+        return;
+    }
+
+    startDateInput.value = formatDateString(start);
+    endDateInput.value = formatDateString(end);
+    updateDateArrowStates();
+    syncQuickRangeSelection();
+
+    const form = document.getElementById('filterForm');
+    if (form) {
+        if (typeof form.requestSubmit === 'function') {
+            form.requestSubmit();
+        } else {
+            form.submit();
+        }
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+    const startDateInput = document.getElementById('startDateInput');
+    const endDateInput = document.getElementById('endDateInput');
+
+    syncQuickRangeSelection();
+
+    if (startDateInput) startDateInput.addEventListener('change', syncQuickRangeSelection);
+    if (endDateInput) endDateInput.addEventListener('change', syncQuickRangeSelection);
+
+    document.querySelectorAll('.date-range-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const range = btn.getAttribute('data-range');
+            setQuickRange(range);
+        });
+    });
+});
+
+// ─── Chart Initialization ───────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', function() {
-    const chartCanvas = document.getElementById('efficiencyChart');
+    // Format numbers with commas
+    const formatNumberWithCommas = (num) => {
+        return parseFloat(num).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    };
     
+    const energyValue = document.querySelector('.energy-value');
+    if (energyValue) {
+        energyValue.textContent = formatNumberWithCommas(energyValue.textContent);
+    }
+    
+    const vehiclesValue = document.querySelector('.vehicles-value');
+    if (vehiclesValue) {
+        vehiclesValue.textContent = parseInt(vehiclesValue.textContent).toLocaleString('en-US');
+    }
+    
+    const chartCanvas = document.getElementById('efficiencyChart');
+
     if (chartCanvas) {
         const labels = {{ chart_labels|safe }};
         const chartType = '{{ chart_type|default:"single_vendor" }}';
-        const selectedVendor = {% if selected_vendor %}'{{ selected_vendor }}'{% else %}null{% endif %};
-        
+
         if (labels && labels.length > 0) {
-            let chartConfig = {
+            const data   = {{ chart_data|safe|default:"[]" }};
+            const colors = {{ chart_colors|safe|default:"[]" }};
+            const isLineChart = chartType === 'daily_records';
+
+            let displayLabels = [...labels];
+            let displayData   = [...data];
+            let displayColors = colors.length > 0
+                ? [...colors]
+                : Array(data.length).fill('rgba(59, 130, 246, 0.8)');
+
+            if (displayLabels.length > 1) {
+                const combined = displayLabels.map((l, i) => ({
+                    label: l,
+                    value: displayData[i],
+                    color: displayColors[i]
+                }));
+
+                if (isLineChart) {
+                    // Chronological for daily view
+                    combined.sort((a, b) => a.label.localeCompare(b.label));
+                } else {
+                    // Descending efficiency — zero/no-data entries always go to the very end
+                    combined.sort((a, b) => {
+                        const aZero = !a.value || a.value === 0;
+                        const bZero = !b.value || b.value === 0;
+                        if (aZero && bZero) return 0;
+                        if (aZero) return 1;
+                        if (bZero) return -1;
+                        return b.value - a.value;
+                    });
+                }
+
+                displayLabels = combined.map(x => x.label);
+                displayData   = combined.map(x => x.value);
+                displayColors = combined.map(x => x.color);
+            }
+
+            // ── Color category helpers ──
+            const isOutlierColor  = c => c && c.includes('239, 68');   // red
+            const isExcludedColor = c => c && c.includes('249, 115');  // orange
+            const isNormalColor   = c => !isOutlierColor(c) && !isExcludedColor(c);
+
+            // Split into 3 arrays — null = no bar/point at that position
+            const normalData   = displayData.map((v, i) => isNormalColor(displayColors[i])   ? v : null);
+            const excludedData = displayData.map((v, i) => isExcludedColor(displayColors[i]) ? v : null);
+            const outlierData  = displayData.map((v, i) => isOutlierColor(displayColors[i])  ? v : null);
+
+            // Median — from normal non-zero values only
+            function calcMedian(arr) {
+                if (!arr.length) return null;
+                const sorted = [...arr].sort((a, b) => a - b);
+                const mid = Math.floor(sorted.length / 2);
+                return sorted.length % 2 !== 0
+                    ? sorted[mid]
+                    : (sorted[mid - 1] + sorted[mid]) / 2;
+            }
+            const includedValues = normalData.filter(v => v !== null && v > 0);
+            const medianValue = calcMedian(includedValues);
+
+            // ── Dynamic label filtering ──
+            // Tracks which categories are currently visible
+            const origLabels   = [...displayLabels];
+            const origNormal   = [...normalData];
+            const origExcluded = [...excludedData];
+            const origOutlier  = [...outlierData];
+            const categoryVis  = { normal: true, excluded: false, outlier: false };
+
+            function getFilteredChartArrays() {
+                const lbl = [], nor = [], exc = [], out = [];
+                for (let i = 0; i < origLabels.length; i++) {
+                    if ((origNormal[i]   !== null && categoryVis.normal)   ||
+                        (origExcluded[i] !== null && categoryVis.excluded) ||
+                        (origOutlier[i]  !== null && categoryVis.outlier)) {
+                        lbl.push(origLabels[i]);
+                        nor.push(origNormal[i]);
+                        exc.push(origExcluded[i]);
+                        out.push(origOutlier[i]);
+                    }
+                }
+                return { lbl, nor, exc, out };
+            }
+
+            function syncChartAfterToggle(chart) {
+                const f = getFilteredChartArrays();
+                chart.data.labels           = f.lbl;
+                chart.data.datasets[0].data = f.nor;
+                chart.data.datasets[1].data = f.exc;
+                chart.data.datasets[2].data = f.out;
+                // Resize reference lines (median, target) to match new label count
+                for (let j = 3; j < chart.data.datasets.length; j++) {
+                    const refVal = chart.data.datasets[j].data.find(v => v != null);
+                    if (refVal != null) {
+                        chart.data.datasets[j].data = Array(f.lbl.length).fill(refVal);
+                    }
+                }
+                chart.update();
+            }
+
+            // Initial render uses filtered data (excluded & outlier hidden by default)
+            const initF        = !isLineChart ? getFilteredChartArrays() : null;
+            const filtLabels   = initF ? initF.lbl : displayLabels;
+            const filtNormal   = initF ? initF.nor : normalData;
+            const filtExcluded = initF ? initF.exc : excludedData;
+            const filtOutlier  = initF ? initF.out : outlierData;
+
+            // ── Build datasets ──
+            const datasets = [];
+
+            if (isLineChart) {
+                // Line chart — single vehicle, daily records
+                datasets.push({
+                    type: 'line',
+                    label: 'Normal',
+                    data: normalData,
+                    borderColor: 'rgba(59, 130, 246, 1)',
+                    backgroundColor: 'rgba(59, 130, 246, 0.08)',
+                    pointBackgroundColor: 'rgba(59, 130, 246, 0.9)',
+                    pointBorderColor: 'rgba(59, 130, 246, 1)',
+                    borderWidth: 2,
+                    pointRadius: 5,
+                    tension: 0.3,
+                    fill: true,
+                    spanGaps: false,
+                    order: 1,
+                    hidden: false
+                });
+                datasets.push({
+                    type: 'line',
+                    label: 'Excluded (dist < 10 km or discharge < 10%)',
+                    data: excludedData,
+                    borderColor: 'rgba(249, 115, 22, 1)',
+                    backgroundColor: 'rgba(249, 115, 22, 0.08)',
+                    pointBackgroundColor: 'rgba(249, 115, 22, 0.9)',
+                    pointBorderColor: 'rgba(249, 115, 22, 1)',
+                    borderWidth: 2,
+                    pointRadius: 6,
+                    tension: 0.3,
+                    fill: false,
+                    spanGaps: false,
+                    order: 1,
+                    hidden: true
+                });
+                datasets.push({
+                    type: 'line',
+                    label: 'Outlier (> 2\u03c3)',
+                    data: outlierData,
+                    borderColor: 'rgba(239, 68, 68, 1)',
+                    backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                    pointBackgroundColor: 'rgba(239, 68, 68, 0.9)',
+                    pointBorderColor: 'rgba(239, 68, 68, 1)',
+                    borderWidth: 2,
+                    pointRadius: 6,
+                    tension: 0.3,
+                    fill: false,
+                    spanGaps: false,
+                    order: 1,
+                    hidden: true
+                });
+            } else {
+                // Bar chart — fleet view
+                datasets.push({
+                    label: 'Normal',
+                    data: filtNormal,
+                    backgroundColor: 'rgba(59, 130, 246, 0.8)',
+                    borderColor: 'rgba(59, 130, 246, 1)',
+                    borderWidth: 1,
+                    borderRadius: 4,
+                    order: 1,
+                    hidden: false
+                });
+                datasets.push({
+                    label: 'Excluded (dist < 10 km or discharge < 10%)',
+                    data: filtExcluded,
+                    backgroundColor: 'rgba(249, 115, 22, 0.8)',
+                    borderColor: 'rgba(249, 115, 22, 1)',
+                    borderWidth: 1,
+                    borderRadius: 4,
+                    order: 1,
+                    hidden: true
+                });
+                datasets.push({
+                    label: 'Outlier (> 2\u03c3)',
+                    data: filtOutlier,
+                    backgroundColor: 'rgba(239, 68, 68, 0.8)',
+                    borderColor: 'rgba(239, 68, 68, 1)',
+                    borderWidth: 1,
+                    borderRadius: 4,
+                    order: 1,
+                    hidden: true
+                });
+            }
+
+            // Median reference line (always visible)
+            if (medianValue !== null) {
+                datasets.push({
+                    type: 'line',
+                    label: 'Median: ' + medianValue.toFixed(2) + ' kWh/km',
+                    data: Array(filtLabels.length).fill(medianValue),
+                    borderColor: 'rgba(245, 158, 11, 1)',
+                    backgroundColor: 'transparent',
+                    borderWidth: 2,
+                    borderDash: [6, 4],
+                    pointRadius: 0,
+                    fill: false,
+                    tension: 0,
+                    order: 0,
+                    hidden: false
+                });
+            }
+
+            // Target line — project-specific (always visible)
+            const projectTargets = {
+                'ULTRATECH': 1.7,
+                'MBMT':      1.2,
+                'UMT':       1.2,
+                'NAGPUR':    1.2,
+            };
+            const currentProject = '{{ selected_project|upper }}';
+            const targetValue = projectTargets[currentProject] ?? null;
+
+            if (targetValue !== null) {
+                datasets.push({
+                    type: 'line',
+                    label: 'Target: ' + targetValue.toFixed(2) + ' kWh/km',
+                    data: Array(filtLabels.length).fill(targetValue),
+                    borderColor: 'rgba(16, 185, 129, 1)',
+                    backgroundColor: 'transparent',
+                    borderWidth: 2,
+                    borderDash: [10, 4],
+                    pointRadius: 0,
+                    fill: false,
+                    tension: 0,
+                    order: 0,
+                    hidden: false
+                });
+            }
+
+            const chartConfig = {
                 type: 'bar',
                 data: {
-                    labels: labels
+                    labels: filtLabels,
+                    datasets: datasets
                 },
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
                     indexAxis: 'x',
                     scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: (chartType === 'daily_records') ? 'Date' : 'Vehicle'
+                            }
+                        },
                         y: {
                             beginAtZero: true,
                             title: {
@@ -417,73 +969,101 @@ document.addEventListener('DOMContentLoaded', function() {
                     },
                     plugins: {
                         legend: {
-                            display: chartType === 'multi_vendor',
-                            position: 'top'
+                            display: true,
+                            labels: {
+                                generateLabels: function(chart) {
+                                    return chart.data.datasets.map((ds, i) => ({
+                                        text: ds.label,
+                                        fillStyle: Array.isArray(ds.backgroundColor)
+                                            ? ds.backgroundColor[0]
+                                            : (ds.backgroundColor || ds.borderColor),
+                                        strokeStyle: Array.isArray(ds.borderColor)
+                                            ? ds.borderColor[0]
+                                            : ds.borderColor,
+                                        lineWidth: ds.borderWidth || 1,
+                                        lineDash: ds.borderDash || [],
+                                        hidden: !chart.isDatasetVisible(i),
+                                        datasetIndex: i,
+                                        fontColor: '#374151'
+                                    }));
+                                },
+                                boxWidth: 14,
+                                boxHeight: 14,
+                                font: { size: 12 },
+                                padding: 16
+                            },
+                            onClick: function(e, legendItem, legend) {
+                                const index = legendItem.datasetIndex;
+                                const ci = legend.chart;
+                                const visible = ci.isDatasetVisible(index);
+                                const meta = ci.getDatasetMeta(index);
+                                meta.hidden = visible; // toggle
+                                if (!isLineChart && index < 3) {
+                                    if (index === 0)      categoryVis.normal   = !visible;
+                                    else if (index === 1) categoryVis.excluded = !visible;
+                                    else if (index === 2) categoryVis.outlier  = !visible;
+                                    syncChartAfterToggle(ci);
+                                } else {
+                                    ci.update();
+                                }
+                            }
                         },
                         tooltip: {
                             callbacks: {
+                                title: function(items) {
+                                    const label = items?.[0]?.label ?? '';
+                                    return (chartType === 'daily_records') ? ('Date: ' + label) : ('Vehicle: ' + label);
+                                },
                                 label: function(context) {
-                                    const vendorLabel = chartType === 'multi_vendor' ? context.dataset.label + ': ' : '';
-                                    return vendorLabel + context.parsed.y.toFixed(2) + ' kWh/km';
+                                    if (context.parsed.y === null) return null;
+                                    return context.dataset.label.split('(')[0].trim() +
+                                           ': ' + context.parsed.y.toFixed(2) + ' kWh/km';
                                 }
                             }
                         }
                     },
                     onClick: function(event, elements) {
-                        if (elements.length > 0) {
+                        if (elements.length > 0 && chartType !== 'daily_records') {
                             const index = elements[0].index;
                             const vehicleReg = this.data.labels[index];
-                            
-                            // Navigate to filtered view with selected vehicle
                             const url = new URL(window.location);
                             url.searchParams.set('vehicle_search', vehicleReg);
+                            const today = new Date();
+                            const thirtyDaysAgo = new Date(today);
+                            thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+                            url.searchParams.set('start_date', thirtyDaysAgo.toISOString().slice(0, 10));
+                            url.searchParams.set('end_date', today.toISOString().slice(0, 10));
                             window.location.href = url.toString();
                         }
                     }
                 }
             };
-            
-            if (chartType === 'single_vendor' || chartType === 'daily_records') {
-                // Single vendor chart or daily records chart
-                const data = {{ chart_data|safe|default:"[]" }};
-                const colors = {{ chart_colors|safe|default:"[]" }};
-                
-                chartConfig.data.datasets = [{
-                    label: chartType === 'daily_records' ? 'Daily Efficiency (kWh/km)' : 'Energy Efficiency (kWh/km)',
-                    data: data,
-                    backgroundColor: colors.length > 0 ? colors : 'rgba(59, 130, 246, 0.8)',
-                    borderColor: colors.length > 0 ? colors.map(color => color.replace('0.8', '1')) : 'rgba(59, 130, 246, 1)',
-                    borderWidth: 1,
-                    borderRadius: 4
-                }];
-            } else {
-                // Multi-vendor grouped chart
-                const intanglesData = {{ intangles_data|safe|default:"[]" }};
-                const ipltData = {{ iplt_data|safe|default:"[]" }};
-                
-                chartConfig.data.datasets = [
-                    {
-                        label: 'IN',
-                        data: intanglesData,
-                        backgroundColor: 'rgba(59, 130, 246, 0.8)',  // Blue
-                        borderColor: 'rgba(59, 130, 246, 1)',
-                        borderWidth: 1,
-                        borderRadius: 4
-                    },
-                    {
-                        label: 'IP',
-                        data: ipltData,
-                        backgroundColor: 'rgba(34, 197, 94, 0.8)',  // Bright Green
-                        borderColor: 'rgba(34, 197, 94, 1)',
-                        borderWidth: 1,
-                        borderRadius: 4
-                    }
-                ];
-            }
-            
+
             new Chart(chartCanvas, chartConfig);
         }
     }
 });
+
+// Row click: open 30-day vehicle drill-down (fleet view only)
+{% if not showing_daily_records %}
+document.addEventListener('DOMContentLoaded', function() {
+    const tbody = document.getElementById('tableBody');
+    if (!tbody) return;
+    tbody.querySelectorAll('tr[data-vehicle]').forEach(function(row) {
+        row.addEventListener('click', function() {
+            const vehicleReg = this.getAttribute('data-vehicle');
+            if (!vehicleReg) return;
+            const url = new URL(window.location);
+            url.searchParams.set('vehicle_search', vehicleReg);
+            const today = new Date();
+            const thirtyDaysAgo = new Date(today);
+            thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+            url.searchParams.set('start_date', thirtyDaysAgo.toISOString().slice(0, 10));
+            url.searchParams.set('end_date', today.toISOString().slice(0, 10));
+            window.location.href = url.toString();
+        });
+    });
+});
+{% endif %}
 </script>
 {% endblock %}

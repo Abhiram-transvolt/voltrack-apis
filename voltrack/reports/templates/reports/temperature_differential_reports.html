@@ -1,0 +1,714 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}Temperature Differential Report — Voltrack{% endblock %}
+
+{% block content %}
+
+<!-- Loading Indicator -->
+<div id="loadingIndicator" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+    <div class="bg-white rounded-lg p-8 flex flex-col items-center gap-4">
+        <div class="animate-spin">
+            <svg class="w-8 h-8 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+            </svg>
+        </div>
+        <p class="text-gray-700 font-medium">Loading data...</p>
+    </div>
+</div>
+
+<div class="space-y-6">
+
+    <!-- Page Header -->
+    <div>
+        <h1 class="text-2xl font-bold text-gray-900">Temperature Differential Report</h1>
+        <p class="text-gray-500 text-sm mt-1">Monitor battery pack temperature variations across your fleet</p>
+    </div>
+
+    <!-- Filter Form -->
+    <form method="GET" id="filterForm" class="bg-white rounded-lg border border-gray-200 shadow-sm p-4" onsubmit="showLoading()">
+        <div class="flex flex-wrap items-end gap-3">
+            
+            <!-- Vehicle Search -->
+            <div>
+                <label class="block text-xs font-medium text-gray-600 mb-1">Vehicle</label>
+                <input type="text"
+                       name="vehicle_search"
+                       value="{{ filter_params.vehicle_search }}"
+                       placeholder="Registration..."
+                       data-vehicle-suggester
+                       class="border border-gray-300 rounded px-3 py-1.5 text-sm w-52 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+
+            <!-- Start Date with Arrows -->
+            <div class="flex items-end gap-2">
+                <button type="button" id="prevStartDateBtn" 
+                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition"
+                        title="Previous period">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                    </svg>
+                </button>
+                <div>
+                    <label class="block text-xs font-medium text-gray-600 mb-1">Start Date</label>
+                    <input type="date"
+                           name="start_date"
+                           id="startDateInput"
+                           value="{{ filter_params.start_date }}"
+                           class="border border-gray-300 rounded px-3 py-1.5 text-sm w-40 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+            </div>
+
+            <!-- End Date with Arrows -->
+            <div class="flex items-end gap-2">
+                <div>
+                    <label class="block text-xs font-medium text-gray-600 mb-1">End Date</label>
+                    <input type="date"
+                           name="end_date"
+                           id="endDateInput"
+                           value="{{ filter_params.end_date }}"
+                           class="border border-gray-300 rounded px-3 py-1.5 text-sm w-40 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <button type="button" id="nextEndDateBtn" 
+                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition"
+                        title="Next period">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Quick Range -->
+            <div class="flex flex-col">
+                <label class="block text-xs font-medium text-gray-600 mb-1">Quick Range</label>
+                <div class="inline-flex rounded overflow-hidden border border-gray-300">
+                    <button type="button" class="date-range-btn px-3 py-1.5 text-sm bg-gray-100 text-gray-700 hover:bg-gray-200 transition" data-range="7d">7D</button>
+                    <span class="w-px bg-gray-300"></span>
+                    <button type="button" class="date-range-btn px-3 py-1.5 text-sm bg-gray-100 text-gray-700 hover:bg-gray-200 transition" data-range="14d">14D</button>
+                    <span class="w-px bg-gray-300"></span>
+                    <button type="button" class="date-range-btn px-3 py-1.5 text-sm bg-gray-100 text-gray-700 hover:bg-gray-200 transition" data-range="1m">1M</button>
+                </div>
+            </div>
+
+            <!-- Submit Button -->
+            <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-1.5 rounded transition font-medium">
+                Apply Filters
+            </button>
+
+        </div>
+    </form>
+
+    <!-- Error Message -->
+    {% if error %}
+    <div class="flex items-start gap-3 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm">
+        <svg class="w-5 h-5 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/>
+        </svg>
+        <span>{{ error }}</span>
+    </div>
+    {% endif %}
+
+    {% if summary %}
+    <!-- Summary Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <!-- Total Records -->
+        <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
+            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Total Records</p>
+            <p class="text-3xl font-bold text-gray-900 text-right">{{ summary.total_records }}</p>
+        </div>
+
+        <!-- High Diff Vehicles -->
+        <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
+            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">High Diff Vehicles</p>
+            <p class="text-3xl font-bold text-red-600 text-right">{{ summary.high_diff_vehicles }}</p>
+        </div>
+
+        <!-- Vehicles Affected -->
+        <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
+            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Total Vehicles</p>
+            <p class="text-3xl font-bold text-blue-600 text-right">{{ summary.vehicles_affected }}</p>
+        </div>
+    </div>
+
+    <!-- Chart Section -->
+    {% if chart_data.vehicles %}
+    <div class="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
+        <div class="mb-4">
+            <h2 class="text-lg font-semibold text-gray-900">High Diff Count by Vehicle</h2>
+            <p class="text-sm text-gray-500 mt-1">Temperature differential events count per vehicle</p>
+        </div>
+        <div style="height: 400px;">
+            <div id="temperatureChart"></div>
+        </div>
+    </div>
+    {% endif %}
+    {% if records %}
+    <div class="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+        <div class="p-6 border-b border-gray-200 flex items-center justify-between">
+            <div>
+                <h2 class="text-lg font-semibold text-gray-900">Temperature Data</h2>
+                {% if total_records > 0 %}
+                <p class="text-sm text-gray-500 mt-1">
+                    Showing {{ records|length }} of {{ total_records }} record(s)
+                    {% if total_pages > 1 %} • Page {{ page }} of {{ total_pages }}{% endif %}
+                </p>
+                {% else %}
+                <p class="text-sm text-gray-500 mt-1">Showing {{ records|length }} record(s)</p>
+                {% endif %}
+            </div>
+            <div class="flex items-center gap-2">
+                <input type="text" id="tableSearch" placeholder="Search..." 
+                       class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-56 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <button id="downloadCsvBtn" class="p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center" title="Download CSV">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="bg-gray-50 border-b border-gray-200">
+                    <tr>
+                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(0, 'string')">
+                            <div class="flex items-center justify-between">
+                                <span>Vehicle</span>
+                                <span class="sort-indicator text-gray-400">⇅</span>
+                            </div>
+                        </th>
+                        <th colspan="4" class="px-4 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider border-l border-gray-300 cursor-pointer hover:bg-gray-100">Pack A (°C)</th>
+                        <th colspan="4" class="px-4 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider border-l border-gray-300 cursor-pointer hover:bg-gray-100">Pack B (°C)</th>
+                        <th colspan="4" class="px-4 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider border-l border-gray-300 cursor-pointer hover:bg-gray-100">Pack C (°C)</th>
+                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 border-l border-gray-300" onclick="sortTable(13, 'number')">
+                            <div class="flex items-center justify-end">
+                                <span>High Diff Count</span>
+                                <span class="sort-indicator text-gray-400 ml-2">⇅</span>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(14, 'string')">
+                            <div class="flex items-center justify-between">
+                                <span>Date</span>
+                                <span class="sort-indicator text-gray-400">⇅</span>
+                            </div>
+                        </th>
+                    </tr>
+                    <tr class="bg-gray-50 border-b border-gray-200">
+                        <th class="px-4 py-2 text-xs"></th>
+                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider border-l border-gray-300 cursor-pointer hover:bg-gray-100" onclick="sortTable(1, 'number')"><div class="flex justify-end"><span>High</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
+                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(2, 'number')"><div class="flex justify-end"><span>Low</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
+                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(3, 'number')"><div class="flex justify-end"><span>Diff</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
+                        <th class="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(4, 'string')"><div class="flex justify-between"><span>Time</span><span class="sort-indicator text-gray-400">⇅</span></div></th>
+                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider border-l border-gray-300 cursor-pointer hover:bg-gray-100" onclick="sortTable(5, 'number')"><div class="flex justify-end"><span>High</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
+                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(6, 'number')"><div class="flex justify-end"><span>Low</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
+                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(7, 'number')"><div class="flex justify-end"><span>Diff</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
+                        <th class="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(8, 'string')"><div class="flex justify-between"><span>Time</span><span class="sort-indicator text-gray-400">⇅</span></div></th>
+                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider border-l border-gray-300 cursor-pointer hover:bg-gray-100" onclick="sortTable(9, 'number')"><div class="flex justify-end"><span>High</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
+                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(10, 'number')"><div class="flex justify-end"><span>Low</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
+                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(11, 'number')"><div class="flex justify-end"><span>Diff</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
+                        <th class="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(12, 'string')"><div class="flex justify-between"><span>Time</span><span class="sort-indicator text-gray-400">⇅</span></div></th>
+                        <th class="px-4 py-2 text-xs border-l border-gray-300"></th>
+                        <th class="px-4 py-2 text-xs"></th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody" class="divide-y divide-gray-200">
+                    {% for record in records %}
+                    <tr class="hover:bg-gray-50 transition-colors">
+                        <td class="px-4 py-3 font-medium text-gray-900">{{ record.registration_number }}</td>
+                        
+                        <!-- Pack A -->
+                        <td class="px-2 py-3 text-right text-gray-700 border-l border-gray-200">{% if record.pack_a_highest_temp %}{{ record.pack_a_highest_temp }}{% else %}-{% endif %}</td>
+                        <td class="px-2 py-3 text-right text-gray-700">{% if record.pack_a_lowest_temp %}{{ record.pack_a_lowest_temp }}{% else %}-{% endif %}</td>
+                        <td class="px-2 py-3 text-right font-semibold {% if record.pack_a_diff|floatformat:1 > 10 %}text-red-600{% else %}text-gray-700{% endif %}">{% if record.pack_a_diff %}{{ record.pack_a_diff }}{% else %}-{% endif %}</td>
+                        <td class="px-2 py-3 text-left text-xs text-gray-500 whitespace-nowrap">{% if record.pack_a_diff_time %}{{ record.pack_a_diff_time|truncatewords:2 }}{% else %}-{% endif %}</td>
+                        
+                        <!-- Pack B -->
+                        <td class="px-2 py-3 text-right text-gray-700 border-l border-gray-200">{% if record.pack_b_highest_temp %}{{ record.pack_b_highest_temp }}{% else %}-{% endif %}</td>
+                        <td class="px-2 py-3 text-right text-gray-700">{% if record.pack_b_lowest_temp %}{{ record.pack_b_lowest_temp }}{% else %}-{% endif %}</td>
+                        <td class="px-2 py-3 text-right font-semibold {% if record.pack_b_diff|floatformat:1 > 10 %}text-red-600{% else %}text-gray-700{% endif %}">{% if record.pack_b_diff %}{{ record.pack_b_diff }}{% else %}-{% endif %}</td>
+                        <td class="px-2 py-3 text-left text-xs text-gray-500 whitespace-nowrap">{% if record.pack_b_diff_time %}{{ record.pack_b_diff_time|truncatewords:2 }}{% else %}-{% endif %}</td>
+                        
+                        <!-- Pack C -->
+                        <td class="px-2 py-3 text-right text-gray-700 border-l border-gray-200">{% if record.pack_c_highest_temp %}{{ record.pack_c_highest_temp }}{% else %}-{% endif %}</td>
+                        <td class="px-2 py-3 text-right text-gray-700">{% if record.pack_c_lowest_temp %}{{ record.pack_c_lowest_temp }}{% else %}-{% endif %}</td>
+                        <td class="px-2 py-3 text-right font-semibold {% if record.pack_c_diff|floatformat:1 > 10 %}text-red-600{% else %}text-gray-700{% endif %}">{% if record.pack_c_diff %}{{ record.pack_c_diff }}{% else %}-{% endif %}</td>
+                        <td class="px-2 py-3 text-left text-xs text-gray-500 whitespace-nowrap">{% if record.pack_c_diff_time %}{{ record.pack_c_diff_time|truncatewords:2 }}{% else %}-{% endif %}</td>
+                        
+                        <!-- High Diff Count and Date -->
+                        <td class="px-4 py-3 text-right font-semibold text-gray-900 border-l border-gray-200">{{ record.high_diff_count }}</td>
+                        <td class="px-4 py-3 text-sm text-gray-500">{{ record.dt }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Pagination Controls -->
+        {% if total_pages > 1 %}
+        <div class="px-6 py-4 border-t border-gray-200 flex items-center justify-between bg-gray-50">
+            <div class="text-sm text-gray-600">
+                Page <span class="font-semibold">{{ page }}</span> of <span class="font-semibold">{{ total_pages }}</span>
+            </div>
+            <div class="flex gap-2">
+                {% if page > 1 %}
+                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page=1" 
+                   class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="First Page">
+                    « First
+                </a>
+                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page={{ page|add:'-1' }}" 
+                   class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="Previous Page">
+                    ← Previous
+                </a>
+                {% else %}
+                <button disabled class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-gray-100 text-gray-400 cursor-not-allowed">
+                    « First
+                </button>
+                <button disabled class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-gray-100 text-gray-400 cursor-not-allowed">
+                    ← Previous
+                </button>
+                {% endif %}
+
+                {% if page < total_pages %}
+                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page={{ page|add:'1' }}" 
+                   class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="Next Page">
+                    Next →
+                </a>
+                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page={{ total_pages }}" 
+                   class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="Last Page">
+                    Last »
+                </a>
+                {% else %}
+                <button disabled class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-gray-100 text-gray-400 cursor-not-allowed">
+                    Next →
+                </button>
+                <button disabled class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-gray-100 text-gray-400 cursor-not-allowed">
+                    Last »
+                </button>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+    {% elif not error %}
+    <div class="bg-white border border-gray-200 rounded-lg p-16 flex items-center justify-center">
+        <div class="text-center">
+            <svg class="w-16 h-16 text-gray-300 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/>
+            </svg>
+            <h3 class="text-lg font-semibold text-gray-700 mb-2">No Data Found</h3>
+            <p class="text-sm text-gray-500">Select filters and click Apply to view temperature data</p>
+        </div>
+    </div>
+    {% endif %}
+
+    {% endif %}
+
+</div>
+
+<!-- Scripts -->
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@latest/plotly.min.js"></script>
+<script src="{% static 'js/vehicle-suggester.js' %}"></script>
+
+<script>
+// Store selected project/depot for CSV export
+const selectedDepot = '{{ selected_project }}' || 'report';
+
+// Show/hide loading indicator
+function showLoading() {
+    document.getElementById('loadingIndicator').classList.remove('hidden');
+}
+
+function hideLoading() {
+    document.getElementById('loadingIndicator').classList.add('hidden');
+}
+
+// Date picker arrow functionality
+const startDateInput = document.getElementById('startDateInput');
+const endDateInput = document.getElementById('endDateInput');
+const prevStartDateBtn = document.getElementById('prevStartDateBtn');
+const nextEndDateBtn = document.getElementById('nextEndDateBtn');
+
+function formatDateString(date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+function setQuickRange(range) {
+    if (!startDateInput || !endDateInput) return;
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const end = new Date(today);
+    end.setDate(end.getDate() - 1); // yesterday
+
+    const start = new Date(end);
+    if (range === '7d') {
+        start.setDate(start.getDate() - 7);
+    } else if (range === '14d') {
+        start.setDate(start.getDate() - 14);
+    } else if (range === '1m') {
+        start.setMonth(start.getMonth() - 1);
+    } else {
+        return;
+    }
+
+    startDateInput.value = formatDateString(start);
+    endDateInput.value = formatDateString(end);
+    updateDateArrowStates();
+
+    document.querySelectorAll('.date-range-btn').forEach(btn => {
+        const isActive = btn.getAttribute('data-range') === range;
+        btn.classList.toggle('bg-blue-600', isActive);
+        btn.classList.toggle('text-white', isActive);
+        btn.classList.toggle('bg-gray-100', !isActive);
+        btn.classList.toggle('text-gray-700', !isActive);
+    });
+
+    const form = document.getElementById('filterForm');
+    if (form) {
+        if (typeof form.requestSubmit === 'function') {
+            form.requestSubmit();
+        } else {
+            showLoading();
+            form.submit();
+        }
+    }
+}
+
+function syncQuickRangeSelection() {
+    if (!startDateInput || !endDateInput) return;
+    const startVal = (startDateInput.value || '').trim();
+    const endVal = (endDateInput.value || '').trim();
+    if (!startVal || !endVal) {
+        document.querySelectorAll('.date-range-btn').forEach(btn => {
+            btn.classList.remove('bg-blue-600', 'text-white');
+            btn.classList.add('bg-gray-100', 'text-gray-700');
+        });
+        return;
+    }
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const end = new Date(today);
+    end.setDate(end.getDate() - 1); // yesterday
+
+    const expected = {
+        '7d': (() => { const s = new Date(end); s.setDate(s.getDate() - 7); return { s, e: end }; })(),
+        '14d': (() => { const s = new Date(end); s.setDate(s.getDate() - 14); return { s, e: end }; })(),
+        '1m': (() => { const s = new Date(end); s.setMonth(s.getMonth() - 1); return { s, e: end }; })(),
+    };
+
+    const matched = Object.entries(expected).find(([key, v]) => (
+        formatDateString(v.s) === startVal && formatDateString(v.e) === endVal
+    ));
+
+    const activeKey = matched ? matched[0] : null;
+    document.querySelectorAll('.date-range-btn').forEach(btn => {
+        const isActive = btn.getAttribute('data-range') === activeKey;
+        btn.classList.toggle('bg-blue-600', isActive);
+        btn.classList.toggle('text-white', isActive);
+        btn.classList.toggle('bg-gray-100', !isActive);
+        btn.classList.toggle('text-gray-700', !isActive);
+    });
+}
+
+function getCurrentActiveRange() {
+    if (!startDateInput || !endDateInput) return null;
+    const startVal = (startDateInput.value || '').trim();
+    const endVal = (endDateInput.value || '').trim();
+    if (!startVal || !endVal) return null;
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const end = new Date(today);
+    end.setDate(end.getDate() - 1);
+
+    const expected = {
+        '7d': (() => { const s = new Date(end); s.setDate(s.getDate() - 7); return { s, e: end }; })(),
+        '14d': (() => { const s = new Date(end); s.setDate(s.getDate() - 14); return { s, e: end }; })(),
+        '1m': (() => { const s = new Date(end); s.setMonth(s.getMonth() - 1); return { s, e: end }; })(),
+    };
+
+    const matched = Object.entries(expected).find(([k, v]) => (
+        formatDateString(v.s) === startVal && formatDateString(v.e) === endVal
+    ));
+
+    return matched ? matched[0] : null;
+}
+
+function getRangeDuration(range) {
+    if (range === '7d') return 7;
+    if (range === '14d') return 14;
+    if (range === '1m') return 30;
+    return 1;
+}
+
+function updateDateArrowStates() {
+    if (!startDateInput || !endDateInput) return;
+    
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    
+    const endDate = endDateInput.value ? new Date(endDateInput.value + 'T00:00:00') : null;
+    
+    // Disable next end date arrow if end date is today or beyond
+    if (nextEndDateBtn && endDate && endDate >= today) {
+        nextEndDateBtn.disabled = true;
+        nextEndDateBtn.classList.add('opacity-50', 'cursor-not-allowed');
+    } else if (nextEndDateBtn) {
+        nextEndDateBtn.disabled = false;
+        nextEndDateBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+    }
+}
+
+if (prevStartDateBtn) {
+    prevStartDateBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (!startDateInput.value) return;
+        if (!endDateInput.value) return;
+
+        const activeRange = getCurrentActiveRange();
+        const duration = activeRange ? getRangeDuration(activeRange) : 1;
+        
+        const startDate = new Date(startDateInput.value + 'T00:00:00');
+        const endDate = new Date(endDateInput.value + 'T00:00:00');
+        startDate.setDate(startDate.getDate() - duration);
+        endDate.setDate(endDate.getDate() - duration);
+        startDateInput.value = formatDateString(startDate);
+        endDateInput.value = formatDateString(endDate);
+        updateDateArrowStates();
+        syncQuickRangeSelection();
+    });
+}
+
+if (nextEndDateBtn) {
+    nextEndDateBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (!startDateInput.value) return;
+        if (!endDateInput.value) return;
+        
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        const activeRange = getCurrentActiveRange();
+        const duration = activeRange ? getRangeDuration(activeRange) : 1;
+        
+        const startDate = new Date(startDateInput.value + 'T00:00:00');
+        const endDate = new Date(endDateInput.value + 'T00:00:00');
+        const newEndDate = new Date(endDate);
+        newEndDate.setDate(newEndDate.getDate() + duration);
+        
+        // Don't go beyond today
+        if (newEndDate > today) {
+            newEndDate.setTime(today.getTime());
+        }
+
+        startDate.setDate(startDate.getDate() + duration);
+        
+        startDateInput.value = formatDateString(startDate);
+        endDateInput.value = formatDateString(newEndDate);
+        updateDateArrowStates();
+        syncQuickRangeSelection();
+    });
+}
+
+// Update arrow states on load and when dates change
+updateDateArrowStates();
+if (startDateInput) {
+    startDateInput.addEventListener('change', updateDateArrowStates);
+    startDateInput.addEventListener('change', syncQuickRangeSelection);
+}
+if (endDateInput) {
+    endDateInput.addEventListener('change', updateDateArrowStates);
+    endDateInput.addEventListener('change', syncQuickRangeSelection);
+}
+
+// Chart initialization
+function setupTemperatureChart() {
+    {% if chart_data.json %}
+    let chartData = {{ chart_data.json|safe }};
+    
+    if (chartData.vehicles && chartData.vehicles.length > 0) {
+        // Create trace for high diff count bar chart
+        let trace = {
+            x: chartData.vehicles,
+            y: chartData.high_diffs,
+            type: 'bar',
+            marker: {
+                color: chartData.high_diffs.map(val => val > 500 ? '#dc2626' : val > 200 ? '#f59e0b' : '#3b82f6')
+            },
+            text: chartData.high_diffs,
+            textposition: 'outside',
+            hovertemplate: '<b>%{x}</b><br>High Diff Count: %{y}<extra></extra>'
+        };
+        
+        let layout = {
+            title: {
+                text: 'Temperature Differential Events by Vehicle',
+                font: { size: 16 }
+            },
+            xaxis: {
+                title: 'Vehicle',
+                tickangle: -45
+            },
+            yaxis: {
+                title: 'High Diff Count'
+            },
+            margin: { b: 120, l: 60, r: 40, t: 60 },
+            hovermode: 'closest',
+            plot_bgcolor: '#f9fafb',
+            paper_bgcolor: 'white'
+        };
+        
+        let config = {
+            displayModeBar: false,
+            responsive: true
+        };
+        
+        Plotly.newPlot('temperatureChart', [trace], layout, config);
+    }
+    {% endif %}
+}
+
+// Initialize on page load
+document.addEventListener('DOMContentLoaded', function() {
+    hideLoading();
+    setupTableSearch();
+    setupCsvDownload();
+    {% if chart_data.json %}
+    setupTemperatureChart();
+    {% endif %}
+
+    syncQuickRangeSelection();
+
+    // Quick range buttons
+    document.querySelectorAll('.date-range-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const range = btn.getAttribute('data-range');
+            setQuickRange(range);
+        });
+    });
+});
+
+// Table search functionality
+function setupTableSearch() {
+    const searchInput = document.getElementById('tableSearch');
+    if (!searchInput) return;
+    
+    searchInput.addEventListener('keyup', function() {
+        const searchTerm = this.value.toLowerCase();
+        const tableRows = document.querySelectorAll('#tableBody tr');
+        
+        tableRows.forEach(row => {
+            const text = row.textContent.toLowerCase();
+            row.style.display = text.includes(searchTerm) ? '' : 'none';
+        });
+    });
+}
+
+// Sort functionality
+let currentSort = { column: null, direction: 'none' };
+
+function sortTable(columnIndex, type) {
+    const tbody = document.getElementById('tableBody');
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    
+    // Determine sort direction
+    if (currentSort.column === columnIndex) {
+        if (currentSort.direction === 'none') currentSort.direction = 'asc';
+        else if (currentSort.direction === 'asc') currentSort.direction = 'desc';
+        else currentSort.direction = 'none';
+    } else {
+        currentSort.column = columnIndex;
+        currentSort.direction = 'asc';
+    }
+    
+    // Update indicators
+    document.querySelectorAll('.sort-indicator').forEach(el => {
+        el.textContent = '⇅';
+        el.classList.remove('text-blue-600');
+    });
+    
+    if (currentSort.direction !== 'none') {
+        const indicator = document.querySelectorAll('th')[columnIndex].querySelector('.sort-indicator');
+        if (indicator) {
+            indicator.textContent = currentSort.direction === 'asc' ? '↑' : '↓';
+            indicator.classList.add('text-blue-600');
+        }
+    }
+    
+    // Sort rows
+    if (currentSort.direction !== 'none') {
+        rows.sort((a, b) => {
+            const aVal = a.cells[columnIndex].textContent.trim();
+            const bVal = b.cells[columnIndex].textContent.trim();
+            
+            let comparison = 0;
+            if (type === 'number') {
+                comparison = parseFloat(aVal) - parseFloat(bVal);
+            } else {
+                comparison = aVal.localeCompare(bVal);
+            }
+            
+            return currentSort.direction === 'asc' ? comparison : -comparison;
+        });
+    }
+    
+    // Re-append sorted rows
+    rows.forEach(row => tbody.appendChild(row));
+}
+
+// CSV Download functionality
+function setupCsvDownload() {
+    const downloadBtn = document.getElementById('downloadCsvBtn');
+    if (!downloadBtn) return;
+    
+    downloadBtn.addEventListener('click', function() {
+        const rows = [];
+        const table = document.querySelector('table');
+        
+        // Build proper headers from column structure
+        const headers = [
+            'Vehicle',
+            'Pack A High', 'Pack A Low', 'Pack A Diff', 'Pack A Time',
+            'Pack B High', 'Pack B Low', 'Pack B Diff', 'Pack B Time',
+            'Pack C High', 'Pack C Low', 'Pack C Diff', 'Pack C Time',
+            'High Diff Count',
+            'Date'
+        ];
+        
+        // Get data rows - only from visible (not hidden by search) rows
+        document.querySelectorAll('#tableBody tr:not([style*="display: none"])').forEach(tr => {
+            const rowData = [];
+            tr.querySelectorAll('td').forEach((td, idx) => {
+                // Skip if hidden by display:none
+                if (td.offsetParent === null) return;
+                const text = td.textContent.trim().replace(/"/g, '""');
+                rowData.push(`"${text}"`);
+            });
+            if (rowData.length > 0) {
+                rows.push(rowData.join(','));
+            }
+        });
+        
+        // Create CSV content
+        let csvContent = headers.join(',') + '\n' + rows.join('\n');
+        
+        // Download
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(blob);
+        link.setAttribute('href', url);
+        link.setAttribute('download', `temperature_differential_${selectedDepot}_${new Date().toISOString().split('T')[0]}.csv`);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    });
+}
+</script>
+
+{% endblock %}

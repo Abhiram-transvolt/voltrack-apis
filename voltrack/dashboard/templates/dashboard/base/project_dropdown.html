@@ -20,23 +20,29 @@
     <div id="project-dropdown"
         class="absolute right-0 mt-2 w-56 bg-white border border-gray-200 rounded-lg shadow-lg hidden z-50 max-h-80 overflow-y-auto">
         <div class="py-2">
-            {% for project in all_projects %}
-            <button type="button"
-                class="project-item block w-full text-left px-4 py-2 hover:bg-gray-50 transition-colors {% if project == selected_project %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700{% endif %}"
-                data-project="{{ project }}"
-                {% if project == selected_project %}disabled{% endif %}>
-                <div class="flex items-center justify-between">
-                    <span>{{ project }}</span>
-                    {% if project == selected_project %}
-                    <svg class="w-4 h-4 text-blue-600" fill="currentColor" viewBox="0 0 20 20">
-                        <path fill-rule="evenodd"
-                            d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-                            clip-rule="evenodd" />
-                    </svg>
-                    {% endif %}
+            {% if user_projects %}
+                {% for project in user_projects %}
+                <button type="button"
+                    class="project-item block w-full text-left px-4 py-2 hover:bg-gray-50 transition-colors {% if project.name == selected_project %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700{% endif %}"
+                    data-project="{{ project.name }}"
+                    {% if project.name == selected_project %}disabled{% endif %}>
+                    <div class="flex items-center justify-between">
+                        <span>{{ project.name }}</span>
+                        {% if project.name == selected_project %}
+                        <svg class="w-4 h-4 text-blue-600" fill="currentColor" viewBox="0 0 20 20">
+                            <path fill-rule="evenodd"
+                                d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+                                clip-rule="evenodd" />
+                        </svg>
+                        {% endif %}
+                    </div>
+                </button>
+                {% endfor %}
+            {% else %}
+                <div class="px-4 py-3 text-gray-500 text-sm">
+                    No projects available. Please contact your administrator.
                 </div>
-            </button>
-            {% endfor %}
+            {% endif %}
         </div>
     </div>
 </div>
@@ -77,13 +83,12 @@
                         'Content-Type': 'application/x-www-form-urlencoded',
                         'X-CSRFToken': csrftoken
                     },
-                    body: `project=${encodeURIComponent(project)}`
+                    body: `project=${encodeURIComponent(project)}&next=${encodeURIComponent(window.location.pathname + window.location.search)}`
                 })
                 .then(response => response.json())
                 .then(data => {
                     if (data.success) {
-                        // Reload page to apply new project context
-                        window.location.reload();
+                        window.location.href = data.redirect_url || window.location.href;
                     } else {
                         console.error('Failed to set project:', data.error);
                         alert('Failed to change project. Please try again.');

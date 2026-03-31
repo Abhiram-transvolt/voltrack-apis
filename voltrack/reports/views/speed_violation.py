@@ -1,3 +1,4 @@
+import re
 import requests
 import json
 import csv
@@ -9,10 +10,19 @@ from django.shortcuts import render
 from django.http import HttpResponse
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
+from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 
 SPEED_VIOLATION_API_URL = f"{settings.PROCESSED_API_BASE_URL}/speed-violation-summary"
 
 IST = ZoneInfo("Asia/Kolkata")
+
+
+def _safe_filename_part(value: str) -> str:
+    """Sanitize a string for use in filenames."""
+    value = (value or "").strip()
+    if not value:
+        return "unknown"
+    return re.sub(r"[^a-zA-Z0-9_-]+", "_", value)
 
 
 def to_ist(dt_str):
@@ -79,6 +89,7 @@ def get_speed_fallback_data(base_filters):
                 "page": 1,
                 "page_size": 100,
             }
+            # print("Fallback to recent data window:", full_params)
             data = fetch_speed_data(full_params)
             if data.get("total", 0) > 0:
                 return data, fallback_start.strftime("%Y-%m-%d"), fallback_end.strftime("%Y-%m-%d")
@@ -119,11 +130,20 @@ def build_speed_chart_data(rows):
 
 @login_required
 def speed_violation_report(request):
-    vendor = request.GET.get("vendor", "").strip()
-    start_date = request.GET.get("start_date", "").strip()
-    end_date = request.GET.get("end_date", "").strip()
+    selected_project = request.session.get("selected_project", "ULTRATECH")
+    
+    # Map selected_project to vendor using VENDOR_SPV_LIST
+    mapped_vendors = VENDOR_SPV_LIST.get(selected_project, [])
+    vendor = (mapped_vendors[0] if mapped_vendors else "").strip().lower()
+    
+    # Set default date range: Feb 1 to today
+    today = datetime.now().date()
+    default_start_date = datetime(today.year, 2, 1).date()
+    
+    start_date = request.GET.get("start_date", "").strip() or default_start_date.strftime("%Y-%m-%d")
+    end_date = request.GET.get("end_date", "").strip() or today.strftime("%Y-%m-%d")
     registration_number = request.GET.get("registration_number", "").strip()
-    spv = request.session.get("selected_project")
+    spv = selected_project
     page = request.GET.get("page", 1)
     export_csv = request.GET.get("export_csv", "")
 
@@ -164,9 +184,14 @@ def speed_violation_report(request):
     }
 
     if not vendor:
+        context["error"] = f"No vendor mapping configured for project {selected_project}."
         return render(request, "reports/speed_violation.html", context)
 
     try:
+        print("Fetching speed violation data with filters:", {
+            "vendor": vendor, "spv": spv,
+            "start_date": start_date, "end_date": end_date, "registration_number": registration_number, "page": page
+        })
         base_filters = {"vendor": vendor, "spv": spv}
         if registration_number:
             base_filters["registration_number"] = registration_number
@@ -223,7 +248,11 @@ def speed_violation_report(request):
         # CSV export
         if export_csv and rows:
             response = HttpResponse(content_type="text/csv")
-            filename = f"speed_violations_{vendor}_{start_date or 'default'}_to_{end_date or 'default'}.csv"
+            safe_spv = _safe_filename_part(spv)
+            safe_vendor = _safe_filename_part(vendor)
+            safe_start = _safe_filename_part(start_date or "default")
+            safe_end = _safe_filename_part(end_date or "default")
+            filename = f"speed_violations_{safe_spv}_{safe_vendor}_{safe_start}_to_{safe_end}.csv"
             response["Content-Disposition"] = f'attachment; filename="{filename}"'
             writer = csv.writer(response)
             writer.writerow([

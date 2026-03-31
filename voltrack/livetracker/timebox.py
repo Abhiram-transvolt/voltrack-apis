@@ -116,14 +116,22 @@ ClusterName = str  # "manawar" | "jhulwania" | "dhule" | "maha_border" | "other"
 
 def _record_to_phase(rec: Dict[str, Any]) -> Optional[str]:
     try:
-        gps_loc = rec.get("gps_location") or ""
-        if not gps_loc or gps_loc == "0,0":
-            return None
-        lat, lon = parse_gps_location(gps_loc)
+        # Prefer separate lat/lon fields (fetch_geo / fetch_combined format)
+        _lat = rec.get("latitude")
+        _lon = rec.get("longitude")
+        if _lat is not None and _lon is not None:
+            lat = float(_lat)
+            lon = float(_lon)
+        else:
+            # Fallback: parse gps_location string
+            gps_loc = rec.get("gps_location") or ""
+            if not gps_loc or gps_loc == "0,0":
+                return None
+            lat, lon = parse_gps_location(gps_loc)
         if lat == 0.0 and lon == 0.0:
             return None
     except Exception as e:
-        logger.debug(f"Failed to parse GPS location: {rec.get('gps_location')}, error: {e}")
+        logger.debug(f"Failed to parse GPS location: {rec}, error: {e}")
         return None
     try:
         status = rec.get("vehicle_status", "")
@@ -412,75 +420,81 @@ def build_timebox_for_vehicle(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     current_trip_drive_sec = None
     if trips:
         start_idx, end_idx, direction = trips[-1]
-        # Duration from Manawar exit to return Manawar arrival for complete trip
+        # One-way trip duration: departure Manawar ENTRY (loading start) → return Manawar ENTRY
+        # Includes loading time at source so trip clock starts when vehicle arrives to load.
         try:
-            m1_out = datetime.fromisoformat(visits[start_idx]["end"].replace("Z", "+00:00"))
+            m1_in = datetime.fromisoformat(visits[start_idx]["start"].replace("Z", "+00:00"))
             m2_in = datetime.fromisoformat(visits[end_idx]["start"].replace("Z", "+00:00"))
-            latest_trip_duration_sec = max(0, int((m2_in - m1_out).total_seconds()))
+            latest_trip_duration_sec = max(0, int((m2_in - m1_in).total_seconds()))
         except Exception:
             latest_trip_duration_sec = None
     else:
-        # If no complete trip, infer direction by recent cluster order
+        # If no complete trip, infer direction by recent cluster order.
+        # Priority 1: recent pair heuristic
         if len(visits) >= 2:
             if visits[-2]["cluster"] == "Manawar" and visits[-1]["cluster"] == "Jhulwania":
                 direction = "dhar_to_dhule"
-            elif visits[-2]["cluster"] == "Dhule" and visits[-1]["cluster"] == "Jhulwania":
+            elif visits[-2]["cluster"] in ("Dhule", "Maha_border") and visits[-1]["cluster"] in ("Maha_border", "Jhulwania", "Manawar"):
                 direction = "dhule_to_dhar"
         if direction is None:
-            # Fallback based on first and last clusters
-            if visits:
+            # Priority 2: if Dhule was visited and there is ANY cluster visit after it,
+            # the vehicle has left Dhule and is on the return leg.
+            dhule_indices = [i for i, v in enumerate(visits) if v["cluster"] == "Dhule"]
+            if dhule_indices:
+                last_dhule_idx = dhule_indices[-1]
+                if last_dhule_idx < len(visits) - 1:
+                    direction = "dhule_to_dhar"  # Something came after Dhule → return
+                else:
+                    direction = "dhar_to_dhule"  # Still at Dhule
+            elif visits:
+                # Priority 3: first/last cluster
                 first = visits[0]["cluster"]
                 last = visits[-1]["cluster"]
-                if first == "Manawar" and last in ("Julwaniya", "Dhule"):
+                if first == "Manawar" and last in ("Jhulwania", "Dhule", "Maha_border"):
                     direction = "dhar_to_dhule"
-                elif first == "Dhule" and last in ("Julwaniya", "Manawar"):
+                elif first in ("Dhule", "Jhulwania") and last in ("Maha_border", "Jhulwania", "Manawar"):
                     direction = "dhule_to_dhar"
                 else:
                     direction = "dhar_to_dhule"
+            else:
+                direction = "dhar_to_dhule"
 
-    # Compute current trip duration (ongoing segment from last Manawar exit to now)
+    # ── Source-cluster anchors ──────────────────────────────────────────────────
+    # current_segment_start_ts = entry into source cluster (loading/unloading start)
+    # current_segment_end_ts   = exit from source cluster (when driving began)
+    # Source cluster: Manawar for dhar_to_dhule, Dhule for dhule_to_dhar.
+    # When a dhule_to_dhar vehicle returns to Manawar, _detect_trips flips direction to
+    # dhar_to_dhule and the anchor becomes the new Manawar entry → trip clock never resets to 0.
+    current_segment_start_ts = None
+    current_segment_end_ts = None
+    if visits:
+        _src = 'Manawar' if direction == 'dhar_to_dhule' else 'Dhule'
+        for _v in reversed(visits):
+            if _v['cluster'] == _src:
+                current_segment_start_ts = _v.get('start')
+                current_segment_end_ts = _v.get('end')
+                break
+
+    # ── Shared latest-telemetry timestamp ────────────────────────────────────────
+    last_ts = None
     try:
-        # Determine 'now' from the last telemetry record if possible
-        last_ts = None
         if records:
-            try:
-                last_ts_str = records[-1].get("last_connected") or records[0].get("last_connected")
-                if last_ts_str:
-                    last_ts = datetime.fromisoformat(last_ts_str.replace("Z", "+00:00"))
-            except Exception:
-                last_ts = None
-        # Fallback to real current time if needed
-        if last_ts is None:
-            last_ts = datetime.now()
-        # Find the most recent Manawar visit before 'now'
-        last_manawar_idx = None
-        for i in range(len(visits) - 1, -1, -1):
-            if visits[i]["cluster"] == "Manawar":
-                try:
-                    v_end = datetime.fromisoformat((visits[i].get("end") or visits[i].get("start")).replace("Z", "+00:00"))
-                    if v_end <= last_ts:
-                        last_manawar_idx = i
-                        break
-                except Exception:
-                    continue
-        if last_manawar_idx is not None:
-            # Check if there is any later Manawar visit (i.e., trip returned)
-            returned = False
-            for j in range(last_manawar_idx + 1, len(visits)):
-                if visits[j]["cluster"] == "Manawar":
-                    try:
-                        v_start = datetime.fromisoformat((visits[j].get("start") or visits[j].get("end")).replace("Z", "+00:00"))
-                        if v_start <= last_ts:
-                            returned = True
-                            break
-                    except Exception:
-                        continue
-            if not returned:
-                try:
-                    m_out = datetime.fromisoformat((visits[last_manawar_idx].get("end") or visits[last_manawar_idx].get("start")).replace("Z", "+00:00"))
-                    current_trip_duration_sec = max(0, int((last_ts - m_out).total_seconds()))
-                except Exception:
-                    current_trip_duration_sec = None
+            _latest_str = max((r.get("last_connected") or "" for r in records), default="")
+            if _latest_str:
+                last_ts = datetime.fromisoformat(_latest_str.replace("Z", "+00:00"))
+    except Exception:
+        last_ts = None
+    if last_ts is None:
+        last_ts = datetime.now()
+
+    # ── current_trip_duration_sec ─────────────────────────────────────────────────
+    # One-way trip elapsed time: source-cluster ENTRY → latest telemetry.
+    # Includes loading/unloading dwell at source so the clock starts the moment
+    # the vehicle arrives (not when it departs).
+    try:
+        if current_segment_start_ts:
+            _seg_start = datetime.fromisoformat(current_segment_start_ts.replace("Z", "+00:00"))
+            current_trip_duration_sec = max(0, int((last_ts - _seg_start).total_seconds()))
     except Exception:
         current_trip_duration_sec = None
 
@@ -528,49 +542,17 @@ def build_timebox_for_vehicle(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     except Exception:
         latest_trip_drive_sec = None
 
-    # Compute drive time (moving-only) for current ongoing segment
+    # ── current_trip_drive_sec ──────────────────────────────────────────────────
+    # Moving-only seconds from source-cluster EXIT to latest telemetry.
+    # (Vehicle is not driving while loading/unloading at source, so drive clock
+    # starts from when the vehicle left the source cluster.)
     try:
-        # Determine 'now' from last telemetry record
-        last_ts = None
-        if records:
-            try:
-                last_ts_str = records[-1].get("last_connected") or records[0].get("last_connected")
-                if last_ts_str:
-                    last_ts = datetime.fromisoformat(last_ts_str.replace("Z", "+00:00"))
-            except Exception:
-                last_ts = None
-        if last_ts is None:
-            last_ts = datetime.now()
-        last_manawar_idx = None
-        for i in range(len(visits) - 1, -1, -1):
-            if visits[i]["cluster"] == "Manawar":
-                try:
-                    v_end = datetime.fromisoformat((visits[i].get("end") or visits[i].get("start")).replace("Z", "+00:00"))
-                    if v_end <= last_ts:
-                        last_manawar_idx = i
-                        break
-                except Exception:
-                    continue
-        if last_manawar_idx is not None:
-            # Ensure no return to Manawar after last_manawar_idx
-            returned = False
-            for j in range(last_manawar_idx + 1, len(visits)):
-                if visits[j]["cluster"] == "Manawar":
-                    try:
-                        v_start = datetime.fromisoformat((visits[j].get("start") or visits[j].get("end")).replace("Z", "+00:00"))
-                        if v_start <= last_ts:
-                            returned = True
-                            break
-                    except Exception:
-                        continue
-            if not returned:
-                try:
-                    m_out = datetime.fromisoformat((visits[last_manawar_idx].get("end") or visits[last_manawar_idx].get("start")).replace("Z", "+00:00"))
-                    current_trip_drive_sec = _sum_moving_seconds(records, m_out, last_ts)
-                except Exception:
-                    current_trip_drive_sec = None
+        if current_segment_end_ts:
+            _seg_end = datetime.fromisoformat(current_segment_end_ts.replace("Z", "+00:00"))
+            current_trip_drive_sec = _sum_moving_seconds(records, _seg_end, last_ts)
     except Exception:
         current_trip_drive_sec = None
+
     return {
         "direction": direction,
         "timeline": phases,
@@ -578,6 +560,7 @@ def build_timebox_for_vehicle(records: List[Dict[str, Any]]) -> Dict[str, Any]:
         "current_trip_duration_seconds": current_trip_duration_sec,
         "latest_trip_drive_seconds": latest_trip_drive_sec,
         "current_trip_drive_seconds": current_trip_drive_sec,
+        "current_segment_start_ts": current_segment_start_ts,
     }
 
 

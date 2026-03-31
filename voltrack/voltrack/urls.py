@@ -19,6 +19,20 @@ from django.contrib import admin
 from django.urls import include, path
 from django.conf import settings
 from django.conf.urls.static import static
+from battery.views.battery_temp_vs_soc import battery_temp_vs_soc
+
+project_prefixed_urlpatterns = [
+    path("", include("dashboard.urls")),
+    path("livenotif/", include("livenotif.urls")),
+    path("livetracker/", include("livetracker.urls")),
+    path("globaltracker/", include("globaltracker.urls")),
+    path("roster/", include("roster.urls")),
+    path("mis/", include("mis.urls")),
+    path("battery/", include("battery.urls")),
+    path("reports/", include("reports.urls")),
+    path("vehicle/", include("vehicle.urls")),
+    path("alarms/", include("alarms.urls")),
+]
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -26,11 +40,16 @@ urlpatterns = [
     path("accounts/", include(("dashboard.urls", "accounts"), namespace="accounts")),
     path("livenotif/", include("livenotif.urls")),
     path("livetracker/", include("livetracker.urls")),
+    path("globaltracker/", include("globaltracker.urls")),
     path("roster/", include("roster.urls")),
     path("mis/", include("mis.urls")),
     path("battery/", include("battery.urls")),
     path("reports/", include("reports.urls")),
     path("vehicle/", include("vehicle.urls")),
+    path("alarms/", include("alarms.urls")),
+    path("<slug:project>/", include((project_prefixed_urlpatterns, "project_prefixed"))),
+    # Backward compatibility alias for templates using {% url 'temp_vs_soc' %}
+    path('battery/temp-vs-soc/', battery_temp_vs_soc, name='temp_vs_soc'),
 ]
 
 if settings.DEBUG:

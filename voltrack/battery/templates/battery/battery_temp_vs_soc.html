@@ -1,39 +1,1001 @@
 {% extends 'dashboard/base/base.html' %}
 {% load static %}
 
-{% block title %}Battery Temp vs SOC - Voltrack{% endblock %}
+{% block title %}Battery Temp vs SOC — Voltrack{% endblock %}
 
 {% block content %}
-<div class="space-y-6">
-    <div class="flex justify-between items-center">
-        <div>
-            <h1 class="text-2xl font-bold">Battery Temperature vs SOC</h1>
-            <p class="text-gray-600">Analyze thermal behavior across SOC levels</p>
-        </div>
-        <div class="bg-orange-500 px-5 py-2 rounded-full font-bold shadow">
-            Under Construction
-        </div>
-    </div>
 
-    <!-- Info Cards -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Avg Temperature</p>
-            <p class="text-2xl font-bold">-- °C</p>
-        </div>
-        <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Max Temperature</p>
-            <p class="text-2xl font-bold text-red-600">-- °C</p>
-        </div>
-        <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Critical Events</p>
-            <p class="text-2xl font-bold text-yellow-600">--</p>
-        </div>
-    </div>
-
-    <!-- Scatter / Line Chart -->
-    <div class="bg-white p-6 rounded-lg border shadow-sm h-72 flex items-center justify-center">
-        <p class="text-gray-500">Temperature vs SOC Chart Placeholder</p>
+<!-- Loading Overlay -->
+<div id="loadingOverlay"
+     class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden items-center justify-center backdrop-blur-sm">
+    <div class="bg-white rounded-xl p-8 shadow-2xl flex flex-col items-center gap-4">
+        <div class="w-14 h-14 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+        <p class="text-gray-700 font-medium">Fetching battery data…</p>
     </div>
 </div>
+
+<div class="space-y-6">
+
+    <!-- Page header -->
+    <div>
+        <h1 class="text-2xl font-bold text-gray-900">Battery Temperature & SOC vs Time</h1>
+        <!-- <p class="text-gray-500 text-sm mt-0.5">Single-day thermal &amp; state-of-charge analysis · SPV: <span class="font-medium">{{ spv }}</span></p> -->
+    </div>
+
+    <!-- Filter form -->
+    <form method="GET" id="filterForm"
+          class="bg-white rounded-lg border border-gray-200 shadow-sm p-4">
+
+        <div class="flex flex-wrap items-end gap-3">
+
+            <!-- Registration number -->
+            <div>
+                <label class="block text-xs font-medium text-gray-600 mb-1">
+                    Registration No. <span class="text-red-500">*</span>
+                </label>
+                <input type="text"
+                       name="registration_number"
+                       value="{{ registration_number }}"
+                       placeholder="e.g. MH18BZ3028"
+                       required
+                       data-vehicle-suggester
+                       class="border rounded px-3 py-1.5 text-sm w-52 focus:outline-none focus:ring-2 focus:ring-blue-500
+                       {% if validation_error %}border-red-400 bg-red-50{% else %}border-gray-300{% endif %}"
+                />
+                {% if validation_error %}
+                    <p class="text-xs text-red-500 mt-1">{{ validation_error }}</p>
+                {% endif %}
+            </div>
+
+            <!-- Date picker (single day) -->
+            <div>
+                <label class="block text-xs font-medium text-gray-600 mb-1">
+                    Date <span class="text-red-500">*</span>
+                </label>
+                <div class="flex items-end gap-2">
+                    <button type="button" id="prevDateBtn"
+                            class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition"
+                            title="Previous day">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                        </svg>
+                    </button>
+
+                    <input type="date"
+                           name="date"
+                           id="dateInput"
+                           value="{{ selected_date }}"
+                           required
+                           max="{% now 'Y-m-d' %}"
+                           class="border border-gray-300 rounded px-3 py-1.5 text-sm w-44
+                                  focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+
+                    <button type="button" id="nextDateBtn"
+                            class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition"
+                            title="Next day">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Submit -->
+            <div class="pb-0.5">
+                <button type="submit" id="submitBtn"
+                        class="bg-blue-600 hover:bg-blue-700 text-white text-sm px-5 py-1.5 rounded
+                               flex items-center gap-2 transition font-medium">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    </svg>
+                    Fetch Data
+                </button>
+            </div>
+
+        </div>
+
+    </form>
+
+    <!-- Error banner -->
+    {% if error %}
+    <div class="flex items-start gap-3 bg-red-50 border border-red-200 text-red-700
+                px-4 py-3 rounded-xl text-sm">
+        <svg class="w-5 h-5 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+            <path fill-rule="evenodd"
+                  d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z"
+                  clip-rule="evenodd"/>
+        </svg>
+        <span>{{ error }}</span>
+    </div>
+    {% endif %}
+
+    <!-- Empty state -->
+    {% if not stats and not error and not validation_error %}
+    <div class="bg-white rounded-xl border border-dashed border-gray-300 py-20 text-center text-gray-400">
+        <svg class="w-12 h-12 mx-auto mb-3 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                  d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0
+                     0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0
+                     0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+        </svg>
+        <p class="text-sm">Enter a registration number and pick a date, then click <strong>Fetch Data</strong>.</p>
+    </div>
+    {% endif %}
+
+    {% if stats %}
+
+    <!-- Vehicle + Date card -->
+    <div class="bg-white rounded-xl border shadow-sm p-4">
+        <div class="flex flex-wrap items-center gap-x-8 gap-y-4">
+            <div class="min-w-[220px]">
+                <p class="text-xs text-gray-400 mb-0.5">Vehicle</p>
+                <p class="text-lg font-bold font-mono text-gray-900 tracking-wider">{{ stats.registration_number }}</p>
+                <p class="text-xs text-gray-400 mt-0.5">{{ stats.spv }}</p>
+            </div>
+
+            <div class="h-10 w-px bg-gray-100 hidden md:block"></div>
+
+            <div class="min-w-[140px]">
+                <p class="text-xs text-gray-400 mb-0.5">Date</p>
+                <p class="text-sm font-semibold text-gray-700">{{ stats.date }}</p>
+            </div>
+
+            {% if stats.soh != None %}
+            <div class="h-10 w-px bg-gray-100 hidden md:block"></div>
+            <div class="min-w-[90px]">
+                <p class="text-xs text-gray-400 mb-0.5">SOH</p>
+                <p class="text-sm font-semibold {% if stats.soh >= 90 %}text-green-600{% elif stats.soh >= 75 %}text-yellow-600{% else %}text-red-600{% endif %}">
+                    {{ stats.soh }}%
+                </p>
+            </div>
+            {% endif %}
+
+            <div class="h-10 w-px bg-gray-100 hidden md:block"></div>
+
+            <div class="flex flex-wrap items-center gap-x-8 gap-y-3">
+                <div class="min-w-[170px]">
+                    <p class="text-xs text-gray-400 mb-0.5">Max Cell Temp</p>
+                    <div>
+                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold
+                            {% if stats.temp_class == 'red' %}bg-red-100 text-red-800
+                            {% elif stats.temp_class == 'orange' %}bg-orange-100 text-orange-800
+                            {% elif stats.temp_class == 'yellow' %}bg-yellow-100 text-yellow-800
+                            {% else %}bg-green-100 text-green-800{% endif %}">
+                            {% if stats.temp_highest != None %}{{ stats.temp_highest|floatformat:0 }} °C — {{ stats.temp_label }}{% else %}—{% endif %}
+                        </span>
+                    </div>
+                </div>
+
+                <div class="min-w-[120px]">
+                    <p class="text-xs text-gray-400 mb-0.5">Min Cell Temp</p>
+                    <p class="text-sm font-semibold text-gray-700">{% if stats.temp_lowest != None %}{{ stats.temp_lowest|floatformat:0 }} °C{% else %}—{% endif %}</p>
+                </div>
+
+                <div class="min-w-[110px]">
+                    <p class="text-xs text-gray-400 mb-0.5">Voltage</p>
+                    <p class="text-sm font-semibold font-mono text-gray-700">{% if stats.voltage != None %}{{ stats.voltage|floatformat:1 }} V{% else %}—{% endif %}</p>
+                </div>
+
+                <div class="min-w-[110px]">
+                    <p class="text-xs text-gray-400 mb-0.5">Current</p>
+                    <p class="text-sm font-semibold font-mono text-gray-700">{% if stats.current != None %}{{ stats.current|floatformat:1 }} A{% else %}—{% endif %}</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Main Chart ── -->
+    <div class="bg-white rounded-xl border shadow-sm p-6">
+        <div class="flex flex-wrap justify-between items-start gap-3 mb-2">
+            <div>
+                <h2 class="text-sm font-semibold text-gray-700">
+                    SOC &amp; Cell Temperature — {{ stats.registration_number }}
+                    <span class="font-normal text-gray-400">({{ stats.date }})</span>
+                </h2>
+                <p class="text-xs text-gray-400 mt-0.5">
+                    Left axis: SOC (%) &nbsp;|&nbsp; Right axis: Temperature (°C)
+                    &nbsp;·&nbsp; <span class="text-red-300">red shading = ≥40 °C</span>
+                    &nbsp;·&nbsp; <span class="text-gray-400">grey shading = data gap (&gt;5 min)</span>
+                    &nbsp;·&nbsp; X-axis in IST
+                </p>
+            </div>
+            <!-- Series toggles -->
+            <div class="flex flex-wrap gap-3 text-xs text-gray-600">
+                <label class="flex items-center gap-1 cursor-pointer">
+                    <input type="checkbox" id="togSoc" checked class="accent-green-500"> SOC
+                </label>
+                <label class="flex items-center gap-1 cursor-pointer">
+                    <input type="checkbox" id="togTHigh" checked class="accent-red-500"> Temp High
+                </label>
+                <label class="flex items-center gap-1 cursor-pointer">
+                    <input type="checkbox" id="togVoltMain" class="accent-violet-300"> Voltage
+                </label>
+                <label class="flex items-center gap-1 cursor-pointer">
+                    <input type="checkbox" id="togCurrMain" class="accent-amber-400"> Current
+                </label>
+            </div>
+        </div>
+        <div style="height:400px; position:relative;">
+            <canvas id="mainChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Shared zoom controls -->
+    <div class="flex items-center justify-between">
+        <p class="text-xs text-gray-300">Scroll to zoom · Click &amp; drag to pan — both charts stay in sync</p>
+        <button id="resetBoth" class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2.5 py-1 rounded transition flex items-center gap-1">
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            Reset zoom
+        </button>
+    </div>
+
+    <!-- Voltage & Current combined chart -->
+    <div class="bg-white rounded-xl border shadow-sm p-6">
+        <div class="flex flex-wrap justify-between items-start gap-3 mb-2">
+            <div>
+                <h2 class="text-sm font-semibold text-gray-700">
+                    Pack Voltage &amp; Current — {{ stats.registration_number }}
+                    <span class="font-normal text-gray-400">({{ stats.date }})</span>
+                </h2>
+                <p class="text-xs text-gray-400 mt-0.5">
+                    Left axis: Voltage (V) &nbsp;|&nbsp; Right axis: Current (A) &nbsp;·&nbsp; X-axis in IST
+                </p>
+            </div>
+            <div class="flex flex-wrap gap-3 text-xs text-gray-600">
+                <label class="flex items-center gap-1 cursor-pointer">
+                    <input type="checkbox" id="togVolt2" checked class="accent-violet-300"> Voltage
+                </label>
+                <label class="flex items-center gap-1 cursor-pointer">
+                    <input type="checkbox" id="togCurr2" checked class="accent-amber-400"> Current
+                </label>
+            </div>
+        </div>
+        <div style="height:400px; position:relative;">
+            <canvas id="vcChart"></canvas>
+        </div>
+    </div>
+
+    <!-- ── 30-Day Temperature History (async) ── -->
+    <div class="bg-white rounded-xl border shadow-sm p-6" id="historySection">
+        <div class="flex flex-wrap justify-between items-start gap-3 mb-2">
+            <div>
+                <h2 class="text-sm font-semibold text-gray-700">
+                    30-Day Max Temperature Trend — {{ stats.registration_number }}
+                </h2>
+                <p class="text-xs text-gray-400 mt-0.5">
+                    Daily peak cell temperature over the last 30 days
+                    &nbsp;·&nbsp; <span class="text-orange-400">orange dashed = 35 °C warning</span>
+                    &nbsp;·&nbsp; <span class="text-red-400">red dashed = 40 °C critical</span>
+                </p>
+            </div>
+        </div>
+        <!-- Loading spinner -->
+        <div id="historySpinner" class="flex items-center justify-center py-16">
+            <div class="flex flex-col items-center gap-3">
+                <div class="w-10 h-10 border-4 border-gray-200 border-t-blue-500 rounded-full animate-spin"></div>
+                <p class="text-xs text-gray-400">Loading 30-day history…</p>
+            </div>
+        </div>
+        <!-- Error state -->
+        <div id="historyError" class="hidden text-center py-12">
+            <p class="text-sm text-gray-400" id="historyErrorMsg">Could not load history data.</p>
+        </div>
+        <!-- Chart (hidden until loaded) -->
+        <div id="historyChartWrap" class="hidden" style="height:320px; position:relative;">
+            <canvas id="historyChart"></canvas>
+        </div>
+        <div id="historyResetWrap" class="hidden flex items-center justify-between mt-2">
+            <p class="text-xs text-gray-300">Scroll to zoom · Click &amp; drag to pan</p>
+            <button id="resetHistory" class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">
+                Reset zoom
+            </button>
+        </div>
+    </div>
+
+    <!-- ── Charts ── -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/luxon@3.4.4/build/global/luxon.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-luxon@1.3.1/dist/chartjs-adapter-luxon.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+    <script>
+    const TS_RAW = {{ chart_timestamps|safe }};
+    const SOC    = {{ chart_soc|safe }};
+    const THIGH  = {{ chart_temp_high|safe }};
+    const TLOW   = {{ chart_temp_low|safe }};
+    const VOLT   = {{ chart_voltage|safe }};
+    const CURR   = {{ chart_current|safe }};
+
+    const ns = arr => arr.map(v => (v === null || v === undefined) ? null : +v);
+
+    // Convert ISO strings to Date objects for the time axis
+    const TS = TS_RAW.map(t => new Date(t));
+
+    // Build {x, y} point arrays for time scale
+    function toXY(dates, values) {
+        const cleaned = ns(values);
+        return dates.map((d, i) => ({ x: d, y: cleaned[i] }));
+    }
+
+    // ── Gap detection ────────────────────────────────────────────────
+    const GAP_THRESHOLD_MS = 15 * 60 * 1000; // 15 minutes
+
+    // Pre-compute gap set: indices where gap exists BEFORE that point
+    // i.e. gapIndices.has(i) means there's a >15min gap between point i-1 and point i
+    const gapIndices = new Set();
+    for (let i = 1; i < TS.length; i++) {
+        if (TS[i].getTime() - TS[i - 1].getTime() > GAP_THRESHOLD_MS) {
+            gapIndices.add(i);
+        }
+    }
+
+    // Segment style: grey dashed for time gaps (>15 min) OR null-value gaps
+    function gapSegmentColor(ctx, normalColor) {
+        const p1Idx = ctx.p1DataIndex;
+        if (gapIndices.has(p1Idx)) return '#d1d5db';
+        // Also check for null values between p0 and p1 in this dataset
+        const ds = ctx.chart.data.datasets[ctx.datasetIndex].data;
+        const p0 = ds[ctx.p0DataIndex];
+        const p1 = ds[p1Idx];
+        if ((p0 && p0.y === null) || (p1 && p1.y === null)) return '#d1d5db';
+        return normalColor;
+    }
+    function gapSegmentDash(ctx) {
+        const p1Idx = ctx.p1DataIndex;
+        if (gapIndices.has(p1Idx)) return [6, 4];
+        const ds = ctx.chart.data.datasets[ctx.datasetIndex].data;
+        const p0 = ds[ctx.p0DataIndex];
+        const p1 = ds[p1Idx];
+        if ((p0 && p0.y === null) || (p1 && p1.y === null)) return [6, 4];
+        return undefined;
+    }
+
+    const LARGE = TS.length > 120;
+
+    // ── IQR outlier removal ──────────────────────────────────────────
+    function removeOutliers(arr) {
+        const vals = arr.filter(v => v !== null && v !== undefined && !isNaN(v));
+        if (vals.length < 4) return arr;
+        const sorted = [...vals].sort((a, b) => a - b);
+        const q1 = sorted[Math.floor(sorted.length * 0.25)];
+        const q3 = sorted[Math.floor(sorted.length * 0.75)];
+        const iqr = q3 - q1;
+        const lo  = q1 - 1.5 * iqr;
+        const hi  = q3 + 1.5 * iqr;
+        return arr.map(v => (v !== null && v !== undefined && !isNaN(v) && (v < lo || v > hi)) ? null : v);
+    }
+
+    const CURR_CLEAN = removeOutliers(ns(CURR));
+    const VOLT_CLEAN = removeOutliers(ns(VOLT));
+
+    // ── XY datasets ──────────────────────────────────────────────────
+    const SOC_XY    = toXY(TS, SOC);
+    const THIGH_XY  = toXY(TS, THIGH);
+    const VOLT_XY   = toXY(TS, VOLT_CLEAN);
+    const CURR_XY   = toXY(TS, CURR_CLEAN);
+
+    // ── Zoom/pan config (shared) ─────────────────────────────────────
+    const zoomCfg = {
+        zoom: {
+            wheel: { enabled: true },
+            pinch: { enabled: true },
+            mode: 'x',
+        },
+        pan: {
+            enabled: true,
+            mode: 'x',
+        },
+        limits: { x: { minRange: 5 * 60 * 1000 } },
+    };
+
+    // ── Gap shading plugin — draws grey bands where data gaps exist ──
+    const gapShadingPlugin = {
+        id: 'gapShading',
+        beforeDraw(chart) {
+            if (gapIndices.size === 0) return;
+            // Use first dataset's meta for x pixel positions
+            const meta = chart.getDatasetMeta(0);
+            if (!meta || !meta.data || meta.data.length < 2) return;
+            const { ctx, chartArea: { top, bottom } } = chart;
+            ctx.save();
+            ctx.fillStyle = 'rgba(209,213,219,0.18)'; // light grey
+            // Draw hatch pattern on top
+            gapIndices.forEach(idx => {
+                const elPrev = meta.data[idx - 1];
+                const elCurr = meta.data[idx];
+                if (!elPrev || !elCurr) return;
+                const x1 = elPrev.x;
+                const x2 = elCurr.x;
+                ctx.fillRect(x1, top, x2 - x1, bottom - top);
+                // Draw subtle border lines
+                ctx.strokeStyle = 'rgba(209,213,219,0.4)';
+                ctx.lineWidth = 1;
+                ctx.setLineDash([4, 4]);
+                ctx.beginPath();
+                ctx.moveTo(x1, top); ctx.lineTo(x1, bottom);
+                ctx.moveTo(x2, top); ctx.lineTo(x2, bottom);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            });
+            ctx.restore();
+        }
+    };
+
+    // ── Overheat background plugin ──────────────────────────────────
+    const overheatBg = {
+        id: 'overheatBg',
+        beforeDraw(chart) {
+            const ds = chart.data.datasets.find(d => d.label && d.label.includes('Temp High'));
+            if (!ds) return;
+            const dsIdx = chart.data.datasets.indexOf(ds);
+            const meta = chart.getDatasetMeta(dsIdx);
+            const { ctx, chartArea: { top, bottom }, scales: { x } } = chart;
+            if (!x || !meta) return;
+            ctx.save();
+            // Stronger red fill for overheat regions
+            ctx.fillStyle = 'rgba(239,68,68,0.13)';
+            let startPx = null;
+            ds.data.forEach((pt, i) => {
+                const el = meta.data[i];
+                if (!el) return;
+                const px = el.x;
+                if (pt && pt.y !== null && pt.y > 40) {
+                    if (startPx === null) startPx = px;
+                } else if (startPx !== null) {
+                    ctx.fillRect(startPx, top, px - startPx, bottom - top);
+                    // Draw red border lines at edges
+                    ctx.strokeStyle = 'rgba(239,68,68,0.3)';
+                    ctx.lineWidth = 1;
+                    ctx.setLineDash([]);
+                    ctx.beginPath();
+                    ctx.moveTo(startPx, top); ctx.lineTo(startPx, bottom);
+                    ctx.moveTo(px, top); ctx.lineTo(px, bottom);
+                    ctx.stroke();
+                    startPx = null;
+                }
+            });
+            if (startPx !== null) {
+                const lastEl = meta.data[meta.data.length - 1];
+                if (lastEl) {
+                    ctx.fillRect(startPx, top, lastEl.x - startPx, bottom - top);
+                    ctx.strokeStyle = 'rgba(239,68,68,0.3)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(startPx, top); ctx.lineTo(startPx, bottom);
+                    ctx.stroke();
+                }
+            }
+            ctx.restore();
+        }
+    };
+
+    // ── Shared time x-axis config ────────────────────────────────────
+    // Compute shared min/max so both charts always have identical time range
+    const tsMin = TS.length ? TS[0] : undefined;
+    const tsMax = TS.length ? TS[TS.length - 1] : undefined;
+
+    const timeXScale = {
+        type: 'time',
+        min: tsMin,
+        max: tsMax,
+        time: {
+            unit: 'minute',
+            stepSize: 15,
+            displayFormats: {
+                minute: 'HH:mm',
+                hour: 'HH:mm',
+            },
+            tooltipFormat: 'dd MMM yyyy, hh:mm a',
+        },
+        title: { display: true, text: 'Time (IST)', font: { size: 10 }, color: '#999' },
+        ticks: { maxRotation: 45, font: { size: 10 }, source: 'auto' },
+        grid: { color: 'rgba(0,0,0,0.04)' },
+    };
+
+    // ── Colors ────────────────────────────────────────────────────────
+    const CLR_VOLT = '#b39ddb';  // lighter violet
+    const CLR_CURR = '#fbbf24';  // yellowish / amber
+
+    // ── Custom legend plugin — lines instead of boxes + data-gap entry ─
+    const lineLegendPlugin = {
+        id: 'lineLegend',
+        afterDraw(chart) {
+            const { ctx, chartArea } = chart;
+            if (!chartArea) return;
+            const datasets = chart.data.datasets;
+            const meta = datasets.map((_, i) => chart.getDatasetMeta(i));
+            // Collect visible legend items
+            const items = datasets.map((ds, i) => ({
+                label: ds.label, color: ds.borderColor,
+                hidden: meta[i].hidden, dash: null,
+            }));
+            // Append "Data Gap" entry
+            items.push({ label: 'Data Gap', color: '#d1d5db', hidden: false, dash: [6, 4] });
+
+            const fontSize = 11, lineW = 20, gap = 6, itemGap = 18;
+            ctx.save();
+            ctx.font = `${fontSize}px sans-serif`;
+            const totalW = items.reduce((s, it) => s + lineW + gap + ctx.measureText(it.label).width + itemGap, 0) - itemGap;
+            let x = chartArea.left + (chartArea.right - chartArea.left - totalW) / 2;
+            const y = 10;
+            items.forEach(it => {
+                ctx.globalAlpha = it.hidden ? 0.35 : 1;
+                ctx.strokeStyle = typeof it.color === 'function' ? '#888' : it.color;
+                ctx.lineWidth = 2;
+                ctx.setLineDash(it.dash || []);
+                ctx.beginPath();
+                ctx.moveTo(x, y); ctx.lineTo(x + lineW, y);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.fillStyle = '#555';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(it.label, x + lineW + gap, y);
+                x += lineW + gap + ctx.measureText(it.label).width + itemGap;
+            });
+            ctx.globalAlpha = 1;
+            ctx.restore();
+        }
+    };
+
+    // ── Sync zoom/pan helper ────────────────────────────────────────
+    let syncing = false;
+    function syncCharts(source, target) {
+        if (syncing) return;
+        syncing = true;
+        const srcX = source.scales.x;
+        target.scales.x.options.min = srcX.min;
+        target.scales.x.options.max = srcX.max;
+        target.update('none');
+        syncing = false;
+    }
+
+    // Use getters so forward references resolve at call time
+    const mainZoomCfg = {
+        zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x',
+            onZoom: ({chart}) => syncCharts(chart, vcChart),
+        },
+        pan: { enabled: true, mode: 'x',
+            onPan: ({chart}) => syncCharts(chart, vcChart),
+        },
+        limits: { x: { minRange: 5 * 60 * 1000 } },
+    };
+
+    // ── Main chart (SOC + Temp High + Voltage + Current) ─────────────
+    const mainChart = new Chart(document.getElementById('mainChart'), {
+        type: 'line',
+        plugins: [gapShadingPlugin, overheatBg, lineLegendPlugin],
+        data: {
+            datasets: [
+                {
+                    label: 'SOC (%)',
+                    data: SOC_XY,
+                    borderColor: '#22c55e', backgroundColor: 'rgba(34,197,94,0.07)',
+                    fill: true, tension: 0.35,
+                    pointRadius: LARGE ? 1 : 4, pointHoverRadius: 7,
+                    yAxisID: 'ySoc', spanGaps: true,
+                    segment: {
+                        borderColor: ctx => gapSegmentColor(ctx, '#22c55e'),
+                        borderDash: ctx => gapSegmentDash(ctx),
+                    },
+                },
+                {
+                    label: 'Temp High (°C)',
+                    data: THIGH_XY,
+                    borderColor: '#ef4444', backgroundColor: 'transparent',
+                    fill: false, tension: 0.35,
+                    pointRadius: LARGE ? 1 : 4, pointHoverRadius: 7,
+                    yAxisID: 'yTemp', spanGaps: true,
+                    segment: {
+                        borderColor: ctx => gapSegmentColor(ctx, '#ef4444'),
+                        borderDash: ctx => gapSegmentDash(ctx),
+                    },
+                },
+                {
+                    label: 'Voltage (V)',
+                    data: VOLT_XY,
+                    borderColor: CLR_VOLT, backgroundColor: 'transparent',
+                    fill: false, tension: 0.35,
+                    pointRadius: LARGE ? 0 : 2, pointHoverRadius: 5,
+                    yAxisID: 'yVolt', spanGaps: true, hidden: true,
+                    segment: {
+                        borderColor: ctx => gapSegmentColor(ctx, CLR_VOLT),
+                        borderDash: ctx => gapSegmentDash(ctx),
+                    },
+                },
+                {
+                    label: 'Current (A)',
+                    data: CURR_XY,
+                    borderColor: CLR_CURR, backgroundColor: 'transparent',
+                    fill: false, tension: 0.35,
+                    pointRadius: LARGE ? 0 : 2, pointHoverRadius: 5,
+                    yAxisID: 'yCurr', spanGaps: true, hidden: true,
+                    segment: {
+                        borderColor: ctx => gapSegmentColor(ctx, CLR_CURR),
+                        borderDash: ctx => gapSegmentDash(ctx),
+                    },
+                },
+            ]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            layout: { padding: { top: 24 } },
+            interaction: { mode: 'nearest', axis: 'x', intersect: false },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: ctx => {
+                            const v = ctx.parsed.y;
+                            if (v === null || v === undefined) return null;
+                            const L = ctx.dataset.label;
+                            if (L.includes('SOC')) return `${L}: ${v.toFixed(1)}%`;
+                            if (L.includes('Temp')) return `${L}: ${v.toFixed(1)} °C`;
+                            if (L.includes('Volt')) return `${L}: ${v.toFixed(1)} V`;
+                            if (L.includes('Curr')) return `${L}: ${v.toFixed(1)} A`;
+                            return `${L}: ${v.toFixed(1)}`;
+                        }
+                    }
+                },
+                zoom: mainZoomCfg,
+            },
+            scales: {
+                x: timeXScale,
+                ySoc: {
+                    type: 'linear', position: 'left',
+                    min: 0, max: 100,
+                    title: { display: true, text: 'SOC (%)', color: '#22c55e', font: { size: 11 } },
+                    ticks: { callback: v => v + '%', color: '#22c55e', font: { size: 10 } },
+                    grid: { color: 'rgba(0,0,0,0.04)' }
+                },
+                yTemp: {
+                    type: 'linear', position: 'right',
+                    title: { display: true, text: 'Temperature (°C)', color: '#ef4444', font: { size: 11 } },
+                    ticks: { callback: v => v + '°C', color: '#ef4444', font: { size: 10 } },
+                    grid: { drawOnChartArea: false }
+                },
+                yVolt: {
+                    type: 'linear', position: 'right', display: false,
+                    title: { display: true, text: 'Voltage (V)', color: CLR_VOLT, font: { size: 11 } },
+                    ticks: { callback: v => v + ' V', color: CLR_VOLT, font: { size: 10 } },
+                    grid: { drawOnChartArea: false }
+                },
+                yCurr: {
+                    type: 'linear', position: 'right', display: false,
+                    title: { display: true, text: 'Current (A)', color: CLR_CURR, font: { size: 11 } },
+                    ticks: { callback: v => v + ' A', color: CLR_CURR, font: { size: 10 } },
+                    grid: { drawOnChartArea: false }
+                },
+            }
+        }
+    });
+    // ── Voltage & Current chart ──────────────────────────────────────
+    const vcZoomCfg = {
+        zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x',
+            onZoom: ({chart}) => syncCharts(chart, mainChart),
+        },
+        pan: { enabled: true, mode: 'x',
+            onPan: ({chart}) => syncCharts(chart, mainChart),
+        },
+        limits: { x: { minRange: 5 * 60 * 1000 } },
+    };
+    const vcChart = new Chart(document.getElementById('vcChart'), {
+        type: 'line',
+        plugins: [gapShadingPlugin, lineLegendPlugin],
+        data: {
+            datasets: [
+                {
+                    label: 'Voltage (V)',
+                    data: VOLT_XY,
+                    borderColor: CLR_VOLT, backgroundColor: 'rgba(179,157,219,0.07)',
+                    fill: true, tension: 0.35,
+                    pointRadius: LARGE ? 1 : 4, pointHoverRadius: 7,
+                    yAxisID: 'yVolt', spanGaps: true,
+                    segment: {
+                        borderColor: ctx => gapSegmentColor(ctx, CLR_VOLT),
+                        borderDash: ctx => gapSegmentDash(ctx),
+                    },
+                },
+                {
+                    label: 'Current (A)',
+                    data: CURR_XY,
+                    borderColor: CLR_CURR, backgroundColor: 'transparent',
+                    fill: false, tension: 0.35,
+                    pointRadius: LARGE ? 1 : 3, pointHoverRadius: 6,
+                    yAxisID: 'yCurr', spanGaps: true,
+                    segment: {
+                        borderColor: ctx => gapSegmentColor(ctx, CLR_CURR),
+                        borderDash: ctx => gapSegmentDash(ctx),
+                    },
+                },
+            ]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            layout: { padding: { top: 24 } },
+            interaction: { mode: 'nearest', axis: 'x', intersect: false },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: ctx => {
+                            const v = ctx.parsed.y;
+                            if (v === null || v === undefined) return null;
+                            const u = ctx.dataset.label.includes('V)') ? ' V' : ' A';
+                            return `${ctx.dataset.label}: ${v.toFixed(1)}${u}`;
+                        }
+                    }
+                },
+                zoom: vcZoomCfg,
+            },
+            scales: {
+                x: { ...timeXScale },
+                yVolt: {
+                    type: 'linear', position: 'left',
+                    title: { display: true, text: 'Voltage (V)', color: CLR_VOLT, font: { size: 11 } },
+                    ticks: { callback: v => v + ' V', color: CLR_VOLT, font: { size: 10 } },
+                    grid: { color: 'rgba(0,0,0,0.04)' }
+                },
+                yCurr: {
+                    type: 'linear', position: 'right',
+                    title: { display: true, text: 'Current (A)', color: CLR_CURR, font: { size: 11 } },
+                    ticks: { callback: v => v + ' A', color: CLR_CURR, font: { size: 10 } },
+                    grid: { drawOnChartArea: false }
+                }
+            }
+        }
+    });
+    // ── Single reset button resets both charts ──────────────────────
+    document.getElementById('resetBoth')?.addEventListener('click', () => {
+        syncing = true;              // block cross-sync during reset
+        mainChart.resetZoom('none'); // reset without animation to avoid sync race
+        vcChart.resetZoom('none');
+        mainChart.update('none');
+        vcChart.update('none');
+        syncing = false;
+    });
+
+    // ── Series toggles — main chart ─────────────────────────────────
+    [['togSoc', 0], ['togTHigh', 1], ['togVoltMain', 2], ['togCurrMain', 3]].forEach(([id, idx]) => {
+        document.getElementById(id)?.addEventListener('change', function () {
+            mainChart.data.datasets[idx].hidden = !this.checked;
+            // Show/hide extra axes when toggled
+            if (idx === 2) mainChart.options.scales.yVolt.display = this.checked;
+            if (idx === 3) mainChart.options.scales.yCurr.display = this.checked;
+            mainChart.update();
+        });
+    });
+
+    // ── Series toggles — vc chart ───────────────────────────────────
+    [['togVolt2', 0], ['togCurr2', 1]].forEach(([id, idx]) => {
+        document.getElementById(id)?.addEventListener('change', function () {
+            vcChart.data.datasets[idx].hidden = !this.checked;
+            vcChart.update();
+        });
+    });
+
+    // ── 30-Day Temperature History (async load) ─────────────────────
+    (function loadHistory() {
+        const REG = '{{ stats.registration_number|escapejs }}';
+        const SPV = '{{ stats.spv|escapejs }}';
+        const spinner  = document.getElementById('historySpinner');
+        const errorDiv = document.getElementById('historyError');
+        const errorMsg = document.getElementById('historyErrorMsg');
+        const chartWrap = document.getElementById('historyChartWrap');
+        const resetWrap = document.getElementById('historyResetWrap');
+
+        // Build API URL — derive from current path to respect project prefix
+        const HISTORY_URL = window.location.pathname.replace(/\/battery\/.*$/, '/vehicle/api/vehicle-temp-history/');
+
+        function showError(msg) {
+            spinner.classList.add('hidden');
+            chartWrap.classList.add('hidden');
+            resetWrap.classList.add('hidden');
+            errorMsg.textContent = msg;
+            errorDiv.classList.remove('hidden');
+        }
+
+        fetch(HISTORY_URL + '?registration_number=' + encodeURIComponent(REG) + '&spv=' + encodeURIComponent(SPV), {
+            credentials: 'same-origin'
+        })
+        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(data => {
+            spinner.classList.add('hidden');
+            if (data.error) { showError(data.error); return; }
+            if (!data.dates || data.dates.length === 0) { showError('No temperature history found for the last 30 days.'); return; }
+
+            chartWrap.classList.remove('hidden');
+            resetWrap.classList.remove('hidden');
+
+            const historyChart = new Chart(document.getElementById('historyChart'), {
+                type: 'line',
+                data: {
+                    labels: data.dates,
+                    datasets: [{
+                        label: 'Max Temp (°C)',
+                        data: data.max_temps,
+                        borderColor: '#ef4444',
+                        backgroundColor: 'rgba(239,68,68,0.08)',
+                        fill: true,
+                        tension: 0.3,
+                        pointRadius: 3,
+                        pointHoverRadius: 6,
+                        pointBackgroundColor: data.max_temps.map(t =>
+                            t >= 40 ? '#dc2626' : t >= 35 ? '#d97706' : '#22c55e'
+                        ),
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: ctx => ctx.parsed.y !== null ? 'Max Temp: ' + ctx.parsed.y.toFixed(1) + ' °C' : null,
+                            }
+                        },
+                        zoom: zoomCfg,
+                        annotation: {
+                            annotations: {
+                                warningLine: {
+                                    type: 'line', yMin: 35, yMax: 35,
+                                    borderColor: 'rgba(217,119,6,0.6)',
+                                    borderWidth: 1, borderDash: [4, 4],
+                                    label: { display: true, content: '35 °C', position: 'start', font: { size: 9 }, color: '#d97706', backgroundColor: 'transparent' }
+                                },
+                                criticalLine: {
+                                    type: 'line', yMin: 40, yMax: 40,
+                                    borderColor: 'rgba(220,38,38,0.6)',
+                                    borderWidth: 1, borderDash: [4, 4],
+                                    label: { display: true, content: '40 °C', position: 'start', font: { size: 9 }, color: '#dc2626', backgroundColor: 'transparent' }
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { maxRotation: 45, autoSkip: true, maxTicksLimit: 15, font: { size: 9 } },
+                            grid: { color: 'rgba(0,0,0,0.04)' }
+                        },
+                        y: {
+                            title: { display: true, text: 'Temperature (°C)', font: { size: 10 }, color: '#999' },
+                            ticks: { callback: v => v + '°C', font: { size: 9 } },
+                            grid: { color: 'rgba(0,0,0,0.04)' }
+                        }
+                    }
+                }
+            });
+
+            document.getElementById('resetHistory')?.addEventListener('click', () => historyChart.resetZoom());
+        })
+        .catch(err => {
+            showError('Failed to load temperature history: ' + err.message);
+        });
+    })();
+    </script>
+
+    {% endif %}
+
+</div>
+
+<!-- Vehicle Registration Number Suggester -->
+<script src="{% static 'js/vehicle-suggester.js' %}"></script>
+
+<!-- Loading overlay JS -->
+<script>
+(function () {
+    // ── Immediate: Set default date BEFORE any user interaction ──
+    const dateInput = document.getElementById('dateInput');
+    const prevDateBtn = document.getElementById('prevDateBtn');
+    const nextDateBtn = document.getElementById('nextDateBtn');
+
+    function formatDateString(date) {
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    }
+
+    function updateDateArrowStates() {
+        if (!dateInput || !nextDateBtn) return;
+        if (!dateInput.value) {
+            nextDateBtn.disabled = false;
+            nextDateBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            return;
+        }
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const selected = new Date(dateInput.value + 'T00:00:00');
+
+        const disableNext = selected >= today;
+        nextDateBtn.disabled = disableNext;
+        nextDateBtn.classList.toggle('opacity-50', disableNext);
+        nextDateBtn.classList.toggle('cursor-not-allowed', disableNext);
+    }
+
+    if (dateInput && !dateInput.value) {
+        const today = new Date();
+        const yesterday = new Date(today);
+        yesterday.setDate(yesterday.getDate() - 1);
+        dateInput.value = formatDateString(yesterday);
+    }
+
+    // Date arrows
+    if (prevDateBtn) {
+        prevDateBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            if (!dateInput || !dateInput.value) return;
+            const d = new Date(dateInput.value + 'T00:00:00');
+            d.setDate(d.getDate() - 1);
+            dateInput.value = formatDateString(d);
+            updateDateArrowStates();
+            form?.requestSubmit();
+        });
+    }
+
+    if (nextDateBtn) {
+        nextDateBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            if (!dateInput || !dateInput.value) return;
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const d = new Date(dateInput.value + 'T00:00:00');
+            d.setDate(d.getDate() + 1);
+            if (d > today) d.setTime(today.getTime());
+            dateInput.value = formatDateString(d);
+            updateDateArrowStates();
+            form?.requestSubmit();
+        });
+    }
+
+    updateDateArrowStates();
+    dateInput?.addEventListener('change', updateDateArrowStates);
+
+    const overlay = document.getElementById('loadingOverlay');
+    const form    = document.getElementById('filterForm');
+    const btn     = document.getElementById('submitBtn');
+
+    const ICON = `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><span>Fetch Data</span>`;
+    const SPIN = `<svg class="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
+        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+        <path class="opacity-75" fill="currentColor"
+            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
+        </path></svg><span>Loading…</span>`;
+
+    function show() { overlay?.classList.remove('hidden'); overlay?.classList.add('flex'); }
+    function hide() { overlay?.classList.add('hidden');   overlay?.classList.remove('flex'); }
+
+    form?.addEventListener('submit', (e) => {
+        const r = document.querySelector('[name="registration_number"]')?.value?.trim();
+        const d = document.querySelector('[name="date"]')?.value?.trim();
+        if (!r || !d) {
+            e.preventDefault();
+            alert('Please enter both registration number and date.');
+            return;
+        }
+        show();
+        if (btn) { btn.disabled = true; btn.innerHTML = SPIN; }
+    });
+
+    window.addEventListener('load', () => {
+        hide();
+        if (btn) { btn.disabled = false; btn.innerHTML = ICON; }
+    });
+    window.addEventListener('pageshow', e => {
+        if (e.persisted) {
+            hide();
+            if (btn) { btn.disabled = false; btn.innerHTML = ICON; }
+        }
+    });
+    window.addEventListener('unload', () => { hide(); });
+})();
+</script>
+
 {% endblock %}

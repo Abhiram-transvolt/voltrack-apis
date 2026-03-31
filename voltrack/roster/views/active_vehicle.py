@@ -1,14 +1,12 @@
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 from django.utils import timezone
-from datetime import timedelta, date, datetime
+from datetime import date, datetime, timezone as dt_timezone
 from django.conf import settings
 from ..models import HorseTrolleyAssignment, TransportMaster
-from ..services.smartfastservice import fetch_vehicles_for_date
 import logging
 from livetracker.timebox import build_timebox_for_vehicle
-from livetracker.analytics.analytics_service import calculate_energy_efficiency_analytics
-from livetracker.analytics.distance_utils import calculate_trip_analytics
+from livetracker.views import fetch_timebox_data_from_fetch_geo
 
 logger = logging.getLogger(__name__)
 
@@ -16,11 +14,11 @@ logger = logging.getLogger(__name__)
 @login_required
 def active_vehicles_report(request):
     """
-    Display active vehicles report for a selected date
-    Shows all vehicles that transmitted data on the selected date
+    Display active vehicles report for a selected date.
+    Data source: TWINS fetch_geo API (selected date only, UTC midnight → 23:59:59).
     """
-    
-    # Get selected date from request, default to today
+
+    # ── Date selection ──────────────────────────────────────────────────────────
     selected_date_str = request.GET.get('date', '')
     if selected_date_str:
         try:
@@ -29,67 +27,71 @@ def active_vehicles_report(request):
             selected_date = date.today()
     else:
         selected_date = date.today()
-    
-    # Fetch vehicle data for the selected date from API
-    api_data = fetch_vehicles_for_date(selected_date)
-    
-    # Process vehicle data - keep only latest record per vehicle for that day
+
+    # Fetch only the selected date (UTC 00:00:00 → 23:59:59).
+    start_dt = datetime(selected_date.year, selected_date.month, selected_date.day,
+                        0, 0, 0, tzinfo=dt_timezone.utc)
+    end_dt = datetime(selected_date.year, selected_date.month, selected_date.day,
+                      23, 59, 59, tzinfo=dt_timezone.utc)
+
+    # ── Fetch data from TWINS fetch_geo ─────────────────────────────────────────
+    logger.info(f"Active vehicles: fetching TWINS data {start_dt} → {end_dt}")
+    vehicle_records = fetch_timebox_data_from_fetch_geo(
+        start_time=start_dt,
+        end_time=end_dt,
+        batch_window_hours=2,
+    )
+    # vehicle_records: Dict[registration_number → List[normalized_point]]
+    # Each point already has: latitude, longitude, vehicle_status, last_connected,
+    #                         gps_location, speed, odometer, registration_number
+
+    # ── Process each vehicle ────────────────────────────────────────────────────
     vehicles_dict = {}
-    
-    # Group records by vehicle number for timebox analysis
-    vehicle_records = {}
-    for rec in api_data:
-        vehicle_no = rec.get("vehicle_no")
-        if vehicle_no:
-            if vehicle_no not in vehicle_records:
-                vehicle_records[vehicle_no] = []
-            vehicle_records[vehicle_no].append(rec)
-    # Group records by vehicle number for timebox analysis
-    vehicle_records = {}
-    for rec in api_data:
-        vehicle_no = rec.get("vehicle_no")
-        if vehicle_no:
-            if vehicle_no not in vehicle_records:
-                vehicle_records[vehicle_no] = []
-            vehicle_records[vehicle_no].append(rec)
-    
-    # Process each vehicle
+
     for vehicle_no, records in vehicle_records.items():
+        if not records:
+            continue
         try:
-            # Get latest record for display
-            latest_rec = max(records, key=lambda r: r.get("last_connected", ""), default=None)
+            # Latest record by last_connected timestamp
+            latest_rec = max(
+                records,
+                key=lambda r: (r.get("last_connected") or ""),
+                default=None,
+            )
             if not latest_rec:
                 continue
-                
-            # Parse last connected timestamp
-            last_connected_str = latest_rec.get("last_connected")
+
+            # Parse last_connected to a timezone-aware datetime
             last_connected_dt = None
-            if last_connected_str:
+            lc_str = latest_rec.get("last_connected")
+            if lc_str:
                 try:
-                    if 'T' in last_connected_str:
-                        last_connected_dt = datetime.fromisoformat(last_connected_str.replace('Z', '+00:00'))
+                    if isinstance(lc_str, datetime):
+                        last_connected_dt = lc_str
+                    elif 'T' in str(lc_str):
+                        last_connected_dt = datetime.fromisoformat(
+                            str(lc_str).replace('Z', '+00:00'))
                     else:
-                        last_connected_dt = datetime.strptime(last_connected_str, "%d-%m-%Y %H:%M")
+                        last_connected_dt = datetime.strptime(lc_str, "%Y-%m-%d %H:%M:%S")
                 except Exception:
                     pass
-            
-            # Get vehicle info from database
+
+            # ── DB lookups ──────────────────────────────────────────────────────
             try:
                 vehicle_obj = TransportMaster.objects.get(horse_number=vehicle_no)
             except TransportMaster.DoesNotExist:
                 vehicle_obj = None
-            
-            # Get latest assignment for this vehicle on this date
+
             latest_assignment = None
             try:
                 latest_assignment = HorseTrolleyAssignment.objects.filter(
                     horse__horse_number=vehicle_no,
-                    assigned_date__date=selected_date
+                    assigned_date__date=selected_date,
                 ).select_related('driver', 'horse').order_by('-assigned_date').first()
             except Exception:
                 pass
-            
-            # Build timebox to get route direction
+
+            # ── Timebox: direction ──────────────────────────────────────────────
             timebox_route = None
             try:
                 timebox_data = build_timebox_for_vehicle(records)
@@ -98,59 +100,68 @@ def active_vehicles_report(request):
                     timebox_route = "DHAR_TO_DHULE"
                 elif direction == "dhule_to_dhar":
                     timebox_route = "DHULE_TO_DHAR"
-            except Exception as e:
-                pass  # Silent failure
-            
-            # Calculate daily distance and efficiency using analytics service
+            except Exception:
+                pass
+
+            # ── Daily KM from odometer (max - min of non-zero values) ────────────
             daily_km = 0.0
-            efficiency_kwh_per_km = None
-            efficiency_km_per_soc = None
             try:
-                # Use the same analytics functions as the rest of the application
-                trip_analytics = calculate_trip_analytics(records)
-                daily_km = trip_analytics.get("total_distance", 0.0)
-                
-                # Calculate efficiency using the complete analytics service function
-                efficiency_analytics = calculate_energy_efficiency_analytics(records)
-                if efficiency_analytics.get("status") == "Success":
-                    raw_data = efficiency_analytics.get("raw_data", {})
-                    efficiency_kwh_per_km = raw_data.get("eff_kwh_per_km")
-                    efficiency_km_per_soc = raw_data.get("eff_km_per_soc")
+                odo_values = [
+                    float(r.get("odometer") or 0)
+                    for r in records
+                    if r.get("odometer") and float(r.get("odometer") or 0) > 0
+                ]
+                if len(odo_values) >= 2:
+                    daily_km = round(max(odo_values) - min(odo_values), 1)
             except Exception as e:
-                logger.debug(f"Distance/efficiency calculation failed for {vehicle_no}: {e}")
-            
-            # Prefer assignment route, fall back to timebox route if not present or empty
-            assignment_route = latest_assignment.route if (latest_assignment and latest_assignment.route) else None
+                logger.debug(f"Odometer calculation failed for {vehicle_no}: {e}")
+
+            # ── Route: assignment wins, timebox as fallback ─────────────────────
+            assignment_route = (
+                latest_assignment.route
+                if latest_assignment and latest_assignment.route
+                else None
+            )
             route = assignment_route or timebox_route
-            
+
+            # ── Status: map TWINS values to display labels ──────────────────────
+            raw_status = (latest_rec.get("vehicle_status") or "").lower()
+            status_map = {
+                "traveling": "Moving", "move": "Moving", "moving": "Moving",
+                "charging": "Charging", "yard": "Idle", "idle": "Idle",
+                "stop": "Stop", "offline": "Offline",
+            }
+            status = status_map.get(raw_status, latest_rec.get("vehicle_status") or "Unknown")
+
             vehicles_dict[vehicle_no] = {
                 'vehicle_no': vehicle_no,
                 'vehicle_obj': vehicle_obj,
                 'last_connected': last_connected_dt,
-                'last_connected_str': last_connected_str,
-                'status': latest_rec.get("vehicle_status", "Unknown"),
-                'soc': latest_rec.get("soc"),
+                'last_connected_str': lc_str,
+                'status': status,
                 'gps_location': latest_rec.get("gps_location"),
                 'latest_assignment': latest_assignment,
-                'route': route,  # Route from assignment or timebox
+                'route': route,
                 'daily_km': daily_km,
-                'efficiency_kwh_per_km': efficiency_kwh_per_km,  # Industry standard (kWh/km)
-                'efficiency_km_per_soc': efficiency_km_per_soc,  # Alternative metric (km/%SOC)
             }
         except Exception as e:
-            logger.error(f"Error processing vehicle {vehicle_no}: {str(e)}")
+            logger.error(f"Error processing vehicle {vehicle_no}: {e}")
             continue
-    
-    # Convert dict to list and sort by last_connected (most recent first)
-    active_vehicles = list(vehicles_dict.values())
-    active_vehicles.sort(key=lambda x: x.get('last_connected') or datetime.min, reverse=True)
-    
+
+    # Sort by last_connected descending (most recent first)
+    active_vehicles = sorted(
+        vehicles_dict.values(),
+        key=lambda x: x.get('last_connected') or datetime.min.replace(tzinfo=dt_timezone.utc),
+        reverse=True,
+    )
+
     context = {
         'vehicles': active_vehicles,
         'current_time': timezone.now(),
         'total_count': len(active_vehicles),
         'selected_date': selected_date,
     }
-    
+
     return render(request, 'reports/active_vehicles.html', context)
+
     

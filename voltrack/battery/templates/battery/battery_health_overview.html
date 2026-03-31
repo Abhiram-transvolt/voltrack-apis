@@ -28,106 +28,204 @@
         color: #991b1b;
     }
     
-    .health-bar-green {
-        background-color: #22c55e;
+    .health-bar-green { background-color: #22c55e; }
+    .health-bar-yellow { background-color: #d97706; }
+    .health-bar-red { background-color: #ef4444; }
+    
+    .loading-spinner {
+        border: 3px solid #f3f4f6;
+        border-top: 3px solid #3b82f6;
+        border-radius: 50%;
+        width: 40px;
+        height: 40px;
+        animation: spin 1s linear infinite;
     }
     
-    .health-bar-yellow {
-        background-color: #eab308;
+    @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
     }
     
-    .health-bar-red {
-        background-color: #ef4444;
+    .empty-state {
+        text-align: center;
+        padding: 3rem 1rem;
+    }
+    
+    .empty-state-icon {
+        width: 64px;
+        height: 64px;
+        margin: 0 auto 1rem;
+        color: #d1d5db;
+    }
+    
+    .sortable-header {
+        cursor: pointer;
+        user-select: none;
+        transition: background-color 0.2s;
+    }
+    
+    .sortable-header:hover { background-color: #f9fafb; }
+    
+    .sort-icon {
+        display: inline-block;
+        margin-left: 0.5rem;
+        opacity: 0.3;
+        transition: opacity 0.2s;
+    }
+    
+    .sortable-header:hover .sort-icon { opacity: 0.6; }
+    .sortable-header.active .sort-icon { opacity: 1; }
+    
+    .registration-link {
+        color: #2563eb;
+        cursor: pointer;
+        text-decoration: none;
+        font-weight: 600;
+        transition: color 0.2s;
+    }
+    
+    .registration-link:hover {
+        color: #1d4ed8;
+        text-decoration: underline;
+    }
+
+    /* Outlier badge styles */
+    .outlier-above {
+        background-color: #dcfce7;
+        color: #166534;
+        padding: 2px 8px;
+        border-radius: 9999px;
+        font-size: 0.7rem;
+        font-weight: 600;
+    }
+
+    .outlier-below {
+        background-color: #fee2e2;
+        color: #991b1b;
+        padding: 2px 8px;
+        border-radius: 9999px;
+        font-size: 0.7rem;
+        font-weight: 600;
+    }
+
+    .std-band-legend {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.75rem;
+        color: #6b7280;
+    }
+
+    .std-band-legend-box {
+        width: 16px;
+        height: 10px;
+        border-radius: 2px;
+    }
+
+    #outlierToggleIcon {
+        transition: transform 0.15s ease;
+        transform-origin: 50% 50%;
     }
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="space-y-6">
+<div class="space-y-6" id="pageContent">
+    <!-- Loading State -->
+    <div id="loadingState" style="display: none;">
+        <div class="flex flex-col items-center justify-center py-20">
+            <div class="loading-spinner mb-4"></div>
+            <p class="text-gray-600 font-medium">Loading battery health data...</p>
+            <p class="text-sm text-gray-500 mt-2">Please wait while we fetch the latest information</p>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <div id="mainContent">
+
     <!-- Page Header -->
     <div class="flex items-center justify-between">
         <div>
             <h1 class="text-2xl font-bold text-gray-900">Battery Health Overview</h1>
-            <p class="text-gray-600 mt-1">Monitor battery health metrics across your fleet</p>
+            <p class="text-gray-600 mt-1">Monitor battery health metrics across your fleet - {{ selected_project }}</p>
         </div>
-        
-        {% if total_vehicles == 0 %}
-        <!-- Under Construction Badge -->
-        <div class="flex items-center justify-center gap-3 bg-orange-500 text-black px-6 py-3 rounded-full text-base font-bold shadow-lg">
-            <span>Under Construction – Live Data Coming Soon</span>
-        </div>
-        {% endif %}
-        
-        <button class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2">
-            <i data-lucide="download" class="w-4 h-4"></i>
-            Export Report
-        </button>
     </div>
 
     {% if error_message %}
-    <!-- Error Alert -->
     <div class="bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg">
         <div class="flex items-center gap-2">
             <i data-lucide="alert-circle" class="w-5 h-5"></i>
-            <span>{{ error_message }}</span>
+            <div>
+                <p class="font-semibold">Unable to load battery health data</p>
+                <p class="text-sm mt-1">{{ error_message }}</p>
+                <p class="text-sm mt-2">Please check your API connection or try refreshing the page.</p>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+    
+    {% if not error_message and total_vehicles == 0 %}
+    <div class="bg-blue-50 border border-blue-200 text-blue-800 px-4 py-3 rounded-lg">
+        <div class="flex items-center gap-2">
+            <i data-lucide="info" class="w-5 h-5"></i>
+            <div>
+                <p class="font-semibold">No battery data available for {{ selected_project }}</p>
+                <p class="text-sm mt-1">There are currently no vehicles with battery health data for the selected project. Data may still be syncing or no vehicles are actively reporting.</p>
+            </div>
         </div>
     </div>
     {% endif %}
 
     <!-- Summary Stats -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <!-- Average Fleet SOH -->
         <div class="stat-card bg-white p-6 rounded-lg shadow-sm border border-gray-200">
             <div class="flex items-center justify-between">
-                <div>
-                    <p class="text-sm font-medium text-gray-600">Average Fleet SOH</p>
-                    <p class="text-3xl font-bold text-blue-600 mt-2 text-right">{{ avg_fleet_soh }}%</p>
-                    <p class="text-xs text-gray-500 mt-1 text-right">{{ total_vehicles }} vehicles</p>
-                </div>
                 <div class="p-3 bg-blue-100 rounded-lg">
                     <i data-lucide="activity" class="w-6 h-6 text-blue-600"></i>
                 </div>
+                <div class="text-right">
+                    <p class="text-sm font-medium text-gray-600">Average Fleet SOH</p>
+                    <p class="text-3xl font-bold text-blue-600 mt-2"><span data-kpi-number data-format="int">{{ avg_fleet_soh }}</span>%</p>
+                    <p class="text-xs text-gray-500 mt-1"><span data-kpi-number data-format="int">{{ total_vehicles }}</span> vehicles</p>
+                </div>
             </div>
         </div>
 
-        <!-- Healthy Batteries -->
         <div class="stat-card bg-white p-6 rounded-lg shadow-sm border border-gray-200">
             <div class="flex items-center justify-between">
-                <div>
-                    <p class="text-sm font-medium text-gray-600">Healthy Batteries</p>
-                    <p class="text-3xl font-bold text-green-600 mt-2 text-right">{{ healthy_count }}</p>
-                    <p class="text-xs text-gray-500 mt-1 text-right">Above 80% health</p>
-                </div>
                 <div class="p-3 bg-green-100 rounded-lg">
                     <i data-lucide="battery-charging" class="w-6 h-6 text-green-600"></i>
                 </div>
+                <div class="text-right">
+                    <p class="text-sm font-medium text-gray-600">Healthy Batteries</p>
+                    <p class="text-3xl font-bold text-green-600 mt-2"><span data-kpi-number data-format="int">{{ healthy_count }}</span></p>
+                    <p class="text-xs text-gray-500 mt-1">Above 95% health</p>
+                </div>
             </div>
         </div>
 
-        <!-- Warning Status -->
         <div class="stat-card bg-white p-6 rounded-lg shadow-sm border border-gray-200">
             <div class="flex items-center justify-between">
-                <div>
+                <div class="p-3 bg-amber-600 rounded-lg">
+                    <i data-lucide="alert-triangle" class="w-6 h-6 text-white"></i>
+                </div>
+                <div class="text-right">
                     <p class="text-sm font-medium text-gray-600">Warning Status</p>
-                    <p class="text-3xl font-bold text-yellow-600 mt-2 text-right">{{ warning_count }}</p>
-                    <p class="text-xs text-gray-500 mt-1 text-right">50-80% health</p>
-                </div>
-                <div class="p-3 bg-yellow-100 rounded-lg">
-                    <i data-lucide="alert-triangle" class="w-6 h-6 text-yellow-600"></i>
+                    <p class="text-3xl font-bold text-yellow-600 mt-2"><span data-kpi-number data-format="int">{{ warning_count }}</span></p>
+                    <p class="text-xs text-gray-500 mt-1">90-95% health</p>
                 </div>
             </div>
         </div>
 
-        <!-- Critical Status -->
         <div class="stat-card bg-white p-6 rounded-lg shadow-sm border border-gray-200">
             <div class="flex items-center justify-between">
-                <div>
-                    <p class="text-sm font-medium text-gray-600">Critical Status</p>
-                    <p class="text-3xl font-bold text-red-600 mt-2 text-right">{{ critical_count }}</p>
-                    <p class="text-xs text-gray-500 mt-1 text-right">Below 50% health</p>
-                </div>
                 <div class="p-3 bg-red-100 rounded-lg">
                     <i data-lucide="battery-warning" class="w-6 h-6 text-red-600"></i>
+                </div>
+                <div class="text-right">
+                    <p class="text-sm font-medium text-gray-600">Critical Status</p>
+                    <p class="text-3xl font-bold text-red-600 mt-2"><span data-kpi-number data-format="int">{{ critical_count }}</span></p>
+                    <p class="text-xs text-gray-500 mt-1">Below 90% health</p>
                 </div>
             </div>
         </div>
@@ -146,9 +244,10 @@
                 <canvas id="healthDistributionChart"></canvas>
                 {% else %}
                 <div class="h-full flex items-center justify-center bg-gray-50 rounded-lg">
-                    <div class="text-center">
-                        <i data-lucide="bar-chart-3" class="w-12 h-12 text-gray-300 mx-auto mb-2"></i>
-                        <p class="text-gray-500">No data available</p>
+                    <div class="empty-state">
+                        <i data-lucide="pie-chart" class="empty-state-icon"></i>
+                        <p class="text-gray-600 font-medium">No Distribution Data</p>
+                        <p class="text-sm text-gray-500 mt-1">Battery health distribution will appear when vehicle data is available</p>
                     </div>
                 </div>
                 {% endif %}
@@ -166,9 +265,10 @@
                 <canvas id="healthTrendChart"></canvas>
                 {% else %}
                 <div class="h-full flex items-center justify-center bg-gray-50 rounded-lg">
-                    <div class="text-center">
-                        <i data-lucide="activity" class="w-12 h-12 text-gray-300 mx-auto mb-2"></i>
-                        <p class="text-gray-500">No trend data available</p>
+                    <div class="empty-state">
+                        <i data-lucide="trending-up" class="empty-state-icon"></i>
+                        <p class="text-gray-600 font-medium">No Trend Data</p>
+                        <p class="text-sm text-gray-500 mt-1">Health trends will appear after collecting 30 days of data</p>
                     </div>
                 </div>
                 {% endif %}
@@ -176,25 +276,110 @@
         </div>
     </div>
 
-    <!-- SOH vs Odometer Scatter Plot -->
-<div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200 lg:col-span-2">
-    <div class="flex items-center justify-between mb-4">
-        <h2 class="text-lg font-semibold text-gray-900">SOH vs Odometer Reading</h2>
-        <i data-lucide="scatter-chart" class="w-5 h-5 text-gray-400"></i>
-    </div>
-    <div class="h-96">
-        {% if scatter_data %}
-        <canvas id="sohOdometerScatterChart"></canvas>
-        {% else %}
-        <div class="h-full flex items-center justify-center bg-gray-50 rounded-lg">
-            <div class="text-center">
-                <i data-lucide="scatter-chart" class="w-12 h-12 text-gray-300 mx-auto mb-2"></i>
-                <p class="text-gray-500">No scatter data available</p>
+    <!-- SOH vs Odometer Scatter Plot (with moving average overlay) -->
+    <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+        <div class="flex items-center justify-between mb-2">
+            <div>
+                <h2 class="text-lg font-semibold text-gray-900">SOH vs Odometer Reading</h2>
+                <p class="text-xs text-gray-500 mt-0.5">Includes 7-day moving average of fleet SOH over the last 30 days (right axis)</p>
             </div>
+            <i data-lucide="scatter-chart" class="w-5 h-5 text-gray-400"></i>
+        </div>
+        <div class="h-96">
+            {% if scatter_data %}
+            <canvas id="sohOdometerScatterChart"></canvas>
+            {% else %}
+            <div class="h-full flex items-center justify-center bg-gray-50 rounded-lg">
+                <div class="empty-state">
+                    <i data-lucide="scatter-chart" class="empty-state-icon"></i>
+                    <p class="text-gray-600 font-medium">No Correlation Data</p>
+                    <p class="text-sm text-gray-500 mt-1">SOH vs Odometer analysis requires both battery health and distance data</p>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+        {% if scatter_data %}
+        <div id="trendlineStats" class="mt-4 pt-4 border-t border-gray-100 flex flex-wrap gap-4 text-sm text-gray-600">
+            <!-- Populated by JS -->
         </div>
         {% endif %}
     </div>
-</div>
+
+    <!-- Outlier Detection Chart -->
+    {% if outlier_stats %}
+    <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+        <div class="flex items-center justify-between">
+            <button id="outlierToggleBtn" type="button" class="flex items-center gap-2 text-left" aria-controls="outlierSection" aria-expanded="false">
+                <span id="outlierToggleIcon" class="inline-flex">
+                    <i data-lucide="chevron-right" class="w-5 h-5 text-gray-500"></i>
+                </span>
+                <h2 class="text-lg font-semibold text-gray-900">SOH Outlier Detection</h2>
+            </button>
+            <div class="flex items-center gap-4" id="outlierLegend">
+                <div class="std-band-legend">
+                    <div class="std-band-legend-box" style="background: rgba(251,191,36,0.25); border: 1px solid rgba(251,191,36,0.5);"></div>
+                    <span>Within ±2σ</span>
+                </div>
+                <div class="std-band-legend">
+                    <div class="std-band-legend-box" style="background: rgba(239,68,68,0.2); border: 1px solid rgba(239,68,68,0.4);"></div>
+                    <span>Outlier zone</span>
+                </div>
+            </div>
+        </div>
+
+        <div id="outlierSection" class="mt-3" style="display: none;">
+            <div class="h-80">
+                <canvas id="outlierChart"></canvas>
+            </div>
+
+            <!-- Outlier vehicles list -->
+            {% if outlier_stats.outliers %}
+            <div class="mt-4 pt-4 border-t border-gray-100">
+                <p class="text-sm font-semibold text-gray-700 mb-3">
+                    {{ outlier_stats.outliers|length }} vehicle{{ outlier_stats.outliers|length|pluralize }} outside ±2σ bounds
+                </p>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="text-xs font-medium text-gray-500 uppercase tracking-wider border-b border-gray-200">
+                                <th class="pb-2 text-left">Registration</th>
+                                <th class="pb-2 text-left">SOH</th>
+                                <th class="pb-2 text-left">Odometer</th>
+                                <th class="pb-2 text-left">Deviation</th>
+                                <th class="pb-2 text-left">Direction</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            {% for v in outlier_stats.outliers %}
+                            <tr class="hover:bg-gray-50">
+                                <td class="py-2 font-semibold text-blue-600">{{ v.registration_number }}</td>
+                                <td class="py-2">{{ v.soh }}%</td>
+                                <td class="py-2">{{ v.odometer|default:"N/A" }} km</td>
+                                <td class="py-2 font-mono">{{ v.deviation }}σ</td>
+                                <td class="py-2">
+                                    {% if v.outlier_direction == 'above' %}
+                                    <span class="outlier-above">↑ Above +2σ</span>
+                                    {% else %}
+                                    <span class="outlier-below">↓ Below −2σ</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            {% else %}
+            <div class="mt-4 pt-4 border-t border-gray-100">
+                <p class="text-sm text-green-700 font-medium flex items-center gap-2">
+                    <i data-lucide="check-circle" class="w-4 h-4"></i>
+                    All vehicles are within the range. Fleet SOH is consistent.
+                </p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
 
     <!-- Battery Details Table -->
     <div class="bg-white rounded-lg shadow-sm border border-gray-200">
@@ -209,6 +394,9 @@
                         <option value="warning">Warning</option>
                         <option value="critical">Critical</option>
                     </select>
+                    <button id="downloadCsvBtn" title="Download CSV" aria-label="Download CSV" class="p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center">
+                        <i data-lucide="download" class="w-4 h-4"></i>
+                    </button>
                 </div>
             </div>
         </div>
@@ -217,24 +405,42 @@
             <table class="w-full">
                 <thead class="bg-gray-50 border-b border-gray-200">
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Registration No.</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">SPV</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Battery Health (SOH)</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Last Updated</th>
-                        <!-- <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th> -->
+                        <th class="sortable-header px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" onclick="sortTable('registration')" data-sort="registration">
+                            Registration No. <span class="sort-icon">↕</span>
+                        </th>
+                        <th class="sortable-header px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" onclick="sortTable('spv')" data-sort="spv">
+                            SPV <span class="sort-icon">↕</span>
+                        </th>
+                        <th class="sortable-header px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" onclick="sortTable('soh')" data-sort="soh">
+                            Battery Health (SOH) <span class="sort-icon">↕</span>
+                        </th>
+                        <th class="sortable-header px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" onclick="sortTable('status')" data-sort="status">
+                            Status <span class="sort-icon">↕</span>
+                        </th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                            Odometer (km)
+                        </th>
+                        <th class="sortable-header px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" onclick="sortTable('date')" data-sort="date">
+                            Last Updated <span class="sort-icon">↕</span>
+                        </th>
                     </tr>
                 </thead>
                 <tbody id="batteryTableBody" class="bg-white divide-y divide-gray-200">
                     {% if battery_data %}
                         {% for vehicle in battery_data %}
-                        <tr class="hover:bg-gray-50 vehicle-row" data-status="{{ vehicle.status_class }}" data-registration="{{ vehicle.registration_number|lower }}" data-vendor="{{ vehicle.vendor|lower }}" data-spv="{{ vehicle.spv|lower }}">
+                        <tr class="hover:bg-gray-50 vehicle-row" 
+                            data-status="{{ vehicle.status_class }}" 
+                            data-registration="{{ vehicle.registration_number|lower }}" 
+                            data-vendor="{{ vehicle.vendor|lower }}" 
+                            data-spv="{{ vehicle.spv|lower }}"
+                            data-soh="{{ vehicle.soh }}"
+                            data-date="{{ vehicle.snapshot_datetime }}">
                             <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                                {{ vehicle.registration_number }}
+                                <span class="registration-link" data-vehicle="{{ vehicle.registration_number }}">
+                                    {{ vehicle.registration_number }}
+                                </span>
                             </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                {{ vehicle.spv }}
-                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{{ vehicle.spv }}</td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                 <div class="flex items-center gap-2">
                                     <div class="w-24 bg-gray-200 rounded-full h-2">
@@ -249,18 +455,20 @@
                                 </span>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                {{ vehicle.snapshot_datetime }}
+                                {% if vehicle.odometer %}{{ vehicle.odometer }}{% else %}N/A{% endif %}
                             </td>
-                            <!-- <td class="px-6 py-4 whitespace-nowrap text-sm">
-                                <button class="text-blue-600 hover:text-blue-900">View Details</button>
-                            </td> -->
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{{ vehicle.snapshot_datetime }}</td>
                         </tr>
                         {% endfor %}
                     {% else %}
                     <tr>
-                        <td colspan="5" class="px-6 py-8 text-center text-gray-500">
-                            <i data-lucide="inbox" class="w-12 h-12 text-gray-300 mx-auto mb-2"></i>
-                            <p>No battery data available. Connect vehicles to start monitoring.</p>
+                        <td colspan="6" class="px-6 py-8">
+                            <div class="empty-state">
+                                <i data-lucide="battery" class="empty-state-icon"></i>
+                                <p class="text-gray-600 font-medium text-lg">No Battery Data Available</p>
+                                <p class="text-gray-500 mt-2">No vehicles are currently reporting battery health data for {{ selected_project }}.</p>
+                                <p class="text-sm text-gray-400 mt-1">Check back later or verify that vehicles are properly connected and transmitting data.</p>
+                            </div>
                         </td>
                     </tr>
                     {% endif %}
@@ -268,41 +476,87 @@
             </table>
         </div>
     </div>
-</div>
+
+    </div>{# end #mainContent #}
+</div>{# end #pageContent #}
 {% endblock %}
 
 {% block extra_js %}
 <script>
-    // Initialize Lucide icons after page load
-    document.addEventListener('DOMContentLoaded', function() {
-        if (typeof lucide !== 'undefined') {
-            lucide.createIcons();
+    function formatKpiNumbers() {
+        document.querySelectorAll('[data-kpi-number]').forEach((el) => {
+            const raw = (el.textContent || '').trim();
+            if (!raw || raw === '--' || raw === '—') return;
+
+            const numeric = Number(String(raw).replace(/,/g, ''));
+            if (!Number.isFinite(numeric)) return;
+
+            el.textContent = numeric.toLocaleString('en-US', { maximumFractionDigits: 0 });
+        });
+    }
+
+    window.addEventListener('beforeunload', function() {
+        const loadingState = document.getElementById('loadingState');
+        const mainContent = document.getElementById('mainContent');
+        if (loadingState && mainContent) {
+            loadingState.style.display = 'block';
+            mainContent.style.display = 'none';
         }
-        
+    });
+
+    document.addEventListener('DOMContentLoaded', function() {
+        formatKpiNumbers();
+
+        const loadingState = document.getElementById('loadingState');
+        const mainContent = document.getElementById('mainContent');
+        if (loadingState && mainContent) {
+            loadingState.style.display = 'none';
+            mainContent.style.display = 'block';
+        }
+
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+
+        const selectedProject = '{{ selected_project|lower }}';
+
+        // Registration link click handlers
+        document.querySelectorAll('.registration-link').forEach(link => {
+            link.addEventListener('click', function(e) {
+                e.preventDefault();
+                const vehicleReg = this.getAttribute('data-vehicle');
+                if (vehicleReg) window.location.href = `/${selectedProject}/vehicles/${vehicleReg}/`;
+            });
+        });
+
+        // Row click → energy consumption page
+        document.querySelectorAll('.vehicle-row').forEach(row => {
+            row.addEventListener('click', function(e) {
+                if (e.target.closest('.registration-link')) return;
+                const vehicleReg = this.querySelector('.registration-link')?.getAttribute('data-vehicle');
+                if (vehicleReg) {
+                    const today = new Date();
+                    const oneMonthAgo = new Date(today);
+                    oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
+                    const fmt = d => d.toISOString().split('T')[0];
+                    window.open(
+                        `/battery/energy-consumption/?start_date=${fmt(oneMonthAgo)}&end_date=${fmt(today)}&vehicle_search=${encodeURIComponent(vehicleReg)}`,
+                        '_blank'
+                    );
+                }
+            });
+        });
+
+        // ── Chart 1: Health Distribution Doughnut ───────────────────────────
         {% if total_vehicles > 0 %}
-        // Health Distribution Pie Chart
         const distributionCtx = document.getElementById('healthDistributionChart');
         if (distributionCtx) {
             new Chart(distributionCtx, {
                 type: 'doughnut',
                 data: {
-                    labels: ['Healthy (>80%)', 'Warning (50-80%)', 'Critical (<50%)'],
+                    labels: ['Healthy (>95%)', 'Warning (90-95%)', 'Critical (<90%)'],
                     datasets: [{
-                        data: [
-                            {{ health_distribution.healthy }},
-                            {{ health_distribution.warning }},
-                            {{ health_distribution.critical }}
-                        ],
-                        backgroundColor: [
-                            'rgb(34, 197, 94)',   // Green
-                            'rgb(234, 179, 8)',   // Yellow
-                            'rgb(239, 68, 68)'    // Red
-                        ],
-                        borderColor: [
-                            'rgb(22, 163, 74)',
-                            'rgb(202, 138, 4)',
-                            'rgb(220, 38, 38)'
-                        ],
+                        data: [{{ health_distribution.healthy }}, {{ health_distribution.warning }}, {{ health_distribution.critical }}],
+                        backgroundColor: ['rgb(34,197,94)', 'rgb(217,119,6)', 'rgb(239,68,68)'],
+                        borderColor: ['rgb(22,163,74)', 'rgb(202,138,4)', 'rgb(220,38,38)'],
                         borderWidth: 2
                     }]
                 },
@@ -310,23 +564,14 @@
                     responsive: true,
                     maintainAspectRatio: false,
                     plugins: {
-                        legend: {
-                            position: 'bottom',
-                            labels: {
-                                padding: 15,
-                                font: {
-                                    size: 12
-                                }
-                            }
-                        },
+                        legend: { position: 'bottom', labels: { padding: 15, font: { size: 12 } } },
                         tooltip: {
                             callbacks: {
                                 label: function(context) {
-                                    const label = context.label || '';
                                     const value = context.parsed || 0;
                                     const total = {{ total_vehicles }};
-                                    const percentage = ((value / total) * 100).toFixed(1);
-                                    return `${label}: ${value} vehicles (${percentage}%)`;
+                                    const pct = ((value / total) * 100).toFixed(1);
+                                    return `${context.label}: ${value} vehicles (${pct}%)`;
                                 }
                             }
                         }
@@ -335,9 +580,9 @@
             });
         }
         {% endif %}
-        
+
+        // ── Chart 2: Health Trend Line ───────────────────────────────────────
         {% if trend_data %}
-        // Health Trend Line Chart
         const trendCtx = document.getElementById('healthTrendChart');
         if (trendCtx) {
             new Chart(trendCtx, {
@@ -347,8 +592,8 @@
                     datasets: [{
                         label: 'Average SOH (%)',
                         data: {{ trend_values|safe }},
-                        borderColor: 'rgb(59, 130, 246)',
-                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        borderColor: 'rgb(59,130,246)',
+                        backgroundColor: 'rgba(59,130,246,0.1)',
                         borderWidth: 2,
                         fill: true,
                         tension: 0.4
@@ -358,172 +603,482 @@
                     responsive: true,
                     maintainAspectRatio: false,
                     plugins: {
-                        legend: {
-                            display: false
-                        },
-                        tooltip: {
-                            mode: 'index',
-                            intersect: false,
-                        }
+                        legend: { display: false },
+                        tooltip: { mode: 'index', intersect: false }
                     },
                     scales: {
                         y: {
-                            beginAtZero: false,
-                            min: 90,
-                            max: 100,
-                            ticks: {
-                                callback: function(value) {
-                                    return value + '%';
-                                }
-                            },
-                            title: {
-                                display: true,
-                                text: 'SOH (%)'
-                            }
+                            beginAtZero: false, min: 90, max: 100,
+                            ticks: { callback: v => v + '%' },
+                            title: { display: true, text: 'SOH (%)' }
                         },
-                        x: {
-                            ticks: {
-                                maxRotation: 45,
-                                minRotation: 45
-                            }
-                        }
+                        x: { ticks: { maxRotation: 45, minRotation: 45 } }
                     }
                 }
             });
         }
         {% endif %}
+
+        // ── Chart 3: SOH vs Odometer Scatter + Moving Average overlay ───────
         {% if scatter_data %}
-// SOH vs Odometer Scatter Chart
-const scatterCtx = document.getElementById('sohOdometerScatterChart');
-if (scatterCtx) {
-    // Parse the scatter data
-    const scatterData = {{ scatter_data_json|safe }};
-    
-    console.log('Scatter data points:', scatterData.length);
-    console.log('Sample data:', scatterData.slice(0, 3));
-    
-    // Prepare data points with colors
-    const dataPoints = scatterData.map(item => ({
-        x: item.odometer,
-        y: item.soh,
-        label: item.registration_number,
-        backgroundColor: item.status_color === 'green' ? 'rgba(34, 197, 94, 0.6)' :
-                        item.status_color === 'yellow' ? 'rgba(234, 179, 8, 0.6)' :
-                        'rgba(239, 68, 68, 0.6)',
-        borderColor: item.status_color === 'green' ? 'rgb(22, 163, 74)' :
-                    item.status_color === 'yellow' ? 'rgb(202, 138, 4)' :
-                    'rgb(220, 38, 38)'
-    }));
-    
-    new Chart(scatterCtx, {
-        type: 'scatter',
-        data: {
-            datasets: [{
-                label: 'Fleet Vehicles',
-                data: dataPoints,
-                backgroundColor: dataPoints.map(p => p.backgroundColor),
-                borderColor: dataPoints.map(p => p.borderColor),
-                borderWidth: 2,
-                pointRadius: 6,
-                pointHoverRadius: 8
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: {
-                    display: false
+        const scatterCtx = document.getElementById('sohOdometerScatterChart');
+        if (scatterCtx) {
+            const scatterData    = {{ scatter_data_json|safe }};
+            const movingAvgData  = {{ moving_average_json|safe }};
+
+            const dataPoints = scatterData.map(item => ({
+                x: item.odometer,
+                y: item.soh,
+                label: item.registration_number,
+                backgroundColor: item.status_color === 'green'  ? 'rgba(34,197,94,0.6)'  :
+                                 item.status_color === 'yellow' ? 'rgba(217, 119, 6,0.6)'  :
+                                                                   'rgba(239,68,68,0.6)',
+                borderColor:     item.status_color === 'green'  ? 'rgb(22,163,74)'  :
+                                 item.status_color === 'yellow' ? 'rgb(217, 119, 6)'  :
+                                                                   'rgb(220,38,38)'
+            }));
+
+            // Linear regression trendline
+            const numericPoints = dataPoints.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y));
+            const computeRegression = pts => {
+                if (!pts || pts.length < 2) return null;
+                const n = pts.length;
+                let sumX=0, sumY=0, sumXY=0, sumXX=0;
+                for (const p of pts) { sumX+=p.x; sumY+=p.y; sumXY+=p.x*p.y; sumXX+=p.x*p.x; }
+                const denom = n*sumXX - sumX*sumX;
+                if (!Number.isFinite(denom) || denom===0) return null;
+                const m = (n*sumXY - sumX*sumY) / denom;
+                const b = (sumY - m*sumX) / n;
+                return { m, b };
+            };
+
+            const regression = computeRegression(numericPoints);
+            const minX = numericPoints.length ? Math.min(...numericPoints.map(p=>p.x)) : 0;
+            const maxX = numericPoints.length ? Math.max(...numericPoints.map(p=>p.x)) : 0;
+            const trendlinePoints = regression
+                ? [{ x: minX, y: regression.m*minX+regression.b }, { x: maxX, y: regression.m*maxX+regression.b }]
+                : [];
+
+            // Moving average — mapped as scatter points along x-axis index (0,1,2,...) — we use a secondary Y axis
+            // We represent MA as a line dataset using the index as a pseudo-x so it overlays on the right axis.
+            // Because the scatter x-axis is odometer (numeric) and MA x-axis is date (categorical),
+            // we render the MA on its own Y2 axis driven by dataset index rather than odometer value.
+            const maLabels = movingAvgData.map(d => d.date);
+            const maValues = movingAvgData.map(d => d.moving_avg);
+
+            // Build the MA dataset using index-based x values scaled to odometer range
+            // so it spans the full width of the chart visually.
+            const maPoints = movingAvgData.map((d, i) => ({
+                x: minX + (maxX - minX) * (i / Math.max(movingAvgData.length - 1, 1)),
+                y: d.moving_avg,
+                date: d.date
+            }));
+
+            new Chart(scatterCtx, {
+                type: 'scatter',
+                data: {
+                    datasets: [
+                        {
+                            label: 'Fleet Vehicles',
+                            data: dataPoints,
+                            backgroundColor: dataPoints.map(p => p.backgroundColor),
+                            borderColor: dataPoints.map(p => p.borderColor),
+                            borderWidth: 2,
+                            pointRadius: 6,
+                            pointHoverRadius: 8,
+                            yAxisID: 'y'
+                        },
+                        ...(trendlinePoints.length ? [{
+                            type: 'line',
+                            label: 'Linear Trendline',
+                            data: trendlinePoints,
+                            parsing: false,
+                            borderColor: 'rgba(2,132,199,0.9)',
+                            borderWidth: 2,
+                            borderDash: [6, 4],
+                            pointRadius: 0,
+                            pointHoverRadius: 0,
+                            tension: 0,
+                            fill: false,
+                            yAxisID: 'y'
+                        }] : []),
+                        ...(maPoints.length >= 2 ? [{
+                            type: 'line',
+                            label: '7-Day Moving Avg SOH',
+                            data: maPoints,
+                            parsing: false,
+                            borderColor: 'rgba(168,85,247,0.9)',
+                            backgroundColor: 'rgba(168,85,247,0.08)',
+                            borderWidth: 2.5,
+                            borderDash: [3, 3],
+                            pointRadius: 3,
+                            pointHoverRadius: 6,
+                            tension: 0.4,
+                            fill: false,
+                            yAxisID: 'y'
+                        }] : [])
+                    ]
                 },
-                tooltip: {
-                    callbacks: {
-                        label: function(context) {
-                            const point = dataPoints[context.dataIndex];
-                            return [
-                                `Vehicle: ${point.label}`,
-                                `SOH: ${context.parsed.y}%`,
-                                `Odometer: ${context.parsed.x.toLocaleString()} km`
-                            ];
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: true,
+                            labels: {
+                                filter: item =>
+                                    item.text === 'Fleet Vehicles' ||
+                                    item.text === 'Linear Trendline' ||
+                                    item.text === '7-Day Moving Avg SOH'
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    if (context.dataset.label === 'Linear Trendline') {
+                                        if (!regression) return 'Trendline';
+                                        const s = regression.m * 10000;
+                                        return `Trendline: ${s.toFixed(3)}% per 10,000 km`;
+                                    }
+                                    if (context.dataset.label === '7-Day Moving Avg SOH') {
+                                        const pt = maPoints[context.dataIndex];
+                                        return [`7-Day MA: ${context.parsed.y.toFixed(2)}%`, `Date: ${pt?.date || ''}`];
+                                    }
+                                    const point = dataPoints[context.dataIndex];
+                                    return [
+                                        `Vehicle: ${point.label}`,
+                                        `SOH: ${context.parsed.y}%`,
+                                        `Odometer: ${context.parsed.x.toLocaleString()} km`
+                                    ];
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: { display: true, text: 'Odometer Reading (km)', font: { size: 14, weight: 'bold' } },
+                            min: 0,
+                            ticks: { callback: v => v.toLocaleString() }
+                        },
+                        y: {
+                            title: { display: true, text: 'State of Health (%)', font: { size: 14, weight: 'bold' } },
+                            min: {{ scatter_y_min }},
+                            max: {{ scatter_y_max }},
+                            ticks: { stepSize: 1, callback: v => v + '%' }
                         }
                     }
                 }
-            },
-            scales: {
-            x: {
-                title: {
-                    display: true,
-                    text: 'Odometer Reading (km)',
-                    font: {
-                        size: 14,
-                        weight: 'bold'
-                    }
+            });
+
+            // Trendline stats panel
+            const statsDiv = document.getElementById('trendlineStats');
+            if (statsDiv && regression) {
+                const fmt = (n, dec=4) => Number(n).toFixed(dec);
+                const fmtKm = km => Number.isFinite(km)
+                    ? Math.round(km).toLocaleString() + ' km'
+                    : 'N/A';
+                const sign = regression.b >= 0 ? '+' : '−';
+                const absB = Math.abs(regression.b);
+                const equationStr = `SOH(%) = ${fmt(regression.m, 6)} × odometer ${sign} ${fmt(absB, 2)}`;
+                const km80 = regression.m !== 0 ? (80 - regression.b) / regression.m : null;
+                const km80Valid = km80 !== null && km80 > 0 && Number.isFinite(km80);
+                const yIntercept = fmt(regression.b, 2);
+                const xIntercept = regression.m !== 0 ? -regression.b / regression.m : null;
+                const xInterceptValid = xIntercept !== null && xIntercept > 0 && Number.isFinite(xIntercept);
+
+                statsDiv.innerHTML = `
+                    <div class="flex items-center gap-2 bg-blue-50 border border-blue-100 rounded-lg px-4 py-2">
+                        <svg class="w-4 h-4 text-blue-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 20l16-16M4 4h4m8 0h4v4M4 20v-4m12 4h4v-4"/></svg>
+                        <span><strong class="text-blue-700">Trendline:</strong>
+                        <code class="ml-1 font-mono text-blue-800 bg-blue-100 px-1 rounded text-xs">${equationStr}</code></span>
+                    </div>
+                    <div class="flex items-center gap-2 bg-orange-50 border border-orange-100 rounded-lg px-4 py-2">
+                        <svg class="w-4 h-4 text-orange-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+                        <span><strong class="text-orange-700">Reaches 80% SOH at:</strong>
+                        <span class="ml-1 font-semibold text-orange-800">${km80Valid ? fmtKm(km80) : 'Beyond range'}</span></span>
+                    </div>
+                   
+                    <div class="flex items-center gap-2 bg-red-50 border border-red-100 rounded-lg px-4 py-2">
+                        <svg class="w-4 h-4 text-red-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+                        <span><strong class="text-red-600">X-intercept</strong> (SOH=0%):
+                        <span class="ml-1 font-semibold text-red-700">${xInterceptValid ? fmtKm(xIntercept) : 'Does not reach 0%'}</span></span>
+                    </div>`;
+            }
+        }
+        {% endif %}
+
+        // ── Chart 4: Outlier Detection Bar Chart (lazy init) ────────────────
+        {% if outlier_stats %}
+        let outlierChartInstance = null;
+        let outlierChartInitialized = false;
+
+        function initOutlierChartIfNeeded() {
+            if (outlierChartInitialized) return;
+
+            const outlierCtx = document.getElementById('outlierChart');
+            if (!outlierCtx) return;
+
+            const outlierStats = {{ outlier_stats_json|safe }};
+            const mean        = outlierStats.mean;
+            const std         = outlierStats.std;
+            const upper       = outlierStats.upper_bound;   // already clamped ≤ 100
+            const lower       = outlierStats.lower_bound;   // already clamped ≥ 0
+            const upperClamped = outlierStats.upper_clamped;
+            const lowerClamped = outlierStats.lower_clamped;
+
+            // Combine inliers + outliers, sort by SOH ascending for a clean bar chart
+            const allVehicles = [
+                ...outlierStats.inliers.map(v => ({ ...v, is_outlier: false })),
+                ...outlierStats.outliers.map(v => ({ ...v, is_outlier: true }))
+            ].sort((a, b) => a.soh - b.soh);
+
+            const labels = allVehicles.map(v => v.registration_number);
+            const sohValues = allVehicles.map(v => v.soh);
+
+            // Colour bars: red for below-outlier, green for above-outlier, blue-grey for inlier
+            const barColors = allVehicles.map(v => {
+                if (!v.is_outlier) return 'rgba(99,102,241,0.6)';          // indigo – normal
+                return v.outlier_direction === 'above'
+                    ? 'rgba(34,197,94,0.85)'   // green – unusually healthy
+                    : 'rgba(239,68,68,0.85)';  // red   – critically low
+            });
+            const barBorders = allVehicles.map(v => {
+                if (!v.is_outlier) return 'rgba(99,102,241,0.9)';
+                return v.outlier_direction === 'above' ? 'rgb(22,163,74)' : 'rgb(220,38,38)';
+            });
+
+            // Annotation plugin is NOT loaded, so we draw the bounds as extra line datasets
+            outlierChartInstance = new Chart(outlierCtx, {
+                type: 'bar',
+                data: {
+                    labels,
+                    datasets: [
+                        {
+                            label: 'SOH (%)',
+                            data: sohValues,
+                            backgroundColor: barColors,
+                            borderColor: barBorders,
+                            borderWidth: 1.5,
+                            borderRadius: 3,
+                            order: 3
+                        },
+                        {
+                            // Mean line
+                            type: 'line',
+                            label: `Mean (${mean}%)`,
+                            data: new Array(labels.length).fill(mean),
+                            borderColor: 'rgba(59,130,246,0.9)',
+                            borderWidth: 2,
+                            borderDash: [6, 3],
+                            pointRadius: 0,
+                            tension: 0,
+                            fill: false,
+                            order: 1
+                        },
+                        {
+                            // Upper bound (+2σ) line — label shows clamped note if applicable
+                            type: 'line',
+                            label: upperClamped ? `+2σ clamped to ${upper}% (raw: ${outlierStats.raw_upper}%)` : `+2σ (${upper}%)`,
+                            data: new Array(labels.length).fill(upper),
+                            borderColor: upperClamped ? 'rgba(245,158,11,0.9)' : 'rgba(34,197,94,0.9)',
+                            borderWidth: 1.5,
+                            borderDash: [4, 4],
+                            pointRadius: 0,
+                            tension: 0,
+                            fill: false,
+                            order: 2
+                        },
+                        {
+                            // Lower bound (-2σ) line
+                            type: 'line',
+                            label: `-2σ (${lower}%)`,
+                            data: new Array(labels.length).fill(lower),
+                            borderColor: 'rgba(239,68,68,0.9)',
+                            borderWidth: 1.5,
+                            borderDash: [4, 4],
+                            pointRadius: 0,
+                            tension: 0,
+                            fill: false,
+                            order: 2
+                        }
+                    ]
                 },
-                ticks: {
-                    callback: function(value) {
-                        return value.toLocaleString();
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'top',
+                            labels: { font: { size: 11 }, padding: 12 }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                title: ctx => ctx[0].label,
+                                label: function(context) {
+                                    if (context.dataset.label === 'SOH (%)') {
+                                        const v = allVehicles[context.dataIndex];
+                                        const lines = [
+                                            `SOH: ${v.soh}%`,
+                                            `Deviation: ${v.deviation}σ`,
+                                            `Odometer: ${v.odometer != null ? v.odometer.toLocaleString() + ' km' : 'N/A'}`,
+                                        ];
+                                        if (v.is_outlier) lines.push(`⚠ Outlier: ${v.outlier_direction === 'above' ? 'Above +2σ' : 'Below −2σ'}`);
+                                        return lines;
+                                    }
+                                    return context.dataset.label;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            ticks: {
+                                maxRotation: 60,
+                                minRotation: 45,
+                                font: { size: 10 }
+                            },
+                            title: { display: true, text: 'Vehicle Registration', font: { size: 12 } }
+                        },
+                        y: {
+                            min: Math.max(0, Math.floor(lower - std)),
+                            max: Math.min(100, Math.ceil(upper + (upperClamped ? 1 : std / 2))),
+                            ticks: { callback: v => v + '%', stepSize: 1 },
+                            title: { display: true, text: 'State of Health (%)', font: { size: 12 } }
+                        }
                     }
                 }
-            },
-            y: {
-                title: {
-                    display: true,
-                    text: 'State of Health (%)',
-                    font: {
-                        size: 14,
-                        weight: 'bold'
-                    }
-                },
-                min: {{ scatter_y_min }},
-                max: {{ scatter_y_max }},
-                ticks: {
-                    stepSize: 1,
-                    callback: function(value) {
-                        return value + '%';
-                    }
+            });
+
+            outlierChartInitialized = true;
+        }
+
+        // Collapsible outlier section (hidden by default)
+        const outlierToggleBtn = document.getElementById('outlierToggleBtn');
+        const outlierSection = document.getElementById('outlierSection');
+        const outlierToggleIcon = document.getElementById('outlierToggleIcon');
+
+        function setOutlierOpen(isOpen) {
+            if (!outlierSection) return;
+            outlierSection.style.display = isOpen ? '' : 'none';
+            if (outlierToggleBtn) outlierToggleBtn.setAttribute('aria-expanded', String(isOpen));
+            if (outlierToggleIcon) outlierToggleIcon.style.transform = isOpen ? 'rotate(90deg)' : 'rotate(0deg)';
+
+            if (isOpen) {
+                initOutlierChartIfNeeded();
+                // Ensure proper sizing after it becomes visible
+                if (outlierChartInstance) {
+                    try { outlierChartInstance.resize(); } catch (e) {}
                 }
             }
         }
 
-        }
-    });
-    
-}
-{% endif %}
-        // Table filtering functionality
-        const searchInput = document.getElementById('searchInput');
-        const statusFilter = document.getElementById('statusFilter');
-        const tableRows = document.querySelectorAll('.vehicle-row');
-        
-        function filterTable() {
-            const searchTerm = searchInput.value.toLowerCase();
-            const statusValue = statusFilter.value;
-            
-            tableRows.forEach(row => {
-                const registration = row.dataset.registration;
-                const vendor = row.dataset.vendor;
-                const spv = row.dataset.spv;
-                const status = row.dataset.status;
-                
-                const matchesSearch = registration.includes(searchTerm) || 
-                                    vendor.includes(searchTerm) || 
-                                    spv.includes(searchTerm);
-                const matchesStatus = statusValue === 'all' || status === statusValue;
-                
-                if (matchesSearch && matchesStatus) {
-                    row.style.display = '';
-                } else {
-                    row.style.display = 'none';
-                }
+        setOutlierOpen(false);
+        if (outlierToggleBtn) {
+            outlierToggleBtn.addEventListener('click', function() {
+                const expanded = outlierToggleBtn.getAttribute('aria-expanded') === 'true';
+                setOutlierOpen(!expanded);
             });
         }
-        
-        if (searchInput) {
-            searchInput.addEventListener('input', filterTable);
+        {% endif %}
+
+        // ── Table Filtering ──────────────────────────────────────────────────
+        const searchInput  = document.getElementById('searchInput');
+        const statusFilter = document.getElementById('statusFilter');
+        const tableRows    = document.querySelectorAll('.vehicle-row');
+        const downloadCsvBtn = document.getElementById('downloadCsvBtn');
+
+        function filterTable() {
+            const term   = searchInput.value.toLowerCase();
+            const status = statusFilter.value;
+            tableRows.forEach(row => {
+                const matchSearch = row.dataset.registration.includes(term) ||
+                                    row.dataset.vendor.includes(term) ||
+                                    row.dataset.spv.includes(term);
+                const matchStatus = status === 'all' || row.dataset.status === status;
+                row.style.display = matchSearch && matchStatus ? '' : 'none';
+            });
         }
-        
-        if (statusFilter) {
-            statusFilter.addEventListener('change', filterTable);
+
+        if (searchInput)  searchInput.addEventListener('input', filterTable);
+        if (statusFilter) statusFilter.addEventListener('change', filterTable);
+
+        // ── CSV Export ───────────────────────────────────────────────────────
+        if (downloadCsvBtn) {
+            downloadCsvBtn.addEventListener('click', function() {
+                const visibleRows = Array.from(document.querySelectorAll('#batteryTableBody .vehicle-row'))
+                    .filter(r => r.style.display !== 'none');
+                const headers = ['Registration No.', 'SPV', 'Battery Health (SOH)', 'Status', 'Odometer (km)', 'Last Updated'];
+                const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+                const lines = [headers.map(esc).join(',')];
+                visibleRows.forEach(row => {
+                    const cols = row.querySelectorAll('td');
+                    if (cols.length >= 6) {
+                        lines.push([
+                            cols[0].innerText.trim(),
+                            cols[1].innerText.trim(),
+                            cols[2].innerText.trim().replace(/\s+/g, ' '),
+                            cols[3].innerText.trim(),
+                            cols[4].innerText.trim(),
+                            cols[5].innerText.trim()
+                        ].map(esc).join(','));
+                    }
+                });
+                const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+                const url  = URL.createObjectURL(blob);
+                const a    = document.createElement('a');
+                a.href = url;
+                const depot = ('{{ selected_project|escapejs }}' || 'depot').replace(/[^a-zA-Z0-9_-]+/g, '_');
+                a.download = `battery_health_${depot}_${new Date().toISOString().slice(0, 10)}.csv`;
+                document.body.appendChild(a); a.click();
+                document.body.removeChild(a); URL.revokeObjectURL(url);
+            });
         }
-    });
+
+        // ── Table Sorting ────────────────────────────────────────────────────
+        let currentSort = { column: null, direction: 'asc' };
+
+        window.sortTable = function(column) {
+            const tbody = document.getElementById('batteryTableBody');
+            const rows  = Array.from(tbody.querySelectorAll('.vehicle-row'));
+
+            currentSort.direction = currentSort.column === column
+                ? (currentSort.direction === 'asc' ? 'desc' : 'asc')
+                : 'asc';
+            currentSort.column = column;
+
+            rows.sort((a, b) => {
+                let aVal, bVal;
+                switch(column) {
+                    case 'registration': aVal = a.dataset.registration; bVal = b.dataset.registration; break;
+                    case 'spv':         aVal = a.dataset.spv;           bVal = b.dataset.spv;          break;
+                    case 'soh':         aVal = parseFloat(a.dataset.soh); bVal = parseFloat(b.dataset.soh); break;
+                    case 'status': {
+                        const o = { critical: 0, warning: 1, healthy: 2 };
+                        aVal = o[a.dataset.status]; bVal = o[b.dataset.status]; break;
+                    }
+                    case 'date': aVal = new Date(a.dataset.date).getTime(); bVal = new Date(b.dataset.date).getTime(); break;
+                }
+                if (aVal < bVal) return currentSort.direction === 'asc' ? -1 : 1;
+                if (aVal > bVal) return currentSort.direction === 'asc' ?  1 : -1;
+                return 0;
+            });
+
+            rows.forEach(row => tbody.appendChild(row));
+
+            document.querySelectorAll('.sortable-header').forEach(h => {
+                h.classList.remove('active');
+                const icon = h.querySelector('.sort-icon');
+                if (icon) icon.textContent = '↕';
+            });
+            const active = document.querySelector(`[data-sort="${column}"]`);
+            if (active) {
+                active.classList.add('active');
+                const icon = active.querySelector('.sort-icon');
+                if (icon) icon.textContent = currentSort.direction === 'asc' ? '↑' : '↓';
+            }
+        };
+
+    }); // end DOMContentLoaded
 </script>
 {% endblock %}

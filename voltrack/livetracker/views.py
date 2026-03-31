@@ -299,7 +299,7 @@ def vehicle_analytics_api(request, registration_number):
                     response = requests.get(
                         api_url,
                         headers={'Authorization': f'Bearer {twins_token}'},
-                        timeout=20
+                        timeout=60
                     )
                     response.raise_for_status()
                     data = response.json()
@@ -324,6 +324,16 @@ def vehicle_analytics_api(request, registration_number):
                             
                             # Get speed safely
                             speed = float(point.get('speed', 0)) if point.get('speed') is not None else 0
+
+                            # Normalize gps_time: TWINS may return it as a Unix int (seconds)
+                            import pytz as _pytz
+                            _ist = _pytz.timezone('Asia/Kolkata')
+                            _raw_gps = point.get('gps_time')
+                            if isinstance(_raw_gps, int):
+                                _gps_time_iso = datetime.fromtimestamp(_raw_gps, tz=_ist).strftime('%Y-%m-%dT%H:%M:%S')
+                            else:
+                                _gps_time_iso = _raw_gps  # already ISO string or None
+                            _last_connected = _gps_time_iso or point.get('event_datetime')
                             
                             mapped_point = {
                                 'registration_number': point.get('registration_number', registration_number),
@@ -331,9 +341,9 @@ def vehicle_analytics_api(request, registration_number):
                                 'latitude': lat,
                                 'longitude': lng,
                                 'gps_location': f"{lat},{lng}",
-                                'gps_time': point.get('gps_time'),
+                                'gps_time': _gps_time_iso,
                                 'event_datetime': point.get('event_datetime'),
-                                'last_connected': point.get('event_datetime'),
+                                'last_connected': _last_connected,
                                 'heading': float(point.get('head', 0)) if point.get('head') else None,
                                 'gps_heading': float(point.get('head', 0)) if point.get('head') else None,
                                 'speed': speed,
@@ -1237,12 +1247,81 @@ def timeline_table_view(request):
                 engine = request.GET.get('engine') or 'timebox'
                 logger.info(f"Timeline engine selected: {engine}")
                 
-                # Convert fetch_geo format to the format expected by build_timebox_for_vehicle
+                # Fetch dense 24hr data for all vehicles in ONE batch fetch_combined call
+                # (no registration_number = returns all vehicles, same as fetch_geo but denser)
+                twins_url = settings.TWINS_API_URL
+                twins_token = settings.TWINS_API_TOKEN
                 timebox_input = {}
-                for vehicle_no, points in timebox_vehicles_data.items():
-                    if vehicle_no in vehicle_numbers:
-                        timebox_input[vehicle_no] = points
-                
+
+                def _normalize_pt(pt, vehicle_no):
+                    lat = float(pt.get('latitude', 0)) if pt.get('latitude') else 0
+                    lon = float(pt.get('longitude', 0)) if pt.get('longitude') else 0
+                    speed = float(pt.get('speed', 0)) if pt.get('speed') is not None else 0
+                    raw_status = pt.get('vehicle_status', '')
+                    vehicle_status = raw_status if raw_status else ('traveling' if speed > 1 else 'yard')
+                    raw_gps_time = pt.get('gps_time')
+                    if isinstance(raw_gps_time, int):
+                        from datetime import timezone as _tz
+                        gps_time_str = datetime.fromtimestamp(raw_gps_time, tz=_tz.utc).isoformat()
+                    elif isinstance(raw_gps_time, datetime):
+                        gps_time_str = raw_gps_time.isoformat()
+                    else:
+                        gps_time_str = raw_gps_time
+                    return {
+                        'latitude': lat,
+                        'longitude': lon,
+                        'vehicle_status': vehicle_status,
+                        'gps_time': gps_time_str,
+                        'event_datetime': pt.get('event_datetime'),
+                        'speed': speed,
+                        'odometer': float(pt.get('odometer', 0)) if pt.get('odometer') else 0,
+                        'registration_number': vehicle_no,
+                        'last_connected': gps_time_str,
+                        'gps_location': f"{lat},{lon}",
+                        'soc': int(pt.get('soc', 0)) if pt.get('soc') else 0,
+                    }
+
+                _FC_CACHE_KEY = 'timebox_fc_batch'
+                _FC_CACHE_TTL = 300  # 5 minutes
+
+                all_vehicles_raw = cache.get(_FC_CACHE_KEY)
+                if all_vehicles_raw is not None:
+                    logger.info(f"✅ fetch_combined cache hit: {len(all_vehicles_raw)} vehicles")
+                    for vno in vehicle_numbers:
+                        vdata = all_vehicles_raw.get(vno, [])
+                        if vdata:
+                            timebox_input[vno] = [_normalize_pt(pt, vno) for pt in vdata]
+                        else:
+                            timebox_input[vno] = timebox_vehicles_data.get(vno, [])
+                else:
+                    # Cache miss — render immediately with fetch_geo data, warm cache in background
+                    logger.info("⏩ fetch_combined cache miss — using fetch_geo data now, warming cache in background")
+                    for vno in vehicle_numbers:
+                        timebox_input[vno] = timebox_vehicles_data.get(vno, [])
+
+                    import threading
+                    _tw_url = twins_url
+                    _tw_tok = twins_token
+
+                    def _warm_fc_cache():
+                        try:
+                            resp = requests.get(
+                                f"{_tw_url}fetch_combined?vendor=iplt&spv=ultratech",
+                                headers={'Authorization': f'Bearer {_tw_tok}'},
+                                timeout=90,
+                            )
+                            resp.raise_for_status()
+                            raw = resp.json().get('vehicles', {})
+                            cache.set(_FC_CACHE_KEY, raw, _FC_CACHE_TTL)
+                            logger.info(f"✅ Background fetch_combined cache warmed: {len(raw)} vehicles")
+                        except Exception as exc:
+                            logger.warning(f"⚠️ Background fetch_combined cache warm failed: {exc}")
+
+                    try:
+                        threading.Thread(target=_warm_fc_cache, daemon=True).start()
+                    except RuntimeError:
+                        pass  # Interpreter shutting down (dev server reload) — skip background warm
+
                 # Process with timebox engine
                 timeline_data = {}
                 for vehicle_no, records in timebox_input.items():
@@ -1254,7 +1333,8 @@ def timeline_table_view(request):
                             'timeline': result.get('timeline', []),
                             'latest_trip_duration_seconds': result.get('latest_trip_duration_seconds'),
                             'current_trip_duration_seconds': result.get('current_trip_duration_seconds'),
-                            'data_source': 'fetch_geo (real-time GPS)'
+                            'current_segment_start_ts': result.get('current_segment_start_ts'),
+                            'data_source': 'fetch_combined (real-time GPS)'
                         }
                     except Exception as e:
                         logger.warning(f"⚠️ Timebox processing failed for {vehicle_no}: {e}")
@@ -1346,6 +1426,7 @@ def timeline_table_view(request):
         }
         dhule_to_dhar_map = {
             'dhule_yard':        ('dhule_yard', 'Dhule Yard'),
+            'dhule_unloading':   ('dhule_unloading', 'Unloading'),
             'dhule_charging':    ('dhule_charging', 'Dhule Charging'),
             'dhule_to_maha_border': ('dhule_to_maha_border', 'Dhule to MH Border'),
             'maha_border':       ('maha_border', 'MH Border'),
@@ -1361,55 +1442,7 @@ def timeline_table_view(request):
         timeline = entry.get('timeline', [])
         checkpoints = []
         current_transit = None
-        
-        # Get the canonical UI order and mapping first
-        if direction == 'dhar_to_dhule':
-            canonical_order = list(dhar_to_dhule_map.keys())
-            phase_map = dhar_to_dhule_map
-        elif direction == 'dhule_to_dhar':
-            canonical_order = list(dhule_to_dhar_map.keys())
-            phase_map = dhule_to_dhar_map
-        else:
-            # Default to dhule_to_dhar if direction is unclear
-            canonical_order = list(dhule_to_dhar_map.keys())
-            phase_map = dhule_to_dhar_map
-        
-        # Build a lookup for all phases in the timeline
-        # Handle both exact matches and normalized transit phase matches
-        phase_data_map = {}
-        for p in timeline:
-            phase_name = p.get('phase', '')
-            if not phase_name:
-                continue
-            
-            # Add exact match (lowercased)
-            phase_data_map[phase_name.lower()] = p
-            
-            # Handle transit phases - normalize different naming conventions
-            if '_to_' in phase_name:
-                # Normalize transit phase names to match canonical order
-                normalized = phase_name.lower()
-                # Handle maha_border variations
-                normalized = normalized.replace('maha_border', 'maha_border')
-                phase_data_map[normalized] = p
-                
-                # Also try with 'maha_border' variations for robustness
-                if 'maha' in normalized:
-                    alt_normalized = normalized.replace('maha', 'maha_border')
-                    phase_data_map[alt_normalized] = p
-        
-        # Debug: Log phase mapping for troubleshooting
-        if vehicle_number and timeline:
-            logger.info(f"Phase mapping for {vehicle_number}: phases in data={list(phase_data_map.keys())}, canonical_order={canonical_order}")
-        # Find the current phase based on actual timestamps
-        import pytz
-        
-        # Get current time in IST (India Standard Time) since API data is in IST
-        ist = pytz.timezone('Asia/Kolkata')
-        current_time = datetime.now(ist).replace(tzinfo=None)  # Convert to naive IST time
-        current_phase_idx = -1
-        
-        # Helper function to parse timestamps
+
         def parse_timestamp(time_str):
             if not time_str:
                 return None
@@ -1444,7 +1477,77 @@ def timeline_table_view(request):
                         return datetime.strptime(clean_time, "%Y-%m-%d %H:%M")
                 except:
                     return None
+
+        # Safety override: if timebox reported dhar_to_dhule but the data contains
+        # return-trip transit phases from the CURRENT segment, the vehicle has already
+        # left Dhule heading back.  Switch direction so the return canonical order is used.
+        # IMPORTANT: only check phases from the current trip segment (after
+        # current_segment_start_ts) to avoid false positives from a prior return leg
+        # that are still in the 24-hour timeline window.
+        if direction == 'dhar_to_dhule':
+            _return_signals = {'dhule_to_maha_border', 'maha_border_to_jhulwania', 'jhulwania_to_manawar'}
+            _seg_start_str = entry.get('current_segment_start_ts')
+            _seg_start_dt = parse_timestamp(_seg_start_str) if _seg_start_str else None
+            if _seg_start_dt:
+                # Only consider phases that begin at or after the current segment start
+                _data_phases = set()
+                for _p in timeline:
+                    _ps = parse_timestamp(_p.get('start')) or parse_timestamp(_p.get('end'))
+                    if _ps and _ps >= _seg_start_dt:
+                        _data_phases.add(_p.get('phase', '').lower())
+            else:
+                _data_phases = {p.get('phase', '').lower() for p in timeline}
+            if _data_phases & _return_signals:
+                direction = 'dhule_to_dhar'
+                logger.info(f"Direction override for {vehicle_number}: dhar_to_dhule → dhule_to_dhar (return phases: {_data_phases & _return_signals})")
+
+        # Get the canonical UI order and mapping first
+        if direction == 'dhar_to_dhule':
+            canonical_order = list(dhar_to_dhule_map.keys())
+            phase_map = dhar_to_dhule_map
+        elif direction == 'dhule_to_dhar':
+            canonical_order = list(dhule_to_dhar_map.keys())
+            phase_map = dhule_to_dhar_map
+        else:
+            # Default to dhule_to_dhar if direction is unclear
+            canonical_order = list(dhule_to_dhar_map.keys())
+            phase_map = dhule_to_dhar_map
         
+        # Build a lookup for all phases in the timeline
+        # Handle both exact matches and normalized transit phase matches
+        # For duplicate phase names, keep the entry with the longest duration_seconds
+        phase_data_map = {}
+        for p in timeline:
+            phase_name = p.get('phase', '')
+            if not phase_name:
+                continue
+            
+            # Add exact match (lowercased) — keep longest duration if duplicate
+            key_lower = phase_name.lower()
+            existing = phase_data_map.get(key_lower)
+            if existing is None or (p.get('duration_seconds') or 0) > (existing.get('duration_seconds') or 0):
+                phase_data_map[key_lower] = p
+            
+            # Handle transit phases - normalize different naming conventions
+            if '_to_' in phase_name:
+                # Normalize transit phase names to match canonical order
+                normalized = phase_name.lower()
+                existing_transit = phase_data_map.get(normalized)
+                if existing_transit is None or (p.get('duration_seconds') or 0) > (existing_transit.get('duration_seconds') or 0):
+                    phase_data_map[normalized] = p
+        
+        # Debug: Log phase mapping for troubleshooting
+        if vehicle_number and timeline:
+            logger.info(f"Phase mapping for {vehicle_number}: phases in data={list(phase_data_map.keys())}, canonical_order={canonical_order}")
+        # Find the current phase based on actual timestamps
+        import pytz
+        
+        # Get current time in IST (India Standard Time) since API data is in IST
+        ist = pytz.timezone('Asia/Kolkata')
+        current_time = datetime.now(ist).replace(tzinfo=None)  # Convert to naive IST time
+        current_phase_idx = -1
+        
+        # Helper function to parse timestamps
         # Find the most recent activity across ALL phases, then map it to canonical order
         most_recent_activity = None
         most_recent_phase_key = None
@@ -1511,30 +1614,41 @@ def timeline_table_view(request):
         # Determine trip chain start for display gating (avoid older trip dates)
         chain_start_dt = None
         try:
-            latest_start = entry.get('latest_trip_start_ts')
-            current_start = entry.get('current_trip_start_ts')
-            # Identify if current phase is at Manawar; if so, prefer latest trip start
-            try:
-                if current_phase_idx != -1:
-                    current_key = canonical_order[current_phase_idx].lower()
-                elif latest_phase_idx != -1:
-                    current_key = canonical_order[latest_phase_idx].lower()
-                else:
+            # Primary: use the segment start exposed by the timebox engine.
+            # This is the START of the last source-cluster visit (last Manawar visit for
+            # dhar_to_dhule, last Dhule visit for dhule_to_dhar).  It is the authoritative
+            # anchor: all phase data from before this point belongs to a prior trip and
+            # should be treated as "pending" on the current canonical sequence.
+            current_seg_start = entry.get('current_segment_start_ts')
+            if current_seg_start:
+                chain_start_dt = parse_timestamp(current_seg_start)
+
+            if chain_start_dt is None:
+                latest_start = entry.get('latest_trip_start_ts')
+                current_start = entry.get('current_trip_start_ts')
+                # Identify if current phase is at Manawar; if so, prefer latest trip start
+                try:
+                    if current_phase_idx != -1:
+                        current_key = canonical_order[current_phase_idx].lower()
+                    elif latest_phase_idx != -1:
+                        current_key = canonical_order[latest_phase_idx].lower()
+                    else:
+                        current_key = ''
+                except Exception:
                     current_key = ''
-            except Exception:
-                current_key = ''
-            is_in_manawar = current_key.startswith('manawar')
-            if is_in_manawar and latest_start:
-                chain_start_dt = parse_timestamp(latest_start)
-            elif current_start:
-                chain_start_dt = parse_timestamp(current_start)
-            elif latest_start:
-                chain_start_dt = parse_timestamp(latest_start)
+                is_in_manawar = current_key.startswith('manawar')
+                if is_in_manawar and latest_start:
+                    chain_start_dt = parse_timestamp(latest_start)
+                elif current_start:
+                    chain_start_dt = parse_timestamp(current_start)
+                elif latest_start:
+                    chain_start_dt = parse_timestamp(latest_start)
             # Fallback: if chain_start_dt is still None, derive earliest timestamp from today
             if chain_start_dt is None:
                 try:
-                    today_date = current_time.date()
-                    earliest_today_dt = None
+                    # Look back up to 36 hours to support cross-midnight trips
+                    lookback_cutoff = current_time - timedelta(hours=36)
+                    earliest_chain_dt = None
                     cutoff_idx = current_phase_idx if current_phase_idx != -1 else (latest_phase_idx if latest_phase_idx != -1 else len(canonical_order)-1)
                     for idx2 in range(0, cutoff_idx + 1):
                         key2 = canonical_order[idx2]
@@ -1544,18 +1658,18 @@ def timeline_table_view(request):
                         s2 = parse_timestamp(p2.get('start'))
                         e2 = parse_timestamp(p2.get('end'))
                         for dtx in [s2, e2]:
-                            if dtx and dtx.date() == today_date:
-                                if earliest_today_dt is None or dtx < earliest_today_dt:
-                                    earliest_today_dt = dtx
-                    chain_start_dt = earliest_today_dt
+                            if dtx and dtx >= lookback_cutoff:
+                                if earliest_chain_dt is None or dtx < earliest_chain_dt:
+                                    earliest_chain_dt = dtx
+                    chain_start_dt = earliest_chain_dt
                     try:
-                        logger.info(f"Chain gating fallback for {vehicle_number}: earliest_today_dt={earliest_today_dt}")
+                        logger.info(f"Chain gating fallback for {vehicle_number}: earliest_chain_dt={earliest_chain_dt}")
                     except Exception:
                         pass
                 except Exception:
                     pass
             try:
-                logger.info(f"Chain gating for {vehicle_number}: current_key={current_key}, is_in_manawar={is_in_manawar}, chain_start_dt={chain_start_dt}")
+                logger.info(f"Chain gating for {vehicle_number}: current_segment_start_ts={current_seg_start}, chain_start_dt={chain_start_dt}")
             except Exception:
                 pass
         except Exception:
@@ -1564,9 +1678,34 @@ def timeline_table_view(request):
         # Build checkpoints in canonical order - show all phases (existing + pending)
         checkpoints = []
         last_dt = None  # Ensure displayed times progress forward
+
+        # Prune phase_data_map: remove any phase whose data is entirely from a previous trip
+        # (all timestamps predate chain_start_dt). This prevents forward-trip phases that
+        # overlap into the return canonical order (e.g. jhulwania_yard at 15:32 showing as
+        # "completed" when the vehicle is on the return leg with chain_start_dt=19:00).
+        if chain_start_dt is not None:
+            _pruned = {}
+            for _k, _p in phase_data_map.items():
+                _dt_s = parse_timestamp(_p.get('start'))
+                _dt_e = parse_timestamp(_p.get('end'))
+                if (_dt_s and _dt_s >= chain_start_dt) or (_dt_e and _dt_e >= chain_start_dt):
+                    _pruned[_k] = _p
+                elif not _dt_s and not _dt_e:
+                    _pruned[_k] = _p  # no timestamps → keep
+            phase_data_map = _pruned
+
+        # Find the last canonical index that has real phase data (post-pruning).
+        last_data_idx = -1
+        for _idx2, _ck2 in enumerate(canonical_order):
+            if _ck2.lower() in phase_data_map:
+                last_data_idx = _idx2
+
         for idx, key in enumerate(canonical_order):
-            # Strict flow: mark any box after the most recent phase (live or latest) as pending
-            cutoff_idx = current_phase_idx if current_phase_idx != -1 else (latest_phase_idx if latest_phase_idx != -1 else -1)
+            # Strict flow: mark any box after the most recent phase (live or latest) as pending.
+            # Advance the cutoff to cover every canonical phase that has real data so that
+            # a return-journey vehicle doesn't show forward phases as pending.
+            base_cutoff = current_phase_idx if current_phase_idx != -1 else (latest_phase_idx if latest_phase_idx != -1 else -1)
+            cutoff_idx = max(base_cutoff, last_data_idx)
             if cutoff_idx != -1 and idx > cutoff_idx:
                 highlight_key, friendly_name = phase_map[key]
                 checkpoints.append({
@@ -1587,6 +1726,18 @@ def timeline_table_view(request):
                 # Phase exists in data - show actual data
                 phase = phase_data_map[key.lower()]
                 dur = phase.get('duration_seconds') or 0
+                # If duration_seconds is zero, try computing from raw start/end timestamps
+                if dur == 0:
+                    _raw_s = phase.get('start') or phase.get('display_start')
+                    _raw_e = phase.get('end') or phase.get('display_end')
+                    if _raw_s and _raw_e:
+                        try:
+                            _ts = parse_timestamp(_raw_s)
+                            _te = parse_timestamp(_raw_e)
+                            if _ts and _te and _te > _ts:
+                                dur = int((_te - _ts).total_seconds())
+                        except Exception:
+                            pass
                 highlight_key, friendly_name = phase_map[key]
                 
                 # Check if this is a gap-filled historical phase
@@ -1595,8 +1746,8 @@ def timeline_table_view(request):
                 
                 # Calculate duration in minutes
                 duration_text = int(dur // 60) if dur > 0 else 0
-                # Calculate duration HH:MM string
-                duration_hhmm = f"{int(dur)//3600:02d}:{(int(dur)%3600)//60:02d}" if dur and int(dur) > 0 else "00:00"
+                # Calculate duration HH:MM string ('-' when truly unknown/zero)
+                duration_hhmm = f"{int(dur)//3600:02d}:{(int(dur)%3600)//60:02d}" if dur > 0 else "-"
                 
                 if is_gap_filled:
                     # Gap-filled phase - show as completed historical with proper data
@@ -1652,74 +1803,48 @@ def timeline_table_view(request):
                 display_time = ''
                 display_end_time = ''
                 display_ts = None
-                # Prefer start; fallback to end if start would break monotonicity
-                if dt_start and (pivot_dt is None or dt_start <= pivot_dt) and (last_dt is None or dt_start >= last_dt) and (chain_start_dt is None or dt_start >= chain_start_dt):
-                    display_time = phase.get('display_start', '') or phase.get('time', '') or format_time_from_iso(phase.get('start', ''))
-                    last_dt = dt_start
-                    display_ts = int(dt_start.timestamp())
-                elif dt_end and (pivot_dt is None or dt_end <= pivot_dt) and (last_dt is None or dt_end >= last_dt) and (chain_start_dt is None or dt_end >= chain_start_dt):
-                    display_end_time = phase.get('display_end', '') or phase.get('end_time', '') or format_time_from_iso(phase.get('end', ''))
-                    last_dt = dt_end
-                    display_ts = int(dt_end.timestamp())
+                # Location dwell phases (yard/charging/loading/unloading) are exempt from strict
+                # ascending order — they can appear in any order within their location group.
+                # All other phases (transits, maha_border) must have strictly ascending times.
+                LOCATION_DWELL_KEYS = {
+                    'manawar_yard', 'manawar_charging', 'manawar_loading',
+                    'jhulwania_yard', 'jhulwania_charging',
+                    'dhule_yard', 'dhule_charging', 'dhule_unloading',
+                }
+                is_location_dwell = key.lower() in LOCATION_DWELL_KEYS
+
+                if is_location_dwell:
+                    # Within a location: show time even if earlier than last_dt.
+                    # Gate only on chain_start_dt and pivot_dt.
+                    # Advance last_dt to the maximum time seen so transits after the group are gated correctly.
+                    if dt_start and (pivot_dt is None or dt_start <= pivot_dt) and (chain_start_dt is None or dt_start >= chain_start_dt):
+                        display_time = phase.get('display_start', '') or phase.get('time', '') or format_time_from_iso(phase.get('start', ''))
+                        display_ts = int(dt_start.timestamp())
+                        if last_dt is None or dt_start > last_dt:
+                            last_dt = dt_start
+                    elif dt_end and (pivot_dt is None or dt_end <= pivot_dt) and (chain_start_dt is None or dt_end >= chain_start_dt):
+                        display_end_time = phase.get('display_end', '') or phase.get('end_time', '') or format_time_from_iso(phase.get('end', ''))
+                        display_ts = int(dt_end.timestamp())
+                        if last_dt is None or dt_end > last_dt:
+                            last_dt = dt_end
                 else:
-                    # If neither qualified due to pivot gating, allow transit phases to show time with relaxed gating
-                    phase_name_lower = (phase.get('phase') or key or '').lower()
-                    is_transit_phase = ('_to_' in phase_name_lower)
-                    is_maha_border_dwell = (phase_name_lower == 'maha_border')
-                    is_dwell_phase = (not is_transit_phase) and (
-                        phase_name_lower.endswith('_charging') or
-                        phase_name_lower.endswith('_loading') or
-                        phase_name_lower.endswith('_unloading')
-                    )
-                    if is_transit_phase:
-                        # Relax pivot constraint: prefer showing a date even when earlier than last_dt.
-                        # In this case, do NOT advance last_dt to preserve monotonic display across boxes.
-                        if dt_start and (chain_start_dt is None or dt_start >= chain_start_dt):
-                            display_time = phase.get('display_start', '') or phase.get('time', '') or format_time_from_iso(phase.get('start', ''))
-                            # keep display_ts None to avoid intra-group sorting impact
-                        elif dt_end and (chain_start_dt is None or dt_end >= chain_start_dt):
-                            display_end_time = phase.get('display_end', '') or phase.get('end_time', '') or format_time_from_iso(phase.get('end', ''))
-                            # keep display_ts None
-                    elif is_maha_border_dwell:
-                        # Special-case: ensure MH Border dwell shows a date (prefer end time) even if pivot gating blocks it
-                        if dt_end and (chain_start_dt is None or dt_end >= chain_start_dt):
-                            display_end_time = phase.get('display_end', '') or phase.get('end_time', '') or format_time_from_iso(phase.get('end', ''))
-                        elif dt_start and (chain_start_dt is None or dt_start >= chain_start_dt):
-                            display_time = phase.get('display_start', '') or phase.get('time', '') or format_time_from_iso(phase.get('start', ''))
-                        # Do NOT advance last_dt to preserve monotonicity
-                    elif is_dwell_phase:
-                        # General dwell fallback: Charging/Loading/Unloading should always show a date.
-                        # Prefer end time to reflect completion; fallback to start.
-                        if dt_end and (chain_start_dt is None or dt_end >= chain_start_dt):
-                            display_end_time = phase.get('display_end', '') or phase.get('end_time', '') or format_time_from_iso(phase.get('end', ''))
-                            # provide display_ts for intra-group sort but do not advance last_dt
-                            try:
-                                display_ts = int(dt_end.timestamp())
-                            except Exception:
-                                display_ts = None
-                        elif dt_start and (chain_start_dt is None or dt_start >= chain_start_dt):
-                            display_time = phase.get('display_start', '') or phase.get('time', '') or format_time_from_iso(phase.get('start', ''))
-                            try:
-                                display_ts = int(dt_start.timestamp())
-                            except Exception:
-                                display_ts = None
-                    # If date suppressed due to chain gating, log for verification
-                    try:
-                        if chain_start_dt is not None:
-                            if (dt_start and dt_start < chain_start_dt and not display_time) or (dt_end and dt_end < chain_start_dt and not display_end_time):
-                                logger.info(
-                                    f"Chain suppression for {vehicle_number}: phase_key={key}, phase_name={phase.get('phase')}, dt_start={dt_start}, dt_end={dt_end}, chain_start_dt={chain_start_dt}"
-                                )
-                    except Exception:
-                        pass
-                    # Add debug logging if still no display timestamp
-                    if display_ts is None:
+                    # Transit and checkpoint phases: strictly ascending time order.
+                    if dt_start and (pivot_dt is None or dt_start <= pivot_dt) and (last_dt is None or dt_start >= last_dt) and (chain_start_dt is None or dt_start >= chain_start_dt):
+                        display_time = phase.get('display_start', '') or phase.get('time', '') or format_time_from_iso(phase.get('start', ''))
+                        last_dt = dt_start
+                        display_ts = int(dt_start.timestamp())
+                    elif dt_end and (pivot_dt is None or dt_end <= pivot_dt) and (last_dt is None or dt_end >= last_dt) and (chain_start_dt is None or dt_end >= chain_start_dt):
+                        display_end_time = phase.get('display_end', '') or phase.get('end_time', '') or format_time_from_iso(phase.get('end', ''))
+                        last_dt = dt_end
+                        display_ts = int(dt_end.timestamp())
+                    else:
+                        # Log suppression for debugging
                         try:
-                            pass
-                            # logger.info(
-                            #     f"Timeline display debug for {vehicle_number}: phase_key={key}, phase_name={phase.get('phase')}, "
-                            #     f"dt_start={dt_start}, dt_end={dt_end}, last_dt={last_dt}, pivot_dt={pivot_dt}, transit={is_transit_phase}, mh_border_dwell={is_maha_border_dwell}, dwell_fallback={is_dwell_phase}"
-                            # )
+                            if chain_start_dt is not None:
+                                if (dt_start and dt_start < chain_start_dt) or (dt_end and dt_end < chain_start_dt):
+                                    logger.info(
+                                        f"Chain suppression for {vehicle_number}: phase_key={key}, phase_name={phase.get('phase')}, dt_start={dt_start}, dt_end={dt_end}, chain_start_dt={chain_start_dt}"
+                                    )
                         except Exception:
                             pass
                     
@@ -1741,6 +1866,7 @@ def timeline_table_view(request):
                     'is_current': is_current,
                     'duration_minutes': duration_text,
                     'duration_hhmm': duration_hhmm,
+                    'delay_seconds': int(delay_seconds) if delay_seconds > 0 else 0,
                     'delay_minutes': int(delay_seconds // 60) if delay_seconds > 0 else 0,
                     'delay_hhmm': (f"{int(delay_seconds)//3600:02d}:{(int(delay_seconds)%3600)//60:02d}" if delay_seconds and int(delay_seconds) > 0 else "00:00"),
                     'phase_key': key,  # Add phase key for grouping
@@ -1983,17 +2109,11 @@ def timeline_table_view(request):
             'dhule_yard', 'dhule_charging', 'dhule_unloading'
         ])
         
-        # Calculate delay correctly: delay = max(0, duration - sla)
+        # Use pre-computed delay_seconds stored on each checkpoint (avoids precision
+        # loss from converting dur → minutes → seconds in the previous approach).
         for cp in all_flat_checkpoints:
             phase_key = cp.get('phase_key', '')
-            duration_minutes = cp.get('duration_minutes', 0)
-            duration_seconds = duration_minutes * 60 if isinstance(duration_minutes, int) else 0
-            
-            # Get SLA for this phase
-            sla_seconds = phase_sla_map.get(phase_key, 0)
-            
-            # Calculate delay for this phase: max(0, duration - sla)
-            phase_delay_seconds = max(0, duration_seconds - sla_seconds)
+            phase_delay_seconds = cp.get('delay_seconds', 0)
             
             # Add to totals
             total_delay_seconds += phase_delay_seconds
@@ -2119,8 +2239,10 @@ def timeline_table_view(request):
     })
 
 
-@login_required
+
 @require_http_methods(["POST"])
+@csrf_exempt
+@login_required
 def submit_feedback(request):
     """Handle feedback submission from LiveTracker with optional screenshot"""
     import json
@@ -2675,7 +2797,7 @@ def twins_api_proxy(request):
         # Validate limit
         try:
             limit = int(limit)
-            limit = max(1, min(limit, 20))  # Clamp between 1-20
+            limit = max(1, min(limit, 5))  # Clamp between 1-20
         except (ValueError, TypeError):
             limit = 5
         
@@ -2689,10 +2811,12 @@ def twins_api_proxy(request):
                 status=500
             )
         
-        # Build URL with spv=ultratech filter to get only Ultratech vehicles
-        api_url = f"{twins_url}latest_points_combined?vendor=iplt&spv=ultratech&limit={limit}"
+        # Build URL using configured vendor/spv from settings
+        vendor = getattr(settings, 'TWINS_VENDOR', 'intangles')
+        spv = getattr(settings, 'TWINS_SPV', 'ultratech')
+        api_url = f"{twins_url}latest_points_combined?vendor={vendor}&spv={spv}&limit={limit}"
         
-        logger.info(f"🔄 Proxying TWINS API request: spv=ultratech, limit={limit}")
+        logger.info(f"🔄 Proxying TWINS API request: vendor={vendor}, spv={spv}, limit={limit}")
         
         # Make request to TWINS API with token
         response = requests.get(
@@ -2707,7 +2831,21 @@ def twins_api_proxy(request):
         
         data = response.json()
         logger.info(f"✅ TWINS API response: {data.get('total_vehicles', '?')} vehicles (spv=ultratech)")
-        
+
+        # Normalize gps_time in every point to IST ISO string so the
+        # frontend hover card and sidebar show the same time as playback.
+        import pytz as _pytz
+        _ist_tz = _pytz.timezone('Asia/Kolkata')
+        vehicles_raw = data.get('vehicles', {})
+        for reg, pts in vehicles_raw.items():
+            if not isinstance(pts, list):
+                continue
+            for pt in pts:
+                raw_gps = pt.get('gps_time')
+                if isinstance(raw_gps, int):
+                    pt['gps_time'] = datetime.fromtimestamp(raw_gps, tz=_ist_tz).strftime('%Y-%m-%dT%H:%M:%S')
+                pt['last_connected'] = pt.get('gps_time') or pt.get('event_datetime')
+
         return JsonResponse(data, safe=True)
         
     except requests.Timeout:
@@ -2816,16 +2954,27 @@ def twins_24hr_route_proxy(request):
         # Map TWINS API points to frontend-compatible format
         # TWINS fields: head, speed, soc, event_datetime, gps_time, latitude, longitude, altitude, etc.
         # Frontend expects: heading, gps_speed, soc, event_datetime, gps_time, latitude, longitude, etc.
+        import pytz as _pytz
+        _ist = _pytz.timezone('Asia/Kolkata')
+
+        def _normalize_gps_time(raw):
+            """Convert Unix int or ISO string gps_time to IST ISO string."""
+            if isinstance(raw, int):
+                return datetime.fromtimestamp(raw, tz=_ist).strftime('%Y-%m-%dT%H:%M:%S')
+            return raw  # already ISO string or None
+
         mapped_points = []
         for point in vehicle_points:
+            _gps_time = _normalize_gps_time(point.get('gps_time'))
+            _last_connected = _gps_time or point.get('event_datetime')
             mapped_point = {
                 'registration_number': point.get('registration_number', registration_number),
                 'vehicle_no': point.get('registration_number', registration_number),
                 'latitude': float(point.get('latitude', 0)) if point.get('latitude') else 0,
                 'longitude': float(point.get('longitude', 0)) if point.get('longitude') else 0,
-                'gps_time': point.get('gps_time'),
+                'gps_time': _gps_time,
                 'event_datetime': point.get('event_datetime'),
-                'last_connected': point.get('event_datetime'),  # Use event_datetime as fallback
+                'last_connected': _last_connected,
                 'heading': float(point.get('head', 0)) if point.get('head') else None,  # TWINS uses 'head' for heading
                 'gps_heading': float(point.get('head', 0)) if point.get('head') else None,
                 'speed': float(point.get('speed', 0)) if point.get('speed') is not None else 0,

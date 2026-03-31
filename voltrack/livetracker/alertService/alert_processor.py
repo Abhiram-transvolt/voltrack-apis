@@ -40,6 +40,12 @@ THROTTLE_INTERVALS = {
     'data_feed_gap': 43200,             # 12 hours - device offline
     'low_battery': 1800,                # 30 minutes
     'critical_low_battery': 1800,       # 30 minutes
+
+    # Gate / arrival events - once per trip (2h cooldown survives restarts)
+    'gate_in_manawar': 7200,            # 2 hours
+    'gate_out_manawar': 7200,           # 2 hours
+    'arrival_dabhashi': 7200,           # 2 hours
+    'arrival_dharampuri': 7200,         # 2 hours
     
     # Operational alerts - 30 min throttle
     'unplanned_stop': 1800,             # 30 minutes

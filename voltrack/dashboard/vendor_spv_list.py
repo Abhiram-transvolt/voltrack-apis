@@ -1,8 +1,7 @@
 VENDOR_SPV_LIST = {
-    "ULTRATECH": ["intangles", "iplt"],
-    "UMT": ["intangles"],
-    "MBMT": ["intangles"],
-    "VECV": ["vecv"],
+    "ULTRATECH": ["intangles"],
     "NAGPUR": ["eka"],
-    "STAR_CEMENT": ["propel"],
+    "MBMT": ["intangles"],
+    "UMT": ["intangles"],
+    "VECV": ["intangles"],
 }

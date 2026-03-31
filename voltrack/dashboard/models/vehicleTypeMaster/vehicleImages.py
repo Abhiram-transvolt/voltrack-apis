@@ -4,7 +4,7 @@ from .vehicleType import ModelType
 
 
 class ModelImage(models.Model):
-    vehicle_type = models.ForeignKey(
+    model_type = models.ForeignKey(
         ModelType, on_delete=models.CASCADE, related_name="images"
     )
     image = models.ImageField(upload_to="vehicles/")
@@ -12,11 +12,11 @@ class ModelImage(models.Model):
 
     def clean(self):
         """Limit images per vehicle type to 2"""
-        if self.vehicle_type.images.count() >= 2 and not self.pk:
+        if self.model_type.images.count() >= 2 and not self.pk:
             raise ValidationError("A vehicle type can have a maximum of 2 images.")
 
     def __str__(self):
-        return f"Image for {self.vehicle_type.model_number}"
+        return f"Image for {self.model_type.model_number}"
 
     class Meta:
         verbose_name = "Model image"

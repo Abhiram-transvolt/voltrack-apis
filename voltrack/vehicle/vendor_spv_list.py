@@ -5,3 +5,18 @@ VENDOR_SPV_location={
     'eka':['NAGPUR'],
     'propel':['STAR_CEMENT'],
 }
+
+# Reverse mapping: SPV -> Vendor (for API calls)
+SPV_VENDOR_MAP = {
+    'ULTRATECH': 'intangles',  # Always intangles for ULTRATECH
+    'UMT': 'intangles',
+    'MBMT': 'intangles',
+    'VECV': 'intangles',  # Add VECV
+    'NAGPUR': 'eka',
+    'STAR_CEMENT': 'propel',
+    "ULTRATECH": "intangles",
+    "NAGPUR": "eka",
+    "MBMT": "intangles",
+    "UMT": "intangles",
+    "VECV": "intangles",  # Add VECV
+}

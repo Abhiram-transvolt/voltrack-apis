@@ -1,4 +1,5 @@
 import os
+import re
 import requests
 import json
 import csv
@@ -10,14 +11,21 @@ from django.shortcuts import render
 from django.http import HttpResponse
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
+from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 
-LOW_SOC_API_URL = f"{settings.PROCESSED_API_BASE_URL}/low-soc-sessions"
+LOW_SOC_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/low-soc-sessions"
 
 IST = ZoneInfo("Asia/Kolkata")
 
 
+def _safe_filename_part(value: str) -> str:
+    value = (value or "").strip()
+    if not value:
+        return "unknown"
+    return re.sub(r"[^a-zA-Z0-9_-]+", "_", value)
+
+
 def to_ist(dt_str):
-    """Convert a datetime string to IST formatted string (no seconds, no IST suffix)."""
     if not dt_str:
         return "-"
     try:
@@ -31,7 +39,6 @@ def to_ist(dt_str):
 
 
 def format_duration(duration_val):
-    """Convert duration (seconds int, or HH:MM:SS string) to HH:MM:SS."""
     if duration_val is None:
         return "-"
     try:
@@ -49,22 +56,43 @@ def format_duration(duration_val):
         return str(duration_val)
 
 
+def fetch_all_pages(params, timeout=15):
+    """Fetch all pages using cursor-based pagination, return flat list of rows."""
+    all_rows = []
+    headers = {"x-api-key": settings.PROCESSED_API_TOKEN}
+
+    response = requests.get(LOW_SOC_API_URL, params=params, headers=headers, timeout=timeout)
+    response.raise_for_status()
+    data = response.json()
+    all_rows.extend(data.get("data", []))
+
+    pagination = data.get("pagination", {})
+    while pagination.get("has_next") and pagination.get("next_cursor"):
+        cursor_params = {**params, "cursor": pagination["next_cursor"]}
+        resp = requests.get(LOW_SOC_API_URL, params=cursor_params, headers=headers, timeout=timeout)
+        resp.raise_for_status()
+        page_data = resp.json()
+        all_rows.extend(page_data.get("data", []))
+        pagination = page_data.get("pagination", {})
+
+    return all_rows
+
+
 @login_required
 def low_soc_report(request):
-    vendor = request.GET.get("vendor", "").strip()
-    start_date = request.GET.get("start_date", "").strip()
-    end_date = request.GET.get("end_date", "").strip()
-    registration_number = request.GET.get("registration_number", "").strip()
-    spv = request.session.get("selected_project", "ULTRATECH")
-    page = request.GET.get("page", 1)
-    export_csv = request.GET.get("export_csv", "")
+    selected_project = request.session.get("selected_project", "ULTRATECH")
 
-    try:
-        page = int(page)
-        if page < 1:
-            page = 1
-    except (ValueError, TypeError):
-        page = 1
+    mapped_vendors = VENDOR_SPV_LIST.get(selected_project, [])
+    vendor = (mapped_vendors[0] if mapped_vendors else "").strip().lower()
+
+    today = datetime.now().date()
+    default_start_date = datetime(today.year, 2, 1).date()
+
+    start_date = request.GET.get("start_date", "").strip() or default_start_date.strftime("%Y-%m-%d")
+    end_date = request.GET.get("end_date", "").strip() or today.strftime("%Y-%m-%d")
+    registration_number = request.GET.get("registration_number", "").strip()
+    spv = selected_project
+    export_csv = request.GET.get("export_csv", "")
 
     context = {
         "vendor": vendor,
@@ -72,10 +100,8 @@ def low_soc_report(request):
         "end_date": end_date,
         "registration_number": registration_number,
         "spv": spv,
-        "page": page,
         "data": [],
         "total": 0,
-        "total_pages": 0,
         "error": None,
         "stats": {
             "total_events": "--",
@@ -89,53 +115,51 @@ def low_soc_report(request):
     }
 
     if not vendor:
+        context["error"] = f"No vendor mapping configured for project {selected_project}."
         return render(request, "reports/low_soc_report.html", context)
 
     try:
-        # Step 1: First call — vendor + spv (selected project) + optional filters
-        initial_params = {"vendor": vendor, "spv": spv}
+        params = {"vendor": vendor, "spv": spv}
         if start_date:
-            initial_params["start_date"] = start_date
+            params["start_date"] = start_date
         if end_date:
-            initial_params["end_date"] = end_date
+            params["end_date"] = end_date
         if registration_number:
-            initial_params["registration_number"] = registration_number
+            params["registration_number"] = registration_number
 
-        header={'x-api-key': settings.PROCESSED_API_TOKEN}    
+        # Fetch all rows via cursor pagination
+        rows = fetch_all_pages(params)
 
-        initial_response = requests.get(LOW_SOC_API_URL, params=initial_params, headers=header, timeout=15)
-        initial_response.raise_for_status()
-        initial_data = initial_response.json()
-    
-
-
-        total = initial_data.get("total", 0)
-        total_pages = initial_data.get("total_pages", 0)
-        page_size = initial_data.get("page_size", 100)
-
-        # Step 2: Use page 1 data or fetch specific page
-        if page == 1:
-            rows = initial_data.get("data", [])
-        else:
-            page_params = {**initial_params, "page": page, "page_size": page_size}
-            page_response = requests.get(LOW_SOC_API_URL, params=page_params, headers=header, timeout=15)
-     
-            page_response.raise_for_status()
-            rows = page_response.json().get("data", [])
-
-        # Format datetimes and duration in-place
+        # Enrich rows — format datetimes, duration, normalise min_soc field
         for row in rows:
             row["start_time"] = to_ist(row.get("start_time"))
             row["end_time"] = to_ist(row.get("end_time"))
             row["lowest_soc_time"] = to_ist(row.get("lowest_soc_time"))
             row["duration"] = format_duration(row.get("duration"))
 
+            # New API uses min_soc; normalise to minimum_soc for template compatibility
+            if "minimum_soc" not in row or row.get("minimum_soc") is None:
+                raw = row.get("min_soc")
+                try:
+                    row["minimum_soc"] = float(raw) if raw is not None else None
+                except (ValueError, TypeError):
+                    row["minimum_soc"] = None
+            else:
+                try:
+                    row["minimum_soc"] = float(row["minimum_soc"])
+                except (ValueError, TypeError):
+                    row["minimum_soc"] = None
+
         # CSV export
         if export_csv and rows:
-            response = HttpResponse(content_type="text/csv")
-            filename = f"low_soc_sessions_{vendor}_{start_date or 'default'}_to_{end_date or 'default'}.csv"
-            response["Content-Disposition"] = f'attachment; filename="{filename}"'
-            writer = csv.writer(response)
+            http_response = HttpResponse(content_type="text/csv")
+            safe_spv = _safe_filename_part(spv)
+            safe_vendor = _safe_filename_part(vendor)
+            safe_start = _safe_filename_part(start_date or "default")
+            safe_end = _safe_filename_part(end_date or "default")
+            filename = f"low_soc_sessions_{safe_spv}_{safe_vendor}_{safe_start}_to_{safe_end}.csv"
+            http_response["Content-Disposition"] = f'attachment; filename="{filename}"'
+            writer = csv.writer(http_response)
             writer.writerow([
                 "Registration", "SPV", "Vendor",
                 "Start Time (IST)", "End Time (IST)", "Duration (HH:MM:SS)",
@@ -154,9 +178,10 @@ def low_soc_report(request):
                     row.get("lowest_soc_time", ""),
                     row.get("readings_count", ""),
                 ])
-            return response
+            return http_response
 
         # Summary stats
+        total = len(rows)
         most_affected = "--"
         avg_min_soc = "--"
 
@@ -173,15 +198,13 @@ def low_soc_report(request):
             if soc_values:
                 avg_min_soc = f"{sum(soc_values) / len(soc_values):.1f}"
 
-        # Chart 1 — Min SOC per session (sorted by minimum_soc descending, first 25 rows)
+        # Chart 1 — Min SOC per session sorted ascending (lowest first)
         sorted_rows_by_soc = sorted(
             rows,
-            key=lambda r: float(r.get("minimum_soc", 0)) if r.get("minimum_soc") is not None else 0,
-            reverse=True
+            key=lambda r: r["minimum_soc"] if r.get("minimum_soc") is not None else 0,
         )
-        chart_rows = sorted_rows_by_soc[:25]
-        chart_labels = [r.get("registration_number", "") for r in chart_rows]
-        chart_min_soc = [r.get("minimum_soc") for r in chart_rows]
+        chart_labels = [r.get("registration_number", "") for r in sorted_rows_by_soc]
+        chart_min_soc = [r["minimum_soc"] for r in sorted_rows_by_soc]
 
         # Chart 2 — Frequency per vehicle (top 20)
         freq_counter = Counter(
@@ -194,8 +217,6 @@ def low_soc_report(request):
         context.update({
             "data": rows,
             "total": total,
-            "total_pages": total_pages,
-            "page_size": page_size,
             "stats": {
                 "total_events": total,
                 "most_affected": most_affected,
@@ -208,10 +229,7 @@ def low_soc_report(request):
         })
 
     except requests.exceptions.ConnectionError:
-        context["error"] = (
-            "Could not connect to the API. "
-            "Make sure the local server is running on port 9099."
-        )
+        context["error"] = "Could not connect to the API. Make sure the local server is running."
     except requests.exceptions.Timeout:
         context["error"] = "API request timed out after 15 seconds. Please try again."
     except requests.exceptions.HTTPError as e:
@@ -220,15 +238,12 @@ def low_soc_report(request):
         try:
             if e.response and e.response.text:
                 error_detail = f" Details: {e.response.text[:200]}"
-        except:
+        except Exception:
             pass
         context["error"] = f"API returned HTTP {status_code}. Please check your filters.{error_detail}"
-        print(f"HTTPError details: {e}")  # Debug log
     except (ValueError, KeyError) as e:
         context["error"] = f"Unexpected response format from API: {str(e)}"
-        print(f"ValueError/KeyError: {e}")  # Debug log
     except Exception as e:
         context["error"] = f"An unexpected error occurred: {str(e)}"
-        print(f"Unexpected error: {e}")  # Debug log
 
     return render(request, "reports/low_soc_report.html", context)

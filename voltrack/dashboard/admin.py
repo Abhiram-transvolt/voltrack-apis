@@ -14,13 +14,10 @@ from .models import (
     ModelSpecification,
     Vehicle,
     ApiAuth,
-    UserProjectRole,
-    Role,
-    Page,
-    ProjectPage,
-    RolePage,
-    Project,
 )
+from .models.rbac.group_access import GroupAccess
+from .models.rbac.page import Page
+from .models.rbac.projects import Project
 from .models.user_action_log import UserActionLog
 from .forms import SpecificationAdminForm, VendorAdminForm
 from .resources import (
@@ -100,6 +97,7 @@ class UserProfileAdmin(admin.ModelAdmin):
         "get_email",
         "get_first_name",
         "get_last_name",
+        "group",
         "msal_connected",
         "get_auth_method",
         "created_at",
@@ -108,6 +106,7 @@ class UserProfileAdmin(admin.ModelAdmin):
 
     # Filters for profile and user data
     list_filter = (
+        "group",
         "msal_connected",
         "created_at",
         "user__is_active",
@@ -121,6 +120,7 @@ class UserProfileAdmin(admin.ModelAdmin):
         "user__email",
         "user__first_name",
         "user__last_name",
+        "group__name",
     )
 
     readonly_fields = ("created_at", "updated_at")
@@ -130,6 +130,13 @@ class UserProfileAdmin(admin.ModelAdmin):
         (
             "User Information",
             {"fields": ("user",), "description": "Associated Django user account"},
+        ),
+        (
+            "Group & Access Control",
+            {
+                "fields": ("group",),
+                "description": "Assign user to a group to control project and page access",
+            },
         ),
         (
             "Authentication Details",
@@ -282,10 +289,10 @@ class VendorAdmin(ImportExportModelAdmin):
 @admin.register(ModelImage)
 class VehicleImageAdmin(ImportExportModelAdmin):
     resource_class = ModelImageResource
-    list_display = ("vehicle_type", "image_preview", "image", "uploaded_at")
+    list_display = ("model_type", "image_preview", "image", "uploaded_at")
     readonly_fields = ("uploaded_at", "image_preview_large")
-    search_fields = ("vehicle_type__model_number",)
-    fields = ("vehicle_type", "image", "image_preview_large", "uploaded_at")
+    search_fields = ("model_type__model_number",)
+    fields = ("model_type", "image", "image_preview_large", "uploaded_at")
 
     def image_preview(self, obj):
         """Display a small preview thumbnail in list view"""
@@ -317,8 +324,8 @@ class VehicleImageAdmin(ImportExportModelAdmin):
 class SpecificationAdmin(ImportExportModelAdmin):
     resource_class = ModelSpecificationResource
     form = SpecificationAdminForm
-    list_display = ("vehicle_type", "get_specs")
-    search_fields = ("vehicle_type__model_number",)
+    list_display = ("model_type", "get_specs")
+    search_fields = ("model_type__model_number",)
 
     def get_specs(self, obj):
         """Return a compact, human-readable summary of the JSON specs.
@@ -475,42 +482,66 @@ class VehicleAdmin(ImportExportModelAdmin):
     resource_class = VehicleResource
     list_display = (
         "registration_number",
-        "get_vehicle_type",
-        "get_vendor",
+        "project_name",
+        "company_name",
+        "model",
+        "vehicle_type",
+        "get_vendor_name",
+        "location",
         "depot",
-        "battery_type",
+        "seating_capacity",
         "battery_capacity",
-        "odometer_reading",
-        "state_of_health",
         "updated_date",
     )
-    search_fields = ("registration_number", "model__model_number", "depot")
+    search_fields = (
+        "registration_number",
+        "chassis_number",
+        "motor_no",
+        "mac_id",
+        "project_name",
+        "company_name",
+        "location",
+        "depot",
+        "model__model_number",
+        "model__vendor__vendor_name",
+    )
     list_filter = (
+        "project_name",
+        "company_name",
         "vehicle_category",
+        "model",
+        "vehicle_type",
+        "location",
         "depot",
         "battery_type",
-        "state_of_health",
-        "model__vendor",
     )
-    list_select_related = ("model",)
     readonly_fields = ("updated_date",)
     ordering = ("-updated_date",)
-
-    def get_vehicle_type(self, obj):
-        return obj.model.model_number if obj.model else None
-
-    get_vehicle_type.short_description = "Model"
-    get_vehicle_type.admin_order_field = "model__model_number"
-
-    def get_vendor(self, obj):
-        # safe traversal: vehicle_type -> vendor
-        try:
-            return obj.model.vendor.vendor_name
-        except Exception:
-            return None
-
-    get_vendor.short_description = "Vendor"
-    get_vendor.admin_order_field = "model__vendor__vendor_name"
+    
+    def get_vendor_name(self, obj):
+        """Display vendor name from related model."""
+        return obj.model.vendor.vendor_name if obj.model and obj.model.vendor else "--"
+    get_vendor_name.short_description = "Vendor"
+    get_vendor_name.admin_order_field = "model__vendor__vendor_name"
+    
+    fieldsets = (
+        ("Project & Company Information", {
+            "fields": ("project_name", "company_name", "location", "depot"),
+        }),
+        ("Vehicle Identification", {
+            "fields": ("registration_number", "chassis_number", "motor_no", "mac_id"),
+        }),
+        ("Vehicle Details", {
+            "fields": ("model", "vehicle_type", "vehicle_category", "seating_capacity", "length", "vehicle_registration_date"),
+        }),
+        ("Battery Information", {
+            "fields": ("battery_type", "battery_capacity"),
+        }),
+        ("Metadata", {
+            "fields": ("updated_date",),
+            "classes": ("collapse",),
+        }),
+    )
 
 
 @admin.register(Notification)
@@ -633,6 +664,81 @@ class ApiAuthAdmin(admin.ModelAdmin):
             super().save_model(request, obj, form, change)
 
 
+@admin.register(Page)
+class PageAdmin(ImportExportModelAdmin):
+    """Admin for Pages - defines accessible pages/views in the system"""
+    
+    list_display = ('code', 'name', 'section', 'project')
+    search_fields = ('code', 'name', 'section', 'project')
+    ordering = ('code',)
+    
+    fieldsets = (
+        ('Page Information', {
+            'fields': ('code', 'name'),
+            'description': 'Pages represent different views or sections users can access.'
+        }),
+        ('Optional Fields', {
+            'fields': ('section', 'project'),
+            'classes': ('collapse',),
+            'description': 'Optional grouping and project association fields.'
+        }),
+    )
+
+
+@admin.register(Project)
+class ProjectAdmin(ImportExportModelAdmin):
+    """Admin for Projects - main organizational unit"""
+    
+    list_display = ('name', 'is_active')
+    list_filter = ('is_active',)
+    search_fields = ('name',)
+    ordering = ('name',)
+    
+    fieldsets = (
+        ('Project Information', {
+            'fields': ('name', 'is_active'),
+        }),
+    )
+
+
+@admin.register(GroupAccess)
+class GroupAccessAdmin(admin.ModelAdmin):
+    """Admin for Group Access configuration"""
+    
+    list_display = ('group', 'project_count', 'page_count', 'created_at', 'updated_at')
+    search_fields = ('group__name',)
+    ordering = ('group__name',)
+    readonly_fields = ('created_at', 'updated_at')
+    filter_horizontal = ('projects', 'pages')
+    
+    fieldsets = (
+        ('Group Information', {
+            'fields': ('group',),
+        }),
+        ('Access Configuration', {
+            'fields': ('projects', 'pages'),
+        }),
+        ('Additional Settings', {
+            'fields': ('access',),
+            'description': 'Optional: Additional access configuration as JSON'
+        }),
+        ('Timestamps', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',)
+        }),
+    )
+    
+    def project_count(self, obj):
+        """Display number of projects this group has access to"""
+        return obj.projects.count()
+    project_count.short_description = 'Projects'
+    
+    def page_count(self, obj):
+        """Display number of pages this group has access to"""
+        return obj.pages.count()
+    page_count.short_description = 'Pages'
+
+
 @admin.register(UserActionLog)
 class UserActionLogAdmin(admin.ModelAdmin):
     """
@@ -720,175 +826,3 @@ class UserActionLogAdmin(admin.ModelAdmin):
         # Only superusers can delete logs (for cleanup purposes)
         return request.user.is_superuser
 
-
-# ============================================================================
-# RBAC (Role-Based Access Control) Admin
-# ============================================================================
-
-
-@admin.register(Project)
-class ProjectAdmin(admin.ModelAdmin):
-    """Admin for Projects - main organizational unit in RBAC"""
-    
-    list_display = ('name', 'is_active', 'role_count', 'page_count', 'user_count')
-    list_filter = ('is_active',)
-    search_fields = ('name',)
-    ordering = ('name',)
-    
-    fieldsets = (
-        ('Project Information', {
-            'fields': ('name', 'is_active'),
-        }),
-    )
-    
-    def role_count(self, obj):
-        """Display number of roles in this project"""
-        count = obj.role_set.count()
-        return format_html(
-            '<span style="color: #0066cc;">{} role(s)</span>',
-            count
-        )
-    
-    role_count.short_description = 'Roles'
-    
-    def page_count(self, obj):
-        """Display number of pages in this project"""
-        count = obj.projectpage_set.count()
-        return format_html(
-            '<span style="color: #0066cc;">{} page(s)</span>',
-            count
-        )
-    
-    page_count.short_description = 'Pages'
-    
-    def user_count(self, obj):
-        """Display number of users in this project"""
-        count = obj.userprojectrole_set.values('user').distinct().count()
-        return format_html(
-            '<span style="color: #0066cc;">{} user(s)</span>',
-            count
-        )
-    
-    user_count.short_description = 'Users'
-
-
-@admin.register(Role)
-class RoleAdmin(admin.ModelAdmin):
-    """Admin for Roles - defines user roles within projects"""
-    
-    list_display = ('name', 'project', 'is_system', 'user_count', 'page_count')
-    list_filter = ('is_system', 'project')
-    search_fields = ('name', 'project__name')
-    ordering = ('project', 'name')
-    
-    fieldsets = (
-        ('Role Information', {
-            'fields': ('name', 'project', 'is_system'),
-            'description': 'System roles cannot be deleted and are available across projects.'
-        }),
-    )
-    
-    def user_count(self, obj):
-        """Display number of users with this role"""
-        count = obj.userprojectrole_set.count()
-        return format_html(
-            '<span style="color: #0066cc;">{} user(s)</span>',
-            count
-        )
-    
-    user_count.short_description = 'Users'
-    
-    def page_count(self, obj):
-        """Display number of pages accessible to this role"""
-        count = obj.rolepage_set.count()
-        return format_html(
-            '<span style="color: #0066cc;">{} page(s)</span>',
-            count
-        )
-    
-    page_count.short_description = 'Pages'
-
-
-@admin.register(Page)
-class PageAdmin(admin.ModelAdmin):
-    """Admin for Pages - defines accessible pages/views in the system"""
-    
-    list_display = ('code', 'name', 'project_count')
-    search_fields = ('code', 'name')
-    ordering = ('code',)
-    
-    fieldsets = (
-        ('Page Information', {
-            'fields': ('code', 'name'),
-            'description': 'Pages represent different views or sections users can access.'
-        }),
-    )
-    
-    def project_count(self, obj):
-        """Display number of projects this page is available in"""
-        count = obj.projectpage_set.count()
-        return format_html(
-            '<span style="color: #0066cc;">{} project(s)</span>',
-            count
-        )
-    
-    project_count.short_description = 'Projects'
-
-
-@admin.register(ProjectPage)
-class ProjectPageAdmin(admin.ModelAdmin):
-    """Admin for Project-Page associations - links pages to projects"""
-    
-    list_display = ('project', 'page')
-    list_filter = ('project',)
-    search_fields = ('project__name', 'page__name', 'page__code')
-    ordering = ('project', 'page')
-    
-    fieldsets = (
-        ('Project-Page Association', {
-            'fields': ('project', 'page'),
-            'description': 'Associate pages with projects to make them available.'
-        }),
-    )
-
-
-@admin.register(RolePage)
-class RolePageAdmin(admin.ModelAdmin):
-    """Admin for Role-Page permissions - defines which pages roles can access"""
-    
-    list_display = ('role', 'project', 'page')
-    list_filter = ('project', 'role')
-    search_fields = ('role__name', 'project__name', 'page__name', 'page__code')
-    ordering = ('project', 'role', 'page')
-    
-    fieldsets = (
-        ('Role-Page Permission', {
-            'fields': ('role', 'project', 'page'),
-            'description': 'Grant page access permissions to roles within projects.'
-        }),
-    )
-
-
-@admin.register(UserProjectRole)
-class UserProjectRoleAdmin(admin.ModelAdmin):
-    """Admin for User-Project-Role assignments - assigns users to projects with specific roles"""
-    
-    list_display = ('user', 'get_user_email', 'project', 'role')
-    list_filter = ('project', 'role')
-    search_fields = ('user__username', 'user__email', 'user__first_name', 'user__last_name', 'project__name', 'role__name')
-    autocomplete_fields = ['user']
-    ordering = ('project', 'user')
-    
-    fieldsets = (
-        ('User Assignment', {
-            'fields': ('user', 'project', 'role'),
-            'description': 'Assign users to projects with specific roles.'
-        }),
-    )
-    
-    def get_user_email(self, obj):
-        """Display the user's email"""
-        return obj.user.email or '-'
-    
-    get_user_email.short_description = 'Email'
-    get_user_email.admin_order_field = 'user__email'

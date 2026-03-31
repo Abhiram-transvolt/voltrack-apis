@@ -1,43 +1,762 @@
 {% extends 'dashboard/base/base.html' %}
 {% load static %}
 
-{% block title %}Vehicle Min Max Voltage - Voltrack{% endblock %}
+{% block title %}Battery Voltage Report - Voltrack{% endblock %}
 
 {% block content %}
 <div class="space-y-6">
+
+    <!-- Loading Overlay -->
+    <div id="loadingOverlay" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden items-center justify-center backdrop-blur-sm">
+        <div class="bg-white rounded-xl shadow-2xl p-8 flex flex-col items-center gap-4">
+            <div class="relative">
+                <div class="w-16 h-16 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+            </div>
+            <div class="text-center">
+                <p class="text-lg font-semibold text-gray-800">Loading Data...</p>
+                <p class="text-sm text-gray-500 mt-1">Please wait while we fetch your report</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Header -->
     <div class="flex justify-between items-center">
         <div>
-            <h1 class="text-2xl font-bold">Vehicle Min / Max Voltage</h1>
-            <p class="text-gray-600">Cell voltage imbalance analysis</p>
-        </div>
-        <div class="bg-orange-500 px-6 py-2 rounded-full font-bold shadow">
-            Under Construction
+            <h1 class="text-2xl font-bold">Battery Voltage Report</h1>
+            <p class="text-gray-600">Pack voltage min/max and temperature analysis per vehicle</p>
         </div>
     </div>
 
-    <!-- Voltage Summary -->
+    <!-- Filter Form -->
+    <form method="GET" class="bg-white p-3 rounded border shadow-sm" id="filterForm">
+    <div class="flex flex-col md:flex-row md:items-end gap-2">
+
+        <div class="flex items-end gap-2">
+            <button type="button" id="prevDateBtn" 
+                    class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition"
+                    title="Previous day">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                </svg>
+            </button>
+            <div>
+                <label class="block text-xs font-medium text-gray-700 mb-1">Date</label>
+                <input type="date"
+                       name="date"
+                       value="{{ selected_date }}"
+                       class="border border-gray-300 rounded px-2 py-1.5 text-sm w-48 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                       id="dateInput">
+            </div>
+            <button type="button" id="nextDateBtn" 
+                    class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition"
+                    title="Next day">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                </svg>
+            </button>
+        </div>
+
+        <div>
+            <button type="submit"
+                    class="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-1.5 rounded transition">
+                Apply
+            </button>
+        </div>
+
+    </div>
+</form>
+
+    <!-- Error Banner -->
+    {% if error %}
+    <div class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg flex items-center gap-2">
+        <svg class="w-5 h-5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
+            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/>
+        </svg>
+        {{ error }}
+    </div>
+    {% endif %}
+
+    <!-- Date Mismatch Warning -->
+    {% if date_mismatch %}
+    <div class="bg-amber-50 border border-amber-300 text-amber-800 px-4 py-3 rounded-lg flex items-start gap-3">
+        <svg class="w-5 h-5 flex-shrink-0 mt-0.5 text-amber-500" fill="currentColor" viewBox="0 0 20 20">
+            <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
+        </svg>
+        <div>
+            <p class="font-medium">No data available for {{ selected_date }}</p>
+            <p class="text-sm mt-0.5">Showing last available data for date: <span class="font-semibold">{{ actual_data_date }}</span></p>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if data %}
+    <!-- Summary Cards -->
     <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
         <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Min Voltage</p>
-            <p class="text-2xl font-bold">-- V</p>
+            <p class="text-sm text-gray-500 mb-1">Total Vehicles</p>
+            <p class="text-3xl font-bold text-blue-600 text-right">{{ stats.total_vehicles }}</p>
         </div>
         <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Max Voltage</p>
-            <p class="text-2xl font-bold">-- V</p>
+            <p class="text-sm text-gray-500 mb-1">Fleet Avg Min Voltage</p>
+            <p class="text-3xl font-bold text-gray-800 text-right">
+                {% if stats.avg_voltage_min != "--" %}{{ stats.avg_voltage_min }} V{% else %}--{% endif %}
+            </p>
         </div>
         <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Voltage Delta</p>
-            <p class="text-2xl font-bold text-red-600">-- V</p>
+            <p class="text-sm text-gray-500 mb-1">Fleet Avg Max Voltage</p>
+            <p class="text-3xl font-bold text-green-600 text-right">
+                {% if stats.avg_voltage_max != "--" %}{{ stats.avg_voltage_max }} V{% else %}--{% endif %}
+            </p>
         </div>
         <div class="bg-white p-6 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500">Critical Vehicles</p>
-            <p class="text-2xl font-bold text-red-700">--</p>
+            <p class="text-sm text-gray-500 mb-1">High Delta Vehicles</p>
+            <p class="text-3xl font-bold text-red-600 text-right">{{ stats.critical_count }}</p>
         </div>
     </div>
 
-    <!-- Chart -->
-    <div class="bg-white p-6 rounded-lg border shadow-sm h-72 flex items-center justify-center">
-        <p class="text-gray-500">Min / Max Voltage Trend Chart Placeholder</p>
+    <!-- Charts Row -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+        <!-- ── CHART 1: Scatter+Line voltage range per vehicle (REPLACED) ── -->
+        <div class="bg-white p-6 rounded-lg border shadow-sm lg:col-span-2">
+            <div class="flex justify-between items-center mb-1">
+                <div>
+                    <h2 class="text-base font-semibold text-gray-700">Voltage Range per Vehicle — Actual Min &amp; Max</h2>
+                    <p class="text-xs text-gray-400 mt-0.5">
+                        Each vehicle: <span class="text-green-600 font-medium">● Max</span> &nbsp;
+                        <span class="text-blue-600 font-medium">● Min</span> &nbsp; connected by a range line · sorted by delta (highest first) ·
+                        <span class="text-gray-500">scroll to zoom · drag to pan</span>
+                    </p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="resetZoomBtn" onclick="resetRangeZoom()"
+                        class="px-2 py-1 text-xs border border-gray-300 rounded-md text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors">
+                        Reset Zoom
+                    </button>
+                    <button onclick="openModal('voltageModal')"
+                        class="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors" title="Expand chart">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+            <div style="position: relative; height: 340px;">
+                <canvas id="voltageChart"></canvas>
+            </div>
+        </div>
+
+        {# Voltage Delta and Battery Temperature Range graphs intentionally disabled #}
+
+    </div>
+    {% endif %}
+
+    <!-- Data Table (identical to original) -->
+    <div class="bg-white rounded-lg border shadow-sm overflow-hidden">
+        <div class="px-6 py-4 border-b">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="font-semibold text-gray-700">
+                    Battery Voltage Details
+                    {% if total %}
+                    <span class="text-sm font-normal text-gray-500 ml-2">(<span id="tableCount">{{ total }}</span> records)</span>
+                    {% endif %}
+                </h2>
+            </div>
+            {% if data %}
+            <div class="flex items-center gap-3">
+                <div class="relative flex-1 max-w-md">
+                    <input type="text" id="tableSearch" placeholder="Search by registration number, SPV..."
+                        class="w-full border border-gray-300 rounded-md px-3 py-2 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                    <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    </svg>
+                </div>
+                <a href="?vendor={{ vendor }}&date={{ selected_date }}&export_csv=1"
+                   class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-green-600 hover:bg-green-700 text-white rounded-md transition-colors whitespace-nowrap ml-auto">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                    </svg>
+                   
+                </a>
+            </div>
+            {% endif %}
+        </div>
+
+        {% if data %}
+        <div class="px-6 py-3 bg-gray-50 border-b">
+            <p class="text-xs text-gray-600">
+                Showing <span id="visibleCount">{{ total }}</span> of <span id="totalCount">{{ total }}</span> records.
+            </p>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200 text-sm" id="dataTable">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(0)" data-column="0">
+                            <div class="flex items-center gap-2">Date <span class="sort-icon text-gray-400">⇅</span></div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(1)" data-column="1">
+                            <div class="flex items-center gap-2">Registration <span class="sort-icon text-gray-400">⇅</span></div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(2)" data-column="2">
+                            <div class="flex items-center gap-2">SPV <span class="sort-icon text-gray-400">⇅</span></div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(3)" data-column="3">
+                            <div class="flex items-center gap-2">Avg V Min (V) <span class="sort-icon text-gray-400">⇅</span></div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(4)" data-column="4">
+                            <div class="flex items-center gap-2">Avg V Max (V) <span class="sort-icon text-gray-400">⇅</span></div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(5)" data-column="5">
+                            <div class="flex items-center gap-2">Delta (V) <span class="sort-icon text-gray-400">⇅</span></div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(6)" data-column="6">
+                            <div class="flex items-center gap-2">Cell V Min (V) <span class="sort-icon text-gray-400">⇅</span></div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(7)" data-column="7">
+                            <div class="flex items-center gap-2">Cell V Max (V) <span class="sort-icon text-gray-400">⇅</span></div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(8)" data-column="8">
+                            <div class="flex items-center gap-2">Cell V Delta (V) <span class="sort-icon text-gray-400">⇅</span></div>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody class="bg-white divide-y divide-gray-100">
+                    {% for row in data %}
+                    <tr class="hover:bg-gray-50 transition-colors">
+                        <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ row.date|default:"-" }}</td>
+                        <td class="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">{{ row.registration_number }}</td>
+                        <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ row.spv|default:"-" }}</td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                            {% if row.avg_voltage_min != None %}
+                                <span class="font-mono text-blue-700">{{ row.avg_voltage_min }}</span>
+                            {% else %}-{% endif %}
+                        </td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                            {% if row.avg_voltage_max != None %}
+                                <span class="font-mono text-green-700">{{ row.avg_voltage_max }}</span>
+                            {% else %}-{% endif %}
+                        </td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                            {% if row.voltage_delta != None %}
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium
+                                    {% if row.voltage_delta > 20 %}bg-red-100 text-red-800
+                                    {% elif row.voltage_delta > 10 %}bg-orange-100 text-orange-800
+                                    {% else %}bg-green-100 text-green-800{% endif %}">
+                                    {{ row.voltage_delta }} V
+                                </span>
+                            {% else %}-{% endif %}
+                        </td>
+                        <td class="px-4 py-3 whitespace-nowrap font-mono text-gray-600">
+                            {{ row.avg_cell_volt_min|default:"-" }}
+                        </td>
+                        <td class="px-4 py-3 whitespace-nowrap font-mono text-gray-600">
+                            {{ row.avg_cell_volt_max|default:"-" }}
+                        </td>
+                        <td class="px-4 py-3 whitespace-nowrap font-mono text-gray-600" data-cell-v-min="{{ row.avg_cell_volt_min|default:'' }}" data-cell-v-max="{{ row.avg_cell_volt_max|default:'' }}">
+                            {% if row.avg_cell_volt_max != None and row.avg_cell_volt_min != None %}
+                                <span class="cell-delta">{{ row.avg_cell_volt_max|floatformat:1 }}</span>
+                            {% else %}-{% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Pagination -->
+        {% if total_pages > 1 %}
+        <div class="px-6 py-4 border-t flex items-center justify-between">
+            <p class="text-sm text-gray-500">
+                Page {{ page }} of {{ total_pages }} &mdash; {{ total }} records
+            </p>
+            <div class="flex gap-2">
+                {% if page > 1 %}
+                <a href="?vendor={{ vendor }}&date={{ selected_date }}&page={{ page|add:"-1" }}"
+                   class="px-3 py-1.5 text-sm border rounded-md hover:bg-gray-50">← Prev</a>
+                {% endif %}
+                {% if page < total_pages %}
+                <a href="?vendor={{ vendor }}&date={{ selected_date }}&page={{ page|add:"1" }}"
+                   class="px-3 py-1.5 text-sm border rounded-md hover:bg-gray-50">Next →</a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% elif not error %}
+        <div class="py-16 text-center text-gray-400">
+            <svg class="w-12 h-12 mx-auto mb-3 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+            {% if selected_date %}
+            <p class="text-sm font-medium text-gray-500">No data available for {{ selected_date }}.</p>
+            <p class="text-xs mt-1">Try selecting a different date.</p>
+            {% else %}
+            <p class="text-sm">No voltage data found for the selected filters.</p>
+            {% endif %}
+        </div>
+        {% endif %}
     </div>
 </div>
+
+<!-- ===================== MODALS ===================== -->
+{% if data %}
+
+<!-- Modal: Voltage Range (scatter+line) -->
+<div id="voltageModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-60 p-4">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col">
+        <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
+            <div>
+                <h3 class="text-lg font-semibold text-gray-800">Voltage Range — Actual Min &amp; Max per Vehicle (All)</h3>
+                <p class="text-xs text-gray-400 mt-0.5">Green dot = actual max · Blue dot = actual min · Line = range</p>
+            </div>
+            <button onclick="closeModal('voltageModal')" class="text-gray-400 hover:text-gray-600 p-1 rounded-md hover:bg-gray-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
+        <div class="p-6 overflow-auto flex-1" style="min-height: 0;">
+            <div style="position: relative; height: 420px;">
+                <canvas id="voltageChartModal"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+{# Delta and Temperature modals intentionally disabled #}
+
+{% endif %}
+
+<!-- Scripts -->
+<script>
+    // Loading overlay
+    document.addEventListener('DOMContentLoaded', function () {
+        const filterForm = document.getElementById('filterForm');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        if (filterForm && loadingOverlay) {
+            filterForm.addEventListener('submit', function () {
+                loadingOverlay.classList.remove('hidden');
+                loadingOverlay.classList.add('flex');
+            });
+            loadingOverlay.classList.add('hidden');
+            loadingOverlay.classList.remove('flex');
+        }
+
+        // Date picker arrow functionality
+        const dateInput = document.getElementById('dateInput');
+        const prevDateBtn = document.getElementById('prevDateBtn');
+        const nextDateBtn = document.getElementById('nextDateBtn');
+        
+        function updateDateArrows() {
+            if (!dateInput) return;
+            
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            
+            const selectedDate = dateInput.value ? new Date(dateInput.value + 'T00:00:00') : null;
+            
+            // Disable next arrow if date is today or beyond
+            if (selectedDate && selectedDate >= today) {
+                nextDateBtn.disabled = true;
+                nextDateBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            } else {
+                nextDateBtn.disabled = false;
+                nextDateBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+        
+        function formatDate(date) {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+        
+        if (prevDateBtn) {
+            prevDateBtn.addEventListener('click', function (e) {
+                e.preventDefault();
+                if (!dateInput.value) return;
+                
+                const date = new Date(dateInput.value + 'T00:00:00');
+                date.setDate(date.getDate() - 1);
+                dateInput.value = formatDate(date);
+                updateDateArrows();
+            });
+        }
+        
+        if (nextDateBtn) {
+            nextDateBtn.addEventListener('click', function (e) {
+                e.preventDefault();
+                if (!dateInput.value) return;
+                
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+                
+                const date = new Date(dateInput.value + 'T00:00:00');
+                date.setDate(date.getDate() + 1);
+                
+                // Don't go beyond today
+                if (date > today) {
+                    date.setTime(today.getTime());
+                }
+                
+                dateInput.value = formatDate(date);
+                updateDateArrows();
+            });
+        }
+
+        // Set default date to yesterday and auto-submit if no date is present
+        const hasData = {{ data|length|default:0 }} > 0;
+        const hasError = {{ error|yesno:"true,false" }};
+        
+        if (dateInput && !dateInput.value && !hasData && !hasError) {
+            // Calculate yesterday's date
+            const today = new Date();
+            const yesterday = new Date(today);
+            yesterday.setDate(yesterday.getDate() - 1);
+            
+            // Format as YYYY-MM-DD
+            const year = yesterday.getFullYear();
+            const month = String(yesterday.getMonth() + 1).padStart(2, '0');
+            const day = String(yesterday.getDate()).padStart(2, '0');
+            dateInput.value = `${year}-${month}-${day}`;
+            
+            if (filterForm) {
+                loadingOverlay.classList.remove('hidden');
+                loadingOverlay.classList.add('flex');
+                filterForm.submit();
+            }
+        }
+        
+        // Update arrow states on load
+        if (dateInput) {
+            updateDateArrows();
+            
+            // Update arrow states when date changes
+            dateInput.addEventListener('change', updateDateArrows);
+        }
+
+        // Table search
+        const tableSearch = document.getElementById('tableSearch');
+        const tableBody = document.querySelector('#dataTable tbody');
+        const visibleCountEl = document.getElementById('visibleCount');
+        const tableCountEl = document.getElementById('tableCount');
+
+        if (tableSearch && tableBody) {
+            tableSearch.addEventListener('input', function () {
+                const q = this.value.toLowerCase().trim();
+                const rows = tableBody.querySelectorAll('tr');
+                let count = 0;
+                rows.forEach(row => {
+                    const match = q === '' || row.textContent.toLowerCase().includes(q);
+                    row.style.display = match ? '' : 'none';
+                    if (match) count++;
+                });
+                if (tableCountEl) tableCountEl.textContent = count;
+                if (visibleCountEl) visibleCountEl.textContent = count;
+            });
+        }
+
+        // Calculate cell voltage delta (max - min)
+        const deltaCells = document.querySelectorAll('[data-cell-v-min][data-cell-v-max] .cell-delta');
+        deltaCells.forEach(cell => {
+            const min = parseFloat(cell.parentElement.dataset.cellVMin);
+            const max = parseFloat(cell.parentElement.dataset.cellVMax);
+            if (!isNaN(min) && !isNaN(max)) {
+                const delta = (max - min).toFixed(1);
+                cell.textContent = delta;
+            }
+        });
+    });
+
+    // Table sort (identical to original)
+    let sortDirection = {};
+    function sortTable(columnIndex) {
+        const table = document.getElementById('dataTable');
+        if (!table) return;
+        const tbody = table.querySelector('tbody');
+        const rows = Array.from(tbody.querySelectorAll('tr'));
+        sortDirection[columnIndex] = sortDirection[columnIndex] === 'asc' ? 'desc' : 'asc';
+        const direction = sortDirection[columnIndex];
+
+        document.querySelectorAll('.sort-icon').forEach((icon, idx) => {
+            icon.textContent = idx === columnIndex ? (direction === 'asc' ? '↑' : '↓') : '⇅';
+            icon.classList.toggle('text-blue-600', idx === columnIndex);
+            icon.classList.toggle('text-gray-400', idx !== columnIndex);
+        });
+
+        rows.sort((a, b) => {
+            let av = a.cells[columnIndex]?.textContent.trim() || '';
+            let bv = b.cells[columnIndex]?.textContent.trim() || '';
+            if ([3,4,5,6,7,8,9].includes(columnIndex)) {
+                av = parseFloat(av.replace(/[^0-9.\-]/g, '')) || 0;
+                bv = parseFloat(bv.replace(/[^0-9.\-]/g, '')) || 0;
+                return direction === 'asc' ? av - bv : bv - av;
+            }
+            return direction === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+        });
+        rows.forEach(row => tbody.appendChild(row));
+    }
+</script>
+
+{% if data %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+<script>
+    // ── Raw data from view ──
+    const rangeData   = {{ chart_range_data|safe }};   // [{reg, v_min, v_max, delta}, ...]
+    // const deltaLabels = {{ chart_delta_labels|safe }};
+    // const deltaValues = {{ chart_delta_values|safe }};
+    // const tempLabels  = {{ chart_temp_labels|safe }};
+    // const tempMinVals = {{ chart_temp_min|safe }};
+    // const tempMaxVals = {{ chart_temp_max|safe }};
+
+    const BAR_W  = 50;
+    const PREVIEW = 25;  // show up to 25 vehicles inline; modal shows all
+
+    function setSize(id, count, height) {
+        const c = document.getElementById(id);
+        if (!c) return;
+        const w = Math.max(500, count * BAR_W);
+        c.width = w; c.style.width = w + 'px';
+        c.height = height || 320; c.style.height = (height || 320) + 'px';
+    }
+
+    // ────────────────────────────────────────────────
+    // CHART 1: Scatter+Line voltage range per vehicle
+    // Strategy:
+    //   - One "line" dataset connecting min→max per vehicle (draws the range line)
+    //   - One "scatter" dataset for max dots (green)
+    //   - One "scatter" dataset for min dots (blue)
+    //
+    // Chart.js trick: the line dataset uses {x: index, y: [min, max]} — but
+    // Chart.js line doesn't natively do vertical range lines. Instead we use
+    // a custom plugin to draw the connecting lines, and two scatter datasets
+    // for the dots. The line connecting min/max is drawn via the floating bars
+    // approach using a "bar" type with minBarLength or we draw with a plugin.
+    //
+    // Cleanest approach: use a bar chart with floating bars [min, max] for the
+    // range line, plus two scatter overlays for the distinct min/max dots.
+    // Chart.js v4 supports floating bars: data: [[min, max], ...]
+    // ────────────────────────────────────────────────
+
+    function makeRangeConfig(data) {
+        const labels    = data.map(d => d.reg);
+        const floatData = data.map(d => (d.v_min != null && d.v_max != null) ? [d.v_min, d.v_max] : null);
+        const maxDots   = data.map(d => d.v_max);
+        const minDots   = data.map(d => d.v_min);
+
+        // Compute Y axis bounds from actual data — tight fit with small padding
+        const allVals = data.flatMap(d => [d.v_min, d.v_max]).filter(v => v != null);
+        const dataMin = allVals.length ? Math.min(...allVals) : 0;
+        const dataMax = allVals.length ? Math.max(...allVals) : 100;
+        const pad     = Math.max((dataMax - dataMin) * 0.08, 1); // 8% padding or at least 1V
+        const yMin    = Math.floor((dataMin - pad) * 10) / 10;
+        const yMax    = Math.ceil((dataMax  + pad) * 10) / 10;
+
+        // Colour the range bar by delta severity
+        const barColors = data.map(d => {
+    if (!d.delta) return 'rgba(203,213,225,0.35)';   // light grey
+    if (d.delta > 20) return 'rgba(71,85,105,0.35)'; // dark grey
+    if (d.delta > 10) return 'rgba(100,116,139,0.35)'; // medium grey
+    return 'rgba(148,163,184,0.30)'; // soft grey
+});
+
+const barBorders = data.map(d => {
+    if (!d.delta) return 'rgba(203,213,225,0.8)';
+    if (d.delta > 20) return 'rgba(30,41,59,0.9)';
+    if (d.delta > 10) return 'rgba(71,85,105,0.8)';
+    return 'rgba(100,116,139,0.8)';
+});
+
+        return {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [
+                    // ── Range bar (floating) ──
+                    {
+                        label: 'Voltage Range',
+                        data: floatData,
+                        backgroundColor: barColors,
+                        borderColor: barBorders,
+                        borderWidth:0,
+                        borderRadius: 0,
+                        barPercentage: 0.08,
+                        categoryPercentage: 1.0,
+                        order: 1,
+                    },
+                    // ── Max dots ──
+                    {
+                        label: 'V Max',
+                        data: maxDots,
+                        type: 'scatter',
+                        backgroundColor: 'rgba(159,197,232,0.9)',
+                        borderColor: '#fff',
+                        borderWidth: 1.5,
+                        pointRadius: 6,
+                        pointHoverRadius: 8,
+                        pointStyle: 'circle',
+                        order: 1,
+                    },
+                    // ── Min dots ──
+                    {
+                        label: 'V Min',
+                        data: minDots,
+                        type: 'scatter',
+                        backgroundColor: 'rgba(206,126,0,0.9)',
+                        borderColor: '#fff',
+                        borderWidth: 1.5,
+                        pointRadius: 6,
+                        pointHoverRadius: 8,
+                        pointStyle: 'circle',
+                        order: 1,
+                    },
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top',
+                        labels: {
+                            usePointStyle: true,
+                            filter: item => item.text !== 'Voltage Range',
+                            font: { size: 11 }
+                        }
+                    },
+                    zoom: {
+                        pan:  { enabled: true,  mode: 'x' },
+                        zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx => {
+                                if (ctx.dataset.label === 'Voltage Range') {
+                                    const raw = ctx.raw;
+                                    if (Array.isArray(raw)) return `Range: ${raw[0]} – ${raw[1]} V`;
+                                    return null;
+                                }
+                                const v = ctx.parsed.y;
+                                return `${ctx.dataset.label}: ${v != null ? v + ' V' : 'N/A'}`;
+                            },
+                            afterBody: (items) => {
+                                const idx = items[0]?.dataIndex;
+                                if (idx == null) return [];
+                                const d = data[idx];
+                                return d?.delta != null ? [`Delta: ${d.delta} V`] : [];
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        min: yMin,
+                        max: yMax,
+                        title: { display: true, text: 'Voltage (V)' },
+                        ticks: {
+                            callback: v => v + ' V',
+                            maxTicksLimit: 8,
+                        },
+                        grid: { color: 'rgba(0,0,0,0.05)' }
+                    },
+                    x: {
+                        ticks: {
+                            maxRotation: 45, minRotation: 30,
+                            autoSkip: true, maxTicksLimit: 30,
+                            font: { size: 10 }
+                        },
+                        grid: { display: false }
+                    }
+                }
+            }
+        };
+    }
+
+    // ── Delta bar (unchanged) ──
+    function makeDeltaConfig(labels, values) {
+        const colors  = values.map(v => v > 20 ? 'rgba(239,68,68,0.75)'  : v > 10 ? 'rgba(249,115,22,0.75)'  : 'rgba(34,197,94,0.75)');
+        const borders = values.map(v => v > 20 ? 'rgba(239,68,68,1)'     : v > 10 ? 'rgba(249,115,22,1)'     : 'rgba(34,197,94,1)');
+        return {
+            type: 'bar',
+            data: { labels, datasets: [{ label: 'Voltage Delta (V)', data: values, backgroundColor: colors, borderColor: borders, borderWidth: 1, borderRadius: 3 }] },
+            options: {
+                responsive: false, maintainAspectRatio: false,
+                plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => `Delta: ${ctx.parsed.y} V` } } },
+                scales: {
+                    y: { beginAtZero: true, title: { display: true, text: 'Δ Voltage (V)' }, ticks: { callback: v => v + ' V' } },
+                    x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false } }
+                }
+            }
+        };
+    }
+
+    // ── Temp bar (unchanged) ──
+    function makeTempConfig(labels, tMin, tMax) {
+        return {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [
+                    { label: 'Temp Min', data: tMin, backgroundColor: 'rgba(96,165,250,0.7)',  borderColor: 'rgba(96,165,250,1)',  borderWidth: 1, borderRadius: 3 },
+                    { label: 'Temp Max', data: tMax, backgroundColor: 'rgba(251,146,60,0.7)', borderColor: 'rgba(251,146,60,1)', borderWidth: 1, borderRadius: 3 }
+                ]
+            },
+            options: {
+                responsive: false, maintainAspectRatio: false,
+                plugins: { legend: { display: true, position: 'top' }, tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y}°C` } } },
+                scales: {
+                    y: { title: { display: true, text: 'Temperature (°C)' }, ticks: { callback: v => v + '°C' } },
+                    x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false } }
+                }
+            }
+        };
+    }
+
+    // ── Render inline charts ──
+    // Range chart: responsive (no setSize), uses all data
+    const rangeChartInst = new Chart(document.getElementById('voltageChart'), makeRangeConfig(rangeData));
+
+    function resetRangeZoom() { rangeChartInst.resetZoom(); }
+
+    // Delta and Temperature chart rendering intentionally disabled
+
+    // ── Modal charts (lazy, all data) ──
+    let voltageModalChart = null;
+
+    function openModal(id) {
+        const modal = document.getElementById(id);
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        document.body.style.overflow = 'hidden';
+
+        if (id === 'voltageModal' && !voltageModalChart) {
+            voltageModalChart = new Chart(document.getElementById('voltageChartModal'), makeRangeConfig(rangeData));
+        }
+        // Delta and Temperature modal rendering intentionally disabled
+    }
+
+    function closeModal(id) {
+        const modal = document.getElementById(id);
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        document.body.style.overflow = '';
+    }
+
+    document.querySelectorAll('[id$="Modal"]').forEach(m => {
+        m.addEventListener('click', e => { if (e.target === m) closeModal(m.id); });
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape')
+            document.querySelectorAll('[id$="Modal"]').forEach(m => {
+                if (!m.classList.contains('hidden')) closeModal(m.id);
+            });
+    });
+</script>
+{% endif %}
+
 {% endblock %}

@@ -1,0 +1,203 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}Battery Swap History - Voltrack{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <!-- Header -->
+    <div class="flex justify-between items-start">
+        <div>
+            <h1 class="text-2xl font-bold">Battery Swap History</h1>
+            <p class="text-gray-600">Complete history of battery swaps and fitments</p>
+        </div>
+        
+    </div>
+
+    <!-- Summary Cards -->
+   <div class="grid grid-cols-1 md:grid-cols-5 gap-3 mb-4">
+    <div class="bg-white p-4 rounded border shadow-sm">
+        <p class="text-[14px] font-semibold text-gray-500">Total Swaps</p>
+        <p class="text-xl font-semibold text-blue-600 text-right">{{ total_count }}</p>
+    </div>
+
+    <div class="bg-white p-4 rounded border shadow-sm">
+        <p class="text-[14px] font-semibold text-gray-500">Filtered Results</p>
+        <p class="text-xl font-semibold text-green-600 text-right">{{ filtered_count }}</p>
+    </div>
+</div>
+
+
+<!-- Filters and Table -->
+<div class="bg-white rounded border shadow-sm">
+
+    <div class="p-4 border-b border-gray-200">
+
+        <h2 class="text-base font-semibold mb-3">Swap Records</h2>
+
+        <!-- Filter Controls -->
+        <form method="get" class="flex items-center gap-2 flex-wrap">
+
+            <input type="text"
+                   name="search"
+                   value="{{ search_query }}"
+                   placeholder="Search vehicle, serial..."
+                   class="px-3 py-1.5 border rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 w-64">
+
+            <select name="bus_model"
+                    class="px-3 py-1.5 border rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 w-40">
+                <option value="all">All Models</option>
+                {% for bus_model in bus_models %}
+                    <option value="{{ bus_model }}" {% if bus_model_filter == bus_model %}selected{% endif %}>
+                        {{ bus_model }}
+                    </option>
+                {% endfor %}
+            </select>
+
+            <button type="submit"
+                    class="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded transition">
+                Apply
+            </button>
+
+            {% if search_query or bus_model_filter != 'all' %}
+            <a href="{% url 'battery:swap_history_list' %}"
+               class="px-4 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm rounded transition flex items-center gap-1">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                </svg>
+                Clear
+            </a>
+            {% endif %}
+
+            {% if records %}
+            <button id="downloadCsvBtnSwapHistory" type="button" title="Download CSV" aria-label="Download CSV"
+                    class="ml-auto p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center">
+                <i data-lucide="download" class="w-4 h-4"></i>
+            </button>
+            {% endif %}
+
+        </form>
+
+    </div>
+</div>
+
+        <div class="overflow-x-auto">
+            <table class="w-full">
+                <thead class="bg-gray-50 border-b">
+                    <tr>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Vehicle No</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Fitment Date</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">New Serial</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Old Serial</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Pack No</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">KMs</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Supplier</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Model</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Location</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y">
+                    {% if records %}
+                        {% for record in records %}
+                        <tr class="hover:bg-gray-50">
+                            <td class="px-6 py-4 text-sm font-medium text-gray-900">
+                                {{ record.vehicle_no }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-600">
+                                {{ record.date_of_battery_fitment|date:"d M Y" }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700 font-mono">
+                                <span class="px-2 py-1 rounded bg-green-100 text-green-700 text-xs font-semibold">
+                                    {{ record.new_serial_number }}
+                                </span>
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700 font-mono">
+                                <span class="px-2 py-1 rounded bg-red-100 text-red-700 text-xs font-semibold">
+                                    {{ record.old_serial_number }}
+                                </span>
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700">
+                                {{ record.pack_no }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700">
+                                {{ record.kms|floatformat:0 }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700">
+                                {{ record.supplier_name }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700">
+                                {{ record.bus_model }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700">
+                                <span class="px-2 py-1 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold">
+                                    {{ record.location }}
+                                </span>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    {% else %}
+                        <tr>
+                            <td colspan="9" class="px-6 py-8 text-xl text-center text-gray-500">
+                                No swap records found. Try changing depot.
+                            </td>
+                        </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+// CSV export for swap history table
+document.addEventListener('DOMContentLoaded', function() {
+    const downloadBtn = document.getElementById('downloadCsvBtnSwapHistory');
+    if (!downloadBtn) return;
+
+    downloadBtn.addEventListener('click', function() {
+        const table = downloadBtn.closest('div')?.parentElement?.parentElement?.nextElementSibling?.querySelector('table');
+        const targetTable = table || document.querySelector('table');
+        if (!targetTable) return;
+
+        const theadCells = Array.from(targetTable.querySelectorAll('thead th'));
+        const headers = theadCells.map(th => (th.textContent || '').trim()).filter(Boolean);
+
+        const tbodyRows = Array.from(targetTable.querySelectorAll('tbody tr'));
+        const dataRows = tbodyRows.filter(row => row.querySelectorAll('td').length > 0);
+
+        const csvEscape = (value) => {
+            const str = String(value ?? '').replace(/\r?\n/g, ' ').trim();
+            if (/[",\n\r]/.test(str)) {
+                return '"' + str.replace(/"/g, '""') + '"';
+            }
+            return str;
+        };
+
+        const lines = [];
+        if (headers.length) lines.push(headers.map(csvEscape).join(','));
+
+        dataRows.forEach(row => {
+            const cells = Array.from(row.querySelectorAll('td'));
+            const values = cells.map(td => (td.textContent || '').trim());
+            lines.push(values.map(csvEscape).join(','));
+        });
+
+        const csvContent = lines.join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+
+        const depotRaw = '{{ selected_project|default:""|escapejs }}';
+        const depot = (depotRaw || 'depot').replace(/[^a-zA-Z0-9_-]+/g, '_');
+        const fileName = `battery_swap_history_${depot}_${new Date().toISOString().slice(0, 10)}.csv`;
+
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    });
+});
+</script>
+{% endblock %}

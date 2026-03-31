@@ -165,10 +165,10 @@ def process_vehicle_record(
                     text = f"[EVENT] {vehicle_no}  — Gate In (Manawar) at {current_gf}"
                     event_id = EventIDs.GATE_IN_MANAWAR
                     context = (vehicle_id, vehicle_no, current_gf)
-                    # Use event_id for should_send_alert by deriving alert_type
                     from livetracker.alertService.event_mapping import EventMapping
+                    from livetracker.alertService.alert_processor import should_throttle_alert, update_alert_timestamp
                     alert_type = EventMapping.get_alert_type_from_event_id(event_id)
-                    if should_send_alert(alert_type, context):
+                    if should_send_alert(alert_type, context) and not should_throttle_alert(state, alert_type, now_ts):
                         a = create_alert_row(
                             vehicle_id,
                             vehicle_no,
@@ -181,6 +181,7 @@ def process_vehicle_record(
                             event_id,
                             text,
                         )
+                        update_alert_timestamp(state, alert_type, now_ts)
                         alerts_generated.append(a)
 
                 # Arrival alerts (Dabhashi, Dharampuri)
@@ -195,10 +196,10 @@ def process_vehicle_record(
                     )
                     text = f"[EVENT] {vehicle_no}  — Arrived at {current_gf}"
                     context = (vehicle_id, vehicle_no, current_gf)
-                    # Derive alert_type for should_send_alert
                     from livetracker.alertService.event_mapping import EventMapping
+                    from livetracker.alertService.alert_processor import should_throttle_alert, update_alert_timestamp
                     alert_type = EventMapping.get_alert_type_from_event_id(event_id)
-                    if should_send_alert(alert_type, context):
+                    if should_send_alert(alert_type, context) and not should_throttle_alert(state, alert_type, now_ts):
                         a = create_alert_row(
                             vehicle_id,
                             vehicle_no,
@@ -211,6 +212,7 @@ def process_vehicle_record(
                             event_id,
                             text,
                         )
+                        update_alert_timestamp(state, alert_type, now_ts)
                         alerts_generated.append(a)
     else:
         if (state.inside_since is not None) and (current_gf != state.current_geofence):
@@ -236,10 +238,10 @@ def process_vehicle_record(
                     text = f"[EVENT] {vehicle_no} — Gate Out (Manawar) at {exited_gf}"
                     event_id = EventIDs.GATE_OUT_MANAWAR
                     context = (vehicle_id, vehicle_no, exited_gf)
-                    # Derive alert_type for should_send_alert
                     from livetracker.alertService.event_mapping import EventMapping
+                    from livetracker.alertService.alert_processor import should_throttle_alert, update_alert_timestamp
                     alert_type = EventMapping.get_alert_type_from_event_id(event_id)
-                    if should_send_alert(alert_type, context):
+                    if should_send_alert(alert_type, context) and not should_throttle_alert(state, alert_type, now_ts):
                         a = create_alert_row(
                             vehicle_id,
                             vehicle_no,
@@ -252,6 +254,7 @@ def process_vehicle_record(
                             event_id,
                             text,
                         )
+                        update_alert_timestamp(state, alert_type, now_ts)
                         alerts_generated.append(a)
 
     # ===== CHECKS WHEN INSIDE GEOFENCE =====

@@ -1,9 +1,9 @@
 """
 Django management command to run the vehicle alert monitoring service.
-Usage: python manage.py run_alert_service --token YOUR_AUTH_TOKEN
+Usage: python manage.py run_alert_service [--vendor VENDOR] [--spv SPV]
+Data is fetched from the TWINS API (configured via Django settings).
 """
 
-import os
 import signal
 import sys
 from django.core.management.base import BaseCommand
@@ -12,35 +12,32 @@ from livetracker.alertService.alert import alertService
 
 class Command(BaseCommand):
     help = (
-        "Runs the vehicle alert monitoring service that fetches data every 60 seconds"
+        "Runs the vehicle alert monitoring service that fetches data every 60 seconds "
+        "from the TWINS API."
     )
 
     def add_arguments(self, parser):
         parser.add_argument(
-            "--token",
+            "--vendor",
             type=str,
-            help="API key for smartfastapi authentication",
-            default=os.environ.get("SMARTFASTAPI_ACCESS_KEY", ""),
+            help="TWINS API vendor filter (overrides TWINS_VENDOR setting)",
+            default=None,
+        )
+        parser.add_argument(
+            "--spv",
+            type=str,
+            help="TWINS API SPV filter (overrides TWINS_SPV setting)",
+            default=None,
         )
 
     def handle(self, *args, **options):
-        auth_token = options["token"]
+        self.stdout.write(self.style.SUCCESS("Starting alert monitoring service (TWINS API)…"))
+        self.stdout.write(self.style.WARNING("Press Ctrl+C to stop"))
 
-        if not auth_token:
-            self.stdout.write(
-                self.style.ERROR(
-                    "No API key provided. Use --token or set SMARTFASTAPI_ACCESS_KEY environment variable."
-                )
-            )
-            return
-
-        # self.stdout.write(self.style.SUCCESS("Starting alert monitoring service..."))
-        # self.stdout.write(f"API URL: https://smartfastapi.transvolt.org/vehicleiplt")
-        # self.stdout.write(f"Interval: 60 seconds")
-        # self.stdout.write(self.style.WARNING("Press Ctrl+C to stop"))
-
-        # Initialize and start the alert service
-        service = alertService(auth_token)
+        service = alertService(
+            vendor=options.get("vendor"),
+            spv=options.get("spv"),
+        )
 
         # Handle graceful shutdown
         def signal_handler(sig, frame):

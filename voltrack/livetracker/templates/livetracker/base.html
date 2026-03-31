@@ -6,6 +6,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>{% block title %}LiveTracker{% endblock %}</title>
     <!-- Favicons -->
      <link rel="icon" type="image/x-icon" href="https://transvolt.in/Transvolt-Arrow%202.svg">
@@ -272,7 +273,7 @@
           </button>
           
           <!-- Dropdown Menu -->
-          <div id="reportsDropdownMenu" class="hidden absolute right-0 mt-2 w-56 bg-white rounded-lg shadow-xl border border-slate-200 py-2 z-[1001]">
+          <div id="reportsDropdownMenu" class="hidden absolute right-0 mt-2 w-56 bg-white rounded-lg shadow-xl border border-slate-200 py-2 z-[100003]">
             <!-- Active Reports -->
             <div class="px-3 py-1.5">
               <span class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Active Reports</span>
@@ -384,38 +385,71 @@
   <script>
     document.addEventListener('DOMContentLoaded', function () {
       lucide.createIcons();
+      
+      // Load saved alert state from localStorage
+      loadAlertState();
     });
 
-    // Toggle Live Alerts visibility
+    // Toggle Live Alerts visibility with localStorage persistence
     let alertsVisible = true;
-    function toggleLiveAlerts() {
-      alertsVisible = !alertsVisible;
-      const stackContainer = document.querySelector('#livetracker-toast-stack').parentElement;
+    
+    // Load alert state from localStorage
+    function loadAlertState() {
+      const savedState = localStorage.getItem('liveAlertsVisible');
+      if (savedState !== null) {
+        alertsVisible = savedState === 'true';
+      } else {
+        alertsVisible = true; // Default to visible if no saved state
+      }
+      
+      // Apply the saved state to UI
+      applyAlertState(false);
+    }
+    
+    // Apply alert state to UI
+    function applyAlertState(animate = true) {
+      const stackContainer = document.querySelector('#livetracker-toast-stack')?.parentElement;
       const activeContainer = document.getElementById('livetracker-toast-active');
       const toggleBtn = document.getElementById('alertToggleBtn');
-      const toggleCircle = toggleBtn.querySelector('span');
+      const toggleCircle = toggleBtn?.querySelector('span');
+      
+      if (!toggleBtn) return; // Exit if elements not found
 
       if (alertsVisible) {
         // Show alerts - ON state
-        stackContainer.classList.remove('hidden');
-        activeContainer.classList.remove('hidden');
+        if (stackContainer) stackContainer.classList.remove('hidden');
+        if (activeContainer) activeContainer.classList.remove('hidden');
         toggleBtn.classList.remove('bg-gray-300');
         toggleBtn.classList.add('bg-blue-600');
-        toggleCircle.classList.remove('translate-x-1');
-        toggleCircle.classList.add('translate-x-6');
+        if (toggleCircle) {
+          toggleCircle.classList.remove('translate-x-1');
+          toggleCircle.classList.add('translate-x-6');
+        }
         toggleBtn.setAttribute('aria-checked', 'true');
         toggleBtn.title = 'Hide Live Alerts';
       } else {
         // Hide alerts - OFF state
-        stackContainer.classList.add('hidden');
-        activeContainer.classList.add('hidden');
+        if (stackContainer) stackContainer.classList.add('hidden');
+        if (activeContainer) activeContainer.classList.add('hidden');
         toggleBtn.classList.remove('bg-blue-600');
         toggleBtn.classList.add('bg-gray-300');
-        toggleCircle.classList.remove('translate-x-6');
-        toggleCircle.classList.add('translate-x-1');
+        if (toggleCircle) {
+          toggleCircle.classList.remove('translate-x-6');
+          toggleCircle.classList.add('translate-x-1');
+        }
         toggleBtn.setAttribute('aria-checked', 'false');
         toggleBtn.title = 'Show Live Alerts';
       }
+    }
+    
+    function toggleLiveAlerts() {
+      alertsVisible = !alertsVisible;
+      
+      // Save to localStorage
+      localStorage.setItem('liveAlertsVisible', alertsVisible.toString());
+      
+      // Apply state to UI with animation
+      applyAlertState(true);
     }
     
     // Toggle Reports Dropdown

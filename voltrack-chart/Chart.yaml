@@ -1,6 +1,0 @@
-apiVersion: v2
-name: voltrack
-description: Voltrack Dashboard with Celery and Redis
-type: application
-version: 0.2.0
-appVersion: "v2.2.0"

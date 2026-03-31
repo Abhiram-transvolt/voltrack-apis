@@ -1,6 +1,19 @@
 from import_export import resources, fields
-from import_export.widgets import ForeignKeyWidget
+from import_export.widgets import ForeignKeyWidget, Widget
+from decimal import Decimal, InvalidOperation
 from .models import ModelType, Vendor, ModelImage, ModelSpecification, Vehicle
+
+
+class CleanCharWidget(Widget):
+    """Custom widget to handle empty/invalid char values gracefully"""
+    
+    def clean(self, value, row=None, *args, **kwargs):
+        if not value or value in ('', None, 'None', 'null', 'NULL', 'N/A', '-'):
+            return None
+        return str(value).strip()
+
+    def render(self, value, obj=None, **kwargs):
+        return value or ''
 
 
 class VendorResource(resources.ModelResource):
@@ -31,50 +44,59 @@ class ModelTypeResource(resources.ModelResource):
 
 
 class ModelSpecificationResource(resources.ModelResource):
-    vehicle_type = fields.Field(
-        column_name="vehicle_type",
-        attribute="vehicle_type",
+    model_type = fields.Field(
+        column_name="model_type",
+        attribute="model_type",
         widget=ForeignKeyWidget(ModelType, "model_number"),
     )
 
     class Meta:
         model = ModelSpecification
-        import_id_fields = ["vehicle_type"]
-        fields = ("vehicle_type", "specs")
+        import_id_fields = ["model_type"]
+        fields = ("model_type", "specs")
 
 
 class ModelImageResource(resources.ModelResource):
-    vehicle_type = fields.Field(
-        column_name="vehicle_type",
-        attribute="vehicle_type",
+    model_type = fields.Field(
+        column_name="model_type",
+        attribute="model_type",
         widget=ForeignKeyWidget(ModelType, "model_number"),
     )
 
     class Meta:
         model = ModelImage
         import_id_fields = ["id"]
-        fields = ("vehicle_type", "image", "uploaded_at")
+        fields = ("model_type", "image", "uploaded_at")
 
 
 class VehicleResource(resources.ModelResource):
-    model = fields.Field(
-        column_name="model",
-        attribute="model",
-        widget=ForeignKeyWidget(ModelType, "model_number"),
+
+    length = fields.Field(
+        column_name="length",
+        attribute="length",
+        widget=CleanCharWidget(),
     )
+   
 
     class Meta:
         model = Vehicle
         import_id_fields = ["registration_number"]
         fields = (
             "registration_number",
-            "model",
-            "length",
-            "vehicle_category",
+            "project_name",
+            "company_name",
+            "location",
             "depot",
+            "chassis_number",
+            "motor_no",
+            "mac_id",
+            "model",
+            "vehicle_type",
+            "vehicle_category",
+            "seating_capacity",
+            "length",
+            "vehicle_registration_date",
             "battery_type",
             "battery_capacity",
-            "odometer_reading",
-            "state_of_health",
             "updated_date",
         )

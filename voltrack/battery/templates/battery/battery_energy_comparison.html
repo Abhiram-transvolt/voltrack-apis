@@ -97,6 +97,29 @@
 {% block extra_js %}
 <script>
     document.addEventListener('DOMContentLoaded', function() {
+        // Format numbers in table with commas
+        const formatNumberWithCommas = (num) => {
+            const n = parseFloat(num);
+            if (isNaN(n)) return num;
+            return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        };
+        
+        // Get all table cells and format numeric values
+        const table = document.querySelector('table');
+        if (table) {
+            const rows = table.querySelectorAll('tbody tr');
+            rows.forEach(row => {
+                const cells = row.querySelectorAll('td');
+                // Skip first column (vehicle name), format rest
+                for (let i = 1; i < cells.length; i++) {
+                    const text = cells[i].textContent.trim();
+                    if (text && text !== '--' && !isNaN(parseFloat(text))) {
+                        cells[i].textContent = formatNumberWithCommas(text);
+                    }
+                }
+            });
+        }
+        
         if (window.lucide) {
             lucide.createIcons();
         }

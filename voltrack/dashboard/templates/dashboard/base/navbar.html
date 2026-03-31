@@ -7,10 +7,10 @@
                 class="lg:hidden p-2 rounded-md hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <i data-lucide="menu" class="w-5 h-5 text-gray-600"></i>
             </button>
-            <div class="flex items-center space-x-1 sm:space-x-2">
+            <a href="{% url 'dashboard:dashboard' %}" class="flex items-center space-x-1 sm:space-x-2 hover:opacity-80 transition-opacity">
                 <img src="https://transvolt.in/Images/Logo/black.svg" alt="Transvolt Logo" class="h-3 sm:h-4">
                 <span class="text-lg sm:text-xl md:text-2xl font-semibold text-gray-900">Voltrack</span>
-            </div>
+            </a>
         </div>
 
         <!-- Right side - User menu -->
@@ -24,7 +24,7 @@
                     class="p-2 rounded-md hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 relative">
                     <i data-lucide="bell" class="w-5 h-5 text-gray-600"></i>
                     <span id="notifications-badge"
-                        class="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
+                        class="hidden absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
                 </button>
 
                 <!-- Notification Drawer -->

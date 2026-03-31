@@ -541,7 +541,7 @@ export async function fetchAllVehicles() {
           vehicle_status: row.vehicle_status ?? null,
           chassis_no: row.chassis_no ?? null,
           driver_name: row.driver_name ?? null,
-          last_connected: row.last_connected ?? null,
+          last_connected: row.last_connected || row.gps_time || null,
           gps_location: row.gps_location ?? null,
           idle_mins: safeParseNumber(row.idle_mins),
           imei: row.imei ?? null,
@@ -639,7 +639,7 @@ export async function fetchAllVehicles() {
 export async function fetchVehicleOneDay(reg_no, date = null) {
   // Validate input
   if (!reg_no || typeof reg_no !== 'string') {
-    // console.error('❌ Invalid registration number:', reg_no);
+    console.error('❌ Invalid registration number:', reg_no);
     return [];
   }
 
@@ -672,7 +672,6 @@ export async function fetchVehicleOneDay(reg_no, date = null) {
     } else if (response && typeof response === 'object' && Array.isArray(response.points)) {
       rows = response.points;
     } else {
-      // console.error('❌ fetchVehicleOneDay: Expected array or object with points key, got:', typeof response, response);
       throw new APIError(
         `Invalid API response format for vehicle ${reg_no}: expected array or {points: [...]}`,
         'validation',
@@ -682,7 +681,7 @@ export async function fetchVehicleOneDay(reg_no, date = null) {
     }
 
     if (rows.length === 0) {
-      // console.warn(`⚠️ No data available for vehicle ${reg_no}`);
+      console.warn(`⚠️ No data available for vehicle ${reg_no}`);
       return [];
     }
 
@@ -698,7 +697,7 @@ export async function fetchVehicleOneDay(reg_no, date = null) {
         // Parse and validate GPS coordinates
         const coords = parseGPSCoordinates(row);
         if (!coords) {
-          // console.warn(`⚠️ Skipping point with invalid GPS:`, row.gps_location);
+          console.warn(`⚠️ Skipping point with invalid GPS:`, row.gps_location);
           invalidCount++;
           continue;
         }
@@ -722,7 +721,7 @@ export async function fetchVehicleOneDay(reg_no, date = null) {
           vehicle_status: row.vehicle_status ?? null,
           chassis_no: row.chassis_no ?? null,
           driver_name: row.driver_name ?? null,
-          last_connected: row.last_connected ?? null,
+          last_connected: row.gps_time || row.last_connected || null,
           event_datetime: row.event_datetime ?? row.last_connected ?? null,
           gps_location: row.gps_location ?? null,
           idle_mins: safeParseNumber(row.idle_mins),
@@ -776,14 +775,17 @@ export async function fetchVehicleOneDay(reg_no, date = null) {
   } catch (err) {
     // Log detailed error
     if (err instanceof APIError) {
-      // console.error(`❌ fetchVehicleOneDay failed for ${reg_no} [${err.type}]:`, err.message);
+      console.error(`❌ fetchVehicleOneDay failed for ${reg_no} [${err.type}]:`, err.message);
+      console.error(`   Status: ${err.statusCode}, URL: ${err.url}`);
     } else {
-      // console.error(`❌ fetchVehicleOneDay failed for ${reg_no} with unexpected error:`, err);
+      console.error(`❌ fetchVehicleOneDay failed for ${reg_no} with unexpected error:`, err);
+      console.error(`   Message: ${err.message}`);
+      console.error(`   Stack: ${err.stack}`);
     }
     
     // Graceful degradation: return empty array instead of throwing
     // This prevents playback from breaking if API is down
-    // console.warn(`⚠️ Returning empty data for vehicle ${reg_no} due to error`);
+    console.warn(`⚠️ Returning empty data for vehicle ${reg_no} due to error`);
     return [];
   }
 }

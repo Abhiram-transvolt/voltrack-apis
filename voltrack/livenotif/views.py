@@ -4,6 +4,7 @@ from django.contrib.auth.decorators import login_required
 import json
 import re
 from .models import Event
+from roster.models import HorseTrolleyAssignment
 from livetracker.models import LiveTrackerAlertAction
 
 
@@ -11,14 +12,46 @@ from livetracker.models import LiveTrackerAlertAction
 @require_http_methods(["GET"])
 def get_active_toasts(request):
     """Get all active events for toast display"""
-    events = (
+    events = list(
         Event.objects.filter(is_active=True)
         .select_related("event_type")
         .order_by("-created_at")
     )
 
-    data = {
-        "toasts": [
+    # Resolve vehicle numbers from event content
+    vehicle_numbers = set()
+    for event in events:
+        vehicle_no = extract_vehicle_number(
+            f"{event.event_type.event_name} {event.event_type.event_description}"
+        )
+        if vehicle_no:
+            vehicle_numbers.add(vehicle_no)
+
+    # Map vehicle -> assigned driver details
+    driver_by_vehicle = {}
+    if vehicle_numbers:
+        assignments = (
+            HorseTrolleyAssignment.objects
+            .select_related("horse", "driver")
+            .filter(horse__horse_number__in=vehicle_numbers)
+        )
+        for assignment in assignments:
+            horse_no = assignment.horse.horse_number if assignment.horse else None
+            if not horse_no:
+                continue
+            driver_by_vehicle[horse_no] = {
+                "driver_name": assignment.driver.employee_name if assignment.driver else None,
+                "driver_phone": assignment.driver.phone if assignment.driver else None,
+            }
+
+    toasts = []
+    for event in events:
+        vehicle_no = extract_vehicle_number(
+            f"{event.event_type.event_name} {event.event_type.event_description}"
+        )
+        driver_data = driver_by_vehicle.get(vehicle_no, {})
+
+        toasts.append(
             {
                 "id": event.id,
                 "event_id": event.event_type.event_id,
@@ -26,11 +59,16 @@ def get_active_toasts(request):
                 "message": event.event_type.event_description,
                 "severity": event.event_type.severity,
                 "created_at": event.created_at.isoformat(),
+                "vehicle_no": vehicle_no,
+                "driver_name": driver_data.get("driver_name"),
+                "driver_phone": driver_data.get("driver_phone"),
                 "latitude": float(event.latitude) if event.latitude else None,
                 "longitude": float(event.longitude) if event.longitude else None,
             }
-            for event in events
-        ]
+        )
+
+    data = {
+        "toasts": toasts
     }
 
     return JsonResponse(data)

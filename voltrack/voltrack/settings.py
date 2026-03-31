@@ -17,11 +17,9 @@ from dotenv import load_dotenv
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Load environment variables from .env file (root directory)
-# ENV_FILE = BASE_DIR.parent / '.env'
-# load_dotenv(dotenv_path=ENV_FILE, override=True)
-
-load_dotenv()
+# Load environment variables from .env file (same directory as manage.py)
+ENV_FILE = BASE_DIR.parent / '.env'
+load_dotenv(dotenv_path=ENV_FILE, override=True)
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
@@ -42,6 +40,7 @@ CSRF_TRUSTED_ORIGINS = [
     'https://voltrack.transvolt.org',
     "https://uat-voltrack.transvolt.org",
     'https://dev-voltrack.transvolt.org',
+     "https://*.ngrok-free.dev",
     # You can add more trusted origins here if needed
 ]
 
@@ -62,12 +61,14 @@ INSTALLED_APPS = [
     "email_service",
     "livenotif",
     "livetracker",
+    "globaltracker",
     "roster",
     "mis",
     "battery",
     "reports",
     "vehicle",
     "csp",
+    "alarms",
 ]
 
 MIDDLEWARE = [
@@ -80,6 +81,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "dashboard.middleware.ProjectURLMiddleware",
     "dashboard.middleware.UserActionLoggerMiddleware",  # User action logging
     "dashboard.middleware.ProjectRBACMiddleware",
 ]
@@ -102,7 +104,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
-                "dashboard.context_processors.depot_list",
+                
                 "dashboard.context_processors.project_spv_context",
                 "dashboard.context_processors.rbac_context",
                 "livetracker.context_processors.environment_variables",
@@ -230,6 +232,9 @@ TWINS_API_TOKEN = os.getenv("TWINS_API_TOKEN", "")
 # Telemetry API Configuration (loaded from .env)
 TELEMETRY_API_URL = os.getenv("TELEMETRY_API_URL")
 TELEMETRY_API_KEY = os.getenv("TELEMETRY_API_KEY")
+
+WEBHOOK_URL_ALERT = os.getenv("WEBHOOK_URL_ALERT")
+WEBHOOK_API_KEY = os.getenv("WEBHOOK_API_KEY")
 
 # Use PostgreSQL if credentials are provided, otherwise fallback to SQLite
 if DB_NAME and DB_USER and DB_PASSWORD and DB_HOST:
@@ -372,9 +377,9 @@ X_FRAME_OPTIONS = "SAMEORIGIN"
 # ===== WEBHOOK CONFIGURATION =====
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 WEBHOOK_API_KEY = os.getenv("WEBHOOK_API_KEY")
-WEBHOOK_ENABLED = os.getenv("WEBHOOK_ENABLED").lower() == "true"
-WEBHOOK_TIMEOUT = int(os.getenv("WEBHOOK_TIMEOUT"))
-WEBHOOK_RETRY_COUNT = int(os.getenv("WEBHOOK_RETRY_COUNT"))
+WEBHOOK_ENABLED = os.getenv("WEBHOOK_ENABLED", "false").lower() == "true"
+WEBHOOK_TIMEOUT = int(os.getenv("WEBHOOK_TIMEOUT", "10"))
+WEBHOOK_RETRY_COUNT = int(os.getenv("WEBHOOK_RETRY_COUNT", "3"))
 WEBHOOK_VENDOR_NAME = os.getenv("WEBHOOK_VENDOR_NAME")
 WEBHOOK_EVENT_PAGE_URL = os.getenv("WEBHOOK_EVENT_PAGE_URL")
 
@@ -444,17 +449,26 @@ LOGGING = {
             "level": os.getenv("DASHBOARD_LOG_LEVEL", "WARNING"),
             "propagate": False,
         },
+        "battery": {
+            "handlers": ["console"],
+            "level": os.getenv("BATTERY_LOG_LEVEL", "INFO"),
+            "propagate": False,
+        },
+        "reports": {
+            "handlers": ["console"],
+            "level": os.getenv("REPORTS_LOG_LEVEL", "INFO"),
+            "propagate": False,
+        },
     },
 }
 
-# Elevate livetracker logs in development for debugging
+# Elevate app logs in development for debugging
 if DEBUG:
     LOGGING["loggers"]["livetracker"] = {
         "handlers": ["console"],
         "level": "INFO",
         "propagate": False,
     }
-    # Be explicit for module-specific loggers
     LOGGING["loggers"]["livetracker.views"] = {
         "handlers": ["console"],
         "level": "INFO",
@@ -463,5 +477,15 @@ if DEBUG:
     LOGGING["loggers"]["livetracker.timebox"] = {
         "handlers": ["console"],
         "level": "INFO",
+        "propagate": False,
+    }
+    LOGGING["loggers"]["battery"] = {
+        "handlers": ["console"],
+        "level": "DEBUG",
+        "propagate": False,
+    }
+    LOGGING["loggers"]["reports"] = {
+        "handlers": ["console"],
+        "level": "DEBUG",
         "propagate": False,
     }

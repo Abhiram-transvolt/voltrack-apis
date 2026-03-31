@@ -60,8 +60,21 @@ document.addEventListener('DOMContentLoaded', function () {
         // find chevron robustly (lucide may replace <i> with <svg>)
         const chevron = button.querySelector('.chevron-icon') || button.querySelector('svg') || button.querySelector('[data-lucide]');
 
-        // Don't open submenus if sidebar is collapsed
+        // If sidebar is collapsed, expand it first and open the submenu
         if (sidebar.classList.contains('sidebar-collapsed')) {
+            toggleSidebarCollapse();
+            // Small delay to allow sidebar expansion animation to start
+            setTimeout(() => {
+                // Open the clicked submenu
+                if (submenu) {
+                    submenu.classList.remove('hidden');
+                    submenu.classList.add('show');
+                    submenu.style.display = 'block';
+                    button.classList.add('open');
+                    try { button.setAttribute('aria-expanded', 'true'); } catch (e) {}
+                    if (chevron) chevron.style.transform = 'rotate(90deg)';
+                }
+            }, 50);
             return;
         }
 

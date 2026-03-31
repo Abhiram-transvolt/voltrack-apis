@@ -90,13 +90,12 @@
                     <span class="text-xs text-slate-500">({{ drivers|length }})</span>
                 </div>
 
-                <form method="get" class="relative">
-                    <input type="text" name="search" value="{{ search_query|default:'' }}"
-                           placeholder="Search drivers..." 
+                <div class="relative">
+                    <input type="text" id="driver-search" placeholder="Search drivers..." 
                            class="w-full sm:w-64 px-3 py-1.5 pl-9 text-sm border border-slate-300 rounded-lg 
                            focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent">
                     <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-2.5 top-1.5"></i>
-                </form>
+                </div>
             </div>
         </div>
 
@@ -116,7 +115,8 @@
 
                 <tbody class="divide-y divide-slate-100">
                     {% for driver in drivers %}
-                    <tr class="hover:bg-slate-50 transition {% if not driver.is_active %}opacity-60{% endif %}">
+                    <tr class="driver-row hover:bg-slate-50 transition {% if not driver.is_active %}opacity-60{% endif %}"
+                        data-driver-search="{{ driver.employee_code|lower }} {{ driver.employee_name|lower }} {{ driver.phone|lower }} {{ driver.ultratech_id|lower }}">
                         
                         <!-- Counter -->
                         <td class="px-4 py-2">
@@ -254,5 +254,14 @@
         // Reinitialize lucide icons
         if (typeof lucide !== 'undefined') lucide.createIcons();
     }
+
+    // Search as you type
+    document.getElementById('driver-search')?.addEventListener('input', function() {
+        const query = this.value.toLowerCase();
+        document.querySelectorAll('.driver-row').forEach(row => {
+            const searchText = row.dataset.driverSearch || '';
+            row.style.display = searchText.includes(query) ? '' : 'none';
+        });
+    });
 </script>
 {% endblock %}

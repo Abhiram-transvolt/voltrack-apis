@@ -29,6 +29,25 @@ const INDUSTRY_COLORS = {
 };
 
 
+// Helper: return a human-readable IST time string from a data point.
+// Prefers last_connected (already normalised to ISO/IST by backend), then gps_time,
+// then event_datetime. Handles both ISO strings and Unix int timestamps.
+function formatPointTime(pt) {
+  const raw = pt.last_connected || pt.gps_time || pt.event_datetime;
+  if (!raw) return 'N/A';
+  // Unix integer (seconds since epoch)
+  if (typeof raw === 'number' || (typeof raw === 'string' && /^\d{9,11}$/.test(raw.trim()))) {
+    const d = new Date(parseInt(raw) * 1000);
+    return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false });
+  }
+  // ISO string — format as IST
+  try {
+    const d = new Date(raw);
+    if (!isNaN(d)) return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false });
+  } catch {}
+  return String(raw);
+}
+
 // Bus icon
 const busIcon = L.icon({
   iconUrl: '/static/livetracker/images/truck.png',
@@ -189,7 +208,7 @@ function drawPlaybackPath() {
   if (playbackMarker) playbackMap.removeLayer(playbackMarker);
   playbackMarker = L.marker(latlngs[0], { icon: busIcon }).addTo(playbackMap);
   const startData = playbackData[0];
-  const startTime = startData.event_datetime ?? startData.gps_time ?? 'N/A';
+  const startTime = formatPointTime(startData);
   playbackMarker.bindPopup(`<strong>Journey Start:</strong> ${startTime}`).openPopup();
 
   currentIndex = 0;
@@ -199,14 +218,12 @@ function drawPlaybackPath() {
 }
 
 // ===================================================
-// 3.5️⃣ DRAW VISUAL TIMELINE BAR
+// 3.5️⃣ DRAW VISUAL TIMELINE BAR - PROFESSIONAL & CLEAN
 // ===================================================
 function drawTimelineBar() {
-  // Get existing timeline container (created in setupPlaybackUI)
   const timelineContainer = document.getElementById('playbackTimeline');
   if (!timelineContainer) return;
 
-  // Clear existing content
   timelineContainer.innerHTML = '';
   timelineContainer.style.cssText = `
     width: 100%;
@@ -215,79 +232,67 @@ function drawTimelineBar() {
     border-top: 1px solid #ddd;
     display: flex;
     flex-direction: column;
-    padding: 5px 0;
     overflow-x: auto;
   `;
 
-  // Status bar (colored segments)
+  if (playbackData.length === 0) return;
+
+  // 1. STATUS BAR (50px) - Colored segments for vehicle status
   const statusBar = document.createElement('div');
   statusBar.style.cssText = `
     display: flex;
-    height: 30px;
+    height: 50px;
     width: 100%;
-    border-bottom: 1px solid #ccc;
+    flex-shrink: 0;
   `;
   timelineContainer.appendChild(statusBar);
 
   // Group consecutive points with same status
-  if (playbackData.length === 0) return;
-
   const segments = [];
   let currentSegment = {
     status: playbackData[0].vehicle_status || 'unknown',
     startIdx: 0,
-    endIdx: 0,
     count: 1
   };
 
   for (let i = 1; i < playbackData.length; i++) {
     const status = playbackData[i].vehicle_status || 'unknown';
     if (status === currentSegment.status) {
-      currentSegment.endIdx = i;
       currentSegment.count++;
     } else {
       segments.push(currentSegment);
-      currentSegment = {
-        status: status,
-        startIdx: i,
-        endIdx: i,
-        count: 1
-      };
+      currentSegment = { status, startIdx: i, count: 1 };
     }
   }
   segments.push(currentSegment);
 
-  // Get color for status
+  // Helper: Get color for status
   const getStatusColor = (status) => {
     const s = (status || '').toLowerCase();
     if (s.includes('moving')) return INDUSTRY_COLORS.MOVING;      // Green
     if (s.includes('stop')) return INDUSTRY_COLORS.STOPPED;        // Red
     if (s.includes('charging')) return INDUSTRY_COLORS.CHARGING;   // Blue
     if (s.includes('idle')) return INDUSTRY_COLORS.IDLING;         // Orange
-    return '#999';  // Gray for unknown
+    return '#999';
   };
 
-  // Create colored segments for each status group
-  segments.forEach((seg, idx) => {
+  // Draw colored segments (no gaps)
+  segments.forEach((seg) => {
     const segmentDiv = document.createElement('div');
     const percentage = (seg.count / playbackData.length) * 100;
-    const color = getStatusColor(seg.status);
     
     segmentDiv.style.cssText = `
       flex: ${percentage};
-      height: 100%;
-      background-color: ${color};
-      border-right: 1px solid #ddd;
+      background-color: ${getStatusColor(seg.status)};
       cursor: pointer;
       transition: opacity 0.2s;
+      border-right: 1px solid rgba(255,255,255,0.3);
     `;
     
     segmentDiv.title = `${seg.status}: ${seg.count} points (${percentage.toFixed(1)}%)`;
     segmentDiv.addEventListener('click', () => {
-      // Jump to this segment when clicked
-      currentIndex = Math.floor((seg.startIdx + seg.endIdx) / 2);
+      currentIndex = seg.startIdx;
       if (!playbackInterval) {
-        // If paused, update marker position
         const pt = playbackData[currentIndex];
         if (pt.latitude && pt.longitude) {
           playbackMarker.setLatLng([pt.latitude, pt.longitude]);
@@ -297,7 +302,7 @@ function drawTimelineBar() {
     });
     
     segmentDiv.addEventListener('mouseenter', () => {
-      segmentDiv.style.opacity = '0.8';
+      segmentDiv.style.opacity = '0.7';
     });
     
     segmentDiv.addEventListener('mouseleave', () => {
@@ -307,7 +312,7 @@ function drawTimelineBar() {
     statusBar.appendChild(segmentDiv);
   });
 
-  // Time labels (bottom)
+  // 2. TIME LABELS (30px) - No white gap
   const timeLabels = document.createElement('div');
   timeLabels.style.cssText = `
     display: flex;
@@ -317,20 +322,21 @@ function drawTimelineBar() {
     align-items: center;
     font-size: 11px;
     color: #666;
+    background: #f5f5f5;
+    border-top: 1px solid #ddd;
+    flex-shrink: 0;
   `;
 
-  // Add first, middle, and last time labels
-  if (playbackData.length > 0) {
-    const firstTime = playbackData[0].event_datetime || 'Start';
-    const lastTime = playbackData[playbackData.length - 1].event_datetime || 'End';
-    const midTime = playbackData[Math.floor(playbackData.length / 2)].event_datetime || 'Mid';
+  const firstTime = formatPointTime(playbackData[0]) || 'Start';
+  const lastTime = formatPointTime(playbackData[playbackData.length - 1]) || 'End';
+  const midIdx = Math.floor(playbackData.length / 2);
+  const midTime = formatPointTime(playbackData[midIdx]) || 'Mid';
 
-    timeLabels.innerHTML = `
-      <span>${firstTime}</span>
-      <span>${midTime}</span>
-      <span>${lastTime}</span>
-    `;
-  }
+  timeLabels.innerHTML = `
+    <span><strong>${firstTime}</strong></span>
+    <span>${midTime}</span>
+    <span><strong>${lastTime}</strong></span>
+  `;
   timelineContainer.appendChild(timeLabels);
 }
 
@@ -354,13 +360,11 @@ function startPlayback() {
     if (lat && lng) {
       playbackMarker.setLatLng([lat, lng]);
       // Format timestamps with fallback
-      const gpsTime = pt.gps_time ? new Date(parseInt(pt.gps_time) * 1000).toLocaleString() : (pt.event_datetime ?? 'N/A');
-      const eventTime = pt.event_datetime ?? 'N/A';
+      const displayTime = formatPointTime(pt);
       
       playbackMarker.bindPopup(`
         <div style="max-width: 300px; font-size: 13px;">
-          <strong>Event Time:</strong> ${eventTime}<br/>
-          <strong>GPS Time:</strong> ${gpsTime}<br/>
+          <strong>GPS Time (IST):</strong> ${displayTime}<br/>
           <strong>Speed:</strong> ${pt.speed ?? 'N/A'} km/h<br/>
           <strong>SOC:</strong> ${pt.soc ?? 'N/A'}%<br/>
           <strong>Latitude:</strong> ${pt.latitude?.toFixed(6) ?? 'N/A'}<br/>

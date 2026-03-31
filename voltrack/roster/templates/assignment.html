@@ -1,4 +1,5 @@
 {% extends "roster_base.html" %}
+{% load static %}
 
 {% block roster_title %}Assignments{% endblock %}
 
@@ -26,6 +27,7 @@
             </label>
             <div class="relative">
                 <input type="text" id="horse_number_search" required
+                       data-vehicle-suggester
                        class="min-w-[150px] px-2 py-1.5 text-xs border border-slate-300 rounded-md 
                               focus:outline-none focus:ring-1 focus:ring-blue-500"
                        autocomplete="off" placeholder="Search truck">
@@ -404,6 +406,8 @@
 {% endblock %}
 
 {% block roster_extra_js %}
+<!-- Vehicle Registration Number Suggester -->
+<script src="{% static 'js/vehicle-suggester.js' %}"></script>
 <script>
     const createAutocomplete = (inputId, suggestionsId, url, config) => {
         const input = document.getElementById(inputId);

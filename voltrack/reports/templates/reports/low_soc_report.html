@@ -29,37 +29,54 @@
 
     <!-- Filter Form -->
     <form method="GET" class="bg-white p-5 rounded-lg border shadow-sm" id="filterForm">
-        <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 items-end">
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Vendor <span class="text-red-500">*</span></label>
-                <select name="vendor" required
-                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
-                    <option value="" disabled {% if not vendor %}selected{% endif %}>Select Vendor</option>
-                    {% for spv in project_spv_list %}
-                    <option value="{{ spv|lower }}" {% if vendor == spv|lower %}selected{% endif %}>{{ spv }}</option>
-                    {% endfor %}
-                </select>
-                {% comment %} <p class="text-xs text-gray-500 mt-1">Project: <span class="font-medium">{{ selected_project }}</span></p> {% endcomment %}
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
-                <input type="date" name="start_date" value="{{ start_date }}"
-                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">End Date</label>
-                <input type="date" name="end_date" value="{{ end_date }}"
-                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-            </div>
-            <div>
+        <div class="grid grid-cols-12 gap-2 items-end">
+            <div class="md:col-span-3">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Registration No.</label>
                 <input type="text" name="registration_number" value="{{ registration_number }}" placeholder="e.g. MH12AB1234"
+                    data-vehicle-suggester
                     class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
-            <div>
+            <div class="md:col-span-3">
+                <label class="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
+                <div class="flex items-center gap-2">
+                    <button type="button" id="prevStartDateBtn"
+                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-2 py-2 rounded transition"
+                        title="Previous period">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                        </svg>
+                    </button>
+                    <input type="date" name="start_date" id="startDateInput" value="{{ start_date }}"
+                        class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+            </div>
+            <div class="md:col-span-3">
+                <label class="block text-sm font-medium text-gray-700 mb-1">End Date</label>
+                <div class="flex items-center gap-2">
+                    <input type="date" name="end_date" id="endDateInput" value="{{ end_date }}"
+                        class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                    <button type="button" id="nextEndDateBtn"
+                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-2 py-2 rounded transition"
+                        title="Next period">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="md:col-span-2">
+                <label class="block text-sm font-medium text-gray-700 mb-1">Quick Range</label>
+                <div class="inline-flex rounded-md overflow-hidden border border-gray-200">
+                    <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm px-3 py-2 transition" data-range="7d">7D</button>
+                    <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm px-3 py-2 transition border-l border-gray-200" data-range="14d">14D</button>
+                    <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm px-3 py-2 transition border-l border-gray-200" data-range="1m">1M</button>
+                </div>
+            </div>
+            <div class="md:col-span-1">
                 <button type="submit"
                     class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md text-sm transition-colors">
-                    Apply Filters
+                    Apply 
                 </button>
             </div>
         </div>
@@ -75,10 +92,8 @@
     </div>
     {% endif %}
 
-   
-
     {% if data %}
-     <!-- Summary Cards -->
+    <!-- Summary Cards -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div class="bg-white p-6 rounded-lg border shadow-sm">
             <p class="text-sm text-gray-500 mb-1">Total Low SOC Events</p>
@@ -95,6 +110,7 @@
             </p>
         </div>
     </div>
+
     <!-- Charts Row -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div class="bg-white p-6 rounded-lg border shadow-sm">
@@ -109,9 +125,7 @@
                 </button>
             </div>
             <div style="overflow-x: auto;">
-                <div id="socChartWrap">
-                    <canvas id="socChart"></canvas>
-                </div>
+                <div id="socChartWrap"><canvas id="socChart"></canvas></div>
             </div>
         </div>
         <div class="bg-white p-6 rounded-lg border shadow-sm">
@@ -126,9 +140,7 @@
                 </button>
             </div>
             <div style="overflow-x: auto;">
-                <div id="freqChartWrap">
-                    <canvas id="freqChart"></canvas>
-                </div>
+                <div id="freqChartWrap"><canvas id="freqChart"></canvas></div>
             </div>
         </div>
     </div>
@@ -148,19 +160,17 @@
             {% if data %}
             <div class="flex items-center gap-3">
                 <div class="relative flex-1 max-w-md">
-                    <input type="text" id="tableSearch" placeholder="Search by registration number, SPV..." 
+                    <input type="text" id="tableSearch" placeholder="Search by registration number, SPV..."
                         class="w-full border border-gray-300 rounded-md px-3 py-2 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
                     <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
                     </svg>
                 </div>
-                
-                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&export_csv=1"
+                <a href="?start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&export_csv=1"
                    class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-green-600 hover:bg-green-700 text-white rounded-md transition-colors whitespace-nowrap ml-auto">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                     </svg>
-                    Download CSV
                 </a>
             </div>
             {% endif %}
@@ -168,65 +178,42 @@
 
         {% if data %}
         <div class="px-6 py-3 bg-gray-50 border-b">
-            <div class="flex items-center justify-between">
-                <p class="text-xs text-gray-600">Showing <span id="visibleCount">{{ total }}</span> of <span id="totalCount">{{ total }}</span> sessions</p>
-            </div>
+            <p class="text-xs text-gray-600">Showing <span id="visibleCount">{{ total }}</span> of <span id="totalCount">{{ total }}</span> sessions</p>
         </div>
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200 text-sm" id="dataTable">
                 <thead class="bg-gray-50">
                     <tr>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(0)" data-column="0">
-                            <div class="flex items-center gap-2">
-                                Registration
-                                <span class="sort-icon text-gray-400">⇅</span>
-                            </div>
+                            <div class="flex items-center gap-2">Registration <span class="sort-icon text-gray-400">⇅</span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(1)" data-column="1">
-                            <div class="flex items-center gap-2">
-                                SPV
-                                <span class="sort-icon text-gray-400">⇅</span>
-                            </div>
+                            <div class="flex items-center gap-2">SPV <span class="sort-icon text-gray-400">⇅</span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(2)" data-column="2">
                             <div class="flex items-center gap-2">
-                                <div>
-                                    Start Time<br>
-                                    <span class="normal-case font-normal text-gray-400 text-xs">(IST)</span>
-                                </div>
+                                <div>Start Time<br><span class="normal-case font-normal text-gray-400 text-xs">(IST)</span></div>
                                 <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(3)" data-column="3">
                             <div class="flex items-center gap-2">
-                                <div>
-                                    End Time<br>
-                                    <span class="normal-case font-normal text-gray-400 text-xs">(IST)</span>
-                                </div>
+                                <div>End Time<br><span class="normal-case font-normal text-gray-400 text-xs">(IST)</span></div>
                                 <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(4)" data-column="4">
                             <div class="flex items-center gap-2">
-                                <div>
-                                    Duration<br>
-                                    <span class="normal-case font-normal text-gray-400 text-xs">(HH:MM:SS)</span>
-                                </div>
+                                <div>Duration<br><span class="normal-case font-normal text-gray-400 text-xs">(HH:MM:SS)</span></div>
                                 <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(5)" data-column="5">
-                            <div class="flex items-center gap-2">
-                                Min SOC
-                                <span class="sort-icon text-gray-400">⇅</span>
-                            </div>
+                            <div class="flex items-center gap-2">Min SOC <span class="sort-icon text-gray-400">⇅</span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" onclick="sortTable(6)" data-column="6">
                             <div class="flex items-center gap-2">
-                                <div>
-                                    Lowest SOC Time<br>
-                                    <span class="normal-case font-normal text-gray-400 text-xs">(IST)</span>
-                                </div>
+                                <div>Lowest SOC Time<br><span class="normal-case font-normal text-gray-400 text-xs">(IST)</span></div>
                                 <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
@@ -274,26 +261,7 @@
             </table>
         </div>
 
-        <!-- Pagination -->
-        {% if total_pages > 1 %}
-        <div class="px-6 py-4 border-t flex items-center justify-between">
-            <p class="text-sm text-gray-500">
-                Page {{ page }} of {{ total_pages }} &mdash; {{ total }} records
-            </p>
-            <div class="flex gap-2">
-                {% if page > 1 %}
-                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&page={{ page|add:"-1" }}"
-                   class="px-3 py-1.5 text-sm border rounded-md hover:bg-gray-50">← Prev</a>
-                {% endif %}
-                {% if page < total_pages %}
-                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&page={{ page|add:"1" }}"
-                   class="px-3 py-1.5 text-sm border rounded-md hover:bg-gray-50">Next →</a>
-                {% endif %}
-            </div>
-        </div>
-        {% endif %}
-
-        {% elif vendor and not error %}
+        {% elif not error %}
         <div class="py-16 text-center text-gray-400">
             <svg class="w-12 h-12 mx-auto mb-3 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
@@ -305,28 +273,25 @@
             <svg class="w-12 h-12 mx-auto mb-3 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2a1 1 0 01-.293.707L13 13.414V19a1 1 0 01-.553.894l-4 2A1 1 0 017 21v-7.586L3.293 6.707A1 1 0 013 6V4z"/>
             </svg>
-            <p class="text-sm">Enter a vendor name and click Apply Filters to load data.</p>
+            <p class="text-sm">Click Apply Filters to load data.</p>
         </div>
         {% endif %}
     </div>
 </div>
 
-<!-- Table Sorting Logic -->
+<!-- Table Sorting -->
 <script>
-    let sortDirection = {}; // Track sort direction for each column
+    let sortDirection = {};
 
     function sortTable(columnIndex) {
         const table = document.getElementById('dataTable');
         if (!table) return;
-        
         const tbody = table.querySelector('tbody');
         const rows = Array.from(tbody.querySelectorAll('tr'));
-        
-        // Toggle sort direction
+
         sortDirection[columnIndex] = sortDirection[columnIndex] === 'asc' ? 'desc' : 'asc';
         const direction = sortDirection[columnIndex];
-        
-        // Update sort icons
+
         document.querySelectorAll('.sort-icon').forEach((icon, idx) => {
             if (idx === columnIndex) {
                 icon.textContent = direction === 'asc' ? '↑' : '↓';
@@ -338,183 +303,379 @@
                 icon.classList.add('text-gray-400');
             }
         });
-        
-        // Sort rows
+
         rows.sort((a, b) => {
             let aValue = a.cells[columnIndex]?.textContent.trim() || '';
             let bValue = b.cells[columnIndex]?.textContent.trim() || '';
-            
-            // Special handling for different column types
-            if (columnIndex === 5) { // Min SOC column
-                // Extract numeric value from badge (e.g., "10%")
+
+            if (columnIndex === 5) {
                 aValue = parseFloat(aValue.replace('%', '')) || 0;
                 bValue = parseFloat(bValue.replace('%', '')) || 0;
                 return direction === 'asc' ? aValue - bValue : bValue - aValue;
-            } else if (columnIndex === 2 || columnIndex === 3 || columnIndex === 6) { // Time columns
-                // Parse date time for proper sorting
-                const parseDateTime = (text) => {
-                    if (text === '-') return 0;
-                    // Format: "DD MMM YYYY, HH:MM AM/PM"
-                    return new Date(text).getTime() || 0;
+            } else if (columnIndex === 2 || columnIndex === 3 || columnIndex === 6) {
+                const parseDateTime = t => t === '-' ? 0 : (new Date(t).getTime() || 0);
+                return direction === 'asc'
+                    ? parseDateTime(aValue) - parseDateTime(bValue)
+                    : parseDateTime(bValue) - parseDateTime(aValue);
+            } else if (columnIndex === 4) {
+                const parseDuration = t => {
+                    if (t === '-') return 0;
+                    const p = t.split(':');
+                    return parseInt(p[0]) * 3600 + parseInt(p[1]) * 60 + parseInt(p[2]);
                 };
-                const aTime = parseDateTime(aValue);
-                const bTime = parseDateTime(bValue);
-                return direction === 'asc' ? aTime - bTime : bTime - aTime;
-            } else if (columnIndex === 4) { // Duration column
-                // Convert HH:MM:SS to seconds
-                const parseDuration = (text) => {
-                    if (text === '-') return 0;
-                    const parts = text.split(':');
-                    return parseInt(parts[0]) * 3600 + parseInt(parts[1]) * 60 + parseInt(parts[2]);
-                };
-                const aDuration = parseDuration(aValue);
-                const bDuration = parseDuration(bValue);
-                return direction === 'asc' ? aDuration - bDuration : bDuration - aDuration;
-            } else {
-                // String comparison for Registration and SPV
-                if (direction === 'asc') {
-                    return aValue.localeCompare(bValue);
-                } else {
-                    return bValue.localeCompare(aValue);
-                }
+                return direction === 'asc'
+                    ? parseDuration(aValue) - parseDuration(bValue)
+                    : parseDuration(bValue) - parseDuration(aValue);
             }
+            return direction === 'asc' ? aValue.localeCompare(bValue) : bValue.localeCompare(aValue);
         });
-        
-        // Re-append sorted rows
+
         rows.forEach(row => tbody.appendChild(row));
     }
 </script>
 
-<!-- Vendor-SPV Dropdown Logic -->
+<!-- Loading Overlay + Table Search -->
 <script>
-    // Loading overlay management
-    document.addEventListener('DOMContentLoaded', function() {
+    document.addEventListener('DOMContentLoaded', function () {
         const filterForm = document.getElementById('filterForm');
         const loadingOverlay = document.getElementById('loadingOverlay');
-        
-        // Show loading when form is submitted
+        const startDateInput = document.getElementById('startDateInput') || document.querySelector('input[name="start_date"]');
+        const endDateInput = document.getElementById('endDateInput') || document.querySelector('input[name="end_date"]');
+        const prevStartDateBtn = document.getElementById('prevStartDateBtn');
+        const nextEndDateBtn = document.getElementById('nextEndDateBtn');
+
+        const formatDateString = (date) => {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        };
+
+        const getCurrentActiveRange = () => {
+            if (!startDateInput || !endDateInput) return null;
+
+            const startVal = (startDateInput.value || '').trim();
+            const endVal = (endDateInput.value || '').trim();
+            if (!startVal || !endVal) return null;
+
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const end = new Date(today);
+            end.setDate(end.getDate() - 1);
+
+            const expected = {
+                '7d': (() => { const s = new Date(end); s.setDate(s.getDate() - 7); return { s, e: end }; })(),
+                '14d': (() => { const s = new Date(end); s.setDate(s.getDate() - 14); return { s, e: end }; })(),
+                '1m': (() => { const s = new Date(end); s.setMonth(s.getMonth() - 1); return { s, e: end }; })(),
+            };
+
+            const matched = Object.entries(expected).find(([k, v]) => (
+                formatDateString(v.s) === startVal && formatDateString(v.e) === endVal
+            ));
+            return matched ? matched[0] : null;
+        };
+
+        const getRangeDuration = (range) => {
+            if (range === '7d') return 7;
+            if (range === '14d') return 14;
+            if (range === '1m') return 30;
+            return 1;
+        };
+
+        const updateDateArrowStates = () => {
+            if (!startDateInput || !endDateInput) return;
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+
+            const startDate = startDateInput.value ? new Date(startDateInput.value + 'T00:00:00') : null;
+            const endDate = endDateInput.value ? new Date(endDateInput.value + 'T00:00:00') : null;
+
+            if (nextEndDateBtn) {
+                const disable = !!(endDate && endDate >= today);
+                nextEndDateBtn.disabled = disable;
+                nextEndDateBtn.classList.toggle('opacity-50', disable);
+                nextEndDateBtn.classList.toggle('cursor-not-allowed', disable);
+            }
+        };
+
+        const syncQuickRangeSelection = () => {
+            if (!startDateInput || !endDateInput) return;
+            const startVal = (startDateInput.value || '').trim();
+            const endVal = (endDateInput.value || '').trim();
+            if (!startVal || !endVal) {
+                document.querySelectorAll('.date-range-btn').forEach(btn => {
+                    btn.classList.remove('bg-blue-600', 'text-white');
+                    btn.classList.add('bg-gray-100', 'text-gray-700');
+                });
+                return;
+            }
+
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const end = new Date(today);
+            end.setDate(end.getDate() - 1);
+
+            const expected = {
+                '7d': (() => { const s = new Date(end); s.setDate(s.getDate() - 7); return { s, e: end }; })(),
+                '14d': (() => { const s = new Date(end); s.setDate(s.getDate() - 14); return { s, e: end }; })(),
+                '1m': (() => { const s = new Date(end); s.setMonth(s.getMonth() - 1); return { s, e: end }; })(),
+            };
+
+            const matched = Object.entries(expected).find(([key, v]) => (
+                formatDateString(v.s) === startVal && formatDateString(v.e) === endVal
+            ));
+
+            const activeKey = matched ? matched[0] : null;
+            document.querySelectorAll('.date-range-btn').forEach(btn => {
+                const isActive = btn.getAttribute('data-range') === activeKey;
+                btn.classList.toggle('bg-blue-600', isActive);
+                btn.classList.toggle('text-white', isActive);
+                btn.classList.toggle('bg-gray-100', !isActive);
+                btn.classList.toggle('text-gray-700', !isActive);
+            });
+        };
+
+        const setQuickRange = (range) => {
+            if (!startDateInput || !endDateInput) return;
+
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const end = new Date(today);
+            end.setDate(end.getDate() - 1); // yesterday
+
+            const start = new Date(end);
+            if (range === '7d') {
+                start.setDate(start.getDate() - 7);
+            } else if (range === '14d') {
+                start.setDate(start.getDate() - 14);
+            } else if (range === '1m') {
+                start.setMonth(start.getMonth() - 1);
+            } else {
+                return;
+            }
+
+            startDateInput.value = formatDateString(start);
+            endDateInput.value = formatDateString(end);
+            updateDateArrowStates();
+            syncQuickRangeSelection();
+
+            if (filterForm && loadingOverlay) {
+                loadingOverlay.classList.remove('hidden');
+                loadingOverlay.classList.add('flex');
+            }
+
+            if (filterForm) {
+                if (typeof filterForm.requestSubmit === 'function') {
+                    filterForm.requestSubmit();
+                } else {
+                    filterForm.submit();
+                }
+            }
+        };
+
+        // Check if we've already auto-submitted (prevent infinite loop)
+        const hasAutoSubmitted = sessionStorage.getItem('lowSocReportAutoSubmitted');
+
+        // Set default date range (1st of current month to yesterday) and auto-submit on first page load
+        if (startDateInput && endDateInput && !hasAutoSubmitted) {
+            // Calculate 1st of current month
+            const today = new Date();
+            const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+            
+            // Calculate yesterday
+            const yesterday = new Date(today);
+            yesterday.setDate(yesterday.getDate() - 1);
+            
+            const formattedFirstDay = formatDateString(firstDay);
+            const formattedYesterday = formatDateString(yesterday);
+            
+            // Set the dates
+            startDateInput.value = formattedFirstDay;
+            endDateInput.value = formattedYesterday;
+            
+            // Mark that we've auto-submitted
+            sessionStorage.setItem('lowSocReportAutoSubmitted', 'true');
+            
+            // Auto-submit the form to load data
+            if (filterForm && loadingOverlay) {
+                loadingOverlay.classList.remove('hidden');
+                loadingOverlay.classList.add('flex');
+                setTimeout(() => {
+                    filterForm.submit();
+                }, 100);
+            }
+        }
+
+        // Date arrows + quick range
+        updateDateArrowStates();
+        syncQuickRangeSelection();
+
+        if (startDateInput) {
+            startDateInput.addEventListener('change', () => {
+                updateDateArrowStates();
+                syncQuickRangeSelection();
+            });
+        }
+        if (endDateInput) {
+            endDateInput.addEventListener('change', () => {
+                updateDateArrowStates();
+                syncQuickRangeSelection();
+            });
+        }
+
+        if (prevStartDateBtn) {
+            prevStartDateBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                if (!startDateInput || !startDateInput.value) return;
+                if (!endDateInput || !endDateInput.value) return;
+
+                const activeRange = getCurrentActiveRange();
+                const duration = activeRange ? getRangeDuration(activeRange) : 1;
+
+                const startDate = new Date(startDateInput.value + 'T00:00:00');
+                const endDate = new Date(endDateInput.value + 'T00:00:00');
+                startDate.setDate(startDate.getDate() - duration);
+                endDate.setDate(endDate.getDate() - duration);
+                startDateInput.value = formatDateString(startDate);
+                endDateInput.value = formatDateString(endDate);
+                updateDateArrowStates();
+                syncQuickRangeSelection();
+            });
+        }
+
+        if (nextEndDateBtn) {
+            nextEndDateBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                if (!startDateInput || !startDateInput.value) return;
+                if (!endDateInput || !endDateInput.value) return;
+
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+
+                const activeRange = getCurrentActiveRange();
+                const duration = activeRange ? getRangeDuration(activeRange) : 1;
+
+                const startDate = new Date(startDateInput.value + 'T00:00:00');
+                const endDate = new Date(endDateInput.value + 'T00:00:00');
+                const newEndDate = new Date(endDate);
+                newEndDate.setDate(newEndDate.getDate() + duration);
+
+                if (newEndDate > today) newEndDate.setTime(today.getTime());
+
+                startDate.setDate(startDate.getDate() + duration);
+                startDateInput.value = formatDateString(startDate);
+                endDateInput.value = formatDateString(newEndDate);
+                updateDateArrowStates();
+                syncQuickRangeSelection();
+            });
+        }
+
+        document.querySelectorAll('.date-range-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                const range = btn.getAttribute('data-range');
+                setQuickRange(range);
+            });
+        });
+
         if (filterForm) {
-            filterForm.addEventListener('submit', function() {
+            filterForm.addEventListener('submit', function () {
                 if (loadingOverlay) {
                     loadingOverlay.classList.remove('hidden');
                     loadingOverlay.classList.add('flex');
                 }
             });
         }
-        
-        // Hide loading on page load (in case of back button or cached page)
-        if (loadingOverlay) {
-            loadingOverlay.classList.add('hidden');
-            loadingOverlay.classList.remove('flex');
-        }
-    });
 
-    // Wait for DOM to be ready
-    document.addEventListener('DOMContentLoaded', function() {
-        // Table search functionality
+        // Hide loading when page fully loads
+        window.addEventListener('load', function() {
+            if (loadingOverlay) {
+                loadingOverlay.classList.add('hidden');
+                loadingOverlay.classList.remove('flex');
+            }
+        });
+
         const tableSearch = document.getElementById('tableSearch');
         const tableBody = document.querySelector('#dataTable tbody');
         const visibleCountEl = document.getElementById('visibleCount');
         const tableCountEl = document.getElementById('tableCount');
-        
+
         if (tableSearch && tableBody) {
-            tableSearch.addEventListener('input', function() {
-                const searchValue = this.value.toLowerCase().trim();
-                const rows = tableBody.querySelectorAll('tr');
-                let visibleCount = 0;
-                
-                rows.forEach(row => {
-                    const rowText = row.textContent.toLowerCase();
-                    if (searchValue === '' || rowText.includes(searchValue)) {
-                        row.style.display = '';
-                        visibleCount++;
-                    } else {
-                        row.style.display = 'none';
-                    }
+            tableSearch.addEventListener('input', function () {
+                const q = this.value.toLowerCase().trim();
+                let count = 0;
+                tableBody.querySelectorAll('tr').forEach(row => {
+                    const match = !q || row.textContent.toLowerCase().includes(q);
+                    row.style.display = match ? '' : 'none';
+                    if (match) count++;
                 });
-                
-                // Update counts
-                if (tableCountEl) tableCountEl.textContent = visibleCount;
-                if (visibleCountEl) visibleCountEl.textContent = visibleCount;
+                if (tableCountEl) tableCountEl.textContent = count;
+                if (visibleCountEl) visibleCountEl.textContent = count;
             });
         }
     });
 </script>
 
-<!-- ===================== MODALS ===================== -->
 {% if data %}
-
-<!-- Modal: Minimum SOC -->
+<!-- Modals -->
 <div id="socModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-60 p-4">
     <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col">
         <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
             <h3 class="text-lg font-semibold text-gray-800">Minimum SOC per Session — All Sessions</h3>
-            <button onclick="closeModal('socModal')"
-                class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-                </svg>
+            <button onclick="closeModal('socModal')" class="text-gray-400 hover:text-gray-600 p-1 rounded-md hover:bg-gray-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
         </div>
         <div class="p-6 overflow-auto flex-1">
-            <div id="socModalWrap">
-                <canvas id="socChartModal"></canvas>
-            </div>
+            <div id="socModalWrap"><canvas id="socChartModal"></canvas></div>
         </div>
     </div>
 </div>
 
-<!-- Modal: Frequency -->
 <div id="freqModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-60 p-4">
     <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col">
         <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
             <h3 class="text-lg font-semibold text-gray-800">Low SOC Event Frequency by Vehicle</h3>
-            <button onclick="closeModal('freqModal')"
-                class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-                </svg>
+            <button onclick="closeModal('freqModal')" class="text-gray-400 hover:text-gray-600 p-1 rounded-md hover:bg-gray-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
         </div>
         <div class="p-6 overflow-auto flex-1">
-            <div id="freqModalWrap">
-                <canvas id="freqChartModal"></canvas>
-            </div>
+            <div id="freqModalWrap"><canvas id="freqChartModal"></canvas></div>
         </div>
     </div>
 </div>
 
-{% endif %}
-
-{% if data %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<!-- Vehicle Registration Number Suggester -->
+<script src="{% static 'js/vehicle-suggester.js' %}"></script>
 <script>
-    let socLabels = {{ chart_labels|safe }};
-    let socValues = {{ chart_min_soc|safe }};
+    const socLabels  = {{ chart_labels|safe }};
+    const socValues  = {{ chart_min_soc|safe }};
     const freqLabels = {{ chart_freq_labels|safe }};
     const freqValues = {{ chart_freq_counts|safe }};
 
-    // Sort SOC data in ascending order by value
-    const socData = socLabels.map((label, index) => ({
-        label: label,
-        value: socValues[index]
-    }));
-    socData.sort((a, b) => a.value - b.value);
-    socLabels = socData.map(item => item.label);
-    socValues = socData.map(item => item.value);
-
-    const BAR_W = 44;       // px per bar group
-    const PREVIEW = 15;     // bars shown in inline chart
+    const BAR_W = 44;
 
     function setSize(canvasId, count) {
         const c = document.getElementById(canvasId);
         if (!c) return;
         const w = Math.max(500, count * BAR_W);
-        c.width  = w;  c.style.width  = w + 'px';
+        c.width = w; c.style.width = w + 'px';
         c.height = 300; c.style.height = '300px';
     }
 
+    function socColors(values, alpha) {
+        return values.map(v =>
+            v < 10  ? `rgba(239,68,68,${alpha})`
+            : v < 20 ? `rgba(249,115,22,${alpha})`
+            : `rgba(234,179,8,${alpha})`
+        );
+    }
+
     function makeSocConfig(labels, values) {
+        const maxVal = values.length ? Math.max(...values.map(v => v ?? 0)) : 25;
+        const yMax = Math.max(25, Math.ceil((maxVal + 5) / 5) * 5);
         return {
             type: 'bar',
             data: {
@@ -522,24 +683,21 @@
                 datasets: [{
                     label: 'Minimum SOC (%)',
                     data: values,
-                    backgroundColor: 'rgba(239, 68, 68, 0.7)',
-                    borderColor: 'rgba(239, 68, 68, 1)',
-                    borderWidth: 1, borderRadius: 4,
+                    backgroundColor: socColors(values, 0.75),
+                    borderColor: socColors(values, 1),
+                    borderWidth: 1,
+                    borderRadius: 4,
                 }]
             },
             options: {
-                responsive: false, maintainAspectRatio: false,
+                responsive: false,
+                maintainAspectRatio: false,
                 plugins: {
                     legend: { display: false },
                     tooltip: { callbacks: { label: ctx => `Min SOC: ${ctx.parsed.y}%` } }
                 },
                 scales: {
-                    y: {
-                        beginAtZero: true,
-                        max: 25,
-                        title: { display: true, text: 'SOC (%)' },
-                        ticks: { callback: v => v + '%' }
-                    },
+                    y: { beginAtZero: true, max: yMax, title: { display: true, text: 'SOC (%)' }, ticks: { callback: v => v + '%' } },
                     x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false } }
                 }
             }
@@ -554,40 +712,32 @@
                 datasets: [{
                     label: 'Low SOC Events',
                     data: values,
-                    backgroundColor: 'rgba(249, 115, 22, 0.7)',
-                    borderColor: 'rgba(249, 115, 22, 1)',
-                    borderWidth: 1, borderRadius: 4,
+                    backgroundColor: 'rgba(249,115,22,0.7)',
+                    borderColor: 'rgba(249,115,22,1)',
+                    borderWidth: 1,
+                    borderRadius: 4,
                 }]
             },
             options: {
-                responsive: false, maintainAspectRatio: false,
+                responsive: false,
+                maintainAspectRatio: false,
                 plugins: {
                     legend: { display: false },
                     tooltip: { callbacks: { label: ctx => `Events: ${ctx.parsed.y}` } }
                 },
                 scales: {
-                    y: {
-                        beginAtZero: true,
-                        title: { display: true, text: 'Number of Events' },
-                        ticks: { stepSize: 1 }
-                    },
+                    y: { beginAtZero: true, title: { display: true, text: 'Number of Events' }, ticks: { stepSize: 1 } },
                     x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false } }
                 }
             }
         };
     }
 
-    // ── Inline charts (preview) ──
-    setSize('socChart', Math.min(socLabels.length, PREVIEW));
-    setSize('freqChart', Math.min(freqLabels.length, PREVIEW));
+    setSize('socChart', socLabels.length);
+    setSize('freqChart', freqLabels.length);
+    new Chart(document.getElementById('socChart').getContext('2d'), makeSocConfig(socLabels, socValues));
+    new Chart(document.getElementById('freqChart').getContext('2d'), makeFreqConfig(freqLabels, freqValues));
 
-    new Chart(document.getElementById('socChart').getContext('2d'),
-        makeSocConfig(socLabels.slice(0, PREVIEW), socValues.slice(0, PREVIEW)));
-
-    new Chart(document.getElementById('freqChart').getContext('2d'),
-        makeFreqConfig(freqLabels.slice(0, PREVIEW), freqValues.slice(0, PREVIEW)));
-
-    // ── Modal charts (lazy, all data) ──
     let socModalChart = null;
     let freqModalChart = null;
 
@@ -599,15 +749,11 @@
 
         if (id === 'socModal' && !socModalChart) {
             setSize('socChartModal', socLabels.length);
-            socModalChart = new Chart(
-                document.getElementById('socChartModal').getContext('2d'),
-                makeSocConfig(socLabels, socValues));
+            socModalChart = new Chart(document.getElementById('socChartModal').getContext('2d'), makeSocConfig(socLabels, socValues));
         }
         if (id === 'freqModal' && !freqModalChart) {
             setSize('freqChartModal', freqLabels.length);
-            freqModalChart = new Chart(
-                document.getElementById('freqChartModal').getContext('2d'),
-                makeFreqConfig(freqLabels, freqValues));
+            freqModalChart = new Chart(document.getElementById('freqChartModal').getContext('2d'), makeFreqConfig(freqLabels, freqValues));
         }
     }
 
@@ -623,9 +769,7 @@
     });
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape')
-            document.querySelectorAll('[id$="Modal"]').forEach(m => {
-                if (!m.classList.contains('hidden')) closeModal(m.id);
-            });
+            document.querySelectorAll('[id$="Modal"]').forEach(m => { if (!m.classList.contains('hidden')) closeModal(m.id); });
     });
 </script>
 {% endif %}

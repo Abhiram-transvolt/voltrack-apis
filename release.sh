@@ -12,7 +12,7 @@ ECR_REPO="voltrack-dashboard"
 
 NAMESPACE="voltrack"
 HELM_RELEASE="voltrack"
-CHART_PATH="./voltrack-chart"
+CHART_PATH="./helm"
 
 ENV_FILE="./voltrack/.env"
 APP_SECRET_NAME="voltrack-env"

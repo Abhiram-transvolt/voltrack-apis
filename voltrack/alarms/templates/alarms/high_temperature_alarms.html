@@ -1,0 +1,817 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}High Temperature Alarms - Voltrack{% endblock %}
+
+{% block breadcrumb_block %}
+<nav class="mb-4" aria-label="Breadcrumb">
+    <ol class="inline-flex items-center space-x-1 md:space-x-3">
+        <li class="inline-flex items-center">
+            <a href="{% url 'dashboard:dashboard' %}" 
+               class="inline-flex items-center text-sm font-medium text-gray-700 hover:text-blue-600 transition-colors">
+                <i data-lucide="home" class="w-4 h-4 mr-2"></i>
+                Dashboard
+            </a>
+        </li>
+        <li>
+            <div class="flex items-center">
+                <i data-lucide="chevron-right" class="w-4 h-4 text-gray-400"></i>
+                <span class="ml-1 text-sm font-medium text-gray-500 md:ml-2">High Temperature Alarms</span>
+            </div>
+        </li>
+    </ol>
+</nav>
+{% endblock %}
+
+{% block content %}
+
+<div class="space-y-4">
+    <!-- Header -->
+    <div class="flex items-center justify-between">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900">High Temperature Alarms</h1>
+            <p class="text-sm text-gray-600 mt-1">Monitor high temperature events across your fleet (≥40°C)</p>
+        </div>
+    </div>
+
+    <!-- Error Message -->
+    {% if error %}
+    <div class="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3">
+        <i data-lucide="alert-circle" class="w-5 h-5 text-red-600 mt-0.5 flex-shrink-0"></i>
+        <div class="flex-1">
+            <p class="text-sm font-medium text-red-900">{{ error }}</p>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Filters Section -->
+    <div class="bg-white rounded-lg border border-slate-200 shadow-sm">
+        <div class="px-4 py-2.5 border-b border-slate-100 bg-slate-50">
+            <div class="flex items-center gap-3">
+                <i data-lucide="filter" class="w-4 h-4 text-blue-600"></i>
+                <h2 class="text-sm font-semibold text-slate-800">Filters</h2>
+            </div>
+        </div>
+        
+        <div class="p-4">
+            <form method="get" class="flex flex-wrap items-end gap-3" id="filterForm">
+                <!-- Vehicle Search -->
+                <div class="flex-1 max-w-[200px]">
+                    <label class="block text-[11px] font-medium text-slate-700 mb-1.5">
+                        <i data-lucide="truck" class="w-3 h-3 inline mr-1"></i>Vehicle Number
+                    </label>
+                    <input type="text" name="vehicle_search" value="{{ filter_params.vehicle_search }}"
+                           placeholder="Search by registration number..."
+                           data-vehicle-suggester
+                           class="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-transparent">
+                </div>
+
+                <!-- Start Date with Before Arrow -->
+                <div class="flex items-end gap-2">
+                    <button type="button" id="prevStartDateBtn" 
+                            class="px-2 py-1.5 bg-slate-100 text-slate-600 text-xs font-medium rounded-md hover:bg-slate-200 transition flex items-center justify-center">
+                        <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                    </button>
+                    <div>
+                        <label class="block text-[11px] font-medium text-slate-700 mb-1.5">
+                            <i data-lucide="calendar" class="w-3 h-3 inline mr-1"></i>Start Date
+                        </label>
+                        <input type="date" id="startDateInput" name="start_date" value="{{ filter_params.start_date }}"
+                               class="px-3 py-1.5 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-transparent">
+                    </div>
+                </div>
+
+                <!-- End Date with After Arrow -->
+                <div class="flex items-end gap-2">
+                    <div>
+                        <label class="block text-[11px] font-medium text-slate-700 mb-1.5">
+                            <i data-lucide="calendar" class="w-3 h-3 inline mr-1"></i>End Date
+                        </label>
+                        <input type="date" id="endDateInput" name="end_date" value="{{ filter_params.end_date }}"
+                               class="px-3 py-1.5 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-transparent">
+                    </div>
+                    <button type="button" id="nextEndDateBtn" 
+                            class="px-2 py-1.5 bg-slate-100 text-slate-600 text-xs font-medium rounded-md hover:bg-slate-200 transition flex items-center justify-center">
+                        <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <!-- Quick Range -->
+                <div class="flex flex-col">
+                    <label class="block text-[11px] font-medium text-slate-700 mb-1.5">Quick Range</label>
+                    <div class="inline-flex rounded overflow-hidden border border-slate-300">
+                        <button type="button" class="date-range-btn px-2 py-1 text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200" data-range="7d">7d</button>
+                        <button type="button" class="date-range-btn px-2 py-1 text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 border-l border-r border-slate-300" data-range="14d">14d</button>
+                        <button type="button" class="date-range-btn px-2 py-1 text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200" data-range="1m">1M</button>
+                    </div>
+                </div>
+
+                <!-- Apply Button -->
+                <button type="submit"
+                        class="px-3 py-1.5 bg-blue-600 text-white text-xs font-medium rounded-md hover:bg-blue-700 transition">
+                    Apply
+                </button>
+
+                <!-- Reset Button -->
+                <a href="{% url 'alarms:high_temp_alarms' %}"
+                   class="px-3 py-1.5 bg-gray-100 text-gray-700 text-xs font-medium rounded-md hover:bg-gray-200 transition">
+                    Reset
+                </a>
+            </form>
+        </div>
+    </div>
+
+    <!-- Summary Stats -->
+    {% if summary %}
+    <div class="grid grid-cols-4 gap-3">
+        <div class="bg-white rounded-lg border border-slate-200 shadow-sm p-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-[12px] font-medium text-slate-600">Total Events</p>
+                    <p class="text-2xl font-bold text-red-600 mt-1">{{ summary.total_events }}</p>
+                </div>
+                <i data-lucide="thermometer" class="w-8 h-8 text-red-600 opacity-20"></i>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-lg border border-slate-200 shadow-sm p-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-[12px] font-medium text-slate-600">Unique Vehicles</p>
+                    <p class="text-2xl font-bold text-orange-600 mt-1">{{ summary.unique_vehicles }}</p>
+                </div>
+                <i data-lucide="truck" class="w-8 h-8 text-orange-600 opacity-20"></i>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-lg border border-slate-200 shadow-sm p-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-[12px] font-medium text-slate-600">Highest Temp</p>
+                    <p class="text-2xl font-bold text-red-700 mt-1">{{ summary.highest_temp|floatformat:1 }}°C</p>
+                </div>
+                <i data-lucide="flame" class="w-8 h-8 text-red-700 opacity-20"></i>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-lg border border-slate-200 shadow-sm p-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-[12px] font-medium text-slate-600">Avg Max Temp</p>
+                    <p class="text-2xl font-bold text-amber-600 mt-1">{{ summary.average_max_temp|floatformat:1 }}°C</p>
+                </div>
+                <i data-lucide="activity" class="w-8 h-8 text-amber-600 opacity-20"></i>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Loading Indicator -->
+    <div id="loadingIndicator" class="hidden fixed top-0 left-0 right-0 bottom-0 w-screen h-screen bg-black/50 backdrop-blur-sm flex items-center justify-center" style="z-index: 100000;">
+        <div class="bg-white rounded-lg p-8 flex flex-col items-center gap-4">
+            <div class="animate-spin">
+                <i data-lucide="loader" class="w-8 h-8 text-blue-600"></i>
+            </div>
+            <p class="text-sm font-medium text-slate-700">Loading data...</p>
+        </div>
+    </div>
+
+    <!-- Chart Section -->
+    <div class="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <i data-lucide="bar-chart-3" class="w-4 h-4 text-blue-600"></i>
+                <h2 class="text-sm font-semibold text-slate-800">Temperature Distribution</h2>
+            </div>
+            <div class="flex items-center gap-2">
+                {% if filter_params.vehicle_search %}
+                <a href="{% url 'alarms:high_temp_alarms' %}" class="inline-flex items-center px-3 py-1.5 bg-slate-100 text-slate-700 text-xs font-medium rounded-md hover:bg-slate-200 transition">
+                    <i data-lucide="arrow-left" class="w-3.5 h-3.5 mr-1.5"></i>
+                    Back to Fleet View
+                </a>
+                {% endif %}
+                <button onclick="resetChart()" 
+                        class="px-3 py-1.5 bg-slate-600 text-white text-xs font-medium rounded-md hover:bg-slate-700 transition flex items-center gap-1.5">
+                    <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                    Reset
+                </button>
+            </div>
+        </div>
+        <div id="temperatureChart" style="height: 400px; padding: 20px; background: white;"></div>
+    </div>
+
+    <!-- Results Section -->
+    <div class="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-100 bg-slate-50">
+            <div class="flex items-center justify-between gap-3 flex-wrap">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="table" class="w-4 h-4 text-blue-600"></i>
+                    <h2 class="text-sm font-semibold text-slate-800">Events</h2>
+                    <span class="text-xs text-slate-500">·</span>
+                    <span class="text-xs text-slate-600"><span class="font-semibold text-slate-900">{{ records|length }}</span> on page</span>
+                </div>
+                <div class="flex items-center gap-2">
+                        <button onclick="downloadTableAsCSV(this)" 
+                            data-project="{{ selected_project }}"
+                            class="px-3 py-1.5 bg-green-600 text-white text-xs font-medium rounded-md hover:bg-green-700 transition flex items-center gap-1.5">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                        
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Table -->
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm" id="alarmsTable">
+                <thead class="bg-slate-50 border-b border-slate-200">
+                    <tr>
+                        <th class="px-4 py-2 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" data-column="vehicle">Vehicle <span class="sort-indicator text-slate-400 text-xs">⇅</span></th>
+                        <th class="px-4 py-2 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" data-column="max_temp">Max Temp <span class="sort-indicator text-slate-400 text-xs">⇅</span></th>
+                        <th class="px-4 py-2 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" data-column="min_temp">Min Temp <span class="sort-indicator text-slate-400 text-xs">⇅</span></th>
+                        <th class="px-4 py-2 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" data-column="pack_a">Pack A (Max/Min) <span class="sort-indicator text-slate-400 text-xs">⇅</span></th>
+                        <th class="px-4 py-2 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" data-column="pack_b">Pack B (Max/Min) <span class="sort-indicator text-slate-400 text-xs">⇅</span></th>
+                        <th class="px-4 py-2 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" data-column="pack_c">Pack C (Max/Min) <span class="sort-indicator text-slate-400 text-xs">⇅</span></th>
+                        <th class="px-4 py-2 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" data-column="max_temp_time">Max Temp Time <span class="sort-indicator text-slate-400 text-xs">⇅</span></th>
+                        <th class="px-4 py-2 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" data-column="status">Status <span class="sort-indicator text-slate-400 text-xs">⇅</span></th>
+                        <th class="px-4 py-2 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" data-column="duration">Duration <span class="sort-indicator text-slate-400 text-xs">⇅</span></th>
+                        <th class="px-4 py-2 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" data-column="date">Date <span class="sort-indicator text-slate-400 text-xs">⇅</span></th>
+                        <th class="px-4 py-2 text-left font-semibold text-slate-700 cursor-pointer hover:bg-slate-100" data-column="project">Project <span class="sort-indicator text-slate-400 text-xs">⇅</span></th>
+                    </tr>
+                </thead>
+
+                <tbody class="divide-y divide-slate-200">
+                    {% for record in records %}
+                    <tr class="hover:bg-slate-50 transition-colors">
+                        <td class="px-4 py-2">
+                            <span class="text-xs font-medium text-blue-700">{{ record.registration_number }}</span>
+                        </td>
+                        <td class="px-4 py-2 text-xs">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold {% if record.max_temperature >= 50 %}bg-red-50 text-red-700 border border-red-200{% elif record.max_temperature >= 45 %}bg-orange-50 text-orange-700 border border-orange-200{% else %}bg-yellow-50 text-yellow-700 border border-yellow-200{% endif %}">
+                               {{ record.max_temperature|floatformat:1 }}°C
+                            </span>
+                        </td>
+                        <td class="px-4 py-2 text-xs text-slate-600">{{ record.min_temperature|floatformat:1 }}°C</td>
+                        <td class="px-4 py-2 text-xs text-slate-600">
+                            {% if record.max_temp_pack_a or record.min_temp_pack_a %}
+                                {{ record.max_temp_pack_a|floatformat:1 }}/{{ record.min_temp_pack_a|floatformat:1 }}°C
+                            {% else %}
+                                <span class="text-gray-400">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="px-4 py-2 text-xs text-slate-600">
+                            {% if record.max_temp_pack_b or record.min_temp_pack_b %}
+                                {{ record.max_temp_pack_b|floatformat:1 }}/{{ record.min_temp_pack_b|floatformat:1 }}°C
+                            {% else %}
+                                <span class="text-gray-400">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="px-4 py-2 text-xs text-slate-600">
+                            {% if record.max_temp_pack_c or record.min_temp_pack_c %}
+                                {{ record.max_temp_pack_c|floatformat:1 }}/{{ record.min_temp_pack_c|floatformat:1 }}°C
+                            {% else %}
+                                <span class="text-gray-400">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="px-4 py-2 text-xs text-slate-600">{{ record.max_temp_time }}</td>
+                        <td class="px-4 py-2 text-xs">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold {% if record.status == 'SEVERE' %}bg-red-50 text-red-700 border border-red-500{% elif record.status == 'WARNING' %}bg-orange-50 text-orange-700 border border-red-500{% else %}bg-green-50 text-green-700 border border-green-500{% endif %}">
+                                {{ record.status }}
+                            </span>
+                        </td>
+                        <td class="px-4 py-2 text-xs text-slate-600 font-medium">{{ record.high_temp_duration }}</td>
+                        <td class="px-4 py-2 text-xs text-slate-600">{{ record.dt }}</td>
+                        <td class="px-4 py-2 text-xs text-slate-600">{{ record.spv }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="11" class="px-4 py-8 text-center">
+                            <div class="flex flex-col items-center justify-center text-slate-400">
+                                <i data-lucide="inbox" class="w-12 h-12 mb-2"></i>
+                                <p class="text-sm font-medium">No high temperature events found</p>
+                                <p class="text-xs mt-1">All vehicles have normal temperatures (&lt;40°C)</p>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Pagination -->
+        <div class="px-4 py-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
+            <div>
+                <span class="text-xs text-slate-600">Showing <span class="font-semibold text-slate-900">{{ records|length }}</span> records</span>
+            </div>
+            <div class="flex items-center gap-2">
+                {% if pagination.has_next %}
+                <a href="?cursor={{ pagination.next_cursor }}{% for k,v in filter_params.items %}&{{ k }}={{ v }}{% endfor %}" 
+                   class="px-2 py-1 border border-slate-300 rounded hover:bg-slate-100">Next</a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Lucide Icons -->
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.263.1/dist/umd/lucide.min.js"></script>
+<!-- Plotly from jsDelivr (whitelisted CDN) -->
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist@latest"></script>
+<script src="{% static 'js/vehicle-suggester.js' %}"></script>
+<script>
+    if (window.lucide) {
+        lucide.createIcons();
+    }
+
+    const loadingIndicator = document.getElementById('loadingIndicator');
+    if (loadingIndicator && loadingIndicator.parentElement !== document.body) {
+        document.body.appendChild(loadingIndicator);
+    }
+
+    function showLoading() {
+        if (loadingIndicator) {
+            loadingIndicator.classList.remove('hidden');
+            loadingIndicator.style.display = 'flex';
+        }
+    }
+
+    function hideLoading() {
+        if (loadingIndicator) {
+            loadingIndicator.classList.add('hidden');
+            loadingIndicator.style.display = 'none';
+        }
+    }
+
+    window.showLoading = showLoading;
+    window.hideLoading = hideLoading;
+
+    window.addEventListener('load', function() {
+        hideLoading();
+    });
+
+    window.addEventListener('beforeunload', function() {
+        showLoading();
+    });
+
+    // Helper function to format dates
+    function formatDateString(date) {
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    }
+    
+    // Handle before button click
+    document.getElementById('prevStartDateBtn').addEventListener('click', function(e) {
+        e.preventDefault();
+        const startDateInput = document.getElementById('startDateInput');
+        const endDateInput = document.getElementById('endDateInput');
+        
+        if (!startDateInput.value || !endDateInput.value) return;
+        
+        const startDate = new Date(startDateInput.value + 'T00:00:00');
+        const endDate = new Date(endDateInput.value + 'T00:00:00');
+        
+        startDate.setDate(startDate.getDate() - 1);
+        endDate.setDate(endDate.getDate() - 1);
+        
+        startDateInput.value = formatDateString(startDate);
+        endDateInput.value = formatDateString(endDate);
+        
+        syncQuickRangeSelection();
+    });
+    
+    // Handle after button click
+    document.getElementById('nextEndDateBtn').addEventListener('click', function(e) {
+        e.preventDefault();
+        const startDateInput = document.getElementById('startDateInput');
+        const endDateInput = document.getElementById('endDateInput');
+        
+        if (!startDateInput.value || !endDateInput.value) return;
+        
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        
+        const startDate = new Date(startDateInput.value + 'T00:00:00');
+        const endDate = new Date(endDateInput.value + 'T00:00:00');
+        
+        const newEndDate = new Date(endDate);
+        newEndDate.setDate(newEndDate.getDate() + 1);
+        
+        if (newEndDate > today) {
+            newEndDate.setTime(today.getTime());
+        }
+        
+        startDate.setDate(startDate.getDate() + 1);
+        
+        startDateInput.value = formatDateString(startDate);
+        endDateInput.value = formatDateString(newEndDate);
+        
+        syncQuickRangeSelection();
+    });
+    
+    // Set quick range
+    function setQuickRange(range) {
+        const startDateInput = document.getElementById('startDateInput');
+        const endDateInput = document.getElementById('endDateInput');
+        
+        if (!startDateInput || !endDateInput) return;
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const end = new Date(today);
+        end.setDate(end.getDate() - 1);
+
+        const start = new Date(end);
+        if (range === '7d') {
+            start.setDate(start.getDate() - 7);
+        } else if (range === '14d') {
+            start.setDate(start.getDate() - 14);
+        } else if (range === '1m') {
+            start.setMonth(start.getMonth() - 1);
+        } else {
+            return;
+        }
+
+        startDateInput.value = formatDateString(start);
+        endDateInput.value = formatDateString(end);
+
+        document.querySelectorAll('.date-range-btn').forEach(btn => {
+            const isActive = btn.getAttribute('data-range') === range;
+            btn.classList.toggle('bg-blue-600', isActive);
+            btn.classList.toggle('text-white', isActive);
+            btn.classList.toggle('bg-slate-100', !isActive);
+            btn.classList.toggle('text-slate-700', !isActive);
+        });
+
+        const form = document.getElementById('filterForm');
+        if (form) {
+            showLoading();
+            if (typeof form.requestSubmit === 'function') {
+                form.requestSubmit();
+            } else {
+                form.submit();
+            }
+        }
+    }
+    
+    // Sync quick range button states
+    function syncQuickRangeSelection() {
+        const startDateInput = document.getElementById('startDateInput');
+        const endDateInput = document.getElementById('endDateInput');
+        
+        if (!startDateInput || !endDateInput) return;
+        
+        const startVal = (startDateInput.value || '').trim();
+        const endVal = (endDateInput.value || '').trim();
+        
+        if (!startVal || !endVal) {
+            document.querySelectorAll('.date-range-btn').forEach(btn => {
+                btn.classList.remove('bg-blue-600', 'text-white');
+                btn.classList.add('bg-slate-100', 'text-slate-700');
+            });
+            return;
+        }
+
+        document.querySelectorAll('.date-range-btn').forEach(btn => {
+            btn.classList.remove('bg-blue-600', 'text-white');
+            btn.classList.add('bg-slate-100', 'text-slate-700');
+        });
+    }
+
+    // Initialize
+    document.addEventListener('DOMContentLoaded', function() {
+        const filterForm = document.getElementById('filterForm');
+        if (filterForm) {
+            filterForm.addEventListener('submit', function() {
+                showLoading();
+            });
+        }
+
+        const tableLinks = document.querySelectorAll('a[href]');
+        tableLinks.forEach(link => {
+            const href = link.getAttribute('href') || '';
+            if (href && href !== '#' && !href.startsWith('javascript:')) {
+                link.addEventListener('click', function() {
+                    showLoading();
+                });
+            }
+        });
+
+        syncQuickRangeSelection();
+        
+        document.querySelectorAll('.date-range-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                const range = btn.getAttribute('data-range');
+                setQuickRange(range);
+            });
+        });
+    });
+
+    // Table Sorting Functionality
+    let sortState = {}; // Track sort direction per column
+    
+    function extractValue(text) {
+        // Check if it's a datetime string (YYYY-MM-DD HH:MM:SS format)
+        const datetimeMatch = text.match(/^\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2}/);
+        if (datetimeMatch) {
+            return new Date(text).getTime();
+        }
+        
+        // Try to parse as number
+        const num = parseFloat(text);
+        if (!isNaN(num) && text.trim() !== '') {
+            return num;
+        }
+        
+        // Otherwise return as string (lowercase for case-insensitive comparison)
+        return text.toLowerCase();
+    }
+    
+    function sortTable(columnIndex, columnName) {
+        const table = document.getElementById('alarmsTable');
+        const tbody = table.querySelector('tbody');
+        const rows = Array.from(tbody.querySelectorAll('tr'));
+        
+        // Determine sort direction
+        const currentDirection = sortState[columnName];
+        const newDirection = currentDirection === 'asc' ? 'desc' : 'asc';
+        
+        // Reset all sort indicators
+        document.querySelectorAll('#alarmsTable thead th .sort-indicator').forEach(indicator => {
+            indicator.textContent = '⇅';
+            indicator.className = 'sort-indicator text-slate-400 text-xs';
+        });
+        
+        // Update sort indicator for current column
+        const header = document.querySelector(`#alarmsTable thead th[data-column="${columnName}"] .sort-indicator`);
+        if (header) {
+            header.textContent = newDirection === 'asc' ? '↑' : '↓';
+            header.className = 'sort-indicator text-blue-600 text-xs font-bold';
+        }
+        
+        // Sort rows
+        rows.sort((rowA, rowB) => {
+            const cellA = rowA.querySelectorAll('td')[columnIndex];
+            const cellB = rowB.querySelectorAll('td')[columnIndex];
+            
+            const textA = cellA ? cellA.textContent.trim() : '';
+            const textB = cellB ? cellB.textContent.trim() : '';
+            
+            // Handle percentage values (remove % and °C signs)
+            const valueA = extractValue(textA.replace(/[%°C]/g, ''));
+            const valueB = extractValue(textB.replace(/[%°C]/g, ''));
+            
+            let comparison = 0;
+            if (typeof valueA === 'number' && typeof valueB === 'number') {
+                comparison = valueA - valueB;
+            } else {
+                comparison = String(valueA).localeCompare(String(valueB));
+            }
+            
+            return newDirection === 'asc' ? comparison : -comparison;
+        });
+        
+        // Reorder rows in tbody
+        rows.forEach(row => tbody.appendChild(row));
+        
+        // Update sort state
+        sortState[columnName] = newDirection;
+    }
+    
+    // Add click handlers to sortable headers
+    document.querySelectorAll('#alarmsTable thead th[data-column]').forEach((header, index) => {
+        header.addEventListener('click', function() {
+            const columnName = this.getAttribute('data-column');
+            sortTable(index, columnName);
+        });
+    });
+    
+    // CSV Download Functionality
+    function downloadTableAsCSV(buttonEl) {
+        const table = document.getElementById('alarmsTable');
+        const depot = (buttonEl && buttonEl.getAttribute('data-project')) ? buttonEl.getAttribute('data-project') : 'depot';
+        const safeDepot = depot.replace(/\s+/g, '_');
+        let csv = [];
+        
+        // Get headers
+        const headers = [];
+        table.querySelectorAll('thead th').forEach(th => {
+            headers.push('"' + th.textContent.trim().replace(/[⇅↑↓]/g, '').trim().replace(/"/g, '""') + '"');
+        });
+        csv.push(headers.join(','));
+        
+        // Get visible rows
+        table.querySelectorAll('tbody tr').forEach(row => {
+            // Skip empty rows or no-data rows
+            if (row.style.display === 'none') return;
+            if (row.querySelector('[colspan]')) return;
+            
+            const cells = [];
+            row.querySelectorAll('td').forEach(td => {
+                let text = td.textContent.trim();
+                // Clean up special characters (degree symbols, etc)
+                text = text.replace(/Â°/g, '°').replace(/[°C%]/g, '').trim();
+                text = text.replace(/"/g, '""');
+                cells.push('"' + text + '"');
+            });
+            if (cells.length > 0) {
+                csv.push(cells.join(','));
+            }
+        });
+        
+        // Create blob and download
+        const csvContent = csv.join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(blob);
+        
+        link.setAttribute('href', url);
+        link.setAttribute('download', 'high_temp_alarms_' + safeDepot + '_' + new Date().toISOString().split('T')[0] + '.csv');
+        link.style.visibility = 'hidden';
+        
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    // Reset Chart Functionality
+    function resetChart() {
+        const container = document.getElementById('temperatureChart');
+        if (!container || typeof Plotly === 'undefined') {
+            return;
+        }
+        Plotly.relayout(container, {
+            'xaxis.autorange': true,
+            'yaxis.autorange': true
+        });
+    }
+
+    // Temperature Distribution Chart
+    document.addEventListener('DOMContentLoaded', function() {
+        showLoading();
+        const records = {{ records_json|safe }};
+        const vehicleSearch = '{{ filter_params.vehicle_search|escapejs }}';
+        
+        if (records && records.length > 0) {
+            // Check if we're filtering a single vehicle
+            if (vehicleSearch && vehicleSearch.trim() !== '') {
+                // Single vehicle view - show max and min temp chart
+                const chartData = records.map((record, index) => ({
+                    date: record.dt || `Record ${index + 1}`,
+                    max_temp: record.max_temperature,
+                    min_temp: record.min_temperature
+                }));
+                
+                // trace1: Min Temp (blue)
+                const trace1 = {
+                    x: chartData.map(d => d.date),
+                    y: chartData.map(d => d.min_temp),
+                    name: 'Min Temp',
+                    type: 'bar',
+                    marker: { color: '#3b82f6', opacity: 0.8 }
+                };
+                
+                // trace2: Max Temp (red)
+                const trace2 = {
+                    x: chartData.map(d => d.date),
+                    y: chartData.map(d => d.max_temp),
+                    name: 'Max Temp',
+                    type: 'bar',
+                    marker: { color: '#dc2626', opacity: 0.8 }
+                };
+                
+                const layout = {
+                    title: '',
+                    xaxis: {
+                        title: 'Date',
+                        tickfont: { size: 9 },
+                        tickangle: -45
+                    },
+                    yaxis: {
+                        title: 'Temperature (°C)',
+                        tickfont: { size: 11 }
+                    },
+                    barmode: 'group',
+                    plot_bgcolor: 'rgba(249, 250, 251, 0.5)',
+                    paper_bgcolor: 'white',
+                    margin: { l: 60, r: 40, t: 50, b: 100 },
+                    hovermode: 'closest',
+                    font: { family: 'system-ui, -apple-system, sans-serif', size: 11 }
+                };
+                
+                Plotly.newPlot('temperatureChart', [trace1, trace2], layout, {responsive: true, displayModeBar: false})
+                    .then(() => hideLoading())
+                    .catch(() => hideLoading());
+            } else {
+                // Multiple vehicles view - show overview chart
+                // Group by vehicle and get max temperature
+                const vehicleTemps = {};
+                records.forEach(record => {
+                    const vehicle = record.registration_number;
+                    if (!vehicleTemps[vehicle]) {
+                        vehicleTemps[vehicle] = {
+                            max_temp: record.max_temperature,
+                            count: 0,
+                            status: record.status
+                        };
+                    } else {
+                        vehicleTemps[vehicle].count += 1;
+                        vehicleTemps[vehicle].max_temp = Math.max(vehicleTemps[vehicle].max_temp, record.max_temperature);
+                    }
+                });
+
+                // Prepare data for Plotly
+                const vehicles = Object.keys(vehicleTemps).sort((a, b) => vehicleTemps[b].max_temp - vehicleTemps[a].max_temp);
+                const maxTemps = vehicles.map(v => vehicleTemps[v].max_temp);
+                const colors = vehicles.map(v => {
+                    const temp = vehicleTemps[v].max_temp;
+                    if (temp >= 50) return '#dc2626'; // Red
+                    if (temp >= 45) return '#f97316'; // Orange
+                    return '#eab308'; // Yellow
+                });
+
+                const trace = {
+                    x: vehicles,
+                    y: maxTemps,
+                    type: 'bar',
+                    marker: {
+                        color: colors,
+                        line: {
+                            color: colors,
+                            width: 1
+                        }
+                    },
+                    hovertemplate: '<b>%{x}</b><br>Max Temp: %{y:.1f}°C<extra></extra>',
+                    text: maxTemps.map(t => t.toFixed(1) + '°C'),
+                    textposition: 'outside',
+                    textfont: {
+                        size: 11,
+                        color: '#374151'
+                    }
+                };
+
+                const layout = {
+                    title: {
+                        text: 'Maximum Temperature by Vehicle',
+                        font: { size: 14, color: '#1f2937' }
+                    },
+                    xaxis: {
+                        title: 'Vehicle Registration',
+                        tickfont: { size: 10 },
+                        tickangle: -45,
+                        title_font: { size: 12, color: '#4b5563' }
+                    },
+                    yaxis: {
+                        title: 'Temperature (°C)',
+                        tickfont: { size: 11 },
+                        title_font: { size: 12, color: '#4b5563' },
+                        zeroline: true,
+                        zerolinewidth: 1,
+                        zerolinecolor: '#e2e8f0'
+                    },
+                    plot_bgcolor: 'rgba(249, 250, 251, 0.5)',
+                    paper_bgcolor: 'white',
+                    margin: { l: 60, r: 40, t: 50, b: 150 },
+                    hovermode: 'closest',
+                    font: { family: 'system-ui, -apple-system, sans-serif', size: 11 }
+                };
+
+                const config = {
+                    responsive: true,
+                    displayModeBar: false
+                };
+
+                Plotly.newPlot('temperatureChart', [trace], layout, config);
+
+                // Add click event to chart bars
+                const chartContainer = document.getElementById('temperatureChart');
+                chartContainer.on('plotly_click', function(data) {
+                    const vehicleName = data.points[0].x;
+                    
+                    // Update the vehicle search input
+                    const vehicleInput = document.querySelector('input[name="vehicle_search"]');
+                    if (vehicleInput) {
+                        vehicleInput.value = vehicleName;
+                    }
+                    
+                    // Filter the table to show only this vehicle by triggering the search
+                    const params = new URLSearchParams(window.location.search);
+                    params.set('vehicle_search', vehicleName);
+                    params.set('page', '1'); // Reset to first page
+                    
+                    // Navigate to filtered view
+                    showLoading();
+                    window.location.href = '?' + params.toString();
+                });
+
+                hideLoading();
+            }
+        } else {
+            hideLoading();
+        }
+    });
+</script>
+
+{% endblock %}

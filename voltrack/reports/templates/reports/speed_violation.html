@@ -92,34 +92,53 @@
     </div>
 
     <!-- Filter Form -->
-    <form method="GET" class="bg-white p-5 rounded-xl border border-gray-100 shadow-sm">
-        <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 items-end">
-            <div>
-                <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Vendor <span class="text-red-400">*</span></label>
-                <select name="vendor" required
-                    class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition bg-white">
-                    <option value="" disabled {% if not vendor %}selected{% endif %}>Select Vendor</option>
-                    {% for spv in project_spv_list %}
-                    <option value="{{ spv|lower }}" {% if vendor == spv|lower %}selected{% endif %}>{{ spv }}</option>
-                    {% endfor %}
-                </select>
-                {% comment %} <p class="text-xs text-gray-500 mt-1">Project: <span class="font-medium">{{ selected_project }}</span></p> {% endcomment %}
-            </div>
-            <div>
-                <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Start Date</label>
-                <input type="date" name="start_date" value="{{ start_date }}"
-                    class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition" />
-            </div>
-            <div>
-                <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">End Date</label>
-                <input type="date" name="end_date" value="{{ end_date }}"
-                    class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition" />
-            </div>
+    <form method="GET" class="bg-white p-5 rounded-xl border border-gray-100 shadow-sm" id="filterForm">
+        <div class="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-5 gap-4 items-end">
             <div>
                 <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Registration No.</label>
-                <input type="text" name="registration_number" value="{{ registration_number }}" placeholder="e.g. MH12AB1234"
+                <input type="text" name="registration_number" value="{{ registration_number }}" placeholder="e.g. MH12AB1234" data-vehicle-suggester
                     class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition" />
             </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Start Date</label>
+                <div class="flex items-center gap-2">
+                    <button type="button" id="prevStartDateBtn"
+                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-2 py-2 rounded-lg transition"
+                        title="Previous period">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                        </svg>
+                    </button>
+                    <input type="date" name="start_date" id="startDateInput" value="{{ start_date }}"
+                        class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition" />
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">End Date</label>
+                <div class="flex items-center gap-2">
+                    <input type="date" name="end_date" id="endDateInput" value="{{ end_date }}"
+                        class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition" />
+                    <button type="button" id="nextEndDateBtn"
+                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-2 py-2 rounded-lg transition"
+                        title="Next period">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Quick Range</label>
+                <div class="inline-flex rounded-lg overflow-hidden border border-gray-200">
+                    <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm px-3 py-2 transition" data-range="7d">7D</button>
+                    <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm px-3 py-2 transition border-l border-gray-200" data-range="14d">14D</button>
+                    <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm px-3 py-2 transition border-l border-gray-200" data-range="1m">1M</button>
+                </div>
+            </div>
+
             <div>
                 <button type="submit"
                     class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg text-sm transition-colors shadow-sm">
@@ -256,12 +275,12 @@
                     </svg>
                 </div>
                 
-                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&export_csv=1"
+                <a href="?start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&export_csv=1"
                    class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-green-600 hover:bg-green-700 text-white rounded-md transition-colors whitespace-nowrap ml-auto">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                     </svg>
-                    Download CSV
+               
                 </a>
             </div>
             {% endif %}
@@ -342,11 +361,11 @@
             <p class="text-xs text-gray-400">Page {{ page }} of {{ total_pages }} &mdash; {{ filtered_total }} events</p>
             <div class="flex gap-2">
                 {% if page > 1 %}
-                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&page={{ page|add:"-1" }}"
+                <a href="?start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&page={{ page|add:'-1' }}"
                    class="px-3 py-1.5 text-xs font-medium border border-gray-200 rounded-lg hover:bg-gray-50 text-gray-600 transition-colors">← Prev</a>
                 {% endif %}
                 {% if page < total_pages %}
-                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&page={{ page|add:"1" }}"
+                <a href="?start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&page={{ page|add:'1' }}"
                    class="px-3 py-1.5 text-xs font-medium border border-gray-200 rounded-lg hover:bg-gray-50 text-gray-600 transition-colors">Next →</a>
                 {% endif %}
             </div>
@@ -403,6 +422,195 @@
         }
     });
 </script>
+
+<!-- Quick Range Logic -->
+<script>
+    function formatDateString(date) {
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    }
+
+    function getCurrentActiveRange() {
+        const startDateInput = document.getElementById('startDateInput');
+        const endDateInput = document.getElementById('endDateInput');
+        if (!startDateInput || !endDateInput) return null;
+
+        const startVal = (startDateInput.value || '').trim();
+        const endVal = (endDateInput.value || '').trim();
+        if (!startVal || !endVal) return null;
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const end = new Date(today);
+        end.setDate(end.getDate() - 1);
+
+        const expected = {
+            '7d': (() => { const s = new Date(end); s.setDate(s.getDate() - 7); return { s, e: end }; })(),
+            '14d': (() => { const s = new Date(end); s.setDate(s.getDate() - 14); return { s, e: end }; })(),
+            '1m': (() => { const s = new Date(end); s.setMonth(s.getMonth() - 1); return { s, e: end }; })(),
+        };
+
+        const matched = Object.entries(expected).find(([k, v]) => (
+            formatDateString(v.s) === startVal && formatDateString(v.e) === endVal
+        ));
+        return matched ? matched[0] : null;
+    }
+
+    function getRangeDuration(range) {
+        if (range === '7d') return 7;
+        if (range === '14d') return 14;
+        if (range === '1m') return 30;
+        return 1;
+    }
+
+    function syncQuickRangeSelection() {
+        const startDateInput = document.getElementById('startDateInput');
+        const endDateInput = document.getElementById('endDateInput');
+        if (!startDateInput || !endDateInput) return;
+
+        const startVal = (startDateInput.value || '').trim();
+        const endVal = (endDateInput.value || '').trim();
+
+        if (!startVal || !endVal) {
+            document.querySelectorAll('.date-range-btn').forEach(btn => {
+                btn.classList.remove('bg-blue-600', 'text-white');
+                btn.classList.add('bg-gray-100', 'text-gray-700');
+            });
+            return;
+        }
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const end = new Date(today);
+        end.setDate(end.getDate() - 1); // yesterday
+
+        const expected = {
+            '7d': (() => { const s = new Date(end); s.setDate(s.getDate() - 7); return { s, e: end }; })(),
+            '14d': (() => { const s = new Date(end); s.setDate(s.getDate() - 14); return { s, e: end }; })(),
+            '1m': (() => { const s = new Date(end); s.setMonth(s.getMonth() - 1); return { s, e: end }; })(),
+        };
+
+        const matched = Object.entries(expected).find(([key, v]) => (
+            formatDateString(v.s) === startVal && formatDateString(v.e) === endVal
+        ));
+
+        const activeKey = matched ? matched[0] : null;
+        document.querySelectorAll('.date-range-btn').forEach(btn => {
+            const isActive = btn.getAttribute('data-range') === activeKey;
+            btn.classList.toggle('bg-blue-600', isActive);
+            btn.classList.toggle('text-white', isActive);
+            btn.classList.toggle('bg-gray-100', !isActive);
+            btn.classList.toggle('text-gray-700', !isActive);
+        });
+    }
+
+    function setQuickRange(range) {
+        const startDateInput = document.getElementById('startDateInput');
+        const endDateInput = document.getElementById('endDateInput');
+        if (!startDateInput || !endDateInput) return;
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const end = new Date(today);
+        end.setDate(end.getDate() - 1); // yesterday
+
+        const start = new Date(end);
+        if (range === '7d') {
+            start.setDate(start.getDate() - 7);
+        } else if (range === '14d') {
+            start.setDate(start.getDate() - 14);
+        } else if (range === '1m') {
+            start.setMonth(start.getMonth() - 1);
+        } else {
+            return;
+        }
+
+        startDateInput.value = formatDateString(start);
+        endDateInput.value = formatDateString(end);
+        syncQuickRangeSelection();
+
+        const form = document.getElementById('filterForm');
+        if (form) {
+            if (typeof form.requestSubmit === 'function') {
+                form.requestSubmit();
+            } else {
+                form.submit();
+            }
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        const startDateInput = document.getElementById('startDateInput');
+        const endDateInput = document.getElementById('endDateInput');
+        const prevStartDateBtn = document.getElementById('prevStartDateBtn');
+        const nextEndDateBtn = document.getElementById('nextEndDateBtn');
+
+        syncQuickRangeSelection();
+
+        if (startDateInput) startDateInput.addEventListener('change', syncQuickRangeSelection);
+        if (endDateInput) endDateInput.addEventListener('change', syncQuickRangeSelection);
+
+        if (prevStartDateBtn) {
+            prevStartDateBtn.addEventListener('click', function(e) {
+                e.preventDefault();
+                if (!startDateInput || !endDateInput || !startDateInput.value || !endDateInput.value) return;
+
+                const activeRange = getCurrentActiveRange();
+                const duration = activeRange ? getRangeDuration(activeRange) : 1;
+
+                const startDate = new Date(startDateInput.value + 'T00:00:00');
+                const endDate = new Date(endDateInput.value + 'T00:00:00');
+
+                startDate.setDate(startDate.getDate() - duration);
+                endDate.setDate(endDate.getDate() - duration);
+
+                startDateInput.value = formatDateString(startDate);
+                endDateInput.value = formatDateString(endDate);
+                syncQuickRangeSelection();
+            });
+        }
+
+        if (nextEndDateBtn) {
+            nextEndDateBtn.addEventListener('click', function(e) {
+                e.preventDefault();
+                if (!startDateInput || !endDateInput || !startDateInput.value || !endDateInput.value) return;
+
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+
+                const activeRange = getCurrentActiveRange();
+                const duration = activeRange ? getRangeDuration(activeRange) : 1;
+
+                const startDate = new Date(startDateInput.value + 'T00:00:00');
+                const endDate = new Date(endDateInput.value + 'T00:00:00');
+                const newEndDate = new Date(endDate);
+                newEndDate.setDate(newEndDate.getDate() + duration);
+
+                if (newEndDate > today) {
+                    newEndDate.setTime(today.getTime());
+                }
+
+                startDate.setDate(startDate.getDate() + duration);
+                startDateInput.value = formatDateString(startDate);
+                endDateInput.value = formatDateString(newEndDate);
+                syncQuickRangeSelection();
+            });
+        }
+
+        document.querySelectorAll('.date-range-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                const range = btn.getAttribute('data-range');
+                setQuickRange(range);
+            });
+        });
+    });
+</script>
+
+<!-- Vehicle Registration Number Suggester -->
+<script src="{% static 'js/vehicle-suggester.js' %}"></script>
 
 <!-- ===================== MODALS ===================== -->
 {% if data %}
@@ -557,6 +765,7 @@
                 scales: {
                     y: {
                         beginAtZero: false,
+                        min: 20,
                         title: { display: true, text: 'Speed (km/h)' },
                         ticks: { callback: v => v + ' km/h' }
                     },

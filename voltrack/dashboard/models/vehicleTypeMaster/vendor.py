@@ -10,8 +10,6 @@ class Vendor(models.Model):
         max_length=20, blank=True, null=True
     )
     vendor_support_site = models.URLField(blank=True, null=True)
-    # Optional JSON details about the vendor (e.g. additional contacts, notes,
-    # warranty info). Stored as JSON; editable in admin as a text/JSON field.
     details = models.JSONField(blank=True, null=True)
 
     def __str__(self):

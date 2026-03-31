@@ -27,31 +27,53 @@
 
     <!-- Filter Form -->
     <form method="GET" class="bg-white p-5 rounded-lg border shadow-sm" id="filterForm">
-        <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4 items-end">
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Vendor <span class="text-red-500">*</span></label>
-                <select name="vendor" required
-                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
-                    <option value="" disabled {% if not vendor %}selected{% endif %}>Select Vendor</option>
-                    {% for spv in project_spv_list %}
-                    <option value="{{ spv|lower }}" {% if vendor == spv|lower %}selected{% endif %}>{{ spv }}</option>
-                    {% endfor %}
-                </select>
-                {% comment %} <p class="text-xs text-gray-500 mt-1">Project: <span class="font-medium">{{ selected_project }}</span></p> {% endcomment %}
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4 items-end">
+            <div class="flex items-end gap-2 lg:col-span-2">
+                <button type="button" id="prevStartDateBtn" 
+                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-2 py-1.5 rounded transition"
+                        title="Previous day">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                    </svg>
+                </button>
+                <div class="flex-1">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
+                    <input type="date" name="start_date" value="{{ start_date }}" id="startDateInput"
+                        class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <button type="button" id="nextStartDateBtn" 
+                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-2 py-1.5 rounded transition"
+                        title="Next day">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                    </svg>
+                </button>
             </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
-                <input type="date" name="start_date" value="{{ start_date }}"
-                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">End Date</label>
-                <input type="date" name="end_date" value="{{ end_date }}"
-                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <div class="flex items-end gap-2 lg:col-span-2">
+                <button type="button" id="prevEndDateBtn" 
+                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-2 py-1.5 rounded transition"
+                        title="Previous day">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                    </svg>
+                </button>
+                <div class="flex-1">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">End Date</label>
+                    <input type="date" name="end_date" value="{{ end_date }}" id="endDateInput"
+                        class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <button type="button" id="nextEndDateBtn" 
+                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-2 py-1.5 rounded transition"
+                        title="Next day">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                    </svg>
+                </button>
             </div>
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">Registration No.</label>
                 <input type="text" name="registration_number" value="{{ registration_number }}" placeholder="e.g. MH12AB1234"
+                    data-vehicle-suggester
                     class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
             <div>
@@ -82,31 +104,16 @@
     </div>
     {% endif %}
 
-    <!-- Fallback Notice -->
-    {% if fallback_notice %}
-    <div class="bg-yellow-50 border border-yellow-200 text-yellow-800 px-4 py-3 rounded-lg flex items-center gap-2">
-        <svg class="w-5 h-5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
-            <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
-        </svg>
-        <span>
-            No data found for the last 7 days. Showing most recent available data:
-            <strong>{{ fallback_start }}</strong> to <strong>{{ fallback_end }}</strong>.
-        </span>
-    </div>
-    {% endif %}
-
-    <!-- Summary Cards -->
-   
-
     {% if data %}
-     <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+    <!-- Summary Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
         <div class="bg-white p-6 rounded-lg border shadow-sm">
             <p class="text-sm text-gray-500 mb-1">Total Events</p>
             <p class="text-3xl font-bold text-blue-600 text-right">{{ stats.total_events }}</p>
         </div>
         <div class="bg-white p-6 rounded-lg border shadow-sm">
             <p class="text-sm text-gray-500 mb-1">JUMP Events</p>
-            <p class="text-3xl font-bold text-green-600 text-right">{{ stats.jump_events }}</p>
+            <p class="text-3xl font-bold text-yellow-500 text-right">{{ stats.jump_events }}</p>
         </div>
         <div class="bg-white p-6 rounded-lg border shadow-sm">
             <p class="text-sm text-gray-500 mb-1">DROP Events</p>
@@ -123,6 +130,7 @@
             </p>
         </div>
     </div>
+
     <!-- Charts Row -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
@@ -164,7 +172,6 @@
                     </button>
                 </div>
             </div>
-            <!-- Custom colour key -->
             <div class="flex items-center gap-4 mb-3 text-xs text-gray-600">
                 <span class="flex items-center gap-1.5">
                     <span class="inline-block w-3 h-3 rounded-sm" style="background:rgba(234,179,8,0.75);"></span> Jump
@@ -197,7 +204,7 @@
             {% if data %}
             <div class="flex items-center gap-3">
                 <div class="relative max-w-md">
-                    <input type="text" id="tableSearch" placeholder="Search by registration number, SPV..." 
+                    <input type="text" id="tableSearch" placeholder="Search by registration number, SPV..."
                         class="w-full border border-gray-300 rounded-md px-3 py-2 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
                     <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
@@ -216,7 +223,6 @@
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                     </svg>
-                    Download CSV
                 </a>
             </div>
             {% endif %}
@@ -224,9 +230,7 @@
 
         {% if data %}
         <div class="px-6 py-3 bg-gray-50 border-b">
-            <div class="flex items-center justify-between">
-                <p class="text-xs text-gray-600">Showing <span id="visibleCount">{{ filtered_total }}</span> of <span id="totalCount">{{ filtered_total }}</span> events</p>
-            </div>
+            <p class="text-xs text-gray-600">Showing <span id="visibleCount">{{ filtered_total }}</span> of <span id="totalCount">{{ filtered_total }}</span> events</p>
         </div>
 
         <div class="overflow-x-auto">
@@ -234,76 +238,31 @@
                 <thead class="bg-gray-50">
                     <tr>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(0, 'text')" data-sort="none">
-                            <div class="flex items-center gap-1.5">
-                                <span>Registration</span>
-                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
-                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
-                                </span>
-                            </div>
+                            <div class="flex items-center gap-1.5"><span>Registration</span><span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity"><svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg></span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(1, 'text')" data-sort="none">
-                            <div class="flex items-center gap-1.5">
-                                <span>SPV</span>
-                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
-                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
-                                </span>
-                            </div>
+                            <div class="flex items-center gap-1.5"><span>SPV</span><span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity"><svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg></span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(2, 'text')" data-sort="none">
-                            <div class="flex items-center gap-1.5">
-                                <span>Event</span>
-                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
-                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
-                                </span>
-                            </div>
+                            <div class="flex items-center gap-1.5"><span>Event</span><span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity"><svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg></span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(3, 'number')" data-sort="none">
-                            <div class="flex items-center gap-1.5">
-                                <span>SOC Before</span>
-                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
-                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
-                                </span>
-                            </div>
+                            <div class="flex items-center gap-1.5"><span>SOC Before</span><span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity"><svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg></span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(4, 'number')" data-sort="none">
-                            <div class="flex items-center gap-1.5">
-                                <span>SOC After</span>
-                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
-                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
-                                </span>
-                            </div>
+                            <div class="flex items-center gap-1.5"><span>SOC After</span><span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity"><svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg></span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(5, 'number')" data-sort="none">
-                            <div class="flex items-center gap-1.5">
-                                <span>SOC Change</span>
-                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
-                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
-                                </span>
-                            </div>
+                            <div class="flex items-center gap-1.5"><span>SOC Change</span><span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity"><svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg></span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(6, 'date')" data-sort="none">
-                            <div class="flex items-center gap-1.5">
-                                <span>Time Before<br><span class="normal-case font-normal text-gray-400 text-xs">(IST)</span></span>
-                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
-                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
-                                </span>
-                            </div>
+                            <div class="flex items-center gap-1.5"><span>Time Before<br><span class="normal-case font-normal text-gray-400 text-xs">(IST)</span></span><span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity"><svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg></span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(7, 'date')" data-sort="none">
-                            <div class="flex items-center gap-1.5">
-                                <span>Time After<br><span class="normal-case font-normal text-gray-400 text-xs">(IST)</span></span>
-                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
-                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
-                                </span>
-                            </div>
+                            <div class="flex items-center gap-1.5"><span>Time After<br><span class="normal-case font-normal text-gray-400 text-xs">(IST)</span></span><span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity"><svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg></span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group" onclick="sortTable(8, 'number')" data-sort="none">
-                            <div class="flex items-center gap-1.5">
-                                <span>Time Delta<br><span class="normal-case font-normal text-gray-400 text-xs">(seconds)</span></span>
-                                <span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity">
-                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>
-                                </span>
-                            </div>
+                            <div class="flex items-center gap-1.5"><span>Time Delta<br><span class="normal-case font-normal text-gray-400 text-xs">(seconds)</span></span><span class="sort-indicator opacity-0 group-hover:opacity-40 transition-opacity"><svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg></span></div>
                         </th>
                     </tr>
                 </thead>
@@ -357,22 +316,6 @@
             </table>
         </div>
 
-        {% if total_pages > 1 %}
-        <div class="px-6 py-4 border-t flex items-center justify-between">
-            <p class="text-sm text-gray-500">Page {{ page }} of {{ total_pages }} &mdash; {{ filtered_total }} events</p>
-            <div class="flex gap-2">
-                {% if page > 1 %}
-                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&event_type={{ event_type }}&page={{ page|add:"-1" }}"
-                   class="px-3 py-1.5 text-sm border rounded-md hover:bg-gray-50">← Prev</a>
-                {% endif %}
-                {% if page < total_pages %}
-                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&registration_number={{ registration_number }}&spv={{ spv }}&event_type={{ event_type }}&page={{ page|add:"1" }}"
-                   class="px-3 py-1.5 text-sm border rounded-md hover:bg-gray-50">Next →</a>
-                {% endif %}
-            </div>
-        </div>
-        {% endif %}
-
         {% else %}
         <div class="py-16 text-center text-gray-400">
             <svg class="w-12 h-12 mx-auto mb-3 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -386,165 +329,256 @@
 
 <!-- Loading and Event Management Scripts -->
 <script>
-    // Loading overlay management
     const loadingOverlay = document.getElementById('loadingOverlay');
     const filterForm = document.getElementById('filterForm');
     const filterSubmitBtn = document.getElementById('filterSubmitBtn');
 
     function showLoading() {
-        if (loadingOverlay) {
-            loadingOverlay.classList.remove('hidden');
-            loadingOverlay.classList.add('flex');
-        }
+        if (loadingOverlay) { loadingOverlay.classList.remove('hidden'); loadingOverlay.classList.add('flex'); }
     }
-
     function hideLoading() {
-        if (loadingOverlay) {
-            loadingOverlay.classList.add('hidden');
-            loadingOverlay.classList.remove('flex');
-        }
+        if (loadingOverlay) { loadingOverlay.classList.add('hidden'); loadingOverlay.classList.remove('flex'); }
     }
 
-    // Show loading when form is submitted
     if (filterForm) {
-        filterForm.addEventListener('submit', function(e) {
-            const vendorSelect = document.querySelector('select[name="vendor"]');
-            if (vendorSelect && vendorSelect.value) {
-                showLoading();
-                // Update button text
-                if (filterSubmitBtn) {
-                    filterSubmitBtn.innerHTML = `
-                        <svg class="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
-                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                        </svg>
-                        <span>Loading...</span>
-                    `;
-                    filterSubmitBtn.disabled = true;
-                }
+        filterForm.addEventListener('submit', function() {
+            showLoading();
+            if (filterSubmitBtn) {
+                filterSubmitBtn.innerHTML = `<svg class="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg><span>Loading...</span>`;
+                filterSubmitBtn.disabled = true;
             }
         });
+    }
+    
+    // Set default date range (1st of current month to yesterday) and auto-submit on first page load
+    const startDateInput = document.querySelector('input[name="start_date"]');
+    const endDateInput = document.querySelector('input[name="end_date"]');
+    
+    if (startDateInput && endDateInput) {
+        // Only auto-submit if both dates are empty (first page load)
+        if (!startDateInput.value && !endDateInput.value) {
+            // Calculate 1st of current month
+            const today = new Date();
+            const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+            
+            // Calculate yesterday
+            const yesterday = new Date(today);
+            yesterday.setDate(yesterday.getDate() - 1);
+            
+            // Format as YYYY-MM-DD
+            const formatDate = (date) => {
+                const year = date.getFullYear();
+                const month = String(date.getMonth() + 1).padStart(2, '0');
+                const day = String(date.getDate()).padStart(2, '0');
+                return `${year}-${month}-${day}`;
+            };
+            
+            const formattedFirstDay = formatDate(firstDay);
+            const formattedYesterday = formatDate(yesterday);
+            
+            // Set the dates
+            startDateInput.value = formattedFirstDay;
+            endDateInput.value = formattedYesterday;
+            
+            // Auto-submit the form to load data
+            if (filterForm && loadingOverlay) {
+                loadingOverlay.classList.remove('hidden');
+                loadingOverlay.classList.add('flex');
+                filterForm.submit();
+            }
+        }
     }
 
     // Hide loading when page fully loads (for navigation/back button)
     window.addEventListener('load', function() {
         hideLoading();
-        if (filterSubmitBtn) {
-            filterSubmitBtn.disabled = false;
-            filterSubmitBtn.innerHTML = '<span>Apply Filters</span>';
-        }
+        if (filterSubmitBtn) { filterSubmitBtn.disabled = false; filterSubmitBtn.innerHTML = '<span>Apply Filters</span>'; }
     });
-
-    // Handle browser back/forward navigation
     window.addEventListener('pageshow', function(event) {
         if (event.persisted) {
             hideLoading();
-            if (filterSubmitBtn) {
-                filterSubmitBtn.disabled = false;
-                filterSubmitBtn.innerHTML = '<span>Apply Filters</span>';
-            }
+            if (filterSubmitBtn) { filterSubmitBtn.disabled = false; filterSubmitBtn.innerHTML = '<span>Apply Filters</span>'; }
         }
     });
+    
+    // Date picker arrow functionality
+    const prevStartDateBtn = document.getElementById('prevStartDateBtn');
+    const nextStartDateBtn = document.getElementById('nextStartDateBtn');
+    const prevEndDateBtn = document.getElementById('prevEndDateBtn');
+    const nextEndDateBtn = document.getElementById('nextEndDateBtn');
+    
+    function formatDateString(date) {
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    }
+    
+    function updateDateArrowStates() {
+        if (!startDateInput || !endDateInput) return;
+        
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        
+        const startDate = startDateInput.value ? new Date(startDateInput.value + 'T00:00:00') : null;
+        const endDate = endDateInput.value ? new Date(endDateInput.value + 'T00:00:00') : null;
+        
+        // Disable next start date arrow if start date is today or beyond
+        if (startDate && startDate >= today) {
+            nextStartDateBtn.disabled = true;
+            nextStartDateBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        } else {
+            nextStartDateBtn.disabled = false;
+            nextStartDateBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+        }
+        
+        // Disable next end date arrow if end date is today or beyond
+        if (endDate && endDate >= today) {
+            nextEndDateBtn.disabled = true;
+            nextEndDateBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        } else {
+            nextEndDateBtn.disabled = false;
+            nextEndDateBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+        }
+    }
+    
+    if (prevStartDateBtn) {
+        prevStartDateBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            if (!startDateInput.value) return;
+            
+            const date = new Date(startDateInput.value + 'T00:00:00');
+            date.setDate(date.getDate() - 1);
+            startDateInput.value = formatDateString(date);
+            updateDateArrowStates();
+        });
+    }
+    
+    if (nextStartDateBtn) {
+        nextStartDateBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            if (!startDateInput.value) return;
+            
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            
+            const date = new Date(startDateInput.value + 'T00:00:00');
+            date.setDate(date.getDate() + 1);
+            
+            // Don't go beyond today
+            if (date > today) {
+                date.setTime(today.getTime());
+            }
+            
+            startDateInput.value = formatDateString(date);
+            updateDateArrowStates();
+        });
+    }
+    
+    if (prevEndDateBtn) {
+        prevEndDateBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            if (!endDateInput.value) return;
+            
+            const date = new Date(endDateInput.value + 'T00:00:00');
+            date.setDate(date.getDate() - 1);
+            endDateInput.value = formatDateString(date);
+            updateDateArrowStates();
+        });
+    }
+    
+    if (nextEndDateBtn) {
+        nextEndDateBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            if (!endDateInput.value) return;
+            
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            
+            const date = new Date(endDateInput.value + 'T00:00:00');
+            date.setDate(date.getDate() + 1);
+            
+            // Don't go beyond today
+            if (date > today) {
+                date.setTime(today.getTime());
+            }
+            
+            endDateInput.value = formatDateString(date);
+            updateDateArrowStates();
+        });
+    }
+    
+    // Update arrow states on load and when dates change
+    updateDateArrowStates();
+    startDateInput.addEventListener('change', updateDateArrowStates);
+    endDateInput.addEventListener('change', updateDateArrowStates);
 </script>
 
-<!-- ===================== MODALS ===================== -->
 {% if data %}
-
-<!-- Modal: Jump vs Drop -->
+<!-- Modals -->
 <div id="jumpDropModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-60 p-4">
     <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col">
         <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
-            <h3 class="text-lg font-semibold text-gray-800">Jump vs Drop Events by Vehicle — All Vehicles</h3>
-            <button onclick="closeModal('jumpDropModal')"
-                class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-                </svg>
+            <h3 class="text-lg font-semibold text-gray-800">Jump vs Drop Events by Vehicle</h3>
+            <button onclick="closeModal('jumpDropModal')" class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
         </div>
         <div class="p-6 overflow-auto flex-1">
-            <div id="jumpDropModalWrap">
-                <canvas id="jumpDropChartModal"></canvas>
-            </div>
+            <canvas id="jumpDropChartModal" style="width: 100% !important; height: 500px !important;"></canvas>
         </div>
     </div>
 </div>
 
-<!-- Modal: SOC Change Magnitude -->
 <div id="changeModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-60 backdrop-blur-sm p-4">
     <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col">
         <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
-            <h3 class="text-lg font-semibold text-gray-800">SOC Change Magnitude (%) — All Events</h3>
-            <div class="flex items-center gap-3">
-                <select id="chartFilterModal" class="text-xs border border-gray-300 rounded-md px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
-                    <option value="all">All Events</option>
-                    <option value="JUMP">↑ Jump Only</option>
-                    <option value="DROP">↓ Drop Only</option>
-                </select>
-                <button onclick="closeModal('changeModal')"
-                    class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-                    </svg>
-                </button>
-            </div>
+            <h3 class="text-lg font-semibold text-gray-800">SOC Change Magnitude (%)</h3>
+            <button onclick="closeModal('changeModal')" class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
         </div>
-        <!-- Key inside modal too -->
         <div class="flex items-center gap-4 px-6 pt-4 text-xs text-gray-600">
-            <span class="flex items-center gap-1.5">
-                <span class="inline-block w-3 h-3 rounded-sm" style="background:rgba(234,179,8,0.75);"></span> Jump
-            </span>
-            <span class="flex items-center gap-1.5">
-                <span class="inline-block w-3 h-3 rounded-sm" style="background:rgba(239,68,68,0.75);"></span> Drop
-            </span>
+            <span class="flex items-center gap-1.5"><span class="inline-block w-3 h-3 rounded-sm" style="background:rgba(234,179,8,0.75);"></span> Jump</span>
+            <span class="flex items-center gap-1.5"><span class="inline-block w-3 h-3 rounded-sm" style="background:rgba(239,68,68,0.75);"></span> Drop</span>
         </div>
         <div class="p-6 overflow-auto flex-1">
-            <div id="changeModalWrap">
-                <canvas id="changeChartModal"></canvas>
-            </div>
+            <canvas id="changeChartModal" style="width: 100% !important; height: 500px !important;"></canvas>
         </div>
     </div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<!-- Vehicle Registration Number Suggester -->
+<script src="{% static 'js/vehicle-suggester.js' %}"></script>
 <script>
-    const regLabels     = {{ chart_reg_labels|safe }};
-    const jumpCounts    = {{ chart_jump_counts|safe }};
-    const dropCounts    = {{ chart_drop_counts|safe }};
-    const changeLabels  = {{ chart_change_labels|safe }};
-    const changeRegNumbers = {{ chart_change_reg_numbers|safe }};
-    const changeValues  = {{ chart_change_values|safe }};
-    const changeFullTimes = {{ chart_change_full_times|safe }};
+    const regLabels          = {{ chart_reg_labels|safe }};
+    const jumpCounts         = {{ chart_jump_counts|safe }};
+    const dropCounts         = {{ chart_drop_counts|safe }};
+    const changeLabels       = {{ chart_change_labels|safe }};
+    const changeRegNumbers   = {{ chart_change_reg_numbers|safe }};
+    const changeValues       = {{ chart_change_values|safe }};
+    const changeFullTimes    = {{ chart_change_full_times|safe }};
     const changeEventClasses = {{ chart_change_event_classes|safe }};
-    const changeColors  = {{ chart_change_colors|safe }};
-    const changeBorders = {{ chart_change_border_colors|safe }};
+    const changeColors       = {{ chart_change_colors|safe }};
+    const changeBorders      = {{ chart_change_border_colors|safe }};
 
-    const BAR_W = 44;       // px per bar group
-    const PREVIEW = 15;     // bars shown in inline chart
+    const BAR_W  = 44;
+    const PREVIEW = 15;
 
-    // ── Filter data helper ──
     function filterChartData(eventFilter) {
         if (eventFilter === 'all') {
-            return {
-                labels: changeLabels,
-                regNumbers: changeRegNumbers,
-                values: changeValues,
-                colors: changeColors,
-                borders: changeBorders,
-                fullTimes: changeFullTimes
-            };
+            return { labels: changeLabels, regNumbers: changeRegNumbers, values: changeValues,
+                     colors: changeColors, borders: changeBorders, fullTimes: changeFullTimes };
         }
-        const indices = [];
-        for (let i = 0; i < changeEventClasses.length; i++) {
-            if (changeEventClasses[i] === eventFilter) indices.push(i);
-        }
+        const indices = changeEventClasses.reduce((acc, ec, i) => { if (ec === eventFilter) acc.push(i); return acc; }, []);
         return {
-            labels: indices.map(i => changeLabels[i]),
+            labels:     indices.map(i => changeLabels[i]),
             regNumbers: indices.map(i => changeRegNumbers[i]),
-            values: indices.map(i => changeValues[i]),
-            colors: indices.map(i => changeColors[i]),
-            borders: indices.map(i => changeBorders[i]),
-            fullTimes: indices.map(i => changeFullTimes[i])
+            values:     indices.map(i => changeValues[i]),
+            colors:     indices.map(i => changeColors[i]),
+            borders:    indices.map(i => changeBorders[i]),
+            fullTimes:  indices.map(i => changeFullTimes[i]),
         };
     }
 
@@ -552,26 +586,23 @@
         const c = document.getElementById(canvasId);
         if (!c) return;
         const w = Math.max(500, count * BAR_W * (grouped ? 2 : 1));
-        c.width  = w;  c.style.width  = w + 'px';
+        c.width = w; c.style.width = w + 'px';
         c.height = 300; c.style.height = '300px';
     }
 
-    function makeJumpDropConfig(labels, jumps, drops) {
+    function makeJumpDropConfig(labels, jumps, drops, isModal = false) {
         return {
             type: 'bar',
             data: {
                 labels,
                 datasets: [
-                    { label: '↑ Jump', data: jumps,
-                      backgroundColor: 'rgba(234,179,8,0.75)', borderColor: 'rgba(234,179,8,1)',
-                      borderWidth: 1, borderRadius: 4 },
-                    { label: '↓ Drop', data: drops,
-                      backgroundColor: 'rgba(239,68,68,0.75)', borderColor: 'rgba(239,68,68,1)',
-                      borderWidth: 1, borderRadius: 4 }
+                    { label: '↑ Jump', data: jumps, backgroundColor: 'rgba(234,179,8,0.75)', borderColor: 'rgba(234,179,8,1)', borderWidth: 1, borderRadius: 4 },
+                    { label: '↓ Drop', data: drops, backgroundColor: 'rgba(239,68,68,0.75)', borderColor: 'rgba(239,68,68,1)', borderWidth: 1, borderRadius: 4 }
                 ]
             },
             options: {
-                responsive: false, maintainAspectRatio: false,
+                responsive: isModal,
+                maintainAspectRatio: false,
                 plugins: {
                     legend: { position: 'top' },
                     tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y}` } }
@@ -584,47 +615,42 @@
         };
     }
 
-    function makeChangeConfig(labels, values, colors, borders, fullTimes, regNumbers) {
+    function makeChangeConfig(labels, values, colors, borders, fullTimes, regNumbers, isModal = false) {
         return {
             type: 'bar',
             data: {
-                labels: regNumbers, // Use registration numbers as x-axis labels
+                labels: regNumbers,
                 datasets: [{
                     label: 'SOC Change (%)',
                     data: values,
                     backgroundColor: colors,
                     borderColor: borders,
-                    borderWidth: 1, borderRadius: 4,
+                    borderWidth: 1,
+                    borderRadius: 4,
                 }]
             },
             options: {
-                responsive: false, maintainAspectRatio: false,
+                responsive: isModal,
+                maintainAspectRatio: false,
                 plugins: {
                     legend: { display: false },
                     tooltip: {
                         callbacks: {
-                            title: ctx => {
-                                const idx = ctx[0].dataIndex;
-                                return regNumbers[idx] + '\n' + fullTimes[idx];
-                            },
+                            title: ctx => regNumbers[ctx[0].dataIndex] + '\n' + fullTimes[ctx[0].dataIndex],
                             label: ctx => `SOC Change: ${ctx.parsed.y.toFixed(1)}%`,
                             afterLabel: ctx => colors[ctx.dataIndex].includes('234') ? 'Event: Jump' : 'Event: Drop'
                         }
                     }
                 },
                 scales: {
-                    y: { beginAtZero: true, title: { display: true, text: 'SOC Change (%)' },
-                         ticks: { callback: v => v + '%' } },
-                    x: { 
-                        title: { display: true, text: 'Registration Number' },
-                        ticks: { maxRotation: 45, minRotation: 30, autoSkip: false }
-                    }
+                    y: { beginAtZero: true, title: { display: true, text: 'SOC Change (%)' }, ticks: { callback: v => v + '%' } },
+                    x: { title: { display: true, text: 'Registration Number' }, ticks: { maxRotation: 45, minRotation: 30, autoSkip: false } }
                 }
             }
         };
     }
 
-    // ── Inline charts (preview) ──
+    // Inline charts (preview — first 15)
     setSize('jumpDropChart', Math.min(regLabels.length, PREVIEW), true);
     setSize('changeChart',   Math.min(changeLabels.length, PREVIEW), false);
 
@@ -636,39 +662,21 @@
                          changeColors.slice(0, PREVIEW), changeBorders.slice(0, PREVIEW),
                          changeFullTimes.slice(0, PREVIEW), changeRegNumbers.slice(0, PREVIEW)));
 
-    // ── Modal charts (lazy, all data) ──
-    let jumpDropModalChart = null;
-    let changeModalChart   = null;
-
-    // ── Chart filter handlers ──
+    // Chart filter
     document.getElementById('chartFilter')?.addEventListener('change', function(e) {
-        const filter = e.target.value;
-        const filtered = filterChartData(filter);
-        const preview = Math.min(filtered.labels.length, PREVIEW);
-        
+        const filtered = filterChartData(e.target.value);
+        const preview  = Math.min(filtered.labels.length, PREVIEW);
         changeChartInstance.destroy();
         setSize('changeChart', preview, false);
         changeChartInstance = new Chart(document.getElementById('changeChart').getContext('2d'),
-            makeChangeConfig(
-                filtered.labels.slice(0, preview),
-                filtered.values.slice(0, preview),
-                filtered.colors.slice(0, preview),
-                filtered.borders.slice(0, preview),
-                filtered.fullTimes.slice(0, preview),
-                filtered.regNumbers.slice(0, preview)
-            ));
+            makeChangeConfig(filtered.labels.slice(0, preview), filtered.values.slice(0, preview),
+                             filtered.colors.slice(0, preview), filtered.borders.slice(0, preview),
+                             filtered.fullTimes.slice(0, preview), filtered.regNumbers.slice(0, preview)));
     });
 
-    document.getElementById('chartFilterModal')?.addEventListener('change', function(e) {
-        if (!changeModalChart) return;
-        const filter = e.target.value;
-        const filtered = filterChartData(filter);
-        
-        changeModalChart.destroy();
-        setSize('changeChartModal', filtered.labels.length, false);
-        changeModalChart = new Chart(document.getElementById('changeChartModal').getContext('2d'),
-            makeChangeConfig(filtered.labels, filtered.values, filtered.colors, filtered.borders, filtered.fullTimes, filtered.regNumbers));
-    });
+    // Modal charts
+    let jumpDropModalChart = null;
+    let changeModalChart   = null;
 
     function openModal(id) {
         const modal = document.getElementById(id);
@@ -676,150 +684,18 @@
         modal.classList.add('flex');
         document.body.style.overflow = 'hidden';
 
-        if (id === 'jumpDropModal' && !jumpDropModalChart) {
-            setSize('jumpDropChartModal', regLabels.length, true);
-            jumpDropModalChart = new Chart(
-                document.getElementById('jumpDropChartModal').getContext('2d'),
-                makeJumpDropConfig(regLabels, jumpCounts, dropCounts));
+        if (id === 'jumpDropModal') {
+            if (jumpDropModalChart) jumpDropModalChart.destroy();
+            jumpDropModalChart = new Chart(document.getElementById('jumpDropChartModal').getContext('2d'),
+                makeJumpDropConfig(regLabels, jumpCounts, dropCounts, true));
         }
-        if (id === 'changeModal' && !changeModalChart) {
-            const filter = document.getElementById('chartFilter')?.value || 'all';
-            const filtered = filterChartData(filter);
-            document.getElementById('chartFilterModal').value = filter;
-            
-            setSize('changeChartModal', filtered.labels.length, false);
-            changeModalChart = new Chart(
-                document.getElementById('changeChartModal').getContext('2d'),
-                makeChangeConfig(filtered.labels, filtered.values, filtered.colors, filtered.borders, filtered.fullTimes, filtered.regNumbers));
+        if (id === 'changeModal') {
+            if (changeModalChart) changeModalChart.destroy();
+            const filtered = filterChartData(document.getElementById('chartFilter')?.value || 'all');
+            changeModalChart = new Chart(document.getElementById('changeChartModal').getContext('2d'),
+                makeChangeConfig(filtered.labels, filtered.values, filtered.colors,
+                                 filtered.borders, filtered.fullTimes, filtered.regNumbers, true));
         }
-    }
-
-    // ── Table filter and search ──
-    const tableFilter = document.getElementById('tableFilter');
-    const tableSearch = document.getElementById('tableSearch');
-    const tableRows = document.querySelectorAll('tbody tr');
-    const totalCount = document.getElementById('totalCount');
-    const visibleCountEl = document.getElementById('visibleCount');
-    const tableCountEl = document.getElementById('tableCount');
-    
-    function filterTable() {
-        const filterValue = tableFilter?.value || 'all';
-        const searchValue = tableSearch?.value.toLowerCase() || '';
-        let visibleCount = 0;
-        
-        tableRows.forEach(row => {
-            const eventBadge = row.querySelector('td:nth-child(3) span');
-            if (!eventBadge) return;
-            
-            const isJump = eventBadge.textContent.includes('Jump');
-            const isDrop = eventBadge.textContent.includes('Drop');
-            
-            // Check filter match
-            const filterMatch = filterValue === 'all' || 
-                (filterValue === 'JUMP' && isJump) || 
-                (filterValue === 'DROP' && isDrop);
-            
-            // Check search match
-            const rowText = row.textContent.toLowerCase();
-            const searchMatch = searchValue === '' || rowText.includes(searchValue);
-            
-            if (filterMatch && searchMatch) {
-                row.style.display = '';
-                visibleCount++;
-            } else {
-                row.style.display = 'none';
-            }
-        });
-        
-        if (tableCountEl) tableCountEl.textContent = visibleCount;
-        if (visibleCountEl) visibleCountEl.textContent = visibleCount;
-    }
-    
-    tableFilter?.addEventListener('change', filterTable);
-    tableSearch?.addEventListener('input', filterTable);
-
-    // ── Table sorting functionality ──
-    function sortTable(columnIndex, dataType) {
-        const table = document.querySelector('tbody');
-        const headers = document.querySelectorAll('thead th');
-        const currentHeader = headers[columnIndex];
-        const currentSort = currentHeader.getAttribute('data-sort');
-        
-        // Determine new sort direction
-        let newSort = 'asc';
-        if (currentSort === 'asc') {
-            newSort = 'desc';
-        }
-        
-        // Reset all headers
-        headers.forEach(header => {
-            header.setAttribute('data-sort', 'none');
-            const indicator = header.querySelector('.sort-indicator');
-            if (indicator) {
-                indicator.innerHTML = '<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>';
-                indicator.classList.remove('opacity-100', 'text-blue-600');
-                indicator.classList.add('opacity-0', 'group-hover:opacity-40');
-            }
-        });
-        
-        // Update clicked header
-        currentHeader.setAttribute('data-sort', newSort);
-        const indicator = currentHeader.querySelector('.sort-indicator');
-        if (indicator) {
-            indicator.classList.remove('opacity-0', 'group-hover:opacity-40');
-            indicator.classList.add('opacity-100', 'text-blue-600');
-            
-            if (newSort === 'asc') {
-                indicator.innerHTML = '<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>';
-            } else {
-                indicator.innerHTML = '<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M15 10l-5 5-5-5h10z"/></svg>';
-            }
-        }
-        
-        // Get all visible rows (respecting current filter)
-        const rows = Array.from(table.querySelectorAll('tr')).filter(row => row.style.display !== 'none');
-        
-        // Sort rows
-        rows.sort((a, b) => {
-            let aValue = a.cells[columnIndex].textContent.trim();
-            let bValue = b.cells[columnIndex].textContent.trim();
-            
-            // Extract numeric value from cells (remove %, +, etc.)
-            if (dataType === 'number') {
-                aValue = parseFloat(aValue.replace(/[^0-9.-]/g, '')) || 0;
-                bValue = parseFloat(bValue.replace(/[^0-9.-]/g, '')) || 0;
-                
-                if (newSort === 'asc') {
-                    return aValue - bValue;
-                } else {
-                    return bValue - aValue;
-                }
-            }
-            
-            // Date sorting - parse the date text
-            if (dataType === 'date') {
-                // Handle "-" values
-                if (aValue === '-') aValue = '';
-                if (bValue === '-') bValue = '';
-                
-                // Simple date comparison (works with DD MMM YYYY format)
-                if (newSort === 'asc') {
-                    return aValue.localeCompare(bValue);
-                } else {
-                    return bValue.localeCompare(aValue);
-                }
-            }
-            
-            // Text sorting (default)
-            if (newSort === 'asc') {
-                return aValue.localeCompare(bValue);
-            } else {
-                return bValue.localeCompare(aValue);
-            }
-        });
-        
-        // Re-append sorted rows
-        rows.forEach(row => table.appendChild(row));
     }
 
     function closeModal(id) {
@@ -829,14 +705,79 @@
         document.body.style.overflow = '';
     }
 
+    // Table filter + search
+    const tableFilter    = document.getElementById('tableFilter');
+    const tableSearch    = document.getElementById('tableSearch');
+    const tableRows      = document.querySelectorAll('tbody tr');
+    const visibleCountEl = document.getElementById('visibleCount');
+    const tableCountEl   = document.getElementById('tableCount');
+
+    function filterTable() {
+        const filterValue = tableFilter?.value || 'all';
+        const searchValue = tableSearch?.value.toLowerCase() || '';
+        let count = 0;
+        tableRows.forEach(row => {
+            const badge = row.querySelector('td:nth-child(3) span');
+            if (!badge) return;
+            const filterMatch = filterValue === 'all' ||
+                (filterValue === 'JUMP' && badge.textContent.includes('Jump')) ||
+                (filterValue === 'DROP' && badge.textContent.includes('Drop'));
+            const searchMatch = !searchValue || row.textContent.toLowerCase().includes(searchValue);
+            const show = filterMatch && searchMatch;
+            row.style.display = show ? '' : 'none';
+            if (show) count++;
+        });
+        if (tableCountEl)   tableCountEl.textContent   = count;
+        if (visibleCountEl) visibleCountEl.textContent = count;
+    }
+
+    tableFilter?.addEventListener('change', filterTable);
+    tableSearch?.addEventListener('input',  filterTable);
+
+    // Table sort
+    function sortTable(columnIndex, dataType) {
+        const tbody   = document.querySelector('tbody');
+        const headers = document.querySelectorAll('thead th');
+        const header  = headers[columnIndex];
+        const current = header.getAttribute('data-sort');
+        const newSort = current === 'asc' ? 'desc' : 'asc';
+
+        headers.forEach(h => {
+            h.setAttribute('data-sort', 'none');
+            const ind = h.querySelector('.sort-indicator');
+            if (ind) { ind.innerHTML = '<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>'; ind.classList.remove('opacity-100','text-blue-600'); ind.classList.add('opacity-0','group-hover:opacity-40'); }
+        });
+
+        header.setAttribute('data-sort', newSort);
+        const ind = header.querySelector('.sort-indicator');
+        if (ind) {
+            ind.classList.remove('opacity-0','group-hover:opacity-40'); ind.classList.add('opacity-100','text-blue-600');
+            ind.innerHTML = newSort === 'asc'
+                ? '<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M5 10l5-5 5 5H5z"/></svg>'
+                : '<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M15 10l-5 5-5-5h10z"/></svg>';
+        }
+
+        const rows = Array.from(tbody.querySelectorAll('tr')).filter(r => r.style.display !== 'none');
+        rows.sort((a, b) => {
+            let av = a.cells[columnIndex].textContent.trim();
+            let bv = b.cells[columnIndex].textContent.trim();
+            if (dataType === 'number') {
+                av = parseFloat(av.replace(/[^0-9.-]/g, '')) || 0;
+                bv = parseFloat(bv.replace(/[^0-9.-]/g, '')) || 0;
+                return newSort === 'asc' ? av - bv : bv - av;
+            }
+            if (av === '-') av = ''; if (bv === '-') bv = '';
+            return newSort === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+        });
+        rows.forEach(r => tbody.appendChild(r));
+    }
+
     document.querySelectorAll('[id$="Modal"]').forEach(m => {
         m.addEventListener('click', e => { if (e.target === m) closeModal(m.id); });
     });
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape')
-            document.querySelectorAll('[id$="Modal"]').forEach(m => {
-                if (!m.classList.contains('hidden')) closeModal(m.id);
-            });
+            document.querySelectorAll('[id$="Modal"]').forEach(m => { if (!m.classList.contains('hidden')) closeModal(m.id); });
     });
 </script>
 {% endif %}

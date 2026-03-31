@@ -10,3 +10,7 @@ from .degradation_report import *
 from .temperature_report import *
 from .low_soc_report import *
 from .speed_violation import *
+from .soc_jumps_drops_report import *
+from .temperature_differential_events import *
+from .high_temperature_events import *
+from .voltage_differential_report import *

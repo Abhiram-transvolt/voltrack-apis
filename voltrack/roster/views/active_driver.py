@@ -15,12 +15,16 @@ def active_drivers_report(request):
     Also includes day-wise active vehicle statistics
     """
     
+    # Get assignments from last 14 days to support frontend filters (today, yesterday, weekly)
+    start_date = timezone.now() - timedelta(days=14)
+    
     # Get the latest assignment for each active driver
     # Using distinct driver codes to avoid duplicates
     drivers_with_assignments = HorseTrolleyAssignment.objects.select_related(
         'driver', 'horse'
     ).filter(
-        driver__is_active=True
+        driver__is_active=True,
+        assigned_date__gte=start_date
     ).order_by('-assigned_date')
     
     # Get unique drivers (latest assignment for each)

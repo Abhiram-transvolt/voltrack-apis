@@ -83,7 +83,7 @@ class NotificationService:
         # 1. Send LiveNotif Toast (highest priority - real-time UI)
         if self.livenotif_enabled:
             results["livenotif"] = self._send_livenotif(
-                event_id, alert_text, priority, lat, lon
+                event_id, alert_text, priority, lat, lon, vehicle_no
             )
         else:
             logger.debug("LiveNotif notifications disabled")
@@ -110,7 +110,15 @@ class NotificationService:
 
         return results
 
-    def _send_livenotif(self, event_id: str, alert_text: str, priority: str, lat=None, lon=None) -> bool:
+    def _send_livenotif(
+        self,
+        event_id: str,
+        alert_text: str,
+        priority: str,
+        lat=None,
+        lon=None,
+        vehicle_no: Optional[str] = None,
+    ) -> bool:
         """
         Send toast notification via livenotif system.
 
@@ -127,6 +135,9 @@ class NotificationService:
         try:
             from livenotif import utils as livenotif
 
+            # Enrich toast text with driver info from assignment (if available)
+            enriched_text = self._append_driver_info_to_alert_text(alert_text, vehicle_no)
+
             # Map priority to livenotif severity
             severity_map = {
                 "high": "high",
@@ -140,11 +151,11 @@ class NotificationService:
             timestamp = datetime.now().isoformat()
             
             if severity == "high":
-                event = livenotif.high(event_id, alert_text, timestamp, lat, lon)
+                event = livenotif.high(event_id, enriched_text, timestamp, lat, lon)
             elif severity == "low":
-                event = livenotif.low(event_id, alert_text, timestamp, lat, lon)
+                event = livenotif.low(event_id, enriched_text, timestamp, lat, lon)
             else:  # medium or normal
-                event = livenotif.medium(event_id, alert_text, timestamp, lat, lon)
+                event = livenotif.medium(event_id, enriched_text, timestamp, lat, lon)
 
             if event:
                 return True
@@ -157,6 +168,73 @@ class NotificationService:
         except Exception as e:
             logger.error(f"❌ Failed to send LiveNotif toast: {e}", exc_info=True)
             return False
+
+    def _get_driver_info_for_vehicle(self, vehicle_no: Optional[str]) -> Optional[Dict[str, str]]:
+        """Resolve assigned driver details from horse number."""
+        if not vehicle_no:
+            return None
+
+        try:
+            from roster.models import HorseTrolleyAssignment
+
+            assignment = (
+                HorseTrolleyAssignment.objects
+                .select_related("driver")
+                .filter(horse__horse_number=vehicle_no)
+                .first()
+            )
+
+            if not assignment or not assignment.driver:
+                return None
+
+            return {
+                "driver_name": assignment.driver.employee_name or "",
+                "driver_code": assignment.driver.employee_code or "",
+                "driver_phone": assignment.driver.phone or "",
+            }
+        except Exception:
+            logger.debug("Unable to resolve driver assignment for vehicle: %s", vehicle_no)
+            return None
+
+    def _append_driver_info_to_alert_text(self, alert_text: str, vehicle_no: Optional[str]) -> str:
+        """Insert driver info into structured alert text so it appears in LiveNotif toast."""
+        text = (alert_text or "").strip()
+        if not text:
+            return text
+
+        if "Driver:" in text:
+            return text
+
+        driver_info = self._get_driver_info_for_vehicle(vehicle_no)
+        if not driver_info:
+            return text
+
+        driver_name = driver_info.get("driver_name", "").strip()
+        driver_code = driver_info.get("driver_code", "").strip()
+        driver_phone = str(driver_info.get("driver_phone", "")).strip()
+
+        if driver_name and driver_phone:
+            driver_text = f"Driver: {driver_name} | Number: {driver_phone}"
+        elif driver_name and driver_code:
+            driver_text = f"Driver: {driver_name} ({driver_code})"
+        elif driver_phone:
+            driver_text = f"Driver Number: {driver_phone}"
+        elif driver_name:
+            driver_text = f"Driver: {driver_name}"
+        elif driver_code:
+            driver_text = f"Driver: {driver_code}"
+        else:
+            return text
+
+        # Structured format: "Vehicle | Event | ..."
+        # Insert driver after first two parts so location/time stripping doesn't remove driver.
+        if " | " in text:
+            parts = text.split(" | ")
+            if len(parts) >= 2:
+                return " | ".join(parts[:2] + [driver_text] + parts[2:])
+
+        # Fallback for unstructured messages
+        return f"{text} | {driver_text}"
 
     def _send_telegram(self, alert_text: str) -> bool:
         """

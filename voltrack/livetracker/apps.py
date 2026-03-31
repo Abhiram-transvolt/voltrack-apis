@@ -33,21 +33,11 @@ class LivetrackerConfig(AppConfig):
 
         logger = logging.getLogger(__name__)
 
-        # Get the API key from environment variable (SMARTFASTAPI_ACCESS_KEY)
-        auth_token = os.environ.get("SMARTFASTAPI_ACCESS_KEY", "")
-
-        if not auth_token:
-            logger.warning(
-                "⚠️  Alert service NOT started: No SMARTFASTAPI_ACCESS_KEY environment variable found. "
-                "Set SMARTFASTAPI_ACCESS_KEY to enable automatic vehicle monitoring."
-            )
-            return
-
         try:
             from livetracker.alertService.alert import alertService
 
-            # Create and start the service
-            service = alertService(auth_token)
+            # Create and start the service (credentials come from Django settings)
+            service = alertService()
 
             # Start in a separate thread to not block Django startup
             def start_monitoring():

@@ -4,12 +4,30 @@ from . import views
 from .views.vehicleMaster import vehicles as vehicle_views
 from .views import rbac as rbac_views
 from .views.feedback_page import update_feedback_status
+from .views.api_vehicle_suggestions import vehicle_number_suggestions, validate_vehicle_number
 from .views.administration.active_users import active_users
+from .views.administration.action_log import user_action_log
+from .views.administration.manage_users import (
+    manage_users,
+    toggle_user_active,
+    toggle_user_staff,
+    toggle_user_superuser,
+    set_user_group,
+    update_user_profile,
+)
 from .views.administration.feedback_view import (
     admin_feedback_list,
     admin_update_feedback_status,
     admin_delete_feedback,
 )
+from .views.administration.manage_group_access import (
+    manage_group_access,
+    create_group,
+    update_group_projects,
+    update_group_pages,
+    get_group_access,
+)
+from .project_routing import build_project_prefixed_path
 from .views.utils import set_project
 
 app_name = "dashboard"
@@ -18,7 +36,11 @@ app_name = "dashboard"
 def root_redirect(request):
     """Redirect root URL based on authentication status"""
     if request.user.is_authenticated:
-        return redirect("dashboard:dashboard")
+        return redirect(
+            build_project_prefixed_path(
+                "/dashboard/", getattr(request, "project_code", None)
+            )
+        )
     else:
         return redirect("dashboard:login")
 
@@ -67,17 +89,12 @@ urlpatterns = [
         views.mark_all_read,
         name="api_mark_all_read",
     ),
+    # Vehicle API
+    path("api/vehicle-suggestions/", vehicle_number_suggestions, name="api_vehicle_suggestions"),
+    path("api/validate-vehicle-number/", validate_vehicle_number, name="api_validate_vehicle_number"),
     # RBAC - Project Management
-    path(
-        "project/set/<int:project_id>/",
-        rbac_views.set_active_project,
-        name="set_active_project",
-    ),
-    path(
-        "api/user-projects/",
-        rbac_views.get_user_projects,
-        name="api_user_projects",
-    ),
+   
+    
     # Vehicle Master
     path("vehicles/", vehicle_views.vehicle_list, name="vehicle_list"),
     path(
@@ -93,6 +110,18 @@ urlpatterns = [
     ),
     # Administration
     path("administration/active-users/", active_users, name="active_users"),
+    path("administration/manage-users/", manage_users, name="manage_users"),
+    path("administration/manage-users/<int:user_id>/update-profile/", update_user_profile, name="update_user_profile"),
+    path("administration/manage-users/<int:user_id>/set-group/", set_user_group, name="set_user_group"),
+    path("administration/manage-users/<int:user_id>/toggle-active/", toggle_user_active, name="toggle_user_active"),
+    path("administration/manage-users/<int:user_id>/toggle-staff/", toggle_user_staff, name="toggle_user_staff"),
+    path("administration/manage-users/<int:user_id>/toggle-superuser/", toggle_user_superuser, name="toggle_user_superuser"),
+    path("administration/action-log/user/<int:user_id>/", user_action_log, name="user_action_log"),
+    path("administration/manage-group-access/", manage_group_access, name="manage_group_access"),
+    path("administration/manage-group-access/create-group/", create_group, name="create_group"),
+    path("administration/update-group-projects/<int:group_id>/", update_group_projects, name="update_group_projects"),
+    path("administration/update-group-pages/<int:group_id>/", update_group_pages, name="update_group_pages"),
+    path("administration/get-group-access/<int:group_id>/", get_group_access, name="get_group_access"),
     path("administration/feedback/", admin_feedback_list, name="admin_feedback_list"),
     path(
         "administration/feedback/<int:feedback_id>/update-status/",

@@ -15,4 +15,8 @@ urlpatterns = [
     path('incident-report/', views.incident_report, name='incident_report'),
     path('low-soc/', views.low_soc_report, name='low_soc_report'),
     path("speed-violations/", views.speed_violation_report, name="speed_violation_report"),
+    path('soc-jumps-drops/', views.soc_jumps_drops_report, name='soc_jumps_drops_report'),
+    path('temperature-differential/', views.temperature_differential_report, name='temperature_differential_report'),
+    path('high-temperature-events/', views.high_temperature_events_report, name='high_temperature_events_report'),
+    path('voltage-differential/', views.voltage_differential_report, name='voltage_differential_report'),
 ]

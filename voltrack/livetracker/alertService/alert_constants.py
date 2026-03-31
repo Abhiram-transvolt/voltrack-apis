@@ -21,9 +21,9 @@ TARE_DWELL_SECONDS = 5 * 60
 GROSS_DWELL_SECONDS = 10 * 60
 TARPULIN_DWELL_SECONDS = 10 * 60
 UNLOADING_DWELL_SECONDS = 15 * 60
-manawar_yard: 0
-jhulwania_yard: 0
-dhule_yard: 0
+manawar_yard = 0
+jhulwania_yard = 0
+dhule_yard = 0
 
 # Transit SLA config (seconds)
 MANAWAR_TO_JHULWANIA_TARGET = 170 * 60  # 170min

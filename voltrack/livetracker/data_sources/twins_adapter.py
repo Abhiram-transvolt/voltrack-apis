@@ -30,17 +30,17 @@ class TwinsAPIAdapter:
             auth_token: JWT Bearer token for TWINS API authentication
                        If not provided, will use TWINS_API_TOKEN from settings
         """
-        self.api_url = getattr(settings, 'TWINS_API_URL', 'https://twins.transvolt.org/fetch_combined')
-        # Be resilient to base URL in settings/env; append fetch_combined endpoint if needed
+        self.api_url = getattr(settings, 'TWINS_API_URL', 'http://127.0.0.1:9000/latest_points_combined')
+        # Be resilient to base URL in settings/env; append latest_points_combined endpoint if needed
         try:
             if isinstance(self.api_url, str):
                 url = self.api_url.strip()
-                if url.endswith('/') and 'fetch_combined' not in url:
-                    self.api_url = url.rstrip('/') + '/fetch_combined'
+                if url.endswith('/') and 'latest_points_combined' not in url:
+                    self.api_url = url.rstrip('/') + '/latest_points_combined'
         except Exception:
             pass
         # Default query param values (can be overridden per call)
-        self.default_vendor = getattr(settings, 'TWINS_VENDOR', 'iplt')
+        self.default_vendor = getattr(settings, 'TWINS_VENDOR', 'intangles')
         self.default_spv = getattr(settings, 'TWINS_SPV', 'ultratech')
         self.auth_token = auth_token or getattr(settings, 'TWINS_API_TOKEN', '')
         self.headers = {
@@ -110,7 +110,7 @@ class TwinsAPIAdapter:
             except Exception as e:
                 logger.error(f"Failed to read/parse TWINS API response: {e}")
                 return {}
-            logger.info(f"Received {len(raw_data) if isinstance(raw_data, list) else 1} vehicles from TWINS API")
+            logger.info(f"Received TWINS API response (type: {type(raw_data).__name__})")
             
             # Handle both list and dict responses
             if isinstance(raw_data, dict):
@@ -183,16 +183,32 @@ class TwinsAPIAdapter:
             List of transformed records
         """
         transformed = []
-        
+        null_gps_vehicles = set()
+
         for record in raw_data:
             try:
                 transformed_record = self._transform_record(record)
                 if transformed_record:
                     transformed.append(transformed_record)
+                else:
+                    reg = record.get('registration_number', 'unknown')
+                    null_gps_vehicles.add(reg)
             except Exception as e:
                 logger.warning(f"Error transforming record: {e}")
                 continue
-        
+
+        # Only report vehicles that had NO valid points at all (not those that merely
+        # had some null-GPS historical points alongside valid ones).
+        valid_reg_nos = {r.get('registration_number') for r in transformed}
+        truly_skipped = null_gps_vehicles - valid_reg_nos
+
+        logger.info(f"Unique vehicles with valid GPS: {len(valid_reg_nos)}")
+        if truly_skipped:
+            logger.warning(
+                f"{len(truly_skipped)} vehicle(s) with no valid GPS in any point: "
+                f"{', '.join(sorted(truly_skipped))}"
+            )
+
         return transformed
 
     def _transform_record(self, record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -217,7 +233,7 @@ class TwinsAPIAdapter:
             longitude = self._safe_float(record.get('longitude'))
             
             if latitude is None or longitude is None:
-                logger.warning(f"Record {registration_number} missing GPS coordinates")
+                logger.debug(f"Record {registration_number} missing GPS coordinates")
                 return None
             
             # Create gps_location string
@@ -235,7 +251,7 @@ class TwinsAPIAdapter:
                 last_connected = gps_time
             
             if not last_connected:
-                logger.warning(f"Record {registration_number} missing timestamp")
+                logger.debug(f"Record {registration_number} missing timestamp")
                 return None
             
             # Battery and status

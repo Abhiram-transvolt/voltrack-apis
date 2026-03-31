@@ -571,16 +571,17 @@ export async function initializeVehiclePlayback(registrationNumber, historicalDa
     showSpinner(true, historicalDate ? `Loading historical data for ${historicalDate}...` : 'Loading playback data...');
 
     // Fetch playback data (with optional historical date)
-    // console.log('🌐 About to call fetchVehicleOneDay with:', registrationNumber, historicalDate);
+    console.log('🌐 About to call fetchVehicleOneDay with:', registrationNumber, historicalDate);
     const data = await fetchVehicleOneDay(registrationNumber, historicalDate);
-    // console.log('📊 Fetched data:', data ? data.length : 0, 'points');
-    // console.log('📊 First data point:', data && data.length > 0 ? data[0] : 'No data');
+    console.log('📊 Fetched data:', data ? data.length : 0, 'points');
+    console.log('📊 First data point:', data && data.length > 0 ? data[0] : 'No data');
 
     if (!Array.isArray(data) || data.length === 0) {
       showSpinner(false);
+      console.error('❌ No playback data returned. Vehicle:', registrationNumber, 'Date:', historicalDate);
       if (window.showNoDataModal) {
         window.showNoDataModal(
-          `No GPS tracking data available for vehicle ${registrationNumber} today.`,
+          `No GPS tracking data available for vehicle ${registrationNumber}${historicalDate ? ` on ${historicalDate}` : ' today'}.`,
           registrationNumber
         );
       } else {

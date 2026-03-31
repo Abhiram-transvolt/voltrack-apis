@@ -1,5 +1,5 @@
 from django.db import models
-from django.contrib.auth.models import User
+from django.contrib.auth.models import User, Group
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
@@ -8,6 +8,14 @@ class UserProfile(models.Model):
     """Extended user profile to track additional user information"""
 
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
+    group = models.ForeignKey(
+        Group,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="user_profiles",
+        help_text="Assign user to a group for access control"
+    )
     msal_connected = models.BooleanField(
         default=False,
         help_text="True if user was created/authenticated via Microsoft MSAL, False if manually created",
@@ -21,7 +29,9 @@ class UserProfile(models.Model):
         ordering = ["-created_at"]
 
     def __str__(self):
-        return f"{self.user.username} - {'MSAL' if self.msal_connected else 'Manual'}"
+        group_info = f" - {self.group.name}" if self.group else " - No Group"
+        auth_method = 'MSAL' if self.msal_connected else 'Manual'
+        return f"{self.user.username}{group_info} ({auth_method})"
 
     @property
     def full_name(self):
@@ -35,6 +45,11 @@ class UserProfile(models.Model):
     def auth_method(self):
         """Get authentication method as string"""
         return "Microsoft MSAL" if self.msal_connected else "Manual Entry"
+    
+    @property
+    def group_name(self):
+        """Get group name safely"""
+        return self.group.name if self.group else "No Group"
 
 
 @receiver(post_save, sender=User)

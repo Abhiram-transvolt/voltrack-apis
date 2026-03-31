@@ -1246,13 +1246,17 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
     try {
       let dateObj = null;
       
-      // Handle numeric timestamps (milliseconds or seconds)
+      // Handle numeric timestamps
       if (typeof timeString === 'number') {
-        // If timestamp is less than year 2100 in seconds, convert to milliseconds
+        // If < year 2100 in seconds (10-digit), treat as Unix seconds; otherwise milliseconds
         dateObj = timeString < 4102444800 ? new Date(timeString * 1000) : new Date(timeString);
       } else if (typeof timeString === 'string') {
-        // Try parsing as ISO string or standard format
-        dateObj = new Date(timeString);
+        // Pure digit string = Unix timestamp in seconds
+        if (/^\d{9,11}$/.test(timeString.trim())) {
+          dateObj = new Date(parseInt(timeString) * 1000);
+        } else {
+          dateObj = new Date(timeString);
+        }
       }
       
       // Validate parsed date

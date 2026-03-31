@@ -134,7 +134,8 @@
 
                 <tbody id="transport-table" class="divide-y divide-slate-100">
                     {% for transport in transports %}
-                    <tr class="transport-row hover:bg-slate-50">
+                    <tr class="transport-row hover:bg-slate-50"
+                        data-search="{{ transport.horse_number|default:''|lower }} {{ transport.horse_chassis_no|default:''|lower }} {{ transport.trolley_number|default:''|lower }} {{ transport.trolley_chassis_no|default:''|lower }}">
                         <td class="px-3 py-2">
                             <span class="inline-flex items-center justify-center w-5 h-5 rounded bg-slate-100 text-slate-600 text-[10px]">
                                 {{ forloop.counter }}
@@ -190,13 +191,21 @@
 
 {% endblock %}
 
-{% block extra_scripts %}
+{% block roster_extra_js %}
 <script>
-    document.getElementById('search').addEventListener('input', function() {
-        const query = this.value.toLowerCase();
-        document.querySelectorAll('.transport-row').forEach(row => {
-            const text = row.textContent.toLowerCase();
-            row.style.display = text.includes(query) ? '' : 'none';
+    document.addEventListener('DOMContentLoaded', function() {
+        const searchInput = document.getElementById('search');
+        if (!searchInput) return;
+        
+        searchInput.addEventListener('input', function() {
+            const query = this.value.toLowerCase().trim();
+            const rows = document.querySelectorAll('.transport-row');
+            
+            rows.forEach(row => {
+                const searchText = (row.dataset.search || '').toLowerCase();
+                const isVisible = searchText.includes(query);
+                row.style.display = isVisible ? '' : 'none';
+            });
         });
     });
 </script>
