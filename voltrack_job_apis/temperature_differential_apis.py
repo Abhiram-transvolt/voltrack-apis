@@ -1,26 +1,35 @@
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Query, HTTPException, Request
 from typing import Optional, List, Dict, Any
 from datetime import datetime, timedelta, timezone, date
 import base64
 import re
+import time
+import logging
 
 from aws_s3_service import AthenaService
 
 router = APIRouter()
 athena = AthenaService()
-
 TABLE = '"voltrack_jobs".temperature_differential'
 
-# ---------------------------------------------------------
+# ----------------------
 # Timezone
-# ---------------------------------------------------------
+# ----------------------
 IST = timezone(timedelta(hours=5, minutes=30))
 
-# ---------------------------------------------------------
-# Validation Utilities
-# ---------------------------------------------------------
-REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
+# ----------------------
+# Logging
+# ----------------------
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s"
+)
+logger = logging.getLogger("temperature_differential_api")
 
+# ----------------------
+# Validation
+# ----------------------
+REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
 
 def validate_registration(reg: str) -> str:
     reg = reg.upper()
@@ -28,19 +37,18 @@ def validate_registration(reg: str) -> str:
         raise HTTPException(status_code=400, detail="Invalid registration_number")
     return reg
 
-# ---------------------------------------------------------
-# Date Utilities
-# ---------------------------------------------------------
+# ----------------------
+# Date Utility
+# ----------------------
 def yesterday_ist() -> date:
     return (datetime.now(IST) - timedelta(days=1)).date()
 
-# ---------------------------------------------------------
+# ----------------------
 # Cursor Helpers
-# ---------------------------------------------------------
+# ----------------------
 def encode_cursor(dt: str, registration: str) -> str:
     raw = f"{dt}|{registration}"
     return base64.b64encode(raw.encode()).decode()
-
 
 def decode_cursor(cursor: str):
     try:
@@ -50,9 +58,9 @@ def decode_cursor(cursor: str):
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid cursor")
 
-# ---------------------------------------------------------
+# ----------------------
 # Filter Builder
-# ---------------------------------------------------------
+# ----------------------
 def build_filters(
     registration_number: Optional[str],
     vendor: Optional[str],
@@ -61,8 +69,6 @@ def build_filters(
     end_date: Optional[date],
 ) -> List[str]:
     filters = []
-
-    # Partition pruning (important for Athena)
     if not start_date and not end_date:
         filters.append(f"dt = DATE '{yesterday_ist()}'")
     else:
@@ -70,24 +76,66 @@ def build_filters(
             filters.append(f"dt >= DATE '{start_date}'")
         if end_date:
             filters.append(f"dt <= DATE '{end_date}'")
-
     if registration_number:
-        registration_number = validate_registration(registration_number)
-        filters.append(f"registration_number = '{registration_number}'")
-
+        filters.append(f"registration_number = '{validate_registration(registration_number)}'")
     if vendor:
         filters.append(f"vendor = '{vendor}'")
-
     if spv:
         filters.append(f"spv = '{spv}'")
-
     return filters
 
-# ---------------------------------------------------------
-# Endpoint
-# ---------------------------------------------------------
+# ----------------------
+# Type Conversion
+# ----------------------
+def convert_row_types(row: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Converts numeric fields to float and timestamp fields to ISO strings.
+    Keeps 'dt' as YYYY-MM-DD.
+    """
+    new_row = row.copy()
+
+    numeric_fields = [
+        "pack_a_highest_temp", "pack_a_lowest_temp", "pack_a_diff",
+        "pack_b_highest_temp", "pack_b_lowest_temp", "pack_b_diff",
+        "pack_c_highest_temp", "pack_c_lowest_temp", "pack_c_diff",
+        "high_diff_count"
+    ]
+
+    timestamp_fields = ["pack_a_diff_time", "pack_b_diff_time", "pack_c_diff_time"]
+
+    for f in numeric_fields:
+        if f in new_row and new_row[f] is not None:
+            try:
+                new_row[f] = float(new_row[f])
+            except (ValueError, TypeError):
+                pass
+
+    for f in timestamp_fields:
+        if f in new_row and new_row[f]:
+            try:
+                if isinstance(new_row[f], str):
+                    dt_str = new_row[f].split(".")[0]
+                    new_row[f] = datetime.fromisoformat(dt_str).isoformat()
+                elif isinstance(new_row[f], datetime):
+                    new_row[f] = new_row[f].isoformat()
+            except Exception:
+                pass
+
+    # Keep 'dt' as YYYY-MM-DD string
+    if "dt" in new_row and new_row["dt"]:
+        if isinstance(new_row["dt"], datetime):
+            new_row["dt"] = new_row["dt"].date().isoformat()
+        else:
+            new_row["dt"] = str(new_row["dt"]).split(" ")[0]
+
+    return new_row
+
+# ----------------------
+# Temperature Differential Endpoint
+# ----------------------
 @router.get("/temperature-differential")
-def get_temperature_differential(
+async def get_temperature_differential(
+    request: Request,
     registration_number: Optional[str] = Query(None),
     vendor: Optional[str] = Query(None),
     spv: Optional[str] = Query(None),
@@ -96,25 +144,12 @@ def get_temperature_differential(
     cursor: Optional[str] = Query(None),
     limit: int = Query(200, le=2000),
 ) -> Dict[str, Any]:
-    """
-    Fetch temperature differential analytics.
 
-    Features:
-    - Partition pruning (dt/vendor/spv)
-    - Cursor pagination
-    - Athena optimized
-    - Default date = yesterday IST
-    """
+    start_api = time.time()
+    logger.info(f"Request /temperature-differential from {request.client.host}")
 
-    filters = build_filters(
-        registration_number,
-        vendor,
-        spv,
-        start_date,
-        end_date,
-    )
+    filters = build_filters(registration_number, vendor, spv, start_date, end_date)
 
-    # Cursor pagination
     cursor_filter = ""
     if cursor:
         cursor_dt, cursor_reg = decode_cursor(cursor)
@@ -128,9 +163,7 @@ def get_temperature_differential(
         )
         """
 
-    where_clause = ""
-    if filters:
-        where_clause = "WHERE " + " AND ".join(filters)
+    where_clause = "WHERE " + " AND ".join(filters) if filters else ""
 
     query = f"""
     SELECT
@@ -153,7 +186,6 @@ def get_temperature_differential(
 
         source,
         high_diff_count,
-
         dt,
         vendor,
         spv
@@ -174,22 +206,18 @@ def get_temperature_differential(
         if len(rows) > limit:
             has_next = True
             cursor_row = rows[limit]
-
-            next_cursor = encode_cursor(
-                str(cursor_row["dt"]),
-                cursor_row["registration_number"]
-            )
-
+            next_cursor = encode_cursor(str(cursor_row["dt"]), cursor_row["registration_number"])
             rows = rows[:limit]
 
+        rows = [convert_row_types(r) for r in rows]
+
+        duration_api = round(time.time() - start_api, 3)
         return {
             "data": rows,
-            "pagination": {
-                "limit": limit,
-                "next_cursor": next_cursor,
-                "has_next": has_next
-            }
+            "pagination": {"limit": limit, "next_cursor": next_cursor, "has_next": has_next},
+            "metrics": {"execution_time_seconds": duration_api}
         }
 
     except Exception as e:
+        logger.error(f"Error in /temperature-differential: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))

@@ -15,6 +15,7 @@ from voltrack_job_apis.soc_discharge_apis import router as soc_router
 from voltrack_job_apis.soc_jump_drop_apis import router as soc_jump_router
 from voltrack_job_apis.temperature_differential_apis import router as temp_diff_router
 from voltrack_job_apis.voltage_differential_apis import router as voltage_diff_router
+from voltrack_job_apis.vehicle_master_api import router as vehicle_master_router
 
 app = FastAPI(
     title="Voltrack APIs",
@@ -37,12 +38,13 @@ app.include_router(raw_db_router, prefix="/api/v1/raw-db", tags=["Raw DB Data"])
 app.include_router(battery_router, prefix="/api/v1/analytics", tags=["Battery Analytics"])
 app.include_router(charging_router,prefix="/api/v1/analytics", tags=["Charging Sessions"])
 app.include_router(soh_router,prefix="/api/v1/analytics",tags=["Battery SOH"])
-app.include_router(high_temp_router,prefix="/api/v1/analytics",tags=["Thermal Analytics"])
+app.include_router(high_temp_router,prefix="/api/v1/analytics",tags=["Temperature Analytics"])
 app.include_router(low_soc_router, prefix="/api/v1/analytics", tags=["Low SOC Analytics"])
 app.include_router(soc_router,prefix="/api/v1/analytics",tags=["SOC Discharge Analytics"])
 app.include_router(soc_jump_router,prefix="/api/v1/analytics",tags=["SOC Anomaly Analytics"])
 app.include_router(temp_diff_router, prefix="/api/v1/analytics", tags=["Thermal Analytics"])
 app.include_router(voltage_diff_router, prefix="/api/v1/analytics", tags=["Voltage Analytics"])
+app.include_router(vehicle_master_router,prefix="/api/v1",tags=["Vehicle Master"])
 
 @app.get("/")
 def health_check():

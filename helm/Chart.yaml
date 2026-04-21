@@ -2,5 +2,5 @@ apiVersion: v2
 name: voltrack-apis
 description: FastAPI microservice for Voltrack
 type: application
-version: 0.10.12
-appVersion: "v1.9.13"
+version: 0.12.19
+appVersion: "v1.11.20"

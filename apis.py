@@ -1,3 +1,5 @@
+from typing import Optional
+
 from fastapi import APIRouter, Query, HTTPException
 from aws_s3_service import AthenaService
 from datetime import datetime
@@ -7,7 +9,14 @@ from datetime import datetime
 from utils import ist_start_to_epoch_ms, ist_end_to_epoch_ms
 from query_columns import get_location_columns, get_bms_columns, get_mcu_columns, get_vcu_columns
 from fastapi import Query, HTTPException
-from datetime import datetime
+from datetime import datetime, timedelta
+import logging
+import time
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(name)s - %(message)s"
+)
 router = APIRouter()
 
 
@@ -15,6 +24,14 @@ from collections import defaultdict
 from datetime import datetime
 
 CUTOVER_DATE = datetime(2026, 2, 10)
+DEFAULT_COLUMNS = [
+    "registration_number",
+    "device_id",
+    "gps_time",
+    "event_datetime",
+    "vendor",
+    "spv"
+]
 
 
 @router.get("/telemetry")
@@ -831,3 +848,139 @@ def get_latest_vehicle_distance(
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Query execution failed: {str(e)}")
+
+
+@router.get("/bms/updated")
+def get_bms(
+    registration_number: str = Query(...),
+    vendor: str = Query(...),
+    spv: str = Query(...),
+    start_date: str = Query(...),
+    end_date: str = Query(...),
+    cursor: int = Query(default=None),
+    limit: int = Query(default=2000),
+    columns: Optional[str] = Query(default=None)  # comma-separated
+):
+    # start_total = time.time()
+    
+    if not registration_number.strip():
+        raise HTTPException(status_code=400, detail="registration_number required")
+    if not vendor.strip():
+        raise HTTPException(status_code=400, detail="vendor required")
+    if not spv.strip():
+        raise HTTPException(status_code=400, detail="spv required")
+
+    try:
+        start_dt = datetime.strptime(start_date, "%Y-%m-%d")
+        end_dt = datetime.strptime(end_date, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format YYYY-MM-DD")
+
+    if end_dt < start_dt:
+        raise HTTPException(status_code=400, detail="end_date must be >= start_date")
+
+    # logger.info(f"[TIMING] Validation: {time.time() - start_validation:.4f}s")
+
+   
+    # start_buffer = time.time()
+
+    buffer_days = 1
+    start_dt_buffer = start_dt.strftime("%Y-%m-%d")
+    end_dt_buffer = (end_dt + timedelta(days=buffer_days)).strftime("%Y-%m-%d")
+
+    # logger.info(f"[TIMING] Buffer calc: {time.time() - start_buffer:.4f}s")
+    # start_epoch_calc = time.time()
+
+    start_epoch_ms = ist_start_to_epoch_ms(start_date)
+    end_epoch_ms = ist_end_to_epoch_ms(end_date)
+
+    # logger.info(f"[TIMING] Epoch conversion: {time.time() - start_epoch_calc:.4f}s")
+
+    # start_columns = time.time()
+
+    if columns:
+        raw_columns = columns.split(",")
+
+        user_columns = [
+            col.strip()
+            for col in raw_columns
+            if col.strip().replace("_", "").isalnum()
+        ]
+
+        if not user_columns:
+            raise HTTPException(status_code=400, detail="Invalid columns provided")
+        final_columns = list(dict.fromkeys(DEFAULT_COLUMNS + user_columns))
+
+        select_clause = ", ".join(final_columns)
+    else:
+        select_clause = get_bms_columns()
+
+    # logger.info(f"[TIMING] Column handling: {time.time() - start_columns:.4f}s")-
+    # start_where = time.time()
+
+    where_clauses = [
+        f"event_datetime >= DATE '{start_dt_buffer}'",
+        f"event_datetime < DATE '{end_dt_buffer}'",
+
+        f"spv = '{spv}'",
+        f"lower(vendor) = lower('{vendor}')",
+        f"registration_number = '{registration_number}'",
+
+        f"gps_time BETWEEN {start_epoch_ms} AND {end_epoch_ms}",
+
+        "gps_time <= CAST(to_unixtime(current_timestamp) * 1000 AS BIGINT)"
+    ]
+
+    if cursor:
+        where_clauses.append(f"gps_time < {cursor}")
+
+    where_clause = " AND ".join(where_clauses)
+
+    # logger.info(f"[TIMING] WHERE build: {time.time() - start_where:.4f}s")
+    # start_query = time.time()
+
+    query = f"""
+    SELECT {select_clause}
+    FROM "unified"."bms"
+    WHERE {where_clause}
+    ORDER BY gps_time DESC
+    LIMIT {limit}
+    """
+
+    athena = AthenaService()
+
+    try:
+        # logger.info(f"Executing query:\n{query}")
+        data = athena.execute_query(query)
+
+        # logger.info(f"[TIMING] Athena query: {time.time() - start_query:.4f}s")
+        # start_pagination = time.time()
+
+        next_cursor = None
+        has_more = False
+
+        if data and len(data) == limit:
+            next_cursor = data[-1].get("gps_time")
+            has_more = True
+
+        # logger.info(f"[TIMING] Pagination: {time.time() - start_pagination:.4f}s")
+
+        # total_time = time.time() - start_total
+        # logger.info(f"[TIMING] TOTAL API time: {total_time:.4f}s")
+
+        return {
+            "registration_number": registration_number,
+            "start_date": start_date,
+            "end_date": end_date,
+            "count": len(data),
+            "data": data,
+            "pagination": {
+                "has_more": has_more,
+                "next_cursor": next_cursor,
+                "limit": limit
+            },
+        }
+
+    except Exception as e:
+        logger.error(f"Query failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Query failed: {str(e)}")

@@ -2,7 +2,7 @@ namespace: voltrack
 
 image:
   repository: 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-apis
-  tag: v1.9.13
+  tag: v1.11.20
   pullPolicy: IfNotPresent
 
 replicaCount: 1

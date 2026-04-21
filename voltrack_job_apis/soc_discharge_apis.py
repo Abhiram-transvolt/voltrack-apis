@@ -1,7 +1,10 @@
-from fastapi import APIRouter, Query, HTTPException
-from typing import Optional, List
+from fastapi import APIRouter, Query, HTTPException, Request
+from fastapi.responses import JSONResponse
+from typing import Optional, List, Dict, Any
 from datetime import datetime, timedelta, timezone, date
 import base64
+import logging
+import time
 
 from aws_s3_service import AthenaService
 
@@ -12,25 +15,46 @@ TABLE = '"voltrack_jobs".soc_discharge'
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
+# ----------------------
+# Logging Configuration
+# ----------------------
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s"
+)
+logger = logging.getLogger("soc_discharge_api")
 
-# ---------------------------------------------------------
+# ----------------------
 # Utilities
-# ---------------------------------------------------------
+# ----------------------
 def sanitize(value: str) -> str:
     return value.replace("'", "")
-
 
 def default_date() -> date:
     return (datetime.now(IST) - timedelta(days=1)).date()
 
+def convert_row_types(row: Dict[str, Any], numeric_fields: List[str], datetime_fields: List[str]=[], date_fields: List[str]=[]) -> Dict[str, Any]:
+    """
+    Convert string values from Athena query to proper numeric/date/datetime types
+    """
+    new_row = row.copy()
+    for f in numeric_fields:
+        if f in new_row and new_row[f] is not None:
+            new_row[f] = float(new_row[f]) if '.' in str(new_row[f]) else int(new_row[f])
+    for f in datetime_fields:
+        if f in new_row and new_row[f]:
+            new_row[f] = str(new_row[f]) if isinstance(new_row[f], str) else new_row[f].isoformat()
+    for f in date_fields:
+        if f in new_row and new_row[f]:
+            new_row[f] = str(new_row[f]) if isinstance(new_row[f], str) else new_row[f].isoformat()
+    return new_row
 
-# ---------------------------------------------------------
-# Cursor Helpers (same as reference)
-# ---------------------------------------------------------
+# ----------------------
+# Cursor Helpers
+# ----------------------
 def encode_cursor(start_time: str, registration: str) -> str:
     raw = f"{start_time}|{registration}"
     return base64.b64encode(raw.encode()).decode()
-
 
 def decode_cursor(cursor: str):
     try:
@@ -40,10 +64,9 @@ def decode_cursor(cursor: str):
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid cursor")
 
-
-# ---------------------------------------------------------
+# ----------------------
 # Filter Builder
-# ---------------------------------------------------------
+# ----------------------
 def build_filters(
     registration_number: Optional[str],
     vendor: Optional[str],
@@ -54,7 +77,6 @@ def build_filters(
 
     filters = []
 
-    # Default partition filter
     if not start_date and not end_date:
         filters.append(f"dt = DATE '{default_date()}'")
     else:
@@ -72,12 +94,12 @@ def build_filters(
 
     return filters
 
-
-# ==========================================================
-# GET SOC DISCHARGE WITH CORRECT PAGINATION
-# ==========================================================
+# ===============================
+# SOC DISCHARGE WITH PAGINATION
+# ===============================
 @router.get("/soc-discharge")
-def get_soc_discharge(
+async def get_soc_discharge(
+    request: Request,
     registration_number: Optional[str] = Query(None),
     vendor: Optional[str] = Query(None),
     spv: Optional[str] = Query(None),
@@ -86,15 +108,14 @@ def get_soc_discharge(
     cursor: Optional[str] = Query(None, description="Pagination cursor"),
     limit: int = Query(200, le=2000),
 ):
+    start_api = time.time()
+    logger.info(f"Request /soc-discharge from {request.client.host}")
+
     filters = build_filters(registration_number, vendor, spv, start_date, end_date)
 
-    # ---------------------------------------------------------
-    # Cursor Filter (Athena-safe)
-    # ---------------------------------------------------------
     cursor_filter = ""
     if cursor:
         cursor_start_time, cursor_reg = decode_cursor(cursor)
-
         cursor_filter = f"""
         AND (
             start_time_ist < TIMESTAMP '{cursor_start_time}'
@@ -105,9 +126,7 @@ def get_soc_discharge(
         )
         """
 
-    where_clause = ""
-    if filters:
-        where_clause = "WHERE " + " AND ".join(filters)
+    where_clause = "WHERE " + " AND ".join(filters) if filters else ""
 
     query = f"""
     SELECT
@@ -141,45 +160,46 @@ def get_soc_discharge(
         next_cursor = None
         has_next = False
 
-        # ---------------------------------------------------------
-        # Correct pagination logic
-        # ---------------------------------------------------------
         if len(rows) > limit:
             has_next = True
-
-            cursor_row = rows[limit]  # ✅ correct row
-
-            next_cursor = encode_cursor(
-                str(cursor_row["start_time_ist"]),
-                cursor_row["registration_number"],
-            )
-
+            cursor_row = rows[limit]
+            next_cursor = encode_cursor(str(cursor_row["start_time_ist"]), cursor_row["registration_number"])
             rows = rows[:limit]
 
-        return {
+        numeric_fields = [
+            "total_discharge_pct", "first_soc", "last_soc", "avg_soc",
+            "distance_km", "energy_consumed_kwh", "efficiency_kwh_per_km",
+            "soc_efficiency_pct_per_km", "battery_capacity_kwh"
+        ]
+        datetime_fields = ["start_time_ist", "end_time_ist"]
+        date_fields = ["dt"]
+        rows = [convert_row_types(r, numeric_fields, datetime_fields, date_fields) for r in rows]
+
+        duration_api = round(time.time() - start_api, 3)
+        return JSONResponse({
             "data": rows,
-            "pagination": {
-                "limit": limit,
-                "next_cursor": next_cursor,
-                "has_next": has_next,
-            },
-        }
+            "pagination": {"limit": limit, "next_cursor": next_cursor, "has_next": has_next},
+            "metrics": {"execution_time_seconds": duration_api}
+        })
 
     except Exception as e:
+        logger.error(f"Error in /soc-discharge: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
 
-
-# ==========================================================
+# ===============================
 # VEHICLE EFFICIENCY TREND
-# ==========================================================
+# ===============================
 @router.get("/soc-discharge/efficiency-trend")
-def efficiency_trend(
+async def efficiency_trend(
+    request: Request,
     registration_number: str,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
 ):
-    filters = [f"registration_number = '{sanitize(registration_number)}'"]
+    start_api = time.time()
+    logger.info(f"Request /efficiency-trend from {request.client.host} for {registration_number}")
 
+    filters = [f"registration_number = '{sanitize(registration_number)}'"]
     if start_date:
         filters.append(f"dt >= DATE '{start_date}'")
     if end_date:
@@ -201,16 +221,25 @@ def efficiency_trend(
 
     try:
         results = athena.execute_query(query)
-        return {"data": results}
+        numeric_fields = ["efficiency_kwh_per_km", "soc_efficiency_pct_per_km", "distance_km"]
+        date_fields = ["dt"]
+        results = [convert_row_types(r, numeric_fields, [], date_fields) for r in results]
+
+        duration_api = round(time.time() - start_api, 3)
+        return JSONResponse({"data": results, "metrics": {"execution_time_seconds": duration_api}})
+
     except Exception as e:
+        logger.error(f"Error in /efficiency-trend: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
 
-
-# ==========================================================
+# ===============================
 # FLEET EFFICIENCY
-# ==========================================================
+# ===============================
 @router.get("/soc-discharge/fleet-efficiency")
-def fleet_efficiency():
+async def fleet_efficiency(request: Request):
+    start_api = time.time()
+    logger.info(f"Request /fleet-efficiency from {request.client.host}")
+
     query = f"""
     SELECT
         vendor,
@@ -223,32 +252,36 @@ def fleet_efficiency():
 
     try:
         results = athena.execute_query(query)
-        return {"data": results}
+        numeric_fields = ["avg_efficiency", "avg_distance", "avg_energy"]
+        results = [convert_row_types(r, numeric_fields) for r in results]
+
+        duration_api = round(time.time() - start_api, 3)
+        return JSONResponse({"data": results, "metrics": {"execution_time_seconds": duration_api}})
+
     except Exception as e:
+        logger.error(f"Error in /fleet-efficiency: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
 
-
-# ==========================================================
-# VEHICLE SUMMARY (FIXED PAGINATION)
-# ==========================================================
+# ===============================
+# VEHICLE SUMMARY WITH PAGINATION
+# ===============================
 @router.get("/soc-discharge/vehicle-summary")
-def vehicle_summary(
+async def vehicle_summary(
+    request: Request,
     registration_number: str,
     cursor: Optional[str] = Query(None),
     limit: int = Query(200, le=2000),
 ):
-    filters = [f"registration_number = '{sanitize(registration_number)}'"]
+    start_api = time.time()
+    logger.info(f"Request /vehicle-summary from {request.client.host} for {registration_number}")
 
+    filters = [f"registration_number = '{sanitize(registration_number)}'"]
     cursor_filter = ""
     if cursor:
         cursor_dt = base64.b64decode(cursor).decode()
-
-        cursor_filter = f"""
-        AND dt < DATE '{cursor_dt}'
-        """
+        cursor_filter = f"AND dt < DATE '{cursor_dt}'"
 
     where_clause = "WHERE " + " AND ".join(filters)
-
     query = f"""
     SELECT
         registration_number,
@@ -275,25 +308,27 @@ def vehicle_summary(
 
         next_cursor = None
         has_next = False
-
         if len(rows) > limit:
             has_next = True
             cursor_row = rows[limit]
-
-            next_cursor = base64.b64encode(
-                str(cursor_row["dt"]).encode()
-            ).decode()
-
+            next_cursor = base64.b64encode(str(cursor_row["dt"]).encode()).decode()
             rows = rows[:limit]
 
-        return {
+        numeric_fields = [
+            "total_discharge_pct", "distance_km", "energy_consumed_kwh",
+            "efficiency_kwh_per_km", "soc_efficiency_pct_per_km"
+        ]
+        datetime_fields = ["start_time_ist", "end_time_ist"]
+        date_fields = ["dt"]
+        rows = [convert_row_types(r, numeric_fields, datetime_fields, date_fields) for r in rows]
+
+        duration_api = round(time.time() - start_api, 3)
+        return JSONResponse({
             "data": rows,
-            "pagination": {
-                "limit": limit,
-                "next_cursor": next_cursor,
-                "has_next": has_next,
-            },
-        }
+            "pagination": {"limit": limit, "next_cursor": next_cursor, "has_next": has_next},
+            "metrics": {"execution_time_seconds": duration_api}
+        })
 
     except Exception as e:
+        logger.error(f"Error in /vehicle-summary: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))

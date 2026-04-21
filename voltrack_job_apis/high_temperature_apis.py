@@ -1,10 +1,17 @@
-from fastapi import APIRouter, Query, HTTPException
-from typing import Optional, List
+from fastapi import APIRouter, Query, HTTPException, Request
+from fastapi.responses import JSONResponse
+from typing import Optional, List, Dict, Any
 from datetime import datetime, timedelta, timezone, date
 import base64
 import re
-
+import logging
+import time
+from sqlalchemy.orm import Session
+from sqlalchemy import text
+from fastapi import Depends
 from aws_s3_service import AthenaService
+from api_auth_service import get_db
+
 
 router = APIRouter()
 athena = AthenaService()
@@ -17,9 +24,20 @@ TABLE = '"voltrack_jobs".high_temperature'
 IST = timezone(timedelta(hours=5, minutes=30))
 
 # ---------------------------------------------------------
+# Logger Setup
+# ---------------------------------------------------------
+logger = logging.getLogger("high_temperature_api")
+logger.setLevel(logging.INFO)
+handler = logging.StreamHandler()
+formatter = logging.Formatter("%(asctime)s - %(levelname)s - %(message)s")
+handler.setFormatter(formatter)
+logger.addHandler(handler)
+
+# ---------------------------------------------------------
 # Validation Utilities
 # ---------------------------------------------------------
 REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
+
 
 def validate_registration(reg: str) -> str:
     reg = reg.upper()
@@ -27,39 +45,86 @@ def validate_registration(reg: str) -> str:
         raise HTTPException(status_code=400, detail="Invalid registration_number")
     return reg
 
+
 # ---------------------------------------------------------
 # Date Utilities
 # ---------------------------------------------------------
 def yesterday_ist() -> date:
     return (datetime.now(IST) - timedelta(days=1)).date()
 
+
 # ---------------------------------------------------------
-# Cursor Encoding / Decoding
+# Cursor Utilities
 # ---------------------------------------------------------
-def encode_cursor(max_temp_time: str, registration: str) -> str:
-    raw = f"{max_temp_time}|{registration}"
+def encode_cursor(*args: str) -> str:
+    raw = "|".join(args)
     return base64.b64encode(raw.encode()).decode()
 
-def decode_cursor(cursor: str):
+
+def decode_cursor(cursor: str) -> List[str]:
     try:
         decoded = base64.b64decode(cursor).decode()
-        max_temp_time, reg = decoded.split("|")
-        return max_temp_time, reg
+        return decoded.split("|")
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid cursor")
+
+
+
+# ---------------------------------------------------------
+# Vendor Mapping
+# ---------------------------------------------------------
+
+SPV_VENDOR_MAPPING = {
+    "intangles": ["ULTRATECH", "UMT", "MBMT", "VECV"],
+    "eka": ["NAGPUR"],
+    "propel": ["STAR_CEMENT"]
+}
+
+def get_valid_spv_vendor_pairs():
+    pairs = []
+    for vendor, spvs in SPV_VENDOR_MAPPING.items():
+        for spv in spvs:
+            pairs.append((spv, vendor))
+    return pairs
+
+
+def build_spv_vendor_filter():
+    pairs = get_valid_spv_vendor_pairs()
+    conditions = [f"(spv = '{spv}' AND vendor = '{vendor}')" for spv, vendor in pairs]
+    return " OR ".join(conditions)
+
+# ==========================================================
+# COMMON DEPOT FETCH FUNCTION
+# ==========================================================
+def get_depot_mapping(db: Session, registration_numbers: List[str]) -> Dict[str, str]:
+    if not registration_numbers:
+        return {}
+
+    query = text("""
+        SELECT registration_number, depot
+        FROM dashboard_vehicle
+        WHERE registration_number = ANY(:regs)
+    """)
+
+    result = db.execute(query, {"regs": registration_numbers})
+    rows = result.mappings().all()
+
+    return {
+        row["registration_number"]: row["depot"]
+        for row in rows
+    }
 
 # ---------------------------------------------------------
 # Filter Builder
 # ---------------------------------------------------------
 def build_filters(
-    registration_number: Optional[str],
-    vendor: Optional[str],
-    spv: Optional[str],
-    status: Optional[str],
-    start_date: Optional[date],
-    end_date: Optional[date],
+    registration_number: Optional[str] = None,
+    vendor: Optional[str] = None,
+    spv: Optional[str] = None,
+    status: Optional[str] = None,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
 ) -> List[str]:
-
     filters = []
 
     if not start_date and not end_date:
@@ -73,23 +138,36 @@ def build_filters(
     if registration_number:
         registration_number = validate_registration(registration_number)
         filters.append(f"registration_number = '{registration_number}'")
-
     if vendor:
         filters.append(f"vendor = '{vendor}'")
-
     if spv:
         filters.append(f"spv = '{spv}'")
-
     if status:
         filters.append(f"status = '{status}'")
 
     return filters
 
+
+# ---------------------------------------------------------
+# Row Conversion
+# ---------------------------------------------------------
+def convert_row_types(row: Dict[str, Any], numeric_fields: List[str] = None) -> Dict[str, Any]:
+    numeric_fields = numeric_fields or []
+    converted = {}
+    for k, v in row.items():
+        if k in numeric_fields and v is not None:
+            converted[k] = float(v)
+        else:
+            converted[k] = v
+    return converted
+
+
 # ==========================================================
-# GET HIGH TEMPERATURE RECORDS WITH PAGINATION
+# HIGH TEMPERATURE RECORDS WITH PAGINATION
 # ==========================================================
 @router.get("/high-temperature")
-def get_high_temperature(
+async def get_high_temperature(
+    request: Request,
     registration_number: Optional[str] = Query(None),
     vendor: Optional[str] = Query(None),
     spv: Optional[str] = Query(None),
@@ -97,223 +175,553 @@ def get_high_temperature(
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     cursor: Optional[str] = Query(None),
-    limit: int = Query(200, le=2000)
+    limit: int = Query(200, le=2000),
+    db: Session = Depends(get_db)
 ):
-
-    filters = build_filters(
-        registration_number,
-        vendor,
-        spv,
-        status,
-        start_date,
-        end_date
-    )
-
-    cursor_filter = ""
-    if cursor:
-        cursor_time, cursor_reg = decode_cursor(cursor)
-        cursor_filter = f"""
-        AND (
-            max_temp_time < TIMESTAMP '{cursor_time}'
-            OR (
-                max_temp_time = TIMESTAMP '{cursor_time}'
-                AND registration_number < '{cursor_reg}'
-            )
-        )
-        """
-
-    where_clause = ""
-    if filters:
-        where_clause = "WHERE " + " AND ".join(filters)
-
-    # Full schema columns included
-    query = f"""
-    SELECT
-        registration_number,
-        max_temperature,
-        min_temperature,
-        max_temp_pack_a,
-        max_temp_pack_b,
-        max_temp_pack_c,
-        min_temp_pack_a,
-        min_temp_pack_b,
-        min_temp_pack_c,
-        max_temp_time,
-        max_temp_time_pack_a,
-        max_temp_time_pack_b,
-        max_temp_time_pack_c,
-        status,
-        high_temp_readings_count,
-        high_temp_duration,
-        source,
-        dt,
-        vendor,
-        spv
-    FROM {TABLE}
-    {where_clause}
-    {cursor_filter}
-    ORDER BY max_temp_time DESC, registration_number DESC
-    LIMIT {limit + 1}
-    """
+    start_time_api = time.time()
+    client_host = request.client.host
 
     try:
+        filters = build_filters(registration_number, vendor, spv, status, start_date, end_date)
+
+        cursor_filter = ""
+        if cursor:
+            cursor_time, cursor_reg = decode_cursor(cursor)
+            cursor_filter = f"""
+            AND (
+                max_temp_time < TIMESTAMP '{cursor_time}'
+                OR (max_temp_time = TIMESTAMP '{cursor_time}' AND registration_number < '{cursor_reg}')
+            )
+            """
+
+        where_clause = "WHERE " + " AND ".join(filters) if filters else ""
+
+        query = f"""
+        SELECT *
+        FROM {TABLE}
+        {where_clause}
+        {cursor_filter}
+        ORDER BY max_temp_time DESC, registration_number DESC
+        LIMIT {limit + 1}
+        """
+
         rows = athena.execute_query(query)
 
+        numeric_fields = [
+            "max_temperature", "min_temperature",
+            "max_temp_pack_a", "max_temp_pack_b", "max_temp_pack_c",
+            "min_temp_pack_a", "min_temp_pack_b", "min_temp_pack_c",
+            "high_temp_readings_count"
+        ]
+
+        rows = [
+            {k: float(v) if k in numeric_fields and v is not None else v for k, v in r.items()}
+            for r in rows
+        ]
+
+        regs = list({r["registration_number"] for r in rows})
+        depot_map = get_depot_mapping(db, regs)
+
+        for r in rows:
+            r["depot"] = depot_map.get(r["registration_number"])
+
+        # pagination
         next_cursor = None
         has_next = False
-
         if len(rows) > limit:
             has_next = True
             cursor_row = rows[limit]
-            next_cursor = encode_cursor(
-                str(cursor_row["max_temp_time"]),
-                cursor_row["registration_number"]
-            )
+            next_cursor = encode_cursor(str(cursor_row.get("max_temp_time", "")),
+                                        cursor_row.get("registration_number", ""))
             rows = rows[:limit]
 
-        return {
+        return JSONResponse(content={
             "data": rows,
-            "pagination": {
-                "limit": limit,
-                "next_cursor": next_cursor,
-                "has_next": has_next
-            }
-        }
+            "pagination": {"limit": limit, "next_cursor": next_cursor, "has_next": has_next},
+            "metrics": {"execution_time_seconds": round(time.time() - start_time_api, 3)}
+        })
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"{client_host} - Error: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error")
+
 
 # ==========================================================
 # VEHICLE TEMPERATURE TREND
 # ==========================================================
 @router.get("/high-temperature/trend")
-def vehicle_temperature_trend(
+async def vehicle_temperature_trend(
+    request: Request,
     registration_number: str,
     vendor: Optional[str] = None,
     spv: Optional[str] = None,
     start_date: Optional[date] = None,
     end_date: Optional[date] = None
 ):
-    registration_number = validate_registration(registration_number)
-
-    filters = [f"registration_number = '{registration_number}'"]
-
-    if vendor:
-        filters.append(f"vendor = '{vendor}'")
-    if spv:
-        filters.append(f"spv = '{spv}'")
-    if start_date:
-        filters.append(f"dt >= DATE '{start_date}'")
-    if end_date:
-        filters.append(f"dt <= DATE '{end_date}'")
-    if not start_date and not end_date:
-        filters.append(f"dt = DATE '{yesterday_ist()}'")
-
-    where_clause = "WHERE " + " AND ".join(filters)
-
-    query = f"""
-    SELECT
-        dt,
-        max_temperature,
-        source
-    FROM {TABLE}
-    {where_clause}
-    ORDER BY dt
-    """
+    start_time_api = time.time()
+    client_host = request.client.host
 
     try:
-        results = athena.execute_query(query)
-        return {"data": results}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-# ==========================================================
-# FLEET TEMPERATURE ALERTS
-# ==========================================================
-@router.get("/high-temperature/alerts")
-def fleet_temperature_alerts(
-    vendor: Optional[str] = None,
-    spv: Optional[str] = None,
-    start_date: Optional[date] = None,
-    end_date: Optional[date] = None
-):
-    filters = []
-
-    if not start_date and not end_date:
-        filters.append(f"dt = DATE '{yesterday_ist()}'")
-    else:
+        registration_number = validate_registration(registration_number)
+        filters = [f"registration_number = '{registration_number}'"]
+        if vendor:
+            filters.append(f"vendor = '{vendor}'")
+        if spv:
+            filters.append(f"spv = '{spv}'")
         if start_date:
             filters.append(f"dt >= DATE '{start_date}'")
         if end_date:
             filters.append(f"dt <= DATE '{end_date}'")
-    if vendor:
-        filters.append(f"vendor = '{vendor}'")
-    if spv:
-        filters.append(f"spv = '{spv}'")
+        if not start_date and not end_date:
+            filters.append(f"dt = DATE '{yesterday_ist()}'")
 
-    where_clause = ""
-    if filters:
         where_clause = "WHERE " + " AND ".join(filters)
+        query = f"SELECT dt, max_temperature, source FROM {TABLE} {where_clause} ORDER BY dt"
 
-    query = f"""
-    SELECT
-        vendor,
-        spv,
-        source,
-        status,
-        COUNT(DISTINCT registration_number) AS vehicles
-    FROM {TABLE}
-    {where_clause}
-    GROUP BY vendor, spv, source, status
-    ORDER BY vendor, spv, source, status
-    """
-
-    try:
+        logger.info(f"{client_host} - Executing trend query with filters: {filters}")
         results = athena.execute_query(query)
-        return {"data": results}
+        results = [convert_row_types(r, numeric_fields=["max_temperature"]) for r in results]
+
+        duration_api = time.time() - start_time_api
+        return JSONResponse(content={"data": results, "metrics": {"execution_time_seconds": round(duration_api, 3)}})
+
+    except HTTPException as e:
+        logger.warning(f"{client_host} - HTTP error: {e.detail}")
+        raise e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"{client_host} - Unexpected error: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 # ==========================================================
-# TOP TEMPERATURE EVENTS
+# TOP TEMPERATURE EVENTS WITH CURSOR PAGINATION
 # ==========================================================
-@router.get("/high-temperature/top-events")
-def top_temperature_events(
+@router.get("/high-temperature/severe-events")
+async def top_temperature_events(
+    request: Request,
     limit: int = Query(200, le=2000),
     spv: Optional[str] = Query(None),
     start_date: Optional[date] = None,
-    end_date: Optional[date] = None
+    end_date: Optional[date] = None,
+    cursor: Optional[str] = Query(None),
+    db: Session = Depends(get_db)
 ):
-    filters = []
-
-    if not start_date and not end_date:
-        filters.append(f"dt = DATE '{yesterday_ist()}'")
-    else:
-        if start_date:
-            filters.append(f"dt >= DATE '{start_date}'")
-        if end_date:
-            filters.append(f"dt <= DATE '{end_date}'")
-    if spv:
-        filters.append(f"spv = '{spv}'")
-
-    where_clause = ""
-    if filters:
-        where_clause = "WHERE " + " AND ".join(filters)
-
-    query = f"""
-    SELECT
-        registration_number,
-        dt,
-        max_temperature,
-        source
-    FROM {TABLE}
-    {where_clause}
-    ORDER BY max_temperature DESC
-    LIMIT {limit}
-    """
+    start_time_api = time.time()
+    client_host = request.client.host
 
     try:
-        results = athena.execute_query(query)
-        return {"data": results}
+        filters = ["max_temperature >= 40"]
+
+        if not start_date and not end_date:
+            filters.append(f"dt = DATE '{yesterday_ist()}'")
+        else:
+            if start_date:
+                filters.append(f"dt >= DATE '{start_date}'")
+            if end_date:
+                filters.append(f"dt <= DATE '{end_date}'")
+
+        if spv:
+            filters.append(f"spv = '{spv}'")
+
+        # ==========================================================
+        # CURSOR FILTER
+        # ==========================================================
+        cursor_filter = ""
+        if cursor:
+            cursor_temp_str, cursor_reg = decode_cursor(cursor)
+            cursor_temp = float(cursor_temp_str)
+
+            cursor_filter = f"""
+            AND (
+                max_temperature < {cursor_temp}
+                OR (max_temperature = {cursor_temp} AND registration_number < '{cursor_reg}')
+            )
+            """
+
+        where_clause = "WHERE " + " AND ".join(filters)
+
+        query = f"""
+        SELECT registration_number, dt, max_temperature, source
+        FROM {TABLE}
+        {where_clause}
+        {cursor_filter}
+        ORDER BY max_temperature DESC, registration_number DESC
+        LIMIT {limit + 1}
+        """
+
+        logger.info(f"{client_host} - Executing severe events query with filters: {filters}")
+
+        rows = athena.execute_query(query)
+        rows = [convert_row_types(r, numeric_fields=["max_temperature"]) for r in rows]
+
+        # ==========================================================
+        # FETCH DEPOT FROM DB
+        # ==========================================================
+
+        regs = list({r["registration_number"] for r in rows})
+        depot_map = get_depot_mapping(db, regs)
+
+        for r in rows:
+            r["depot"] = depot_map.get(r["registration_number"])
+
+        # ==========================================================
+        # PAGINATION
+        # ==========================================================
+        next_cursor = None
+        has_next = False
+
+        if len(rows) > limit:
+            has_next = True
+            cursor_row = rows[limit]
+
+            next_cursor = encode_cursor(
+                str(cursor_row.get("max_temperature", "")),
+                cursor_row.get("registration_number", "")
+            )
+
+            rows = rows[:limit]
+
+        duration_api = time.time() - start_time_api
+
+        return JSONResponse(content={
+            "data": rows,
+            "pagination": {
+                "limit": limit,
+                "next_cursor": next_cursor,
+                "has_next": has_next
+            },
+            "metrics": {
+                "execution_time_seconds": round(duration_api, 3)
+            }
+        })
+
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"{client_host} - Unexpected error: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+# ==========================================================
+# HIGH-TEMPERATURE SUMMARY PER SPV
+# ==========================================================
+@router.get("/high-temperature/count-per-spv")
+async def high_temp_summary_per_spv(
+    request: Request,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None
+):
+    start_time_api = time.time()
+    client_host = request.client.host
+
+    try:
+        if not start_date and not end_date:
+            start_date = end_date = yesterday_ist()
+
+        filters = [
+            f"dt >= DATE '{start_date}'",
+            f"dt <= DATE '{end_date}'"
+        ]
+
+        spv_vendor_filter = build_spv_vendor_filter()
+        filters.append(f"({spv_vendor_filter})")
+
+        where_clause = "WHERE " + " AND ".join(filters)
+
+        query = f"""
+        SELECT spv, SUM(high_temp_count) AS total_high_temp_events
+        FROM (
+            SELECT spv, registration_number,
+                COUNT(CASE
+                        WHEN max_temperature >= 40
+                          OR max_temp_pack_a >= 40
+                          OR max_temp_pack_b >= 40
+                          OR max_temp_pack_c >= 40
+                    THEN 1 END) AS high_temp_count
+            FROM {TABLE}
+            {where_clause}
+            GROUP BY spv, registration_number
+        ) AS vehicle_counts
+        GROUP BY spv
+        HAVING SUM(high_temp_count) > 0
+        ORDER BY total_high_temp_events DESC, spv ASC
+        """
+
+        logger.info(f"{client_host} - Executing FIXED high temp summary with vendor mapping")
+
+        rows = athena.execute_query(query)
+        summary = {row["spv"]: int(row["total_high_temp_events"]) for row in rows}
+
+        return JSONResponse(content={
+            "date_range": {
+                "start_date": str(start_date),
+                "end_date": str(end_date)
+            },
+            "spv_summary": summary,
+            "metrics": {
+                "execution_time_seconds": round(time.time() - start_time_api, 3)
+            }
+        })
+
+    except Exception as e:
+        logger.error(f"{client_host} - Error: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+# ==========================================================
+# VEHICLE-LEVEL HIGH-TEMPERATURE EVENTS PER SPV
+# ==========================================================
+@router.get("/high-temperature/vehicles-per-spv")
+async def vehicles_high_temp_count_per_spv(
+    request: Request,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    limit: Optional[int] = Query(1000),
+    cursor: Optional[str] = Query(None),
+    db: Session = Depends(get_db)
+):
+    start_time_api = time.time()
+    client_host = request.client.host
+
+    try:
+        if not start_date and not end_date:
+            start_date = end_date = yesterday_ist()
+
+        # ==========================================================
+        # FILTERS
+        # ==========================================================
+        filters = [
+            f"dt >= DATE '{start_date}'",
+            f"dt <= DATE '{end_date}'",
+            f"({build_spv_vendor_filter()})"
+        ]
+
+        where_clause = "WHERE " + " AND ".join(filters)
+
+        # ==========================================================
+        # CURSOR FIX (NO vendor anymore)
+        # ==========================================================
+        cursor_filter = ""
+        if cursor:
+            try:
+                last_spv, last_reg = base64.b64decode(cursor).decode().split("|")
+                cursor_filter = (
+                    f"AND (spv > '{last_spv}' OR "
+                    f"(spv = '{last_spv}' AND registration_number > '{last_reg}'))"
+                )
+            except Exception:
+                raise HTTPException(status_code=400, detail="Invalid cursor")
+
+        # ==========================================================
+        # FIXED QUERY (NO vendor grouping)
+        # ==========================================================
+        query = f"""
+        SELECT spv, registration_number,
+            COUNT(CASE
+                    WHEN max_temperature >= 40
+                      OR max_temp_pack_a >= 40
+                      OR max_temp_pack_b >= 40
+                      OR max_temp_pack_c >= 40
+                THEN 1 END) AS high_temp_event_count
+        FROM {TABLE}
+        {where_clause}
+        {cursor_filter}
+        GROUP BY spv, registration_number
+        HAVING COUNT(CASE
+                        WHEN max_temperature >= 40
+                          OR max_temp_pack_a >= 40
+                          OR max_temp_pack_b >= 40
+                          OR max_temp_pack_c >= 40
+                    THEN 1 END) > 0
+        ORDER BY spv ASC, high_temp_event_count DESC, registration_number ASC
+        """
+
+        if limit:
+            query += f" LIMIT {limit + 1}"
+
+        logger.info(f"{client_host} - Executing FIXED vehicle-level high temp query")
+
+        rows = athena.execute_query(query)
+
+        # ==========================================================
+        # PAGINATION (UPDATED CURSOR)
+        # ==========================================================
+        next_cursor = None
+        if limit and len(rows) > limit:
+            last_row = rows[limit]
+            next_cursor = base64.b64encode(
+                f"{last_row['spv']}|{last_row['registration_number']}".encode()
+            ).decode()
+            rows = rows[:limit]
+
+        # ==========================================================
+        # RESPONSE BUILD
+        # ==========================================================
+        spv_dict = {}
+        spv_totals = {}
+
+        for row in rows:
+            spv_name = row["spv"]
+            reg = row["registration_number"]
+            count = int(row["high_temp_event_count"])
+
+            spv_totals[spv_name] = spv_totals.get(spv_name, 0) + count
+
+            spv_dict.setdefault(spv_name, []).append({
+                "registration_number": reg,
+                "high_temp_event_count": count,
+            })
+
+        duration_api = time.time() - start_time_api
+
+        return JSONResponse(content={
+            "date_range": {
+                "start_date": str(start_date),
+                "end_date": str(end_date)
+            },
+            "spv_totals": spv_totals,
+            "data": spv_dict,
+            "pagination": {
+                "limit": limit,
+                "next_cursor": next_cursor,
+                "has_next": next_cursor is not None
+            },
+            "metrics": {
+                "execution_time_seconds": round(duration_api, 3)
+            }
+        })
+
+    except Exception as e:
+        logger.error(f"{client_host} - Error: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+def empty_string_to_none(row: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        k: (None if isinstance(v, str) and v.strip() == "" else v)
+        for k, v in row.items()
+    }
+
+@router.get("/high-temperature/min-max")
+async def get_min_max_temperature(
+    request: Request,
+    registration_number: Optional[str] = Query(None),
+    vendor: Optional[str] = Query(None),
+    spv: Optional[str] = Query(None),
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    cursor: Optional[str] = Query(None),
+    limit: int = Query(200, le=2000),
+    db: Session = Depends(get_db)
+):
+    start_time_api = time.time()
+    client_host = request.client.host
+
+    try:
+        # ---------------------------------------------------------
+        # FILTERS
+        # ---------------------------------------------------------
+        filters = build_filters(
+            registration_number=registration_number,
+            vendor=vendor,
+            spv=spv,
+            start_date=start_date,
+            end_date=end_date
+        )
+
+        # ---------------------------------------------------------
+        # CURSOR FILTER
+        # ---------------------------------------------------------
+        cursor_filter = ""
+        if cursor:
+            cursor_time, cursor_reg = decode_cursor(cursor)
+            cursor_filter = f"""
+            AND (
+                max_temp_time < TIMESTAMP '{cursor_time}'
+                OR (max_temp_time = TIMESTAMP '{cursor_time}' AND registration_number < '{cursor_reg}')
+            )
+            """
+
+        where_clause = "WHERE " + " AND ".join(filters) if filters else ""
+
+        # ---------------------------------------------------------
+        # QUERY (ONLY REQUIRED FIELDS)
+        # ---------------------------------------------------------
+        query = f"""
+        SELECT 
+            registration_number,
+            max_temperature,
+            min_temperature,
+            max_temp_time,
+            source,
+            dt,
+            vendor,
+            spv
+        FROM {TABLE}
+        {where_clause}
+        {cursor_filter}
+        ORDER BY max_temp_time DESC, registration_number DESC
+        LIMIT {limit + 1}
+        """
+
+        rows = athena.execute_query(query)
+
+        # ---------------------------------------------------------
+        # TYPE CONVERSION
+        # ---------------------------------------------------------
+        rows = [
+            empty_string_to_none(
+                convert_row_types(
+                    r,
+                    numeric_fields=["max_temperature", "min_temperature"]
+                )
+            )
+            for r in rows
+        ]
+
+        # ---------------------------------------------------------
+        # DEPOT MAPPING
+        # ---------------------------------------------------------
+        regs = list({r["registration_number"] for r in rows})
+        depot_map = get_depot_mapping(db, regs)
+
+        for r in rows:
+            depot_val = depot_map.get(r["registration_number"])
+            r["depot"] = depot_val if depot_val else None
+
+        # ---------------------------------------------------------
+        # PAGINATION
+        # ---------------------------------------------------------
+        next_cursor = None
+        has_next = False
+
+        if len(rows) > limit:
+            has_next = True
+            cursor_row = rows[limit]
+
+            next_cursor = encode_cursor(
+                str(cursor_row.get("max_temp_time", "")),
+                cursor_row.get("registration_number", "")
+            )
+
+            rows = rows[:limit]
+
+        # ---------------------------------------------------------
+        # RESPONSE
+        # ---------------------------------------------------------
+        return JSONResponse(content={
+            "data": rows,
+            "pagination": {
+                "limit": limit,
+                "next_cursor": next_cursor,
+                "has_next": has_next
+            },
+            "metrics": {
+                "execution_time_seconds": round(time.time() - start_time_api, 3)
+            }
+        })
+
+    except Exception as e:
+        logger.error(f"{client_host} - Error: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+
+
+
