@@ -1,0 +1,53 @@
+import logging
+from apscheduler.schedulers.background import BackgroundScheduler
+from django.core.management import call_command
+from django.utils import timezone
+
+logger = logging.getLogger(__name__)
+
+
+def cleanup_logs_job():
+    logger.info(f"[Scheduler] Cleanup started at {timezone.now()}")
+
+    call_command("cleanup_action_logs", days=30)
+
+    logger.info(f"[Scheduler] Cleanup finished at {timezone.now()}")
+
+
+def refresh_dashboard_cache_job():
+    """Run the dashboard KPI cache refresh every 4 hours.
+
+    Uses the management command so output/error handling is consistent
+    with the manual `manage.py refresh_dashboard_cache` call.
+    The service itself follows a stale-while-refresh pattern, so the old
+    cached values stay live until the new ones are fully built.
+    """
+    logger.info(f"[Scheduler] Dashboard cache refresh started at {timezone.now()}")
+    try:
+        call_command("refresh_dashboard_cache")
+        logger.info(f"[Scheduler] Dashboard cache refresh finished at {timezone.now()}")
+    except Exception as exc:
+        logger.error(f"[Scheduler] Dashboard cache refresh failed: {exc}")
+
+
+def start():
+    scheduler = BackgroundScheduler()
+
+    # Daily log cleanup at 2:00 AM
+    scheduler.add_job(cleanup_logs_job, "cron", hour=2, minute=0)
+    # scheduler.add_job(cleanup_logs_job, "interval", minutes=1)
+
+    # Dashboard KPI cache refresh every 4 hours.
+   
+    scheduler.add_job(
+        refresh_dashboard_cache_job,
+        "interval",
+        hours=4,
+        misfire_grace_time=300,
+        max_instances=1,
+        id="dashboard_cache_refresh",
+    )
+
+    logger.info("[Scheduler] Started APScheduler")
+
+    scheduler.start()

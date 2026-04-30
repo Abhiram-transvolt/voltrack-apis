@@ -4,6 +4,115 @@
 {% block title %}Low SOC Report - Voltrack{% endblock %}
 
 {% block content %}
+<style>
+    body.theme-dark .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .border,
+    body.theme-dark .border-b,
+    body.theme-dark .border-gray-100,
+    body.theme-dark .border-gray-200,
+    body.theme-dark .border-gray-300,
+    body.theme-dark .divide-gray-100 > :not([hidden]) ~ :not([hidden]),
+    body.theme-dark .divide-gray-200 > :not([hidden]) ~ :not([hidden]) {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .text-gray-900,
+    body.theme-dark .text-gray-800,
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-600,
+    body.theme-dark .text-gray-500,
+    body.theme-dark .text-gray-400 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark input[type="text"],
+    body.theme-dark input[type="date"] {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark input::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark #prevStartDateBtn,
+    body.theme-dark #nextEndDateBtn {
+        background-color: #1e293b !important;
+        color: #cbd5e1 !important;
+        border: 1px solid #475569 !important;
+    }
+
+    body.theme-dark #prevStartDateBtn:hover,
+    body.theme-dark #nextEndDateBtn:hover {
+        background-color: #334155 !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark .date-range-btn {
+        background-color: #1e293b !important;
+        color: #cbd5e1 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark .date-range-btn:hover,
+    body.theme-dark .hover\:bg-gray-200:hover,
+    body.theme-dark .hover\:bg-gray-100:hover,
+    body.theme-dark .hover\:bg-gray-50:hover {
+        background-color: #334155 !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark .date-range-btn.bg-blue-600,
+    body.theme-dark .date-range-btn.text-white {
+        background-color: #2563eb !important;
+        color: #ffffff !important;
+        border-color: #1d4ed8 !important;
+    }
+
+    body.theme-dark .bg-gray-50,
+    body.theme-dark .hover\:bg-gray-50\/70:hover {
+        background-color: #111827 !important;
+    }
+
+    body.theme-dark #dataTable tbody {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark #dataTable tbody tr:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark .bg-red-100.text-red-800 {
+        background-color: rgba(239, 68, 68, 0.2) !important;
+        color: #fca5a5 !important;
+    }
+
+    body.theme-dark .bg-orange-100.text-orange-800 {
+        background-color: rgba(245, 158, 11, 0.2) !important;
+        color: #fcd34d !important;
+    }
+
+    body.theme-dark .bg-yellow-100.text-yellow-800 {
+        background-color: rgba(234, 179, 8, 0.2) !important;
+        color: #fde68a !important;
+    }
+
+    body.theme-dark #loadingOverlay > div,
+    body.theme-dark #socModal > div,
+    body.theme-dark #freqModal > div {
+        background-color: #0f172a !important;
+        border: 1px solid #334155 !important;
+    }
+
+    body.theme-dark #socModal,
+    body.theme-dark #freqModal {
+        background-color: rgba(2, 6, 23, 0.75) !important;
+    }
+</style>
 <div class="space-y-6">
 
     <!-- Loading Overlay -->
@@ -124,7 +233,7 @@
                     </svg>
                 </button>
             </div>
-            <div style="overflow-x: auto;">
+            <div id="socScrollView" style="overflow-x: auto;">
                 <div id="socChartWrap"><canvas id="socChart"></canvas></div>
             </div>
         </div>
@@ -139,7 +248,7 @@
                     </svg>
                 </button>
             </div>
-            <div style="overflow-x: auto;">
+            <div id="freqScrollView" style="overflow-x: auto;">
                 <div id="freqChartWrap"><canvas id="freqChart"></canvas></div>
             </div>
         </div>
@@ -626,7 +735,7 @@
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
         </div>
-        <div class="p-6 overflow-auto flex-1">
+        <div id="socModalScrollView" class="p-6 overflow-auto flex-1">
             <div id="socModalWrap"><canvas id="socChartModal"></canvas></div>
         </div>
     </div>
@@ -640,16 +749,171 @@
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
         </div>
-        <div class="p-6 overflow-auto flex-1">
+        <div id="freqModalScrollView" class="p-6 overflow-auto flex-1">
             <div id="freqModalWrap"><canvas id="freqChartModal"></canvas></div>
         </div>
     </div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
 <!-- Vehicle Registration Number Suggester -->
 <script src="{% static 'js/vehicle-suggester.js' %}"></script>
 <script>
+    function isDarkThemePage() {
+        return document.body.classList.contains('theme-dark');
+    }
+
+    function getChartTheme() {
+        const dark = isDarkThemePage();
+        return {
+            axisText: dark ? '#cbd5e1' : '#4b5563',
+            gridColor: dark ? 'rgba(148,163,184,0.22)' : 'rgba(0,0,0,0.08)',
+            tooltipBg: dark ? '#0b1220' : '#111827',
+            tooltipText: '#f8fafc',
+            watermarkColor: dark ? '#e2e8f0' : '#000000',
+            watermarkAlpha: dark ? 0.05 : 0.08,
+        };
+    }
+
+    const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
+    const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
+
+    function generateQRImage(payload) {
+        return new Promise((resolve, reject) => {
+            let attempts = 0;
+            const maxAttempts = 30;
+
+            const tryGenerate = () => {
+                if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
+                    attempts++;
+                    if (attempts >= maxAttempts) {
+                        reject(new Error('QRCode library not available'));
+                        return;
+                    }
+                    setTimeout(tryGenerate, 200);
+                    return;
+                }
+
+                const canvasEl = document.createElement('canvas');
+                QRCode.toCanvas(
+                    canvasEl,
+                    payload,
+                    {
+                        errorCorrectionLevel: 'M',
+                        margin: 1,
+                        width: 256,
+                        color: { dark: '#000000', light: '#FFFFFF' }
+                    },
+                    function(err) {
+                        if (err) reject(err);
+                        else resolve(canvasEl);
+                    }
+                );
+            };
+
+            tryGenerate();
+        });
+    }
+
+    function createWatermarkPlugin(config = {}) {
+        const wm = {
+            text: 'TRANSVOLT',
+            alpha: 0.08,
+            scale: 0.26,
+            minFontSize: 16,
+            maxFontSize: 52,
+            color: '#000',
+            fontWeight: 'bold',
+            fontFamily: 'sans-serif',
+            showQr: true,
+            qrScale: 0.10,
+            qrMinSize: 36,
+            qrMaxSize: 120,
+            qrPadding: 8,
+            qrBgAlpha: 0.9,
+            qrUserName: chartQrUserName,
+            qrEmail: chartQrEmail,
+            viewportEl: null,
+            id: 'low-soc-watermark',
+            ...config
+        };
+
+        let qrCanvas = null;
+        let qrInitialized = false;
+
+        async function ensureQrImage() {
+            if (!wm.showQr || qrCanvas || qrInitialized) return;
+            qrInitialized = true;
+            const qrPayload = `Name: ${wm.qrUserName || 'user'}\nEmail: ${wm.qrEmail || ''}`;
+            try {
+                qrCanvas = await generateQRImage(qrPayload);
+            } catch (err) {
+                qrInitialized = false;
+            }
+        }
+
+        return {
+            id: wm.id,
+            afterDraw(chart) {
+                const { ctx, chartArea: ca } = chart;
+                if (!ca) return;
+
+                ensureQrImage();
+
+                const chartWidth = ca.right - ca.left;
+                const chartHeight = ca.bottom - ca.top;
+                const minDimension = Math.min(chartWidth, chartHeight);
+                const fontSize = Math.max(wm.minFontSize, Math.min(wm.maxFontSize, minDimension * wm.scale));
+
+                let viewLeft = ca.left;
+                let viewRight = ca.right;
+                if (wm.viewportEl) {
+                    const viewportWidth = Math.max(0, wm.viewportEl.clientWidth || 0);
+                    const scrollLeft = Math.max(0, wm.viewportEl.scrollLeft || 0);
+                    viewLeft = Math.min(ca.right, Math.max(ca.left, ca.left + scrollLeft));
+                    viewRight = Math.max(viewLeft, Math.min(ca.right, viewLeft + viewportWidth));
+                }
+
+                ctx.save();
+                ctx.globalAlpha = wm.alpha;
+                ctx.font = `${wm.fontWeight} ${fontSize}px ${wm.fontFamily}`;
+                ctx.fillStyle = wm.color;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                const centerX = viewLeft + (viewRight - viewLeft) / 2;
+                const centerY = ca.top + (ca.bottom - ca.top) / 2;
+                ctx.fillText(wm.text, centerX, centerY);
+
+                if (wm.showQr && qrCanvas) {
+                    const qrSize = Math.max(wm.qrMinSize, Math.min(wm.qrMaxSize, minDimension * wm.qrScale));
+                    const qrX = Math.max(ca.left, viewRight - qrSize - wm.qrPadding);
+                    const qrY = ca.bottom - qrSize - wm.qrPadding;
+
+                    ctx.save();
+                    ctx.globalAlpha = wm.qrBgAlpha;
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+                    ctx.strokeStyle = '#333333';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+                    ctx.restore();
+
+                    ctx.save();
+                    ctx.globalAlpha = 1.0;
+                    try {
+                        ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+                    } catch (err) {
+                        // no-op
+                    }
+                    ctx.restore();
+                }
+
+                ctx.restore();
+            }
+        };
+    }
+
     const socLabels  = {{ chart_labels|safe }};
     const socValues  = {{ chart_min_soc|safe }};
     const freqLabels = {{ chart_freq_labels|safe }};
@@ -665,6 +929,12 @@
         c.height = 300; c.style.height = '300px';
     }
 
+    function bindViewportRedraw(chart, viewportEl) {
+        if (!chart || !viewportEl) return;
+        const redraw = () => chart.draw();
+        viewportEl.addEventListener('scroll', redraw, { passive: true });
+    }
+
     function socColors(values, alpha) {
         return values.map(v =>
             v < 10  ? `rgba(239,68,68,${alpha})`
@@ -673,10 +943,19 @@
         );
     }
 
-    function makeSocConfig(labels, values) {
+    function makeSocConfig(labels, values, viewportEl = null) {
+        const chartTheme = getChartTheme();
         const maxVal = values.length ? Math.max(...values.map(v => v ?? 0)) : 25;
         const yMax = Math.max(25, Math.ceil((maxVal + 5) / 5) * 5);
         return {
+            plugins: [
+                createWatermarkPlugin({
+                    id: 'watermark-min-soc',
+                    viewportEl,
+                    color: chartTheme.watermarkColor,
+                    alpha: chartTheme.watermarkAlpha,
+                })
+            ],
             type: 'bar',
             data: {
                 labels,
@@ -694,18 +973,41 @@
                 maintainAspectRatio: false,
                 plugins: {
                     legend: { display: false },
-                    tooltip: { callbacks: { label: ctx => `Min SOC: ${ctx.parsed.y}%` } }
+                    tooltip: {
+                        backgroundColor: chartTheme.tooltipBg,
+                        titleColor: chartTheme.tooltipText,
+                        bodyColor: chartTheme.tooltipText,
+                        callbacks: { label: ctx => `Min SOC: ${ctx.parsed.y}%` }
+                    }
                 },
                 scales: {
-                    y: { beginAtZero: true, max: yMax, title: { display: true, text: 'SOC (%)' }, ticks: { callback: v => v + '%' } },
-                    x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false } }
+                    y: {
+                        beginAtZero: true,
+                        max: yMax,
+                        title: { display: true, text: 'SOC (%)', color: chartTheme.axisText },
+                        ticks: { callback: v => v + '%', color: chartTheme.axisText },
+                        grid: { color: chartTheme.gridColor },
+                    },
+                    x: {
+                        ticks: { maxRotation: 45, minRotation: 30, autoSkip: false, color: chartTheme.axisText },
+                        grid: { color: chartTheme.gridColor },
+                    }
                 }
             }
         };
     }
 
-    function makeFreqConfig(labels, values) {
+    function makeFreqConfig(labels, values, viewportEl = null) {
+        const chartTheme = getChartTheme();
         return {
+            plugins: [
+                createWatermarkPlugin({
+                    id: 'watermark-soc-frequency',
+                    viewportEl,
+                    color: chartTheme.watermarkColor,
+                    alpha: chartTheme.watermarkAlpha,
+                })
+            ],
             type: 'bar',
             data: {
                 labels,
@@ -723,20 +1025,40 @@
                 maintainAspectRatio: false,
                 plugins: {
                     legend: { display: false },
-                    tooltip: { callbacks: { label: ctx => `Events: ${ctx.parsed.y}` } }
+                    tooltip: {
+                        backgroundColor: chartTheme.tooltipBg,
+                        titleColor: chartTheme.tooltipText,
+                        bodyColor: chartTheme.tooltipText,
+                        callbacks: { label: ctx => `Events: ${ctx.parsed.y}` }
+                    }
                 },
                 scales: {
-                    y: { beginAtZero: true, title: { display: true, text: 'Number of Events' }, ticks: { stepSize: 1 } },
-                    x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false } }
+                    y: {
+                        beginAtZero: true,
+                        title: { display: true, text: 'Number of Events', color: chartTheme.axisText },
+                        ticks: { stepSize: 1, color: chartTheme.axisText },
+                        grid: { color: chartTheme.gridColor },
+                    },
+                    x: {
+                        ticks: { maxRotation: 45, minRotation: 30, autoSkip: false, color: chartTheme.axisText },
+                        grid: { color: chartTheme.gridColor },
+                    }
                 }
             }
         };
     }
 
+    const socScrollView = document.getElementById('socScrollView');
+    const freqScrollView = document.getElementById('freqScrollView');
+    const socModalScrollView = document.getElementById('socModalScrollView');
+    const freqModalScrollView = document.getElementById('freqModalScrollView');
+
     setSize('socChart', socLabels.length);
     setSize('freqChart', freqLabels.length);
-    new Chart(document.getElementById('socChart').getContext('2d'), makeSocConfig(socLabels, socValues));
-    new Chart(document.getElementById('freqChart').getContext('2d'), makeFreqConfig(freqLabels, freqValues));
+    const socChart = new Chart(document.getElementById('socChart').getContext('2d'), makeSocConfig(socLabels, socValues, socScrollView));
+    const freqChart = new Chart(document.getElementById('freqChart').getContext('2d'), makeFreqConfig(freqLabels, freqValues, freqScrollView));
+    bindViewportRedraw(socChart, socScrollView);
+    bindViewportRedraw(freqChart, freqScrollView);
 
     let socModalChart = null;
     let freqModalChart = null;
@@ -749,11 +1071,13 @@
 
         if (id === 'socModal' && !socModalChart) {
             setSize('socChartModal', socLabels.length);
-            socModalChart = new Chart(document.getElementById('socChartModal').getContext('2d'), makeSocConfig(socLabels, socValues));
+            socModalChart = new Chart(document.getElementById('socChartModal').getContext('2d'), makeSocConfig(socLabels, socValues, socModalScrollView));
+            bindViewportRedraw(socModalChart, socModalScrollView);
         }
         if (id === 'freqModal' && !freqModalChart) {
             setSize('freqChartModal', freqLabels.length);
-            freqModalChart = new Chart(document.getElementById('freqChartModal').getContext('2d'), makeFreqConfig(freqLabels, freqValues));
+            freqModalChart = new Chart(document.getElementById('freqChartModal').getContext('2d'), makeFreqConfig(freqLabels, freqValues, freqModalScrollView));
+            bindViewportRedraw(freqModalChart, freqModalScrollView);
         }
     }
 

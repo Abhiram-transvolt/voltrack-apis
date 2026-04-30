@@ -3,6 +3,83 @@
 {% block roster_title %}Transport Master{% endblock %}
 
 {% block roster_content %}
+<style>
+    body.theme-dark .bg-emerald-50 {
+        background-color: rgba(16, 185, 129, 0.16) !important;
+    }
+
+    body.theme-dark .bg-green-50 {
+        background-color: rgba(34, 197, 94, 0.16) !important;
+    }
+
+    body.theme-dark .bg-red-50 {
+        background-color: rgba(239, 68, 68, 0.16) !important;
+    }
+
+    body.theme-dark .bg-blue-50 {
+        background-color: rgba(37, 99, 235, 0.16) !important;
+    }
+
+    body.theme-dark .bg-slate-300 {
+        background-color: #111827 !important;
+    }
+
+    body.theme-dark .border-emerald-100,
+    body.theme-dark .border-green-200,
+    body.theme-dark .border-red-200,
+    body.theme-dark .border-blue-200 {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .text-emerald-600 {
+        color: #6ee7b7 !important;
+    }
+
+    body.theme-dark .text-indigo-600 {
+        color: #a5b4fc !important;
+    }
+
+    body.theme-dark .text-amber-600 {
+        color: #fcd34d !important;
+    }
+
+    body.theme-dark .text-green-800,
+    body.theme-dark .text-green-700 {
+        color: #86efac !important;
+    }
+
+    body.theme-dark .text-red-700 {
+        color: #fca5a5 !important;
+    }
+
+    body.theme-dark .hover\:bg-emerald-700:hover,
+    body.theme-dark .hover\:bg-slate-300:hover,
+    body.theme-dark .hover\:bg-slate-50:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark .focus\:ring-emerald-500:focus,
+    body.theme-dark .focus\:ring-indigo-500:focus {
+        --tw-ring-color: rgba(59, 130, 246, 0.5) !important;
+    }
+
+    body.theme-dark .transport-index-badge {
+        background-color: #1e293b !important;
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark input,
+    body.theme-dark select,
+    body.theme-dark textarea {
+        background-color: #0f172a !important;
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark input::placeholder,
+    body.theme-dark textarea::placeholder {
+        color: #94a3b8 !important;
+    }
+</style>
 
 <div class="space-y-6">
 
@@ -137,7 +214,7 @@
                     <tr class="transport-row hover:bg-slate-50"
                         data-search="{{ transport.horse_number|default:''|lower }} {{ transport.horse_chassis_no|default:''|lower }} {{ transport.trolley_number|default:''|lower }} {{ transport.trolley_chassis_no|default:''|lower }}">
                         <td class="px-3 py-2">
-                            <span class="inline-flex items-center justify-center w-5 h-5 rounded bg-slate-100 text-slate-600 text-[10px]">
+                            <span class="transport-index-badge inline-flex items-center justify-center w-5 h-5 rounded bg-slate-100 text-slate-600 text-[10px]">
                                 {{ forloop.counter }}
                             </span>
                         </td>

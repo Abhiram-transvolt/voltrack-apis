@@ -68,10 +68,18 @@
               </a>
             </div>
 
+            <div class="min-h-[96px]">
+              {{ captcha_form.captcha }}
+              {% if captcha_form.captcha.errors %}
+              <p class="text-xs text-red-600 mt-2">{{ captcha_form.captcha.errors.0 }}</p>
+              {% endif %}
+            </div>
+
             <button
               type="submit"
               id="loginButton"
-              class="w-full py-2.5 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 transition-colors duration-200 text-sm flex items-center justify-center"
+              disabled
+              class="w-full py-2.5 bg-blue-600 text-white rounded-lg font-semibold transition-colors duration-200 text-sm flex items-center justify-center opacity-75 cursor-not-allowed"
             >
               <!-- Loading spinner (hidden by default) -->
               <i data-lucide="loader-2" id="loadingSpinner" class="w-4 h-4 mr-2 animate-spin hidden"></i>
@@ -80,4 +88,5 @@
               <!-- Button text -->
               <span id="buttonText">Login</span>
             </button>
+            <p id="captchaHint" class="text-xs text-amber-600 mt-2">Please verify captcha to enable login.</p>
           </form>

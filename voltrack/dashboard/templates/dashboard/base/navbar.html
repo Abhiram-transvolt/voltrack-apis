@@ -1,3 +1,4 @@
+{% load static %}
 <!-- Navigation Bar -->
 <nav class="bg-white shadow-sm border-b border-gray-200 fixed top-0 left-0 right-0 z-50">
     <div class="flex items-center justify-between px-2 sm:px-4 py-3">
@@ -8,7 +9,12 @@
                 <i data-lucide="menu" class="w-5 h-5 text-gray-600"></i>
             </button>
             <a href="{% url 'dashboard:dashboard' %}" class="flex items-center space-x-1 sm:space-x-2 hover:opacity-80 transition-opacity">
-                <img src="https://transvolt.in/Images/Logo/black.svg" alt="Transvolt Logo" class="h-3 sm:h-4">
+                <img id="brand-logo"
+     src="{% static 'dashboard/assets/svg/transvolt_logo_white.svg' %}"
+     data-logo-light="{% static 'dashboard/assets/svg/transvolt_logo_black.svg' %}"
+     data-logo-dark="{% static 'dashboard/assets/svg/transvolt_logo_white.svg' %}"
+     alt="Transvolt Logo"
+     class="h-5 w-auto object-contain flex-shrink-0">
                 <span class="text-lg sm:text-xl md:text-2xl font-semibold text-gray-900">Voltrack</span>
             </a>
         </div>
@@ -38,7 +44,7 @@
                     </div>
 
                     <ul id="notifications-list" class="divide-y divide-gray-200">
-                        {% comment %} Replace `notifications` with your context variable or load via AJAX {% endcomment%}
+                        {% comment %} Replace `notifications` with your context variable or load via AJAX {% endcomment %}
                         {% if notifications %}
                         {% for n in notifications %}
                         <li class="px-4 py-3 hover:bg-gray-50">
@@ -63,12 +69,36 @@
                 </div>
             </div>
 
+            <!-- Theme Toggle -->
+            <button id="theme-toggle" type="button"
+                class="p-2 rounded-md hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                title="Toggle theme" aria-label="Toggle theme" aria-pressed="false">
+                <svg id="theme-icon-moon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                    class="w-5 h-5 text-gray-600" aria-hidden="true">
+                    <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"></path>
+                </svg>
+                <svg id="theme-icon-sun" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                    class="hidden w-5 h-5 text-gray-600" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <path d="M12 2v2"></path>
+                    <path d="M12 20v2"></path>
+                    <path d="m4.93 4.93 1.41 1.41"></path>
+                    <path d="m17.66 17.66 1.41 1.41"></path>
+                    <path d="M2 12h2"></path>
+                    <path d="M20 12h2"></path>
+                    <path d="m6.34 17.66-1.41 1.41"></path>
+                    <path d="m19.07 4.93-1.41 1.41"></path>
+                </svg>
+            </button>
+
             <!-- User Profile -->
             <div class="relative">
                 <button id="user-menu-toggle"
                     class="flex items-center space-x-1 sm:space-x-2 p-2 rounded-md hover:bg-gray-100 ">
                     <div
-                        class="w-7 h-7 sm:w-8 sm:h-8 bg-gray-200 rounded-full flex items-center justify-center text-black font-semibold text-xs sm:text-sm">
+                        class="w-7 h-7 sm:w-8 sm:h-8 bg-gray-200 rounded-full flex items-center justify-center text-gray-700 font-semibold text-xs sm:text-sm">
                         {{ user.first_name|first|default:user.username|first|upper }}
                     </div>
                     <i data-lucide="chevron-down" class="w-4 h-4 text-gray-600 hidden sm:block"></i>
@@ -101,7 +131,175 @@
         </div>
     </div>
 </nav>
+<style>
+    body,
+    nav,
+    #sidebar,
+    #main-content>div>div,
+    .bg-white,
+    .border-gray-200,
+    .text-gray-900,
+    .text-gray-800,
+    .text-gray-700,
+    .text-gray-600,
+    .text-gray-500 {
+        transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+
+    body.theme-dark {
+        background-color: #0b1220;
+        color: #e2e8f0;
+    }
+
+    body.theme-dark nav {
+        background-color: #0f172a !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #sidebar {
+        background-color: #111827;
+        border-color: #374151;
+    }
+
+    body.theme-dark #main-content>div>div {
+        background-color: #111827;
+        border-color: #374151;
+    }
+
+    body.theme-dark .text-gray-900,
+    body.theme-dark .text-gray-800,
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-600,
+    body.theme-dark .text-gray-500 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .border-gray-200 {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .hover\:bg-gray-100:hover {
+        background-color: #1f2937 !important;
+    }
+
+    body.theme-dark .bg-gray-200 {
+        background-color: #1f2937 !important;
+    }
+</style>
 <script>
+    ; (function () {
+        const themeToggle = document.getElementById('theme-toggle');
+        const themeIconMoon = document.getElementById('theme-icon-moon');
+        const themeIconSun = document.getElementById('theme-icon-sun');
+        const brandLogo = document.getElementById('brand-logo');
+        const initialTheme = '{{ request.session.theme|default:"light" }}';
+        const THEME_DEBOUNCE_MS = 250;
+
+        let themePersistTimer = null;
+        let themePersistController = null;
+        let lastConfirmedTheme = initialTheme;
+
+        function getCookie(name) {
+            let cookieValue = null;
+            if (document.cookie && document.cookie !== '') {
+                const cookies = document.cookie.split(';');
+                for (let i = 0; i < cookies.length; i++) {
+                    const cookie = cookies[i].trim();
+                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                        break;
+                    }
+                }
+            }
+            return cookieValue;
+        }
+
+        function applyTheme(theme) {
+            const dark = theme === 'dark';
+            document.body.classList.toggle('theme-dark', dark);
+
+            if (themeIconMoon && themeIconSun) {
+                themeIconMoon.classList.toggle('hidden', dark);
+                themeIconSun.classList.toggle('hidden', !dark);
+            }
+            if (brandLogo) {
+                const lightLogo = brandLogo.getAttribute('data-logo-light');
+                const darkLogo = brandLogo.getAttribute('data-logo-dark');
+                brandLogo.src = dark ? darkLogo : lightLogo;
+            }
+            if (themeToggle) {
+                themeToggle.setAttribute('aria-pressed', dark ? 'true' : 'false');
+                themeToggle.setAttribute('title', dark ? 'Switch to light theme' : 'Switch to dark theme');
+            }
+        }
+
+        applyTheme(initialTheme);
+
+        if (!themeToggle) return;
+
+        function persistTheme(themeToPersist) {
+            if (themePersistController) {
+                themePersistController.abort();
+            }
+
+            themePersistController = new AbortController();
+
+            fetch('{% url "dashboard:set_theme" %}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+                    'X-CSRFToken': getCookie('csrftoken')
+                },
+                body: `theme=${encodeURIComponent(themeToPersist)}`,
+                signal: themePersistController.signal
+            })
+                .then(function (response) {
+                    if (!response.ok) {
+                        throw new Error('Theme update failed');
+                    }
+                    const contentType = response.headers.get('content-type') || '';
+                    if (!contentType.includes('application/json')) {
+                        throw new Error('Theme endpoint returned non-JSON response');
+                    }
+                    return response.json();
+                })
+                .then(function (data) {
+                    const savedTheme = data.theme || themeToPersist;
+                    lastConfirmedTheme = savedTheme;
+                    applyTheme(savedTheme);
+                })
+                .catch(function (error) {
+                    if (error.name === 'AbortError') {
+                        return;
+                    }
+                    console.error('Error toggling theme:', error);
+                    // Revert only for real failures (not debounced/aborted requests).
+                    applyTheme(lastConfirmedTheme);
+                });
+        }
+
+        themeToggle.addEventListener('click', function () {
+            const currentDark = document.body.classList.contains('theme-dark');
+            const nextTheme = currentDark ? 'light' : 'dark';
+
+            // Apply immediately for snappy UX.
+            applyTheme(nextTheme);
+
+            // Debounce server persistence so rapid toggles don't race each other.
+            if (themePersistTimer) {
+                clearTimeout(themePersistTimer);
+            }
+
+            themePersistTimer = setTimeout(function () {
+                persistTheme(nextTheme);
+            }, THEME_DEBOUNCE_MS);
+        });
+    })();
+
     // Notifications drawer toggle and AJAX loading
     ; (function () {
         const toggle = document.getElementById('notifications-toggle');

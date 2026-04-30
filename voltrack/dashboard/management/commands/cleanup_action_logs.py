@@ -15,8 +15,8 @@ class Command(BaseCommand):
         parser.add_argument(
             '--days',
             type=int,
-            default=90,
-            help='Number of days to keep logs (default: 90)',
+            default=30,
+            help='Number of days to keep logs (default: 30 days)',
         )
         parser.add_argument(
             '--dry-run',

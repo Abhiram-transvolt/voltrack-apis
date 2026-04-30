@@ -5,6 +5,141 @@
 
 {% block content %}
 
+<style>
+    body.theme-dark #loadingIndicator > div {
+        background-color: #0f172a !important;
+        color: #e2e8f0 !important;
+    }
+
+    body.theme-dark #loadingIndicator p {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark .space-y-6 h1.text-gray-900,
+    body.theme-dark .space-y-6 h2.text-gray-900,
+    body.theme-dark .space-y-6 .text-gray-900 {
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark .space-y-6 .text-gray-500,
+    body.theme-dark .space-y-6 .text-gray-600,
+    body.theme-dark .space-y-6 .text-gray-700 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark #filterForm,
+    body.theme-dark .space-y-6 .bg-white.border,
+    body.theme-dark .space-y-6 .bg-white.rounded-lg {
+        background-color: #0f172a !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #filterForm input,
+    body.theme-dark #filterForm select,
+    body.theme-dark #tableSearch {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #filterForm input::placeholder,
+    body.theme-dark #tableSearch::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark #prevStartDateBtn,
+    body.theme-dark #nextEndDateBtn,
+    body.theme-dark #resetChartBtn,
+    body.theme-dark .date-range-btn {
+        background-color: #1f2937 !important;
+        color: #cbd5e1 !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #prevStartDateBtn:hover,
+    body.theme-dark #nextEndDateBtn:hover,
+    body.theme-dark #resetChartBtn:hover,
+    body.theme-dark .date-range-btn:hover,
+    body.theme-dark .hover\:bg-gray-100:hover {
+        background-color: #334155 !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark #filterForm .date-range-btn.bg-blue-600 {
+        background-color: #2563eb !important;
+        color: #ffffff !important;
+    }
+
+    body.theme-dark #filterForm .date-range-btn.border-l {
+        border-left-color: #334155 !important;
+    }
+
+    body.theme-dark #filterForm .inline-flex.rounded-lg,
+    body.theme-dark #filterForm .inline-flex.rounded-lg .border-l {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark thead.bg-gray-50,
+    body.theme-dark thead.bg-gray-50 th,
+    body.theme-dark .bg-gray-50 {
+        background-color: #0f172a !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #tableBody tr:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark #tableBody {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #tableBody .bg-orange-100.text-orange-800 {
+        background-color: #7c2d12 !important;
+        color: #ffedd5 !important;
+    }
+
+    body.theme-dark #tableBody .bg-red-100.text-red-800 {
+        background-color: #7f1d1d !important;
+        color: #fee2e2 !important;
+    }
+
+    body.theme-dark .sort-indicator.text-gray-400 {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .sort-indicator.text-blue-600 {
+        color: #60a5fa !important;
+    }
+
+    body.theme-dark .border-gray-200,
+    body.theme-dark .border-gray-300 {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .text-gray-400 {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .bg-gray-100 {
+        background-color: #1f2937 !important;
+    }
+
+    body.theme-dark .text-gray-800 {
+        color: #e2e8f0 !important;
+    }
+
+    body.theme-dark .text-gray-400.cursor-not-allowed {
+        color: #64748b !important;
+    }
+
+    body.theme-dark .bg-red-50.border-red-200 {
+        background-color: #3f1d1d !important;
+        border-color: #7f1d1d !important;
+        color: #fecaca !important;
+    }
+</style>
+
 <!-- Loading Indicator -->
 <div id="loadingIndicator" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
     <div class="bg-white rounded-lg p-8 flex flex-col items-center gap-4">
@@ -149,8 +284,9 @@
                 Reset
             </button>
         </div>
-        <div style="height: 400px;">
-            <div id="eventChart"></div>
+        <div id="eventChartViewport" style="height: 400px; overflow-x: auto; position: relative;">
+            <div id="eventChart" style="height: 100%;"></div>
+            <canvas id="eventChartBrandingLayer" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;"></canvas>
         </div>
     </div>
     {% endif %}
@@ -333,11 +469,134 @@
 
 <!-- Scripts -->
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@latest/plotly.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
 <script src="{% static 'js/vehicle-suggester.js' %}"></script>
 
 <script>
 // Store selected project/depot for CSV export
 const selectedDepot = '{{ selected_project }}' || 'report';
+const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
+const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
+const initialIsDarkThemePage = {{ dark_theme|yesno:"true,false" }};
+
+function isDarkThemePage() {
+    // Initial render follows context; subsequent toggles follow live body class.
+    return document.body.classList.contains('theme-dark') || initialIsDarkThemePage;
+}
+
+let plotlyQrCanvas = null;
+let plotlyQrInitialized = false;
+
+function generateQRImage(payload) {
+    return new Promise((resolve, reject) => {
+        let attempts = 0;
+        const maxAttempts = 30;
+
+        const tryGenerate = () => {
+            if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
+                attempts++;
+                if (attempts >= maxAttempts) {
+                    reject(new Error('QRCode library not available'));
+                    return;
+                }
+                setTimeout(tryGenerate, 200);
+                return;
+            }
+
+            const canvasEl = document.createElement('canvas');
+            QRCode.toCanvas(
+                canvasEl,
+                payload,
+                {
+                    errorCorrectionLevel: 'M',
+                    margin: 1,
+                    width: 256,
+                    color: { dark: '#000000', light: '#FFFFFF' }
+                },
+                function(err) {
+                    if (err) reject(err);
+                    else resolve(canvasEl);
+                }
+            );
+        };
+
+        tryGenerate();
+    });
+}
+
+async function ensurePlotlyQrImage() {
+    if (plotlyQrCanvas || plotlyQrInitialized) return;
+    plotlyQrInitialized = true;
+    const qrPayload = `Name: ${chartQrUserName || 'user'}\nEmail: ${chartQrEmail || ''}`;
+    try {
+        plotlyQrCanvas = await generateQRImage(qrPayload);
+    } catch (err) {
+        plotlyQrInitialized = false;
+    }
+}
+
+function drawEventChartBranding() {
+    const viewport = document.getElementById('eventChartViewport');
+    const layer = document.getElementById('eventChartBrandingLayer');
+    if (!viewport || !layer) return;
+
+    const cssWidth = Math.max(1, viewport.clientWidth || 0);
+    const cssHeight = Math.max(1, viewport.clientHeight || 0);
+    if (!cssWidth || !cssHeight) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    layer.width = Math.floor(cssWidth * dpr);
+    layer.height = Math.floor(cssHeight * dpr);
+    layer.style.width = cssWidth + 'px';
+    layer.style.height = cssHeight + 'px';
+
+    const ctx = layer.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssWidth, cssHeight);
+
+    const minDim = Math.min(cssWidth, cssHeight);
+    const fontSize = Math.max(16, Math.min(52, minDim * 0.26));
+
+    ctx.save();
+    ctx.globalAlpha = 0.08;
+    ctx.fillStyle = isDarkThemePage() ? '#e2e8f0' : '#000';
+    ctx.font = `bold ${fontSize}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('TRANSVOLT', cssWidth / 2, cssHeight / 2);
+    ctx.restore();
+
+    if (plotlyQrCanvas) {
+        const qrSize = Math.max(36, Math.min(120, minDim * 0.10));
+        const pad = 8;
+        const qrX = Math.max(0, cssWidth - qrSize - pad);
+        const qrY = Math.max(0, cssHeight - qrSize - pad);
+
+        ctx.save();
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = isDarkThemePage() ? '#111827' : '#ffffff';
+        ctx.fillRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+        ctx.strokeStyle = isDarkThemePage() ? '#cbd5e1' : '#333333';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+        ctx.restore();
+
+        ctx.save();
+        ctx.globalAlpha = 1.0;
+        try {
+            ctx.drawImage(plotlyQrCanvas, qrX, qrY, qrSize, qrSize);
+        } catch (err) {
+            // no-op
+        }
+        ctx.restore();
+    }
+}
+
+async function renderEventChartBranding() {
+    await ensurePlotlyQrImage();
+    drawEventChartBranding();
+}
 
 // Show/hide loading indicator
 function showLoading() {
@@ -555,8 +814,34 @@ if (endDateInput) {
 // Chart initialization
 let eventChartInstance = null;
 
+function syncChartThemeWithCurrentMode() {
+    if (!eventChartInstance || typeof Plotly === 'undefined') return;
+
+    const dark = isDarkThemePage();
+    Plotly.relayout(eventChartInstance, {
+        paper_bgcolor: dark ? '#0f172a' : '#ffffff',
+        plot_bgcolor: dark ? '#0b1220' : '#ffffff',
+        'font.color': dark ? '#e2e8f0' : '#111827',
+        'legend.font.color': dark ? '#e2e8f0' : '#111827',
+        'xaxis.color': dark ? '#e2e8f0' : '#1f2937',
+        'xaxis.tickfont.color': dark ? '#cbd5e1' : '#374151',
+        'xaxis.gridcolor': dark ? '#334155' : '#e5e7eb',
+        'yaxis.color': dark ? '#e2e8f0' : '#1f2937',
+        'yaxis.tickfont.color': dark ? '#cbd5e1' : '#374151',
+        'yaxis.gridcolor': dark ? '#334155' : '#e5e7eb'
+    });
+
+    drawEventChartBranding();
+}
+
 document.addEventListener('DOMContentLoaded', function() {
     hideLoading();
+
+    const eventChartViewport = document.getElementById('eventChartViewport');
+    if (eventChartViewport) {
+        eventChartViewport.addEventListener('scroll', drawEventChartBranding, { passive: true });
+    }
+    window.addEventListener('resize', drawEventChartBranding);
 
     syncQuickRangeSelection();
     document.querySelectorAll('.date-range-btn').forEach(btn => {
@@ -600,20 +885,48 @@ document.addEventListener('DOMContentLoaded', function() {
             marker: { color: 'rgba(239, 68, 68, 0.8)' }
         };
         
+        const viewportWidth = (eventChartViewport && eventChartViewport.clientWidth) ? eventChartViewport.clientWidth : 900;
+        const plotWidth = Math.max(viewportWidth, sortedVehicles.length * 80);
+
         const layout = {
             barmode: 'group',
             title: '',
-            xaxis: { title: 'Registration Number' },
-            yaxis: { title: 'Count' },
+            xaxis: {
+                title: 'Registration Number',
+                color: isDarkThemePage() ? '#e2e8f0' : '#1f2937',
+                tickfont: { color: isDarkThemePage() ? '#cbd5e1' : '#374151' },
+                gridcolor: isDarkThemePage() ? '#334155' : '#e5e7eb'
+            },
+            yaxis: {
+                title: 'Count',
+                color: isDarkThemePage() ? '#e2e8f0' : '#1f2937',
+                tickfont: { color: isDarkThemePage() ? '#cbd5e1' : '#374151' },
+                gridcolor: isDarkThemePage() ? '#334155' : '#e5e7eb'
+            },
             hovermode: 'closest',
-            margin: { l: 50, r: 50, b: 100, t: 50 }
+            margin: { l: 50, r: 50, b: 100, t: 50 },
+            width: plotWidth,
+            autosize: false,
+            paper_bgcolor: isDarkThemePage() ? '#0f172a' : '#ffffff',
+            plot_bgcolor: isDarkThemePage() ? '#0b1220' : '#ffffff',
+            font: { color: isDarkThemePage() ? '#e2e8f0' : '#111827' },
+            legend: { font: { color: isDarkThemePage() ? '#e2e8f0' : '#111827' } }
         };
         
         const config = { responsive: true, displayModeBar: false };
-        Plotly.newPlot('eventChart', [trace1, trace2], layout, config);
+        Plotly.newPlot('eventChart', [trace1, trace2], layout, config).then(() => {
+            renderEventChartBranding();
+            syncChartThemeWithCurrentMode();
+        });
         eventChartInstance = document.getElementById('eventChart');
     }
     {% endif %}
+
+    // Observe runtime theme toggles and update chart colors/background without reload.
+    const themeObserver = new MutationObserver(() => {
+        syncChartThemeWithCurrentMode();
+    });
+    themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     
     // Reset chart button functionality
     const resetBtn = document.getElementById('resetChartBtn');

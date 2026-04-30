@@ -110,6 +110,7 @@ def vehicle_fleet_high_temperature(request):
         "chart_labels": json.dumps([]),
         "chart_max_temps": json.dumps([]),
         "chart_severity_colors": json.dumps([]),
+        "chart_dates": json.dumps([]),
     }
 
     try:
@@ -199,6 +200,7 @@ def vehicle_fleet_high_temperature(request):
         chart_rows = rows_with_temp  # no limit
         chart_labels = [r.get("registration_number", "") for r in chart_rows]
         chart_max_temps = [r["computed_max_temp"] for r in chart_rows]
+        chart_dates = [r.get("date", "") for r in chart_rows]
 
         # Color per bar based on severity
         def bar_color(t):
@@ -224,6 +226,7 @@ def vehicle_fleet_high_temperature(request):
             "chart_labels": json.dumps(chart_labels),
             "chart_max_temps": json.dumps(chart_max_temps),
             "chart_severity_colors": json.dumps(chart_severity_colors),
+            "chart_dates": json.dumps(chart_dates),
         })
 
     except requests.exceptions.ConnectionError:

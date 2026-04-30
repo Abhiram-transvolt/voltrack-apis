@@ -284,3 +284,74 @@ def download_async_report(request, task_id):
     except Exception as e:
         logger.error(f"Error downloading async report {task_id}: {e}", exc_info=True)
         return JsonResponse({'error': f'Failed to download report: {str(e)}'}, status=500)
+
+
+@login_required
+def download_report_incremental(request):
+    """
+    Generate and download a report using the incremental (day-by-day) strategy.
+
+    Query params (same as download_report):
+      - start_date  YYYY-MM-DD
+      - end_date    YYYY-MM-DD
+      - report_type daily | weekly | monthly  (default: daily)
+      - vehicle_no  optional single vehicle registration number
+
+    Fetches one day at a time per vehicle and carries in-progress trip state
+    across day boundaries via VehicleTripState, bounding memory usage to ~1-3
+    days of trip data per vehicle regardless of the total date range requested.
+    """
+    try:
+        start_date_str = request.GET.get("start_date")
+        end_date_str = request.GET.get("end_date")
+        report_type = request.GET.get("report_type", "daily")
+        vehicle_no = request.GET.get("vehicle_no") or None
+
+        if not start_date_str or not end_date_str:
+            messages.error(request, "Start date and end date are required")
+            return redirect("mis:generate_report")
+
+        start_date = datetime.strptime(start_date_str, "%Y-%m-%d").date()
+        end_date = datetime.strptime(end_date_str, "%Y-%m-%d").date()
+
+        if start_date > end_date:
+            messages.error(request, "Start date must be before or equal to end date")
+            return redirect("mis:generate_report")
+
+        from ..services.incremental_trip_orchestrator import IncrementalTripOrchestrator
+
+        if vehicle_no:
+            vehicle_list = [vehicle_no]
+        else:
+            vehicle_list = IncrementalTripOrchestrator.get_known_vehicles()
+            if not vehicle_list:
+                messages.error(request, "No known vehicles found. Please specify a vehicle number.")
+                return redirect("mis:generate_report")
+
+        logger.info(
+            f"User {request.user.username} starting incremental report: "
+            f"{start_date} → {end_date}, {len(vehicle_list)} vehicle(s), type={report_type}"
+        )
+
+        orchestrator = TripReportOrchestrator()
+        excel_file = orchestrator.generate_report_incremental(
+            start_date=start_date,
+            end_date=end_date,
+            vehicle_list=vehicle_list,
+            report_type=report_type,
+            save_to_db=True,
+        )
+
+        filename = f"trip_report_incremental_{report_type}_{start_date}_{end_date}.xlsx"
+        response = HttpResponse(
+            excel_file.read(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        logger.info(f"Incremental report generated: {filename}")
+        return response
+
+    except Exception as e:
+        logger.error(f"Error generating incremental report: {e}", exc_info=True)
+        messages.error(request, f"Error generating report: {str(e)}")
+        return redirect("mis:generate_report")

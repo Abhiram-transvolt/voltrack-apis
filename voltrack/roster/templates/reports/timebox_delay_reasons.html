@@ -37,6 +37,79 @@
 
 {% block content %}
 
+<style>
+    body.theme-dark .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .bg-slate-50 {
+        background-color: #111827 !important;
+    }
+
+    body.theme-dark .border-slate-200,
+    body.theme-dark .border-slate-100,
+    body.theme-dark .divide-slate-200 {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .text-slate-900,
+    body.theme-dark .text-slate-800,
+    body.theme-dark .text-slate-700,
+    body.theme-dark .text-slate-600,
+    body.theme-dark .text-slate-500,
+    body.theme-dark .text-slate-400,
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-500,
+    body.theme-dark .text-gray-400 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark input,
+    body.theme-dark select {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark input::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .hover\:bg-slate-50:hover,
+    body.theme-dark .hover\:bg-slate-100:hover {
+        background-color: #1e293b !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark #table-body tr:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark #no-results {
+        background-color: rgba(202, 138, 4, 0.12) !important;
+        border-color: rgba(202, 138, 4, 0.45) !important;
+    }
+
+    body.theme-dark #no-results .text-yellow-900,
+    body.theme-dark #no-results .text-yellow-700,
+    body.theme-dark #no-results .text-yellow-600 {
+        color: #fcd34d !important;
+    }
+
+    body.theme-dark #reason-modal {
+        background-color: rgba(2, 6, 23, 0.75) !important;
+    }
+
+    body.theme-dark #reason-modal > div {
+        background-color: #0f172a !important;
+        border: 1px solid #334155 !important;
+    }
+
+    body.theme-dark #reason-modal .bg-slate-50 {
+        background-color: #111827 !important;
+    }
+</style>
+
 <div class="space-y-4">
 
     <!-- Filters Section -->

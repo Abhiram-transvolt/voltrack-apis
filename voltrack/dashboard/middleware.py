@@ -1,7 +1,13 @@
 import time
 from django.utils.deprecation import MiddlewareMixin
 from dashboard.models.user_action_log import UserActionLog
-from django.http import Http404, HttpResponseForbidden, HttpResponseRedirect
+from django.http import Http404, HttpResponseRedirect
+from django.shortcuts import render
+from django.core.cache import cache
+from django.contrib.auth import logout
+from django.utils import timezone
+from .project_routing import strip_project_prefix
+from .utils import get_location
 
 from .project_routing import (
     build_project_prefixed_path,
@@ -58,16 +64,25 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
     Captures request details, timing, and response status.
     """
 
-    # Paths to exclude from logging
-    EXCLUDED_PATHS = [
-        '/static/',
-        '/media/',
-        '/favicon.ico',
-        '/admin/jsi18n/',  # Django admin i18n
-    ]
+    EXCLUDED_PREFIXES = (
+        '/static/', '/media/', '/favicon.ico', '/admin/jsi18n/'
+    )
 
-    # Methods to exclude (typically exclude OPTIONS for CORS preflight)
-    EXCLUDED_METHODS = ['OPTIONS']
+    EXCLUDED_PATHS = (
+        '/ultratech/livenotif/api/toasts/',
+    )
+
+    EXCLUDED_CONTAINS = (
+        'heartbeat', 'metrics', 'poll', 'toast'
+    )
+
+    EXCLUDED_METHODS = ('OPTIONS',)
+
+    IMPORTANT_API_PREFIXES = (
+        '/api/auth/', '/api/user/',
+    )
+
+
 
     def process_request(self, request):
         """
@@ -77,58 +92,48 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
         return None
 
     def process_response(self, request, response):
-        """
-        Called after the view. Log the action if authenticated.
-        """
-        # Skip if no start time (shouldn't happen)
-        if not hasattr(request, '_action_log_start_time'):
+
+        if not self._should_log(request, response):
             return response
 
-        # Skip excluded paths
-        if any(request.path.startswith(path) for path in self.EXCLUDED_PATHS):
-            return response
-
-        # Skip excluded methods
-        if request.method in self.EXCLUDED_METHODS:
-            return response
-
-        # Only log authenticated users
-        if not request.user.is_authenticated:
-            return response
-
-        # Calculate duration
         duration_ms = int((time.time() - request._action_log_start_time) * 1000)
 
-        # Get session information
         session_id = request.session.session_key or ''
-        
-        # Calculate session duration (time since session was created)
-        session_duration = None
-        if hasattr(request.session, 'get'):
-            session_start = request.session.get('session_start_time')
-            if session_start:
-                session_duration = int(time.time() - session_start)
-            else:
-                # Set session start time if not present
-                request.session['session_start_time'] = time.time()
-                session_duration = 0
 
-        # Get user role (you may need to adjust this based on your user model)
+        session_start = request.session.get('session_start_time')
+        if session_start:
+            session_duration = int(time.time() - session_start)
+        else:
+            request.session['session_start_time'] = time.time()
+            session_duration = 0
+
         role = self._get_user_role(request.user)
-
-        # Get IP address
         ip_address = self._get_client_ip(request)
+        location_data = get_location(ip_address)
 
-        # Determine section and action
+        if location_data:
+            location = ", ".join(filter(None, [
+                location_data.get("city"),
+                location_data.get("country"),
+            ]))
+        else:
+            location = "Unknown"
+
+
+        now = timezone.now()
+
+        unusual_ip = self._is_unusual_ip(request.user.id, ip_address)
+        unusual_time = self._is_unusual_time(request.user.id, now)
+        risk_score = self._calculate_risk(unusual_ip, unusual_time)
+
         section, action = self._extract_section_and_action(request)
 
         try:
-            # Create log entry (non-blocking in production, consider async)
             UserActionLog.objects.create(
                 user=request.user,
                 role=role,
                 ip_address=ip_address,
-                user_agent=request.META.get('HTTP_USER_AGENT', '')[:2000],  # Limit length
+                user_agent=request.META.get('HTTP_USER_AGENT', '')[:2000],
                 session_id=session_id,
                 section=section,
                 action=action,
@@ -137,14 +142,45 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
                 response_status=response.status_code,
                 duration_ms=duration_ms,
                 session_duration=session_duration,
+                is_unusual_ip=unusual_ip,
+                is_unusual_time=unusual_time,
+                risk_score=risk_score,
+                location=location,
             )
         except Exception as e:
-            # Don't let logging errors break the application
-            # In production, you might want to log this error elsewhere
-            if hasattr(request, 'user') and request.user.is_superuser:
+            if request.user.is_superuser:
                 print(f"[UserActionLogger] Error logging action: {e}")
 
         return response
+    
+    def _should_log(self, request, response):
+
+        if not hasattr(request, '_action_log_start_time'):
+            return False
+
+        if not request.user.is_authenticated:
+            return False
+
+        path = request.path
+
+        if (
+            path.startswith(self.EXCLUDED_PREFIXES)
+            or path in self.EXCLUDED_PATHS
+            or any(x in path for x in self.EXCLUDED_CONTAINS)
+            or request.method in self.EXCLUDED_METHODS
+        ):
+            return False
+
+        # Skip most APIs except important ones
+        if path.startswith('/api/') and not path.startswith(self.IMPORTANT_API_PREFIXES):
+            return False
+
+        # Allow only HTML/JSON
+        content_type = response.get("Content-Type", "")
+        if "text/html" not in content_type and "application/json" not in content_type:
+            return False
+
+        return True
 
     def _get_client_ip(self, request):
         """
@@ -203,6 +239,75 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
         action = action[:255]
 
         return section, action
+    
+    def _is_unusual_ip(self, user_id, ip):
+        key = f"user_ips:{user_id}"
+        known_ips = cache.get(key, set())
+
+        if ip in known_ips:
+            return False
+
+        # learning phase
+        if len(known_ips) < 5:
+            known_ips.add(ip)
+            cache.set(key, known_ips, timeout=86400)
+            return False
+
+        return True
+
+
+    def _get_time_bucket(self, hour):
+        if 6 <= hour < 12:
+            return "morning"
+        elif 12 <= hour < 18:
+            return "afternoon"
+        elif 18 <= hour < 24:
+            return "evening"
+        else:
+            return "night"   
+
+    def _is_unusual_time(self, user_id, now):
+        key = f"user_time_buckets:{user_id}"
+        buckets = cache.get(key, {})
+
+        current_bucket = self._get_time_bucket(now.hour)
+
+        buckets[current_bucket] = buckets.get(current_bucket, 0) + 1
+        total = sum(buckets.values())
+
+        cache.set(key, buckets, timeout=7 * 24 * 3600)
+
+        # --- Learning phase ---
+        if total < 10:
+            return False
+
+        freq = buckets[current_bucket] / total
+
+        # --- Adaptive threshold ---
+        if total < 20:
+            threshold = 0.15 
+        elif total < 50:
+            threshold = 0.10
+        elif total < 100:
+            threshold = 0.07
+        else:
+            threshold = 0.05   
+
+        return freq < threshold
+
+
+    def _calculate_risk(self, unusual_ip, unusual_time):
+        score = 0
+
+        if unusual_ip:
+            score += 50
+        if unusual_time:
+            score += 30
+
+        if unusual_ip and unusual_time:
+            score += 20 
+
+        return score
 
 
 class ProjectRBACMiddleware(MiddlewareMixin):
@@ -220,7 +325,7 @@ class ProjectRBACMiddleware(MiddlewareMixin):
         '/favicon.ico',
         '/dashboard/project/set/',
         '/dashboard/api/',
-        '/dashboard/login/',
+        '/login/',
         '/dashboard/logout/',
         '/dashboard/microsoft/',
     ]
@@ -251,10 +356,10 @@ class ProjectRBACMiddleware(MiddlewareMixin):
         if not RBACService.can_access_project_url(request.user, project_code):
             # BLOCK access - no exceptions, not even for superusers
             print(f"[RBAC BLOCK] User {request.user.username} blocked from accessing project: {project_code}")
-            return HttpResponseForbidden(
-                "<h1>Access Denied</h1>"
-                "<p>You do not have permission to access this project.</p>"
-                "<p>Please contact your administrator if you believe this is an error.</p>"
+            return render(
+                request,
+                "dashboard/auth/access_denied_page.html",
+                status=403,
             )
         
         return None
@@ -284,9 +389,24 @@ class ProjectRBACMiddleware(MiddlewareMixin):
         if project_code:
             from dashboard.services.rbacService import RBACService
             if not RBACService.can_access_project_url(request.user, project_code):
-                return HttpResponseForbidden(
-                    "<h1>Access Denied</h1>"
-                    "<p>You do not have permission to access this project.</p>"
+                return render(
+                    request,
+                    "dashboard/auth/access_denied_page.html",
+                    status=403,
                 )
 
         return None
+
+class SingleSessionMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.user.is_authenticated:
+            cache_key = f"user_session:{request.user.id}"
+            active_session = cache.get(cache_key)
+
+            if active_session != request.session.session_key:
+                logout(request)
+
+        return self.get_response(request)

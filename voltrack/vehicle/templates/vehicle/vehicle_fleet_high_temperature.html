@@ -4,10 +4,129 @@
 {% block title %}Fleet High Temperature Report - Voltrack{% endblock %}
 
 {% block content %}
+<style>
+    body.theme-dark .space-y-6,
+    body.theme-dark .space-y-6 h1,
+    body.theme-dark .space-y-6 h2,
+    body.theme-dark .space-y-6 h3,
+    body.theme-dark .space-y-6 h4 {
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark .space-y-6 .text-gray-900,
+    body.theme-dark .space-y-6 .text-gray-800,
+    body.theme-dark .space-y-6 .text-gray-700,
+    body.theme-dark .space-y-6 .text-gray-600,
+    body.theme-dark .space-y-6 .text-gray-500,
+    body.theme-dark .space-y-6 .text-gray-400 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark .space-y-6 .bg-white,
+    body.theme-dark #batteryDetailModal .bg-white,
+    body.theme-dark #tempModal .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .space-y-6 .bg-gray-50,
+    body.theme-dark #batteryDetailModal .bg-gray-50 {
+        background-color: #111827 !important;
+    }
+
+    body.theme-dark .space-y-6 .border,
+    body.theme-dark .space-y-6 .border-b,
+    body.theme-dark .space-y-6 .border-t,
+    body.theme-dark .space-y-6 .border-gray-100,
+    body.theme-dark .space-y-6 .border-gray-200,
+    body.theme-dark .space-y-6 .border-gray-300,
+    body.theme-dark #batteryDetailModal .border,
+    body.theme-dark #tempModal .border {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #filterForm input,
+    body.theme-dark #tableSearch,
+    body.theme-dark #dateInput {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #tableSearch::placeholder,
+    body.theme-dark #dateInput::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark #prevDateBtn,
+    body.theme-dark #nextDateBtn,
+    body.theme-dark #resetModalMain,
+    body.theme-dark #resetModalVC,
+    body.theme-dark #resetModalHistory {
+        background-color: #1f2937 !important;
+        color: #cbd5e1 !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #prevDateBtn:hover,
+    body.theme-dark #nextDateBtn:hover,
+    body.theme-dark #resetModalMain:hover,
+    body.theme-dark #resetModalVC:hover,
+    body.theme-dark #resetModalHistory:hover,
+    body.theme-dark .hover\:bg-gray-100:hover,
+    body.theme-dark tr.hover\:bg-gray-50:hover {
+        background-color: #1e293b !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark #dataTable thead,
+    body.theme-dark #dataTable thead tr,
+    body.theme-dark #dataTable thead th {
+        background-color: #0b1220 !important;
+        color: #e2e8f0 !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #dataTable tbody,
+    body.theme-dark #dataTable tbody tr,
+    body.theme-dark #dataTable tbody td {
+        background-color: #0f172a !important;
+        color: #e2e8f0 !important;
+        border-color: #1e293b !important;
+    }
+
+    body.theme-dark .sort-icon.text-gray-400 {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark #loadingOverlay > div {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .bg-red-100.text-red-800 {
+        background-color: #7f1d1d !important;
+        color: #fee2e2 !important;
+    }
+
+    body.theme-dark .bg-yellow-100.text-yellow-800 {
+        background-color: #78350f !important;
+        color: #fef3c7 !important;
+    }
+
+    body.theme-dark .bg-green-100.text-green-800 {
+        background-color: #14532d !important;
+        color: #dcfce7 !important;
+    }
+
+    body.theme-dark .bg-gray-100.text-gray-600 {
+        background-color: #1f2937 !important;
+        color: #cbd5e1 !important;
+    }
+</style>
 <div class="space-y-6">
 
     <!-- Loading Overlay -->
-    <div id="loadingOverlay" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden items-center justify-center backdrop-blur-sm">
+    <div id="loadingOverlay"
+        class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden items-center justify-center backdrop-blur-sm">
         <div class="bg-white rounded-xl shadow-2xl p-8 flex flex-col items-center gap-4">
             <div class="relative">
                 <div class="w-16 h-16 border-4 border-orange-200 border-t-orange-600 rounded-full animate-spin"></div>
@@ -20,92 +139,139 @@
     </div>
 
     <!-- Battery Detail Modal (Chart-based, no iframe) -->
-    <div id="batteryDetailModal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black bg-opacity-60 p-4 overflow-y-auto">
-        <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl my-8 flex flex-col max-h-[95vh]">
-            <!-- Modal Header -->
-            <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
-                <div>
-                    <h3 class="text-lg font-semibold text-gray-800" id="batteryModalTitle">Battery Analysis</h3>
-                    <p class="text-xs text-gray-400 mt-0.5" id="batteryModalSubtitle">Loading…</p>
+    <div id="batteryDetailModal"
+        class="fixed inset-0 z-[60] hidden items-center justify-center bg-black bg-opacity-60 p-4 sm:px-12 md:px-16 overflow-y-auto">
+        <div class="relative w-full max-w-6xl mx-auto flex flex-col justify-center items-center">
+
+            <!-- Prev Button -->
+            <button onclick="modalNavPrev()" id="modalPrevBtn"
+                class="absolute -left-12 md:-left-16 top-1/2 -translate-y-1/2 p-2 md:p-3 rounded-full bg-white bg-opacity-20 hover:bg-opacity-40 text-white transition hidden z-[70] backdrop-blur-sm"
+                title="Previous Vehicle">
+                <svg class="w-6 h-6 md:w-8 md:h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7" />
+                </svg>
+            </button>
+
+            <!-- Next Button -->
+            <button onclick="modalNavNext()" id="modalNextBtn"
+                class="absolute -right-12 md:-right-16 top-1/2 -translate-y-1/2 p-2 md:p-3 rounded-full bg-white bg-opacity-20 hover:bg-opacity-40 text-white transition hidden z-[70] backdrop-blur-sm"
+                title="Next Vehicle">
+                <svg class="w-6 h-6 md:w-8 md:h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
+                </svg>
+            </button>
+
+            <div class="bg-white rounded-xl shadow-2xl w-full my-8 flex flex-col max-h-[95vh] relative z-10">
+                <!-- Modal Header -->
+                <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
+                    <div class="flex items-center gap-4">
+                        <div>
+                            <h3 class="text-lg font-semibold text-gray-800" id="batteryModalTitle">Battery Analysis</h3>
+                            <p class="text-xs text-gray-400 mt-0.5" id="batteryModalSubtitle">Loading…</p>
+                        </div>
+                    </div>
+                    <button onclick="closeBatteryModal()"
+                        class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
                 </div>
-                <button onclick="closeBatteryModal()"
-                    class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-                    </svg>
-                </button>
-            </div>
 
-            <!-- Modal Content -->
-            <div class="flex-1 overflow-y-auto p-6 space-y-6">
-                <!-- Loading Spinner -->
-                <div id="modalSpinner" class="flex flex-col items-center justify-center py-16">
-                    <div class="w-12 h-12 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
-                    <p class="text-sm text-gray-500 mt-4">Fetching battery data…</p>
-                </div>
-
-                <!-- Error Message -->
-                <div id="modalError" class="hidden bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm"></div>
-
-                <!-- Charts Container (hidden until data loads) -->
-                <div id="modalCharts" class="hidden space-y-6">
-                    <!-- Vehicle Stats Card -->
-                    <div class="bg-gray-50 rounded-lg p-4">
-                        <div class="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
-                            <div>
-                                <p class="text-xs text-gray-400">Vehicle</p>
-                                <p class="font-bold font-mono text-gray-900" id="statVehicle">-</p>
-                            </div>
-                            <div>
-                                <p class="text-xs text-gray-400">Date</p>
-                                <p class="font-semibold text-gray-700" id="statDate">-</p>
-                            </div>
-                            <div>
-                                <p class="text-xs text-gray-400">Max Temp</p>
-                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800" id="statMaxTemp">-</span>
-                            </div>
-                            <div>
-                                <p class="text-xs text-gray-400">Min Temp</p>
-                                <p class="font-semibold text-gray-700" id="statMinTemp">-</p>
-                            </div>
-                            <div>
-                                <p class="text-xs text-gray-400">Avg SOC</p>
-                                <p class="font-semibold text-gray-700" id="statAvgSoc">-</p>
-                            </div>
-                            <div>
-                                <p class="text-xs text-gray-400">Data Points</p>
-                                <p class="font-semibold text-gray-700" id="statPoints">-</p>
-                            </div>
+                <!-- Modal Content -->
+                <div class="flex-1 overflow-y-auto p-6 space-y-6">
+                    <!-- Loading Spinner -->
+                    <div id="modalSpinner" class="flex flex-col items-center justify-center py-16">
+                        <div class="w-12 h-12 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin">
                         </div>
+                        <p class="text-sm text-gray-500 mt-4">Fetching battery data…</p>
                     </div>
 
-                    <!-- SOC & Temperature Chart -->
-                    <div class="bg-white rounded-lg border shadow-sm p-4">
-                        <h4 class="text-sm font-semibold text-gray-700 mb-3">SOC & Cell Temperature (24hr)</h4>
-                        <div style="height:300px;">
-                            <canvas id="modalSocTempChart"></canvas>
-                        </div>
-                    </div>
+                    <!-- Error Message -->
+                    <div id="modalError"
+                        class="hidden bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm"></div>
 
-                    <!-- Voltage & Current Chart -->
-                    <div class="bg-white rounded-lg border shadow-sm p-4">
-                        <h4 class="text-sm font-semibold text-gray-700 mb-3">Voltage & Current (24hr)</h4>
-                        <div style="height:280px;">
-                            <canvas id="modalVoltCurrChart"></canvas>
-                        </div>
-                    </div>
+                    <!-- Charts Container (hidden until data loads) -->
+                    <div id="modalCharts" class="hidden space-y-6">
+                        <!-- Vehicle Stats Card -->
+                        <div class="bg-gray-50 rounded-lg p-4">
+                            <div class="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
+                                <div>
+                                    <p class="text-md text-gray-400">Vehicle</p>
+                                    <p class="font-bold text-[17px] font-mono text-gray-900" id="statVehicle">-</p>
+                                </div>
+                                <div>
+                                    <p class="text-xs text-gray-400">Date</p>
+                                    <p class="font-semibold text-gray-700" id="statDate">-</p>
+                                </div>
+                                <div>
+                                    <p class="text-xs text-gray-400">Max Temp</p>
+                                    <span
+                                        class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800"
+                                        id="statMaxTemp">-</span>
+                                </div>
+                                <div>
+                                    <p class="text-xs text-gray-400">Avg SOC</p>
+                                    <p class="font-semibold text-gray-700" id="statAvgSoc">-</p>
+                                </div>
 
-                    <!-- 30-Day History Chart -->
-                    <div class="bg-white rounded-lg border shadow-sm p-4">
-                        <h4 class="text-sm font-semibold text-gray-700 mb-1">Max Temperature - Last 30 Days</h4>
-                        <p class="text-xs text-gray-400 mb-3">Daily maximum battery temperature trend</p>
-                        <div id="historySpinner" class="flex items-center justify-center py-8">
-                            <div class="w-8 h-8 border-3 border-gray-200 border-t-blue-600 rounded-full animate-spin"></div>
-                            <span class="ml-3 text-sm text-gray-500">Loading history…</span>
+                            </div>
                         </div>
-                        <div id="historyError" class="hidden text-center py-8 text-gray-400 text-sm"></div>
-                        <div id="historyChartWrap" class="hidden" style="height:250px;">
-                            <canvas id="modalHistoryChart"></canvas>
+
+                        <!-- SOC & Temperature Chart -->
+                        <div class="bg-white rounded-lg border shadow-sm p-4">
+                            <div class="flex justify-between items-center mb-3">
+                                <h4 class="text-sm font-semibold text-gray-700">SOC & Cell Temperature (24hr)</h4>
+                                <button id="resetModalMain"
+                                    class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">Reset
+                                    zoom</button>
+                            </div>
+                            <div style="height:300px;">
+                                <canvas id="modalSocTempChart"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Pull Charger Data Button -->
+                        <div class="flex justify-end py-2">
+                            <button type="button" disabled
+                                class="bg-gray-200 text-gray-500 px-4 py-2 rounded-lg font-medium text-sm cursor-not-allowed">
+                                Pull Charger Data
+                            </button>
+                        </div>
+
+                        <!-- Voltage & Current Chart -->
+                        <div class="bg-white rounded-lg border shadow-sm p-4">
+                            <div class="flex justify-between items-center mb-3">
+                                <h4 class="text-sm font-semibold text-gray-700">Voltage & Current (24hr)</h4>
+                                <button id="resetModalVC"
+                                    class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">Reset
+                                    zoom</button>
+                            </div>
+                            <div style="height:280px;">
+                                <canvas id="modalVoltCurrChart"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- 30-Day History Chart -->
+                        <div class="bg-white rounded-lg border shadow-sm p-4">
+                            <div class="flex justify-between items-center mb-1">
+                                <h4 class="text-sm font-semibold text-gray-700">Max Temperature - Last 30 Days</h4>
+                                <button id="resetModalHistory"
+                                    class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition hidden">Reset
+                                    zoom</button>
+                            </div>
+                            <p class="text-xs text-gray-400 mb-3">Daily maximum battery temperature trend</p>
+                            <div id="historySpinner" class="flex items-center justify-center py-8">
+                                <div
+                                    class="w-8 h-8 border-3 border-gray-200 border-t-blue-600 rounded-full animate-spin">
+                                </div>
+                                <span class="ml-3 text-sm text-gray-500">Loading history…</span>
+                            </div>
+                            <div id="historyError" class="hidden text-center py-8 text-gray-400 text-sm"></div>
+                            <div id="historyChartWrap" class="hidden" style="height:250px;">
+                                <canvas id="modalHistoryChart"></canvas>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -122,48 +288,47 @@
     </div>
 
     <!-- Filter Form -->
-   <form method="GET" class="bg-white p-3 rounded border shadow-sm" id="filterForm">
-    <div class="flex flex-col md:flex-row md:items-end gap-2">
+    <form method="GET" class="bg-white p-2 rounded border shadow-sm" id="filterForm">
+        <div class="flex flex-col md:flex-row md:items-end gap-2">
 
-        <div class="flex items-end gap-2">
-            <button type="button" id="prevDateBtn" 
+            <div class="flex items-end gap-2">
+                <button type="button" id="prevDateBtn"
                     class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition"
                     title="Previous day">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
-                </svg>
-            </button>
-            <div>
-                <label class="block text-xs font-medium text-gray-700 mb-1">Date</label>
-                <input type="date"
-                       name="date"
-                       value="{{ date_filter }}"
-                       class="border border-gray-300 rounded px-2 py-1.5 text-sm w-48 focus:outline-none focus:ring-1 focus:ring-orange-500"
-                       id="dateInput"/>
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                    </svg>
+                </button>
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Date</label>
+                    <input type="date" name="date" value="{{ date_filter }}"
+                        class="border border-gray-300 rounded px-2 py-1.5 text-sm w-48 focus:outline-none focus:ring-1 focus:ring-orange-500"
+                        id="dateInput" />
+                </div>
+                <button type="button" id="nextDateBtn"
+                    class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition" title="Next day">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                    </svg>
+                </button>
             </div>
-            <button type="button" id="nextDateBtn" 
-                    class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition"
-                    title="Next day">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
-                </svg>
-            </button>
-        </div>
 
-        <div>
-            <button type="submit"
-                class="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-1.5 rounded transition">
-                Apply
-            </button>
-        </div>
+            <div>
+                <button type="submit"
+                    class="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-1.5 rounded transition">
+                    Apply
+                </button>
+            </div>
 
-    </div>
-</form>
+        </div>
+    </form>
 
     {% if error %}
     <div class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg flex items-center gap-2">
         <svg class="w-5 h-5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
-            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/>
+            <path fill-rule="evenodd"
+                d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z"
+                clip-rule="evenodd" />
         </svg>
         {{ error }}
     </div>
@@ -171,27 +336,27 @@
 
     {% if data %}
     <!-- Summary Cards -->
-    <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
-        <div class="bg-white p-6 rounded-lg border shadow-sm">
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+        <div class="bg-white p-3 rounded-lg border shadow-sm">
             <p class="text-sm text-gray-500 mb-1">Total Vehicles</p>
             <p class="text-3xl font-bold text-gray-800 text-right">{{ stats.total_vehicles }}</p>
         </div>
-        <div class="bg-white p-6 rounded-lg border shadow-sm">
+        <div class="bg-white p-3 rounded-lg border shadow-sm">
             <p class="text-sm text-gray-500 mb-1">Peak Temperature</p>
             <p class="text-3xl font-bold text-red-600 text-right">{{ stats.max_temp }}</p>
         </div>
-        <div class="bg-white p-6 rounded-lg border shadow-sm">
+        <div class="bg-white p-3 rounded-lg border shadow-sm">
             <p class="text-sm text-gray-500 mb-1">Avg Max Temperature</p>
             <p class="text-3xl font-bold text-orange-600 text-right">{{ stats.avg_max_temp }}</p>
         </div>
-        <div class="bg-white p-6 rounded-lg border shadow-sm">
+        <div class="bg-white p-3 rounded-lg border shadow-sm">
             <p class="text-sm text-gray-500 mb-1">Critical Vehicles (≥40°C)</p>
             <p class="text-3xl font-bold text-red-700 text-right">{{ stats.critical_count }}</p>
         </div>
     </div>
 
     <!-- Temperature Legend -->
-    <div class="bg-white p-4 rounded-lg border shadow-sm">
+    <div class="bg-white p-3 rounded-lg border shadow-sm">
         <p class="text-sm font-medium text-gray-600 mb-2">Temperature Severity Legend</p>
         <div class="flex flex-wrap gap-4">
             <div class="flex items-center gap-1.5">
@@ -210,14 +375,15 @@
     </div>
 
     <!-- Fleet Chart -->
-    <div class="bg-white p-6 rounded-lg border shadow-sm">
-        <div class="flex justify-between items-center mb-4">
+    <div class="bg-white p-3 rounded-lg border shadow-sm">
+        <div class="flex justify-between items-center mb-3">
             <h2 class="text-base font-semibold text-gray-700">Max Battery Temperature per Vehicle</h2>
             <button onclick="openModal('tempModal')"
-                class="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors" title="Expand chart">
+                class="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
+                title="Expand chart">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+                        d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
                 </svg>
             </button>
         </div>
@@ -231,12 +397,13 @@
 
     <!-- Data Table -->
     <div class="bg-white rounded-lg border shadow-sm overflow-hidden">
-        <div class="px-6 py-4 border-b">
+        <div class="px-4 py-3 border-b">
             <div class="flex justify-between items-center mb-4">
                 <h2 class="font-semibold text-gray-700">
                     Vehicle Temperature Records
                     {% if total %}
-                        <span class="text-sm font-normal text-gray-500 ml-2">(<span id="tableCount">{{ total }}</span> vehicles)</span>
+                    <span class="text-sm font-normal text-gray-500 ml-2">(<span id="tableCount">{{ total }}</span>
+                        vehicles)</span>
                     {% endif %}
                 </h2>
             </div>
@@ -245,14 +412,18 @@
                 <div class="relative flex-1 max-w-md">
                     <input type="text" id="tableSearch" placeholder="Search by registration, SPV..."
                         class="w-full border border-gray-300 rounded-md px-3 py-2 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                    <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none"
+                        stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                     </svg>
                 </div>
-                <a href="?vendor={{ vendor }}&date={{ date_filter }}&export_csv=1" title="Download CSV" aria-label="Download CSV"
-                   class="ml-auto p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center">
+                <a href="?vendor={{ vendor }}&date={{ date_filter }}&export_csv=1" title="Download CSV"
+                    aria-label="Download CSV"
+                    class="ml-auto p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                     </svg>
                 </a>
             </div>
@@ -260,68 +431,86 @@
         </div>
 
         {% if data %}
-        <div class="px-6 py-3 bg-gray-50 border-b">
-            <p class="text-xs text-gray-600">Showing <span id="visibleCount">{{ total }}</span> of <span id="totalCount">{{ total }}</span> vehicles
-            &nbsp;·&nbsp; <span class="text-blue-500">Click a registration number to view battery charts</span></p>
+        <div class="px-4 py-2 bg-gray-50 border-b">
+            <p class="text-xs text-gray-600">Showing <span id="visibleCount">{{ total }}</span> of <span
+                    id="totalCount">{{ total }}</span> vehicles
+                &nbsp;·&nbsp; <span class="text-blue-500">Click a registration number to view battery charts</span></p>
         </div>
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200 text-sm" id="dataTable">
                 <thead class="bg-gray-50">
                     <tr>
-                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(0)" data-column="0">
-                            <div class="flex items-center gap-2">Registration <span class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(0)" data-column="0">
+                            <div class="flex items-center gap-2">Registration <span
+                                    class="sort-icon text-gray-400">⇅</span></div>
                         </th>
-                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(1)" data-column="1">
-                            <div class="flex items-center gap-2">SPV <span class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(1)" data-column="1">
+                            <div class="flex items-center gap-2">SPV <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
                         </th>
-                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(2)" data-column="2">
-                            <div class="flex items-center gap-2">Date <span class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(2)" data-column="2">
+                            <div class="flex items-center gap-2">Date <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
                         </th>
-                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(3)" data-column="3">
-                            <div class="flex items-center gap-2">Max Temp (°C) <span class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(3)" data-column="3">
+                            <div class="flex items-center gap-2">Max Temp (°C) <span
+                                    class="sort-icon text-gray-400">⇅</span></div>
                         </th>
-                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(4)" data-column="4">
-                            <div class="flex items-center gap-2">Min Temp (°C) <span class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(4)" data-column="4">
+                            <div class="flex items-center gap-2">Min Temp (°C) <span
+                                    class="sort-icon text-gray-400">⇅</span></div>
                         </th>
-                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(5)" data-column="5">
-                            <div class="flex items-center gap-2">Severity <span class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(5)" data-column="5">
+                            <div class="flex items-center gap-2">Severity <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
                         </th>
                     </tr>
                 </thead>
                 <tbody class="bg-white divide-y divide-gray-100">
                     {% for row in data %}
                     <tr class="hover:bg-gray-50 transition-colors">
-                        <td class="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">
+                        <td class="px-3 py-2 font-medium text-gray-900 whitespace-nowrap">
                             <button type="button"
                                 onclick="openBatteryModal('{{ row.registration_number }}', '{{ row.date|default:date_filter }}')"
                                 class="font-mono font-semibold text-blue-600 hover:text-blue-800 hover:underline focus:outline-none">
                                 {{ row.registration_number }}
                             </button>
                         </td>
-                        <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ row.spv|default:"-" }}</td>
-                        <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ row.date|default:"-" }}</td>
-                        <td class="px-4 py-3 whitespace-nowrap">
+                        <td class="px-3 py-2 text-gray-600 whitespace-nowrap">{{ row.spv|default:"-" }}</td>
+                        <td class="px-3 py-2 text-gray-600 whitespace-nowrap">{{ row.date|default:"-" }}</td>
+                        <td class="px-3 py-2 whitespace-nowrap">
                             {% if row.computed_max_temp != None %}
-                                <span class="font-semibold
+                            <span class="font-semibold
                                     {% if row.severity == 'critical' %}text-red-700
                                     {% elif row.severity == 'warning' %}text-yellow-600
                                     {% else %}text-green-700{% endif %}">
-                                    {{ row.computed_max_temp }} °C
-                                </span>
+                                {{ row.computed_max_temp }} °C
+                            </span>
                             {% else %}-{% endif %}
                         </td>
-                        <td class="px-4 py-3 text-gray-600 whitespace-nowrap">
+                        <td class="px-3 py-2 text-gray-600 whitespace-nowrap">
                             {% if row.computed_min_temp != None %}{{ row.computed_min_temp }} °C{% else %}-{% endif %}
                         </td>
-                        <td class="px-4 py-3 whitespace-nowrap">
+                        <td class="px-3 py-2 whitespace-nowrap">
                             {% if row.severity == 'critical' %}
-                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">Critical</span>
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">Critical</span>
                             {% elif row.severity == 'warning' %}
-                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Warning</span>
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Warning</span>
                             {% elif row.severity == 'normal' %}
-                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Normal</span>
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Normal</span>
                             {% else %}
-                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">No Data</span>
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">No
+                                Data</span>
                             {% endif %}
                         </td>
                     </tr>
@@ -333,7 +522,8 @@
         {% elif not error %}
         <div class="py-16 text-center text-gray-400">
             <svg class="w-12 h-12 mx-auto mb-3 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                    d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
             <p class="text-sm">No temperature records found for the selected filters.</p>
         </div>
@@ -350,449 +540,914 @@
             <button onclick="closeModal('tempModal')"
                 class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
                 </svg>
             </button>
         </div>
-        <div class="p-6 overflow-auto flex-1"><div id="tempModalWrap"><canvas id="tempChartModal"></canvas></div></div>
+        <div class="p-6 overflow-auto flex-1">
+            <div id="tempModalWrap"><canvas id="tempChartModal"></canvas></div>
+        </div>
     </div>
 </div>
 {% endif %}
 
 <!-- Scripts -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/luxon@3.4.4/build/global/luxon.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-luxon@1.3.1/dist/chartjs-adapter-luxon.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+<script
+    src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <script>
-// ── Global state ─────────────────────────────────────────────────────────────
-let sortDirection = {};
-let modalSocTempChart = null;
-let modalVoltCurrChart = null;
-let modalHistoryChart = null;
+    const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
+    const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
 
-const CURRENT_SPV = "{{ spv|default:'' }}";
-const BATTERY_API_URL = window.location.pathname.replace(/\/vehicle\/.*$/, '/battery/api/temp-vs-soc/');
-const HISTORY_API_URL = window.location.pathname.replace(/\/vehicle\/.*$/, '/vehicle/api/vehicle-temp-history/');
-
-// ── Utility functions ────────────────────────────────────────────────────────
-function ns(arr) { return arr.map(v => (v === null || v === undefined) ? null : +v); }
-
-function downsample(labels, ...datasets) {
-    const maxPoints = 300;
-    if (labels.length <= maxPoints) return { labels, datasets };
-    const step = Math.ceil(labels.length / maxPoints);
-    const newLabels = [];
-    const newDatasets = datasets.map(() => []);
-    for (let i = 0; i < labels.length; i += step) {
-        newLabels.push(labels[i]);
-        datasets.forEach((ds, idx) => newDatasets[idx].push(ds[i]));
+    function isDarkThemePage() {
+        return document.body.classList.contains('theme-dark');
     }
-    return { labels: newLabels, datasets: newDatasets };
-}
 
-// ── Safe chart destruction ───────────────────────────────────────────────────
-function destroyChart(chartInstance) {
-    if (chartInstance) {
-        try {
-            chartInstance.destroy();
-        } catch (e) {
-            console.warn('Chart destroy error:', e);
+    function getChartTheme() {
+        if (isDarkThemePage()) {
+            return {
+                text: '#cbd5e1',
+                grid: 'rgba(148,163,184,0.2)',
+                tooltipBg: '#0b1220',
+                tooltipBorder: '#334155',
+                tooltipText: '#e2e8f0'
+            };
         }
+
+        return {
+            text: '#6b7280',
+            grid: 'rgba(0,0,0,0.05)',
+            tooltipBg: '#ffffff',
+            tooltipBorder: '#e5e7eb',
+            tooltipText: '#111827'
+        };
     }
-    return null;
-}
 
-function resetCanvasById(canvasId) {
-    const canvas = document.getElementById(canvasId);
-    if (canvas) {
-        const parent = canvas.parentNode;
-        const newCanvas = document.createElement('canvas');
-        newCanvas.id = canvasId;
-        parent.replaceChild(newCanvas, canvas);
-        return newCanvas;
-    }
-    return canvas;
-}
+    function generateQRImage(payload) {
+        return new Promise((resolve, reject) => {
+            let attempts = 0;
+            const maxAttempts = 30;
 
-// ── Table sorting ────────────────────────────────────────────────────────────
-function sortTable(columnIndex) {
-    const table = document.getElementById('dataTable');
-    if (!table) return;
-    const tbody = table.querySelector('tbody');
-    const rows = Array.from(tbody.querySelectorAll('tr'));
-    sortDirection[columnIndex] = sortDirection[columnIndex] === 'asc' ? 'desc' : 'asc';
-    const direction = sortDirection[columnIndex];
-    document.querySelectorAll('.sort-icon').forEach((icon, idx) => {
-        if (idx === columnIndex) {
-            icon.textContent = direction === 'asc' ? '↑' : '↓';
-            icon.classList.remove('text-gray-400'); icon.classList.add('text-orange-600');
-        } else {
-            icon.textContent = '⇅';
-            icon.classList.remove('text-orange-600'); icon.classList.add('text-gray-400');
-        }
-    });
-    rows.sort((a, b) => {
-        let aVal = a.cells[columnIndex]?.textContent.trim() || '';
-        let bVal = b.cells[columnIndex]?.textContent.trim() || '';
-        if (columnIndex === 3 || columnIndex === 4) {
-            const aNum = parseFloat(aVal.replace('°C', '').replace(',', '')) || 0;
-            const bNum = parseFloat(bVal.replace('°C', '').replace(',', '')) || 0;
-            return direction === 'asc' ? aNum - bNum : bNum - aNum;
-        }
-        return direction === 'asc' ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
-    });
-    rows.forEach(row => tbody.appendChild(row));
-}
-
-// ── Battery Detail Modal ─────────────────────────────────────────────────────
-function openBatteryModal(regNumber, rowDate) {
-    const dateFilter = "{{ date_filter|default:'' }}";
-    const useDate = (rowDate && rowDate !== 'None' && rowDate !== '' && rowDate !== '-') ? rowDate : dateFilter;
-    if (!regNumber || !useDate) { alert('Missing registration number or date'); return; }
-
-    // Update header
-    document.getElementById('batteryModalTitle').textContent = 'Battery Analysis — ' + regNumber;
-    document.getElementById('batteryModalSubtitle').textContent = 'Date: ' + useDate;
-
-    // Show modal and spinner
-    const modal = document.getElementById('batteryDetailModal');
-    modal.classList.remove('hidden'); modal.classList.add('flex');
-    document.body.style.overflow = 'hidden';
-
-    document.getElementById('modalSpinner').classList.remove('hidden');
-    document.getElementById('modalError').classList.add('hidden');
-    document.getElementById('modalCharts').classList.add('hidden');
-
-    // Destroy existing charts and reset canvases
-    modalSocTempChart = destroyChart(modalSocTempChart);
-    modalVoltCurrChart = destroyChart(modalVoltCurrChart);
-    modalHistoryChart = destroyChart(modalHistoryChart);
-
-    // Fetch battery data
-    const url = BATTERY_API_URL + '?registration_number=' + encodeURIComponent(regNumber) + '&date=' + encodeURIComponent(useDate) + '&spv=' + encodeURIComponent(CURRENT_SPV);
-    
-    fetch(url)
-        .then(res => res.json())
-        .then(data => {
-            document.getElementById('modalSpinner').classList.add('hidden');
-            
-            if (data.error) {
-                document.getElementById('modalError').textContent = data.error;
-                document.getElementById('modalError').classList.remove('hidden');
-                return;
-            }
-
-            // Populate stats
-            document.getElementById('statVehicle').textContent = data.stats.registration_number;
-            document.getElementById('statDate').textContent = data.stats.date;
-            document.getElementById('statMaxTemp').textContent = data.stats.max_temp !== null ? data.stats.max_temp.toFixed(1) + ' °C' : '—';
-            document.getElementById('statMinTemp').textContent = data.stats.min_temp !== null ? data.stats.min_temp.toFixed(1) + ' °C' : '—';
-            document.getElementById('statAvgSoc').textContent = data.stats.avg_soc !== null ? data.stats.avg_soc + '%' : '—';
-            document.getElementById('statPoints').textContent = data.stats.total_points;
-
-            // Color max temp badge
-            const maxTempEl = document.getElementById('statMaxTemp');
-            maxTempEl.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold';
-            if (data.stats.max_temp >= 40) maxTempEl.classList.add('bg-red-100', 'text-red-800');
-            else if (data.stats.max_temp >= 35) maxTempEl.classList.add('bg-orange-100', 'text-orange-800');
-            else maxTempEl.classList.add('bg-green-100', 'text-green-800');
-
-            // Show charts container
-            document.getElementById('modalCharts').classList.remove('hidden');
-
-            // Downsample data
-            const mainData = downsample(data.chart_timestamps, ns(data.chart_soc), ns(data.chart_temp_high));
-            const vcData = downsample(data.chart_timestamps, ns(data.chart_voltage), ns(data.chart_current));
-
-            // Reset canvases to ensure clean state
-            const socTempCanvas = resetCanvasById('modalSocTempChart');
-            const voltCurrCanvas = resetCanvasById('modalVoltCurrChart');
-
-            // SOC & Temperature chart
-            modalSocTempChart = new Chart(socTempCanvas, {
-                type: 'line',
-                data: {
-                    labels: mainData.labels,
-                    datasets: [
-                        { label: 'SOC (%)', data: mainData.datasets[0], borderColor: '#22c55e', backgroundColor: 'rgba(34,197,94,0.1)', fill: true, tension: 0.3, pointRadius: 0, yAxisID: 'ySoc', spanGaps: true },
-                        { label: 'Temp (°C)', data: mainData.datasets[1], borderColor: '#ef4444', backgroundColor: 'transparent', tension: 0.3, pointRadius: 0, yAxisID: 'yTemp', spanGaps: true }
-                    ]
-                },
-                options: {
-                    responsive: true, maintainAspectRatio: false,
-                    interaction: { mode: 'index', intersect: false },
-                    plugins: { legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10 } } } },
-                    scales: {
-                        x: { ticks: { maxRotation: 45, autoSkip: true, maxTicksLimit: 12, font: { size: 9 } } },
-                        ySoc: { type: 'linear', position: 'left', min: 0, max: 100, title: { display: true, text: 'SOC %', font: { size: 10 } }, ticks: { font: { size: 9 } } },
-                        yTemp: { type: 'linear', position: 'right', title: { display: true, text: '°C', font: { size: 10 } }, ticks: { font: { size: 9 } }, grid: { drawOnChartArea: false } }
+            const tryGenerate = () => {
+                if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
+                    attempts++;
+                    if (attempts >= maxAttempts) {
+                        reject(new Error('QRCode library not available'));
+                        return;
                     }
+                    setTimeout(tryGenerate, 200);
+                    return;
                 }
-            });
 
-            // Voltage & Current chart
-            modalVoltCurrChart = new Chart(voltCurrCanvas, {
-                type: 'line',
-                data: {
-                    labels: vcData.labels,
-                    datasets: [
-                        { label: 'Voltage (V)', data: vcData.datasets[0], borderColor: '#a855f7', backgroundColor: 'rgba(168,85,247,0.1)', fill: true, tension: 0.3, pointRadius: 0, yAxisID: 'yVolt', spanGaps: true },
-                        { label: 'Current (A)', data: vcData.datasets[1], borderColor: '#f97316', backgroundColor: 'transparent', tension: 0.3, pointRadius: 0, yAxisID: 'yCurr', spanGaps: true }
-                    ]
-                },
-                options: {
-                    responsive: true, maintainAspectRatio: false,
-                    interaction: { mode: 'index', intersect: false },
-                    plugins: { legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10 } } } },
-                    scales: {
-                        x: { ticks: { maxRotation: 45, autoSkip: true, maxTicksLimit: 12, font: { size: 9 } } },
-                        yVolt: { type: 'linear', position: 'left', title: { display: true, text: 'V', font: { size: 10 } }, ticks: { font: { size: 9 } } },
-                        yCurr: { type: 'linear', position: 'right', title: { display: true, text: 'A', font: { size: 10 } }, ticks: { font: { size: 9 } }, grid: { drawOnChartArea: false } }
-                    }
-                }
-            });
-
-            // Fetch 30-day history
-            fetchTemperatureHistory(regNumber);
-        })
-        .catch(err => {
-            document.getElementById('modalSpinner').classList.add('hidden');
-            document.getElementById('modalError').textContent = 'Failed to load data: ' + err.message;
-            document.getElementById('modalError').classList.remove('hidden');
-        });
-}
-
-function fetchTemperatureHistory(regNumber) {
-    document.getElementById('historySpinner').classList.remove('hidden');
-    document.getElementById('historyError').classList.add('hidden');
-    document.getElementById('historyChartWrap').classList.add('hidden');
-
-    // Destroy existing history chart
-    modalHistoryChart = destroyChart(modalHistoryChart);
-
-    const url = HISTORY_API_URL + '?registration_number=' + encodeURIComponent(regNumber) + '&spv=' + encodeURIComponent(CURRENT_SPV);
-
-    fetch(url)
-        .then(res => res.json())
-        .then(data => {
-            document.getElementById('historySpinner').classList.add('hidden');
-
-            if (data.error || !data.dates || data.dates.length === 0) {
-                document.getElementById('historyError').textContent = data.error || 'No historical data available';
-                document.getElementById('historyError').classList.remove('hidden');
-                return;
-            }
-
-            document.getElementById('historyChartWrap').classList.remove('hidden');
-
-            // Reset canvas for history chart
-            const historyCanvas = resetCanvasById('modalHistoryChart');
-
-            modalHistoryChart = new Chart(historyCanvas, {
-                type: 'line',
-                data: {
-                    labels: data.dates,
-                    datasets: [{
-                        label: 'Max Temp (°C)',
-                        data: data.max_temps,
-                        borderColor: '#ef4444',
-                        backgroundColor: 'rgba(239,68,68,0.1)',
-                        fill: true,
-                        tension: 0.3,
-                        pointRadius: 3,
-                        pointHoverRadius: 6,
-                    }]
-                },
-                options: {
-                    responsive: true, maintainAspectRatio: false,
-                    plugins: {
-                        legend: { display: false },
-                        annotation: {
-                            annotations: {
-                                warningLine: { type: 'line', yMin: 35, yMax: 35, borderColor: 'rgba(217,119,6,0.7)', borderWidth: 1, borderDash: [4, 4] },
-                                criticalLine: { type: 'line', yMin: 40, yMax: 40, borderColor: 'rgba(220,38,38,0.7)', borderWidth: 1, borderDash: [4, 4] }
-                            }
-                        }
+                const canvasEl = document.createElement('canvas');
+                QRCode.toCanvas(
+                    canvasEl,
+                    payload,
+                    {
+                        errorCorrectionLevel: 'M',
+                        margin: 1,
+                        width: 256,
+                        color: { dark: '#000000', light: '#FFFFFF' }
                     },
-                    scales: {
-                        x: { ticks: { maxRotation: 45, autoSkip: true, maxTicksLimit: 15, font: { size: 9 } } },
-                        y: { title: { display: true, text: '°C', font: { size: 10 } }, ticks: { font: { size: 9 } } }
+                    function (err) {
+                        if (err) reject(err);
+                        else resolve(canvasEl);
                     }
-                }
-            });
-        })
-        .catch(err => {
-            document.getElementById('historySpinner').classList.add('hidden');
-            document.getElementById('historyError').textContent = 'Failed to load history: ' + err.message;
-            document.getElementById('historyError').classList.remove('hidden');
+                );
+            };
+
+            tryGenerate();
         });
-}
-
-function closeBatteryModal() {
-    const modal = document.getElementById('batteryDetailModal');
-    modal.classList.add('hidden'); modal.classList.remove('flex');
-    document.body.style.overflow = '';
-    
-    // Clean up charts when closing modal
-    modalSocTempChart = destroyChart(modalSocTempChart);
-    modalVoltCurrChart = destroyChart(modalVoltCurrChart);
-    modalHistoryChart = destroyChart(modalHistoryChart);
-}
-
-document.getElementById('batteryDetailModal')?.addEventListener('click', function(e) {
-    if (e.target === this) closeBatteryModal();
-});
-
-// ── Fleet chart modal ────────────────────────────────────────────────────────
-{% if data %}
-const tempLabels = {{ chart_labels|safe }};
-const tempValues = {{ chart_max_temps|safe }};
-const tempColors = {{ chart_severity_colors|safe }};
-let tempModalChart = null;
-
-function openModal(id) {
-    if (id === 'batteryDetailModal') return;
-    const modal = document.getElementById(id);
-    modal.classList.remove('hidden'); modal.classList.add('flex');
-    document.body.style.overflow = 'hidden';
-    if (id === 'tempModal' && !tempModalChart) {
-        const c = document.getElementById('tempChartModal');
-        const w = Math.max(500, tempLabels.length * 44);
-        c.width = w; c.style.width = w + 'px'; c.height = 320; c.style.height = '320px';
-        tempModalChart = new Chart(c.getContext('2d'), makeTempConfig(tempLabels, tempValues, tempColors));
     }
-}
 
-function closeModal(id) {
-    if (id === 'batteryDetailModal') { closeBatteryModal(); return; }
-    const modal = document.getElementById(id);
-    modal.classList.add('hidden'); modal.classList.remove('flex');
-    document.body.style.overflow = '';
-}
+    function createWatermarkPlugin(config = {}) {
+        const wm = {
+            text: 'TRANSVOLT',
+            alpha: 0.08,
+            scale: 0.30,
+            minFontSize: 22,
+            maxFontSize: 72,
+            color: '#000',
+            fontWeight: 'bold',
+            fontFamily: 'sans-serif',
+            showQr: true,
+            qrScale: 0.10,
+            qrMinSize: 40,
+            qrMaxSize: 150,
+            qrPadding: 8,
+            qrBgAlpha: 0.9,
+            qrUserName: chartQrUserName,
+            qrEmail: chartQrEmail,
+            id: 'transvolt-watermark',
+            ...config
+        };
 
-function makeTempConfig(labels, values, colors) {
-    return {
-        type: 'bar',
-        data: { labels, datasets: [{ label: 'Max Temperature (°C)', data: values, backgroundColor: colors, borderColor: colors.map(c => c.replace('0.8', '1')), borderWidth: 1, borderRadius: 4 }] },
-        options: {
-            responsive: false, maintainAspectRatio: false,
-            plugins: { 
-                legend: { display: false }, 
-                tooltip: { callbacks: { label: ctx => 'Max Temp: ' + ctx.parsed.y + ' °C' } },
-                annotation: {
-                    annotations: {
-                        warningLine: {
-                            type: 'line',
-                            yMin: 35,
-                            yMax: 35,
-                            borderColor: 'rgba(217,119,6,0.9)',
-                            borderWidth: 2,
-                            borderDash: [6, 4],
-                            label: {
-                                display: true,
-                                content: 'Warning 35°C',
-                                position: 'end',
-                                backgroundColor: 'rgba(217,119,6,0.15)',
-                                color: 'rgba(217,119,6,1)',
-                                font: { size: 10, weight: 'bold' },
-                                padding: { x: 4, y: 2 },
-                                borderRadius: 3,
+        let qrCanvas = null;
+        let qrInitialized = false;
+
+        async function ensureQrImage() {
+            if (!wm.showQr || qrCanvas || qrInitialized) return;
+            qrInitialized = true;
+            const qrPayload = `Name: ${wm.qrUserName || 'user'}\nEmail: ${wm.qrEmail || ''}`;
+            try {
+                qrCanvas = await generateQRImage(qrPayload);
+            } catch (err) {
+                qrInitialized = false;
+            }
+        }
+
+        return {
+            id: wm.id,
+            afterDraw(chart) {
+                const { ctx, chartArea: ca } = chart;
+                if (!ca) return;
+
+                ensureQrImage();
+
+                const chartWidth = ca.right - ca.left;
+                const chartHeight = ca.bottom - ca.top;
+                const minDimension = Math.min(chartWidth, chartHeight);
+                const fontSize = Math.max(wm.minFontSize, Math.min(wm.maxFontSize, minDimension * wm.scale));
+
+                ctx.save();
+                ctx.globalAlpha = wm.alpha;
+                ctx.font = `${wm.fontWeight} ${fontSize}px ${wm.fontFamily}`;
+                ctx.fillStyle = wm.color || (isDarkThemePage() ? '#e2e8f0' : '#000000');
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                const centerX = ca.left + (ca.right - ca.left) / 2;
+                const centerY = ca.top + (ca.bottom - ca.top) / 2;
+                ctx.fillText(wm.text, centerX, centerY);
+
+                if (wm.showQr && qrCanvas) {
+                    const qrSize = Math.max(wm.qrMinSize, Math.min(wm.qrMaxSize, minDimension * wm.qrScale));
+                    const qrX = ca.right - qrSize - wm.qrPadding;
+                    const qrY = ca.bottom - qrSize - wm.qrPadding;
+
+                    ctx.save();
+                    ctx.globalAlpha = wm.qrBgAlpha;
+                    ctx.fillStyle = isDarkThemePage() ? '#111827' : '#ffffff';
+                    ctx.fillRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
+                    ctx.strokeStyle = isDarkThemePage() ? '#cbd5e1' : '#333333';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
+                    ctx.restore();
+
+                    ctx.save();
+                    ctx.globalAlpha = 1.0;
+                    try {
+                        ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+                    } catch (err) {
+                        // no-op
+                    }
+                    ctx.restore();
+                }
+
+                ctx.restore();
+            }
+        };
+    }
+
+    // ── Global state ─────────────────────────────────────────────────────────────
+    let sortDirection = {};
+    let modalSocTempChart = null;
+    let modalVoltCurrChart = null;
+    let modalHistoryChart = null;
+    let currentVehicleIndex = -1;
+    let currentVisibleVehicles = [];
+
+    const CURRENT_SPV = "{{ spv|default:'' }}";
+    const BATTERY_API_URL = window.location.pathname.replace(/\/vehicle\/.*$/, '/battery/api/temp-vs-soc/');
+    const HISTORY_API_URL = window.location.pathname.replace(/\/vehicle\/.*$/, '/vehicle/api/vehicle-temp-history/');
+
+    // ── Utility functions ────────────────────────────────────────────────────────
+    function ns(arr) { return arr.map(v => (v === null || v === undefined) ? null : +v); }
+
+    function toXY(isoStrings, values) {
+        const cleaned = ns(values);
+        return isoStrings.map((t, i) => ({ x: new Date(t), y: cleaned[i] }));
+    }
+
+    function removeOutliers(arr) {
+        const vals = arr.filter(v => v !== null && v !== undefined && !isNaN(v));
+        if (vals.length < 4) return arr;
+        const sorted = [...vals].sort((a, b) => a - b);
+        const q1 = sorted[Math.floor(sorted.length * 0.25)];
+        const q3 = sorted[Math.floor(sorted.length * 0.75)];
+        const iqr = q3 - q1;
+        const lo = q1 - 1.5 * iqr;
+        const hi = q3 + 1.5 * iqr;
+        return arr.map(v => (v !== null && v !== undefined && !isNaN(v) && (v < lo || v > hi)) ? null : v);
+    }
+
+    // Modal-level master arrays for lazy pagination
+    let modalMasterTS = [], modalMasterSOC = [], modalMasterTH = [];
+    let modalMasterVolt = [], modalMasterCurr = [];
+    let modalPageFetchAbort = null;  // abort controller to cancel on modal close
+
+    // ── Safe chart destruction ───────────────────────────────────────────────────
+    function destroyChart(chartInstance) {
+        if (chartInstance) {
+            try {
+                chartInstance.destroy();
+            } catch (e) {
+                console.warn('Chart destroy error:', e);
+            }
+        }
+        return null;
+    }
+
+    function resetCanvasById(canvasId) {
+        const canvas = document.getElementById(canvasId);
+        if (canvas) {
+            const parent = canvas.parentNode;
+            const newCanvas = document.createElement('canvas');
+            newCanvas.id = canvasId;
+            parent.replaceChild(newCanvas, canvas);
+            return newCanvas;
+        }
+        return canvas;
+    }
+
+    // ── Table sorting ────────────────────────────────────────────────────────────
+    function sortTable(columnIndex) {
+        const table = document.getElementById('dataTable');
+        if (!table) return;
+        const tbody = table.querySelector('tbody');
+        const rows = Array.from(tbody.querySelectorAll('tr'));
+        sortDirection[columnIndex] = sortDirection[columnIndex] === 'asc' ? 'desc' : 'asc';
+        const direction = sortDirection[columnIndex];
+        document.querySelectorAll('.sort-icon').forEach((icon, idx) => {
+            if (idx === columnIndex) {
+                icon.textContent = direction === 'asc' ? '↑' : '↓';
+                icon.classList.remove('text-gray-400'); icon.classList.add('text-orange-600');
+            } else {
+                icon.textContent = '⇅';
+                icon.classList.remove('text-orange-600'); icon.classList.add('text-gray-400');
+            }
+        });
+        rows.sort((a, b) => {
+            let aVal = a.cells[columnIndex]?.textContent.trim() || '';
+            let bVal = b.cells[columnIndex]?.textContent.trim() || '';
+            if (columnIndex === 3 || columnIndex === 4) {
+                const aNum = parseFloat(aVal.replace('°C', '').replace(',', '')) || 0;
+                const bNum = parseFloat(bVal.replace('°C', '').replace(',', '')) || 0;
+                return direction === 'asc' ? aNum - bNum : bNum - aNum;
+            }
+            return direction === 'asc' ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
+        });
+        rows.forEach(row => tbody.appendChild(row));
+    }
+
+    // ── Battery Detail Modal ─────────────────────────────────────────────────────
+    function getVisibleVehicles() {
+        const tableBody = document.querySelector('#dataTable tbody');
+        if (!tableBody) return [];
+        const rows = Array.from(tableBody.querySelectorAll('tr')).filter(r => r.style.display !== 'none');
+        return rows.map(r => {
+            const btn = r.querySelector('button[onclick^="openBatteryModal"]');
+            if (!btn) return null;
+            const onclickAttr = btn.getAttribute('onclick');
+            const match = onclickAttr.match(/openBatteryModal\('([^']+)',\s*'([^']+)'\)/);
+            if (match) return { reg: match[1], date: match[2] };
+            return null;
+        }).filter(Boolean);
+    }
+
+    function updateModalNavButtons() {
+        const prevBtn = document.getElementById('modalPrevBtn');
+        const nextBtn = document.getElementById('modalNextBtn');
+        if (!prevBtn || !nextBtn) return;
+
+        if (currentVehicleIndex <= 0) {
+            prevBtn.classList.add('hidden');
+        } else {
+            prevBtn.classList.remove('hidden');
+        }
+
+        if (currentVehicleIndex === -1 || currentVehicleIndex >= currentVisibleVehicles.length - 1) {
+            nextBtn.classList.add('hidden');
+        } else {
+            nextBtn.classList.remove('hidden');
+        }
+    }
+
+    function modalNavPrev() {
+        if (currentVehicleIndex > 0) {
+            const v = currentVisibleVehicles[currentVehicleIndex - 1];
+            openBatteryModal(v.reg, v.date);
+        }
+    }
+
+    function modalNavNext() {
+        if (currentVehicleIndex !== -1 && currentVehicleIndex < currentVisibleVehicles.length - 1) {
+            const v = currentVisibleVehicles[currentVehicleIndex + 1];
+            openBatteryModal(v.reg, v.date);
+        }
+    }
+
+    function openBatteryModal(regNumber, rowDate) {
+        const dateFilter = "{{ date_filter|default:'' }}";
+        const useDate = (rowDate && rowDate !== 'None' && rowDate !== '' && rowDate !== '-') ? rowDate : dateFilter;
+        if (!regNumber || !useDate) { alert('Missing registration number or date'); return; }
+
+        currentVisibleVehicles = getVisibleVehicles();
+        currentVehicleIndex = currentVisibleVehicles.findIndex(v => v.reg === regNumber);
+        updateModalNavButtons();
+
+        // Update header
+        document.getElementById('batteryModalTitle').textContent = 'Battery Analysis — ' + regNumber;
+        document.getElementById('batteryModalSubtitle').textContent = 'Date: ' + useDate;
+
+        // Show modal and spinner
+        const modal = document.getElementById('batteryDetailModal');
+        modal.classList.remove('hidden'); modal.classList.add('flex');
+        document.body.style.overflow = 'hidden';
+
+        document.getElementById('modalSpinner').classList.remove('hidden');
+        document.getElementById('modalError').classList.add('hidden');
+        document.getElementById('modalCharts').classList.add('hidden');
+
+        // Destroy existing charts and reset canvases
+        modalSocTempChart = destroyChart(modalSocTempChart);
+        modalVoltCurrChart = destroyChart(modalVoltCurrChart);
+        modalHistoryChart = destroyChart(modalHistoryChart);
+
+        // Cancel any in-progress background pagination from a previous modal
+        if (modalPageFetchAbort) { modalPageFetchAbort.abort(); modalPageFetchAbort = null; }
+        modalPageFetchAbort = new AbortController();
+
+        // Reset master arrays
+        modalMasterTS = []; modalMasterSOC = []; modalMasterTH = [];
+        modalMasterVolt = []; modalMasterCurr = [];
+
+        // Fetch battery data (page 1)
+        const url = BATTERY_API_URL + '?registration_number=' + encodeURIComponent(regNumber) + '&date=' + encodeURIComponent(useDate) + '&spv=' + encodeURIComponent(CURRENT_SPV);
+
+        fetch(url)
+            .then(res => res.json())
+            .then(data => {
+                document.getElementById('modalSpinner').classList.add('hidden');
+
+                if (data.error) {
+                    document.getElementById('modalError').textContent = data.error;
+                    document.getElementById('modalError').classList.remove('hidden');
+                    return;
+                }
+
+                // Populate stats
+                document.getElementById('statVehicle').textContent = data.stats.registration_number;
+                document.getElementById('statDate').textContent = data.stats.date;
+                document.getElementById('statMaxTemp').textContent = data.stats.max_temp !== null ? data.stats.max_temp.toFixed(1) + ' \u00b0C' : '\u2014';
+                document.getElementById('statAvgSoc').textContent = data.stats.avg_soc !== null ? data.stats.avg_soc + '%' : '\u2014';
+
+                // Color max temp badge
+                const maxTempEl = document.getElementById('statMaxTemp');
+                maxTempEl.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold';
+                if (data.stats.max_temp >= 40) maxTempEl.classList.add('bg-red-100', 'text-red-800');
+                else if (data.stats.max_temp >= 35) maxTempEl.classList.add('bg-orange-100', 'text-orange-800');
+                else maxTempEl.classList.add('bg-green-100', 'text-green-800');
+
+                // Show charts container
+                document.getElementById('modalCharts').classList.remove('hidden');
+
+                // Seed master arrays with page 1
+                modalMasterTS = data.chart_timestamps || [];
+                modalMasterSOC = data.chart_soc || [];
+                modalMasterTH = data.chart_temp_high || [];
+                modalMasterVolt = data.chart_voltage || [];
+                modalMasterCurr = data.chart_current || [];
+
+                const voltClean = removeOutliers(ns(modalMasterVolt));
+                const currClean = removeOutliers(ns(modalMasterCurr));
+                const chartTheme = getChartTheme();
+
+                const tsMin = modalMasterTS.length ? new Date(modalMasterTS[0]) : undefined;
+                const tsMax = modalMasterTS.length ? new Date(modalMasterTS[modalMasterTS.length - 1]) : undefined;
+
+                const modalTimeX = {
+                    type: 'time', min: tsMin, max: tsMax,
+                    time: { unit: 'minute', stepSize: 15, displayFormats: { minute: 'HH:mm', hour: 'HH:mm' }, tooltipFormat: 'dd MMM yyyy, hh:mm a' },
+                    ticks: { color: chartTheme.text, maxRotation: 45, font: { size: 9 }, source: 'auto' },
+                    grid: { color: chartTheme.grid },
+                };
+
+                const modalZoomCfg = {
+                    zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
+                    pan: { enabled: true, mode: 'x' },
+                    limits: { x: { minRange: 5 * 60 * 1000 } },
+                };
+
+                // Reset canvases to ensure clean state
+                const socTempCanvas = resetCanvasById('modalSocTempChart');
+                const voltCurrCanvas = resetCanvasById('modalVoltCurrChart');
+
+                // SOC & Temperature chart (time x-axis + zoom)
+                modalSocTempChart = new Chart(socTempCanvas, {
+                    plugins: [
+                        createWatermarkPlugin({
+                            id: 'watermark-modal-soctemp',
+                            scale: 0.30,
+                            minFontSize: 18,
+                            maxFontSize: 56,
+                            alpha: 0.08
+                        })
+                    ],
+                    type: 'line',
+                    data: {
+                        datasets: [
+                            { label: 'SOC (%)', data: toXY(modalMasterTS, modalMasterSOC), borderColor: '#22c55e', backgroundColor: 'rgba(34,197,94,0.07)', fill: true, tension: 0.3, pointRadius: 0, yAxisID: 'ySoc', spanGaps: true },
+                            { label: 'Temp (\u00b0C)', data: toXY(modalMasterTS, modalMasterTH), borderColor: '#ef4444', backgroundColor: 'transparent', tension: 0.3, pointRadius: 0, yAxisID: 'yTemp', spanGaps: true }
+                        ]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        interaction: { mode: 'nearest', axis: 'x', intersect: false },
+                        plugins: {
+                            legend: { position: 'top', labels: { color: chartTheme.text, boxWidth: 10, font: { size: 10 } } },
+                            tooltip: {
+                                backgroundColor: chartTheme.tooltipBg,
+                                borderColor: chartTheme.tooltipBorder,
+                                borderWidth: 1,
+                                titleColor: chartTheme.tooltipText,
+                                bodyColor: chartTheme.tooltipText
+                            },
+                            zoom: modalZoomCfg
+                        },
+                        scales: {
+                            x: { ...modalTimeX },
+                            ySoc: { type: 'linear', position: 'left', min: 0, max: 100, title: { color: chartTheme.text, display: true, text: 'SOC %', font: { size: 10 } }, ticks: { color: chartTheme.text, font: { size: 9 } }, grid: { color: chartTheme.grid } },
+                            yTemp: { type: 'linear', position: 'right', title: { color: chartTheme.text, display: true, text: '\u00b0C', font: { size: 10 } }, ticks: { color: chartTheme.text, font: { size: 9 } }, grid: { drawOnChartArea: false } }
+                        }
+                    }
+                });
+
+                // Voltage & Current chart (time x-axis + zoom)
+                modalVoltCurrChart = new Chart(voltCurrCanvas, {
+                    plugins: [
+                        createWatermarkPlugin({
+                            id: 'watermark-modal-voltcurr',
+                            scale: 0.30,
+                            minFontSize: 18,
+                            maxFontSize: 56,
+                            alpha: 0.08
+                        })
+                    ],
+                    type: 'line',
+                    data: {
+                        datasets: [
+                            { label: 'Voltage (V)', data: toXY(modalMasterTS, voltClean), borderColor: '#b39ddb', backgroundColor: 'rgba(168,85,247,0.07)', fill: true, tension: 0.3, pointRadius: 0, yAxisID: 'yVolt', spanGaps: true },
+                            { label: 'Current (A)', data: toXY(modalMasterTS, currClean), borderColor: '#fbbf24', backgroundColor: 'transparent', tension: 0.3, pointRadius: 0, yAxisID: 'yCurr', spanGaps: true }
+                        ]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        interaction: { mode: 'nearest', axis: 'x', intersect: false },
+                        plugins: {
+                            legend: { position: 'top', labels: { color: chartTheme.text, boxWidth: 10, font: { size: 10 } } },
+                            tooltip: {
+                                backgroundColor: chartTheme.tooltipBg,
+                                borderColor: chartTheme.tooltipBorder,
+                                borderWidth: 1,
+                                titleColor: chartTheme.tooltipText,
+                                bodyColor: chartTheme.tooltipText
+                            },
+                            zoom: modalZoomCfg
+                        },
+                        scales: {
+                            x: { ...modalTimeX },
+                            yVolt: { type: 'linear', position: 'left', title: { color: chartTheme.text, display: true, text: 'V', font: { size: 10 } }, ticks: { color: chartTheme.text, font: { size: 9 } }, grid: { color: chartTheme.grid } },
+                            yCurr: { type: 'linear', position: 'right', title: { color: chartTheme.text, display: true, text: 'A', font: { size: 10 } }, ticks: { color: chartTheme.text, font: { size: 9 } }, grid: { drawOnChartArea: false } }
+                        }
+                    }
+                });
+
+                // Reset zoom button handlers
+                document.getElementById('resetModalMain')?.addEventListener('click', () => { if (modalSocTempChart) modalSocTempChart.resetZoom(); });
+                document.getElementById('resetModalVC')?.addEventListener('click', () => { if (modalVoltCurrChart) modalVoltCurrChart.resetZoom(); });
+
+                // Fetch 30-day history (parallel with pagination)
+                fetchTemperatureHistory(regNumber);
+
+                // Kick off lazy pagination for remaining pages
+                if (data.has_more && data.next_cursor) {
+                    setTimeout(() => modalFetchNextPage(regNumber, useDate, data.next_cursor), 50);
+                }
+            })
+            .catch(err => {
+                document.getElementById('modalSpinner').classList.add('hidden');
+                document.getElementById('modalError').textContent = 'Failed to load data: ' + err.message;
+                document.getElementById('modalError').classList.remove('hidden');
+            });
+    }
+
+    // ── Modal lazy pagination ────────────────────────────────────────────────────
+    function modalMergeAndApply(newTS, newSOC, newTH, newVolt, newCurr) {
+        // Merge new page into master arrays (sorted by timestamp)
+        const newTimes = newTS.map(t => new Date(t).getTime());
+        const existingTimes = modalMasterTS.map(t => new Date(t).getTime());
+        const combined = [];
+        existingTimes.forEach((t, i) => combined.push({ t, src: 'old', i }));
+        newTimes.forEach((t, i) => combined.push({ t, src: 'new', i }));
+        combined.sort((a, b) => a.t - b.t);
+        const mTS = [], mSOC = [], mTH = [], mVolt = [], mCurr = [];
+        combined.forEach(({ src, i }) => {
+            if (src === 'old') {
+                mTS.push(modalMasterTS[i]); mSOC.push(modalMasterSOC[i]); mTH.push(modalMasterTH[i]);
+                mVolt.push(modalMasterVolt[i]); mCurr.push(modalMasterCurr[i]);
+            } else {
+                mTS.push(newTS[i]); mSOC.push(newSOC[i]); mTH.push(newTH[i]);
+                mVolt.push(newVolt[i]); mCurr.push(newCurr[i]);
+            }
+        });
+        modalMasterTS = mTS; modalMasterSOC = mSOC; modalMasterTH = mTH;
+        modalMasterVolt = mVolt; modalMasterCurr = mCurr;
+
+        // Preserve zoom/pan position
+        if (!modalSocTempChart || !modalVoltCurrChart) return;
+        const mXMin = modalSocTempChart.scales.x.min;
+        const mXMax = modalSocTempChart.scales.x.max;
+        const vXMin = modalVoltCurrChart.scales.x.min;
+        const vXMax = modalVoltCurrChart.scales.x.max;
+
+        const voltClean = removeOutliers(ns(modalMasterVolt));
+        const currClean = removeOutliers(ns(modalMasterCurr));
+
+        modalSocTempChart.data.datasets[0].data = toXY(modalMasterTS, modalMasterSOC);
+        modalSocTempChart.data.datasets[1].data = toXY(modalMasterTS, modalMasterTH);
+        modalVoltCurrChart.data.datasets[0].data = toXY(modalMasterTS, voltClean);
+        modalVoltCurrChart.data.datasets[1].data = toXY(modalMasterTS, currClean);
+
+        // Expand axis bounds
+        const newMin = modalMasterTS.length ? new Date(modalMasterTS[0]).getTime() : undefined;
+        const newMax = modalMasterTS.length ? new Date(modalMasterTS[modalMasterTS.length - 1]).getTime() : undefined;
+        if (newMin !== undefined) {
+            modalSocTempChart.options.scales.x.min = Math.min(mXMin ?? newMin, newMin);
+            modalSocTempChart.options.scales.x.max = Math.max(mXMax ?? newMax, newMax);
+            modalVoltCurrChart.options.scales.x.min = Math.min(vXMin ?? newMin, newMin);
+            modalVoltCurrChart.options.scales.x.max = Math.max(vXMax ?? newMax, newMax);
+        }
+        // Restore pan position
+        modalSocTempChart.scales.x.options.min = mXMin;
+        modalSocTempChart.scales.x.options.max = mXMax;
+        modalVoltCurrChart.scales.x.options.min = vXMin;
+        modalVoltCurrChart.scales.x.options.max = vXMax;
+
+        modalSocTempChart.update('none');
+        modalVoltCurrChart.update('none');
+
+        // Update data points count
+        const el = document.getElementById('statPoints');
+        if (el) el.textContent = modalMasterTS.length;
+    }
+
+    async function modalFetchNextPage(regNumber, useDate, cursor) {
+        try {
+            const url = `${BATTERY_API_URL}?registration_number=${encodeURIComponent(regNumber)}&date=${encodeURIComponent(useDate)}&spv=${encodeURIComponent(CURRENT_SPV)}&cursor=${encodeURIComponent(cursor)}`;
+            const resp = await fetch(url, { signal: modalPageFetchAbort?.signal });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            if (data.error) return;
+            const { chart_timestamps, chart_soc, chart_temp_high, chart_voltage, chart_current, has_more, next_cursor } = data;
+            if (chart_timestamps && chart_timestamps.length > 0) {
+                modalMergeAndApply(chart_timestamps, chart_soc, chart_temp_high, chart_voltage, chart_current);
+            }
+            if (has_more && next_cursor) {
+                await new Promise(r => setTimeout(r, 50));
+                await modalFetchNextPage(regNumber, useDate, next_cursor);
+            }
+        } catch (err) {
+            if (err.name !== 'AbortError') console.warn('[modal paginator]', err);
+        }
+    }
+
+    function fetchTemperatureHistory(regNumber) {
+        document.getElementById('historySpinner').classList.remove('hidden');
+        document.getElementById('historyError').classList.add('hidden');
+        document.getElementById('historyChartWrap').classList.add('hidden');
+        document.getElementById('resetModalHistory')?.classList.add('hidden');
+
+        // Destroy existing history chart
+        modalHistoryChart = destroyChart(modalHistoryChart);
+
+        const url = HISTORY_API_URL + '?registration_number=' + encodeURIComponent(regNumber) + '&spv=' + encodeURIComponent(CURRENT_SPV);
+
+        fetch(url)
+            .then(res => res.json())
+            .then(data => {
+                document.getElementById('historySpinner').classList.add('hidden');
+
+                if (data.error || !data.dates || data.dates.length === 0) {
+                    document.getElementById('historyError').textContent = data.error || 'No historical data available';
+                    document.getElementById('historyError').classList.remove('hidden');
+                    return;
+                }
+
+                document.getElementById('historyChartWrap').classList.remove('hidden');
+                document.getElementById('resetModalHistory')?.classList.remove('hidden');
+                const chartTheme = getChartTheme();
+
+                // Reset canvas for history chart
+                const historyCanvas = resetCanvasById('modalHistoryChart');
+
+                const barColors = data.max_temps.map(t =>
+                    t >= 40 ? 'rgba(220,38,38,0.85)' : t >= 35 ? 'rgba(217,119,6,0.85)' : 'rgba(34,197,94,0.85)'
+                );
+
+                const histZoomCfg = {
+                    zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
+                    pan: { enabled: true, mode: 'x' },
+                };
+
+                modalHistoryChart = new Chart(historyCanvas, {
+                    plugins: [
+                        createWatermarkPlugin({
+                            id: 'watermark-modal-history',
+                            scale: 0.24,
+                            minFontSize: 16,
+                            maxFontSize: 52,
+                            alpha: 0.08
+                        })
+                    ],
+                    type: 'bar',
+                    data: {
+                        labels: data.dates,
+                        datasets: [{
+                            label: 'Max Temp (\u00b0C)',
+                            data: data.max_temps,
+                            backgroundColor: barColors,
+                            borderColor: barColors.map(c => c.replace('0.85', '1')),
+                            borderWidth: 1,
+                            borderRadius: 3,
+                        }]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                backgroundColor: chartTheme.tooltipBg,
+                                borderColor: chartTheme.tooltipBorder,
+                                borderWidth: 1,
+                                titleColor: chartTheme.tooltipText,
+                                bodyColor: chartTheme.tooltipText,
+                                callbacks: { label: ctx => ctx.parsed.y !== null ? 'Max Temp: ' + ctx.parsed.y.toFixed(1) + ' \u00b0C' : null }
+                            },
+                            zoom: histZoomCfg,
+                            annotation: {
+                                annotations: {
+                                    warningLine: {
+                                        type: 'line', yMin: 35, yMax: 35, borderColor: 'rgba(217,119,6,0.6)', borderWidth: 1, borderDash: [4, 4],
+                                        label: { display: true, content: '35 \u00b0C', position: 'start', font: { size: 9 }, color: '#d97706', backgroundColor: 'transparent' }
+                                    },
+                                    criticalLine: {
+                                        type: 'line', yMin: 40, yMax: 40, borderColor: 'rgba(220,38,38,0.6)', borderWidth: 1, borderDash: [4, 4],
+                                        label: { display: true, content: '40 \u00b0C', position: 'start', font: { size: 9 }, color: '#dc2626', backgroundColor: 'transparent' }
+                                    }
+                                }
                             }
                         },
-                        criticalLine: {
-                            type: 'line',
-                            yMin: 40,
-                            yMax: 40,
-                            borderColor: 'rgba(220,38,38,0.9)',
-                            borderWidth: 2,
-                            borderDash: [6, 4],
-                            label: {
-                                display: true,
-                                content: 'Critical 40°C',
-                                position: 'end',
-                                backgroundColor: 'rgba(220,38,38,0.15)',
-                                color: 'rgba(220,38,38,1)',
-                                font: { size: 10, weight: 'bold' },
-                                padding: { x: 4, y: 2 },
-                                borderRadius: 3,
+                        scales: {
+                            x: { ticks: { color: chartTheme.text, maxRotation: 45, autoSkip: true, maxTicksLimit: 15, font: { size: 9 } }, grid: { color: chartTheme.grid } },
+                            y: { title: { display: true, text: 'Temperature (\u00b0C)', font: { size: 10 }, color: chartTheme.text }, ticks: { color: chartTheme.text, callback: v => v + '\u00b0C', font: { size: 9 } }, grid: { color: chartTheme.grid } }
+                        }
+                    }
+                });
+
+                document.getElementById('resetModalHistory')?.addEventListener('click', () => { if (modalHistoryChart) modalHistoryChart.resetZoom(); });
+            })
+            .catch(err => {
+                document.getElementById('historySpinner').classList.add('hidden');
+                document.getElementById('historyError').textContent = 'Failed to load history: ' + err.message;
+                document.getElementById('historyError').classList.remove('hidden');
+            });
+    }
+
+    function closeBatteryModal() {
+        const modal = document.getElementById('batteryDetailModal');
+        modal.classList.add('hidden'); modal.classList.remove('flex');
+        document.body.style.overflow = '';
+
+        // Abort any in-flight pagination requests
+        if (modalPageFetchAbort) { modalPageFetchAbort.abort(); modalPageFetchAbort = null; }
+
+        // Clean up charts when closing modal
+        modalSocTempChart = destroyChart(modalSocTempChart);
+        modalVoltCurrChart = destroyChart(modalVoltCurrChart);
+        modalHistoryChart = destroyChart(modalHistoryChart);
+    }
+
+    document.getElementById('batteryDetailModal')?.addEventListener('click', function (e) {
+        if (e.target === this) closeBatteryModal();
+    });
+
+    // ── Fleet chart modal ────────────────────────────────────────────────────────
+    {% if data %}
+    const tempLabels = {{ chart_labels| safe }};
+    const tempValues = {{ chart_max_temps| safe }};
+    const tempColors = {{ chart_severity_colors| safe }};
+    const tempDates = {{ chart_dates| safe }};
+    const dateFilter = "{{ date_filter|default:'' }}";
+    let tempModalChart = null;
+
+    function openModal(id) {
+        if (id === 'batteryDetailModal') return;
+        const modal = document.getElementById(id);
+        modal.classList.remove('hidden'); modal.classList.add('flex');
+        document.body.style.overflow = 'hidden';
+        if (id === 'tempModal' && !tempModalChart) {
+            const c = document.getElementById('tempChartModal');
+            const w = Math.max(500, tempLabels.length * 44);
+            c.width = w; c.style.width = w + 'px'; c.height = 320; c.style.height = '320px';
+            tempModalChart = new Chart(c.getContext('2d'), makeTempConfig(tempLabels, tempValues, tempColors));
+        }
+    }
+
+    function closeModal(id) {
+        if (id === 'batteryDetailModal') { closeBatteryModal(); return; }
+        const modal = document.getElementById(id);
+        modal.classList.add('hidden'); modal.classList.remove('flex');
+        document.body.style.overflow = '';
+    }
+
+    function makeTempConfig(labels, values, colors) {
+        const chartTheme = getChartTheme();
+        return {
+            plugins: [
+                createWatermarkPlugin({
+                    id: 'watermark-fleet-temp',
+                    scale: 0.30,
+                    minFontSize: 22,
+                    maxFontSize: 64,
+                    alpha: 0.08
+                })
+            ],
+            type: 'bar',
+            data: { labels, datasets: [{ label: 'Max Temperature (°C)', data: values, backgroundColor: colors, borderColor: colors.map(c => c.replace('0.8', '1')), borderWidth: 1, borderRadius: 4 }] },
+            options: {
+                responsive: false, maintainAspectRatio: false,
+                onClick: (event, elements) => {
+                    if (elements.length > 0) {
+                        const idx = elements[0].index;
+                        const reg = labels[idx];
+                        const rowDate = tempDates[idx] || dateFilter;
+                        openBatteryModal(reg, rowDate);
+                    }
+                },
+                onHover: (event, elements) => {
+                    event.native.target.style.cursor = elements.length > 0 ? 'pointer' : 'default';
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: chartTheme.tooltipBg,
+                        borderColor: chartTheme.tooltipBorder,
+                        borderWidth: 1,
+                        titleColor: chartTheme.tooltipText,
+                        bodyColor: chartTheme.tooltipText,
+                        callbacks: { label: ctx => 'Max Temp: ' + ctx.parsed.y + ' °C' }
+                    },
+                    annotation: {
+                        annotations: {
+                            warningLine: {
+                                type: 'line',
+                                yMin: 35,
+                                yMax: 35,
+                                borderColor: 'rgba(255, 179, 71, 0.9)',
+                                borderWidth: 2,
+                                borderDash: [6, 4],
+                                label: {
+                                    display: true,
+                                    content: 'Warning 35°C',
+                                    position: 'end',
+                                    backgroundColor: '#fe9800',
+                                    color: '#fe9800',
+                                    font: {
+                                        size: 10,
+                                        weight: 'bold'
+                                    },
+                                    padding: 4,
+                                    borderRadius: 3,
+                                }
+                            },
+                            criticalLine: {
+                                type: 'line',
+                                yMin: 40,
+                                yMax: 40,
+                                borderColor: 'rgba(255, 105, 97, 0.9)',
+                                borderWidth: 2,
+                                borderDash: [6, 4],
+                                label: {
+                                    display: true,
+                                    content: 'Critical 40°C',
+                                    position: 'end',
+                                    backgroundColor: 'rgba(255, 105, 97, 0.15)',
+                                    color: 'rgba(255, 105, 97, 1)',
+                                    font: { size: 10, weight: 'bold' },
+                                    padding: { x: 4, y: 2 },
+                                    borderRadius: 3,
+                                }
                             }
                         }
                     }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: false,
+                        title: { color: chartTheme.text, display: true, text: 'Temperature (°C)' },
+                        ticks: { color: chartTheme.text, callback: v => v + '°C' },
+                        grid: { color: chartTheme.grid }
+                    },
+                    x: {
+                        ticks: { color: chartTheme.text, maxRotation: 45, minRotation: 30, autoSkip: false },
+                        grid: { color: chartTheme.grid }
+                    }
                 }
-            },
-            scales: { 
-                y: { 
-                    beginAtZero: false, 
-                    title: { display: true, text: 'Temperature (°C)' }, 
-                    ticks: { callback: v => v + '°C' },
-                    grid: { color: 'rgba(0,0,0,0.05)' }
-                }, 
-                x: { 
-                    ticks: { maxRotation: 45, minRotation: 30, autoSkip: false } 
-                } 
             }
+        };
+    }
+
+    // Initialize fleet chart
+    (function () {
+        const c = document.getElementById('tempChart');
+        if (!c) return;
+        const w = Math.max(500, tempLabels.length * 44);
+        c.width = w; c.style.width = w + 'px'; c.height = 320; c.style.height = '320px';
+        new Chart(c.getContext('2d'), makeTempConfig(tempLabels, tempValues, tempColors));
+    })();
+
+    document.querySelectorAll('[id$="Modal"]').forEach(m => {
+        m.addEventListener('click', e => { if (e.target === m) closeModal(m.id); });
+    });
+    {% endif %}
+
+    // ── Keyboard handler ─────────────────────────────────────────────────────────
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            closeBatteryModal();
+            {% if data %} document.querySelectorAll('[id$="Modal"]').forEach(m => { if (!m.classList.contains('hidden') && m.id !== 'batteryDetailModal') closeModal(m.id); }); {% endif %}
         }
-    };
-}
+    });
 
-// Initialize fleet chart
-(function() {
-    const c = document.getElementById('tempChart');
-    if (!c) return;
-    const w = Math.max(500, tempLabels.length * 44);
-    c.width = w; c.style.width = w + 'px'; c.height = 320; c.style.height = '320px';
-    new Chart(c.getContext('2d'), makeTempConfig(tempLabels, tempValues, tempColors));
-})();
+    // ── DOMContentLoaded ─────────────────────────────────────────────────────────
+    document.addEventListener('DOMContentLoaded', function () {
+        // Loading overlay
+        const filterForm = document.getElementById('filterForm');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        if (filterForm && loadingOverlay) {
+            filterForm.addEventListener('submit', function () { loadingOverlay.classList.remove('hidden'); loadingOverlay.classList.add('flex'); });
+        }
+        if (loadingOverlay) { loadingOverlay.classList.add('hidden'); loadingOverlay.classList.remove('flex'); }
 
-document.querySelectorAll('[id$="Modal"]').forEach(m => {
-    m.addEventListener('click', e => { if (e.target === m) closeModal(m.id); });
-});
-{% endif %}
+        // Date navigation
+        const dateInput = document.getElementById('dateInput');
+        const prevDateBtn = document.getElementById('prevDateBtn');
+        const nextDateBtn = document.getElementById('nextDateBtn');
 
-// ── Keyboard handler ─────────────────────────────────────────────────────────
-document.addEventListener('keydown', function(e) {
-    if (e.key === 'Escape') {
-        closeBatteryModal();
-        {% if data %}document.querySelectorAll('[id$="Modal"]').forEach(m => { if (!m.classList.contains('hidden') && m.id !== 'batteryDetailModal') closeModal(m.id); });{% endif %}
-    }
-});
+        function formatDate(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+        function updateDateArrows() {
+            if (!dateInput || !nextDateBtn) return;
+            const today = new Date(); today.setHours(0, 0, 0, 0);
+            const sel = dateInput.value ? new Date(dateInput.value + 'T00:00:00') : null;
+            const dis = sel && sel >= today;
+            nextDateBtn.disabled = dis;
+            nextDateBtn.classList.toggle('opacity-50', dis);
+            nextDateBtn.classList.toggle('cursor-not-allowed', dis);
+        }
 
-// ── DOMContentLoaded ─────────────────────────────────────────────────────────
-document.addEventListener('DOMContentLoaded', function() {
-    // Loading overlay
-    const filterForm = document.getElementById('filterForm');
-    const loadingOverlay = document.getElementById('loadingOverlay');
-    if (filterForm && loadingOverlay) {
-        filterForm.addEventListener('submit', function() { loadingOverlay.classList.remove('hidden'); loadingOverlay.classList.add('flex'); });
-    }
-    if (loadingOverlay) { loadingOverlay.classList.add('hidden'); loadingOverlay.classList.remove('flex'); }
+        if (prevDateBtn) prevDateBtn.addEventListener('click', e => {
+            e.preventDefault();
+            if (!dateInput?.value) return;
+            const d = new Date(dateInput.value + 'T00:00:00');
+            d.setDate(d.getDate() - 1);
+            dateInput.value = formatDate(d);
+            updateDateArrows();
+            loadingOverlay?.classList.remove('hidden'); loadingOverlay?.classList.add('flex');
+            filterForm?.submit();
+        });
+        if (nextDateBtn) nextDateBtn.addEventListener('click', e => {
+            e.preventDefault();
+            if (!dateInput?.value) return;
+            const today = new Date(); today.setHours(0, 0, 0, 0);
+            const d = new Date(dateInput.value + 'T00:00:00');
+            d.setDate(d.getDate() + 1);
+            if (d > today) d.setTime(today.getTime());
+            dateInput.value = formatDate(d);
+            updateDateArrows();
+            loadingOverlay?.classList.remove('hidden'); loadingOverlay?.classList.add('flex');
+            filterForm?.submit();
+        });
 
-    // Date navigation
-    const dateInput = document.getElementById('dateInput');
-    const prevDateBtn = document.getElementById('prevDateBtn');
-    const nextDateBtn = document.getElementById('nextDateBtn');
-
-    function formatDate(d) { return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
-    function updateDateArrows() {
-        if (!dateInput || !nextDateBtn) return;
-        const today = new Date(); today.setHours(0,0,0,0);
-        const sel = dateInput.value ? new Date(dateInput.value + 'T00:00:00') : null;
-        const dis = sel && sel >= today;
-        nextDateBtn.disabled = dis;
-        nextDateBtn.classList.toggle('opacity-50', dis);
-        nextDateBtn.classList.toggle('cursor-not-allowed', dis);
-    }
-
-    if (prevDateBtn) prevDateBtn.addEventListener('click', e => { e.preventDefault(); if (!dateInput?.value) return; const d = new Date(dateInput.value + 'T00:00:00'); d.setDate(d.getDate() - 1); dateInput.value = formatDate(d); updateDateArrows(); });
-    if (nextDateBtn) nextDateBtn.addEventListener('click', e => { e.preventDefault(); if (!dateInput?.value) return; const today = new Date(); today.setHours(0,0,0,0);
-        const d = new Date(dateInput.value + 'T00:00:00');
-        d.setDate(d.getDate() + 1);
-        if (d > today) d.setTime(today.getTime());
-        dateInput.value = formatDate(d);
-        updateDateArrows(); });
-
-    // Auto date
-    const hasData = {{ data|length|default:0 }} > 0;
-    const hasError = {{ error|yesno:"true,false" }};
+        // Auto date
+        const hasData = {{ data|length|default:0 }} > 0;
+        const hasError = {{ error|yesno:"true,false" }};
     if (dateInput && !dateInput.value) {
         const y = new Date();
         y.setDate(y.getDate() - 1);
@@ -800,7 +1455,11 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!hasData && !hasError && filterForm) { loadingOverlay?.classList.remove('hidden'); loadingOverlay?.classList.add('flex'); filterForm.submit(); }
     }
     updateDateArrows();
-    dateInput?.addEventListener('change', updateDateArrows);
+    dateInput?.addEventListener('change', function() {
+        updateDateArrows();
+        loadingOverlay?.classList.remove('hidden'); loadingOverlay?.classList.add('flex');
+        filterForm?.submit();
+    });
 
     // Table search
     const tableSearch = document.getElementById('tableSearch');
@@ -811,7 +1470,7 @@ document.addEventListener('DOMContentLoaded', function() {
     sortDirection[3] = 'asc'; sortTable(3);
 
     if (tableSearch && tableBody) {
-        tableSearch.addEventListener('input', function() {
+        tableSearch.addEventListener('input', function () {
             const q = this.value.toLowerCase().trim();
             let count = 0;
             tableBody.querySelectorAll('tr').forEach(row => {

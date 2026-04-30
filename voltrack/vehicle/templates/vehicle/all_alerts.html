@@ -1,0 +1,974 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}All Alerts - Voltrack{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
+<style>
+.chart-card {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 0.75rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,.06);
+    padding: 1.25rem;
+    position: relative;
+}
+.chart-card h4 {
+    font-size: .78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: #6b7280;
+    margin-bottom: .75rem;
+    padding-right: 2.5rem;
+}
+.expand-btn {
+    position: absolute;
+    top: .9rem;
+    right: .9rem;
+    background: #f3f4f6;
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    width: 28px; height: 28px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    color: #6b7280;
+    font-size: 13px;
+    transition: background .15s, color .15s;
+    z-index: 10;
+}
+.expand-btn:hover { background: #e5e7eb; color: #111827; }
+
+#chartModal {
+    display: none;
+    position: fixed; inset: 0; z-index: 9999;
+    background: rgba(0,0,0,.55);
+    align-items: center; justify-content: center;
+}
+#chartModal.open { display: flex; }
+#chartModalInner {
+    background: #fff;
+    border-radius: 1rem;
+    padding: 1.5rem;
+    width: 92vw; max-width: 1300px;
+    max-height: 90vh;
+    display: flex; flex-direction: column; gap: .75rem;
+    overflow: hidden;
+}
+#chartModalTitle { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; }
+#chartModalBody { flex: 1; min-height: 0; overflow-x: auto; }
+#chartModalCloseBtn {
+    align-self: flex-end;
+    background: #f3f4f6; border: 1px solid #e5e7eb;
+    border-radius: 6px; padding: 4px 14px;
+    cursor: pointer; font-size: .8rem; color: #374151;
+}
+#chartModalCloseBtn:hover { background: #e5e7eb; }
+
+.sort-icon { display: inline-block; font-size: .8rem; color: #9ca3af; }
+
+.per-depot-chart-scroll {
+    overflow-x: auto;
+}
+
+.per-depot-chart-inner {
+    min-width: 100%;
+}
+
+body.theme-dark .chart-card {
+    background: #0f172a;
+    border-color: #334155;
+    box-shadow: 0 1px 3px rgba(0,0,0,.3);
+}
+
+body.theme-dark .chart-card h4,
+body.theme-dark #chartModalTitle {
+    color: #94a3b8;
+}
+
+body.theme-dark .expand-btn,
+body.theme-dark #chartModalCloseBtn {
+    background: #111827;
+    border-color: #334155;
+    color: #cbd5e1;
+}
+
+body.theme-dark .expand-btn:hover,
+body.theme-dark #chartModalCloseBtn:hover {
+    background: #1e293b;
+    color: #e2e8f0;
+}
+
+body.theme-dark #chartModal {
+    background: rgba(2, 6, 23, 0.72);
+}
+
+body.theme-dark #chartModalInner {
+    background: #0f172a;
+}
+
+body.theme-dark .bg-white {
+    background-color: #0f172a !important;
+}
+
+body.theme-dark .bg-gray-50,
+body.theme-dark .bg-gray-100,
+body.theme-dark .bg-gray-200 {
+    background-color: #111827 !important;
+}
+
+body.theme-dark .bg-gray-600,
+body.theme-dark .bg-gray-900 {
+    background-color: rgba(2, 6, 23, 0.72) !important;
+}
+
+body.theme-dark .bg-red-50,
+body.theme-dark .bg-red-100 {
+    background-color: rgba(239, 68, 68, 0.16) !important;
+}
+
+body.theme-dark .bg-orange-50,
+body.theme-dark .bg-orange-100 {
+    background-color: rgba(249, 115, 22, 0.16) !important;
+}
+
+body.theme-dark .bg-yellow-50,
+body.theme-dark .bg-yellow-100 {
+    background-color: rgba(234, 179, 8, 0.16) !important;
+}
+
+body.theme-dark .bg-green-100 {
+    background-color: rgba(34, 197, 94, 0.16) !important;
+}
+
+body.theme-dark .bg-blue-100 {
+    background-color: rgba(37, 99, 235, 0.16) !important;
+}
+
+body.theme-dark .bg-purple-50 {
+    background-color: rgba(168, 85, 247, 0.16) !important;
+}
+
+body.theme-dark .border,
+body.theme-dark .border-gray-100,
+body.theme-dark .border-gray-200,
+body.theme-dark .border-gray-300,
+body.theme-dark .border-red-200,
+body.theme-dark .border-orange-200,
+body.theme-dark .border-yellow-200,
+body.theme-dark .border-purple-200,
+body.theme-dark .divide-y > :not([hidden]) ~ :not([hidden]) {
+    border-color: #334155 !important;
+}
+
+body.theme-dark .text-gray-900,
+body.theme-dark .text-gray-800,
+body.theme-dark .text-gray-700,
+body.theme-dark .text-gray-600,
+body.theme-dark .text-gray-500,
+body.theme-dark .text-gray-400,
+body.theme-dark .text-gray-300 {
+    color: #cbd5e1 !important;
+}
+
+body.theme-dark .text-blue-700,
+body.theme-dark .text-blue-600,
+body.theme-dark .text-blue-500 {
+    color: #93c5fd !important;
+}
+
+body.theme-dark .text-red-700,
+body.theme-dark .text-red-600,
+body.theme-dark .text-red-500 {
+    color: #fca5a5 !important;
+}
+
+body.theme-dark .text-orange-700,
+body.theme-dark .text-orange-600 {
+    color: #fdba74 !important;
+}
+
+body.theme-dark .text-yellow-700,
+body.theme-dark .text-yellow-600,
+body.theme-dark .text-yellow-500 {
+    color: #fcd34d !important;
+}
+
+body.theme-dark .text-purple-700,
+body.theme-dark .text-purple-600,
+body.theme-dark .text-purple-400 {
+    color: #d8b4fe !important;
+}
+
+body.theme-dark .hover\:bg-gray-50:hover,
+body.theme-dark .hover\:bg-gray-100:hover,
+body.theme-dark .hover\:bg-blue-700:hover,
+body.theme-dark .hover\:bg-gray-300:hover {
+    background-color: #1e293b !important;
+}
+
+body.theme-dark input,
+body.theme-dark select,
+body.theme-dark textarea {
+    background-color: #0f172a !important;
+    color: #cbd5e1 !important;
+}
+
+body.theme-dark input::placeholder,
+body.theme-dark textarea::placeholder {
+    color: #94a3b8 !important;
+}
+
+body.theme-dark .focus\:ring-blue-500:focus,
+body.theme-dark .focus\:ring-2:focus {
+    --tw-ring-color: rgba(59, 130, 246, 0.5) !important;
+}
+
+body.theme-dark .focus\:border-transparent:focus {
+    border-color: transparent !important;
+}
+
+body.theme-dark .sort-icon {
+    color: #94a3b8;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+
+<!-- Loading Overlay -->
+<div id="loadingOverlay" class="hidden fixed inset-0 bg-gray-900 bg-opacity-50 z-50 flex items-center justify-center">
+    <div class="bg-white rounded-lg p-6 flex flex-col items-center gap-4">
+        <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+        <p class="text-gray-700 font-medium">Loading alerts...</p>
+    </div>
+</div>
+
+<!-- Expand Modal -->
+<div id="chartModal">
+    <div id="chartModalInner">
+        <div class="flex items-center justify-between gap-3">
+            <span id="chartModalTitle"></span>
+            <button id="chartModalCloseBtn" onclick="closeChartModal()">✕ Close</button>
+        </div>
+        <div id="chartModalBody"></div>
+    </div>
+</div>
+
+<div class="space-y-6">
+
+    <script>
+    const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
+    const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
+
+    function generateQRImage(payload) {
+        return new Promise((resolve, reject) => {
+            let attempts = 0;
+            const maxAttempts = 30;
+
+            const tryGenerate = () => {
+                if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
+                    attempts++;
+                    if (attempts >= maxAttempts) {
+                        reject(new Error('QRCode library not available'));
+                        return;
+                    }
+                    setTimeout(tryGenerate, 200);
+                    return;
+                }
+
+                const canvasEl = document.createElement('canvas');
+                QRCode.toCanvas(
+                    canvasEl,
+                    payload,
+                    {
+                        errorCorrectionLevel: 'M',
+                        margin: 1,
+                        width: 256,
+                        color: { dark: '#000000', light: '#FFFFFF' }
+                    },
+                    function(err) {
+                        if (err) reject(err);
+                        else resolve(canvasEl);
+                    }
+                );
+            };
+
+            tryGenerate();
+        });
+    }
+
+    function createWatermarkPlugin(config = {}) {
+        const wm = {
+            text: 'TRANSVOLT',
+            alpha: 0.08,
+            scale: 0.30,
+            minFontSize: 18,
+            maxFontSize: 64,
+            color: '#000',
+            fontWeight: 'bold',
+            fontFamily: 'sans-serif',
+            showQr: true,
+            qrScale: 0.10,
+            qrMinSize: 36,
+            qrMaxSize: 120,
+            qrPadding: 8,
+            qrBgAlpha: 0.9,
+            qrUserName: chartQrUserName,
+            qrEmail: chartQrEmail,
+            id: 'alerts-watermark',
+            ...config
+        };
+
+        let qrCanvas = null;
+        let qrInitialized = false;
+
+        async function ensureQrImage() {
+            if (!wm.showQr || qrCanvas || qrInitialized) return;
+            qrInitialized = true;
+
+            const qrPayload = `Name: ${wm.qrUserName || 'user'}\nEmail: ${wm.qrEmail || ''}`;
+            try {
+                qrCanvas = await generateQRImage(qrPayload);
+            } catch (err) {
+                qrInitialized = false;
+            }
+        }
+
+        return {
+            id: wm.id,
+            afterDraw(chart) {
+                const { ctx, chartArea: ca } = chart;
+                if (!ca) return;
+
+                ensureQrImage();
+
+                const chartWidth = ca.right - ca.left;
+                const chartHeight = ca.bottom - ca.top;
+                const minDimension = Math.min(chartWidth, chartHeight);
+                const fontSize = Math.max(wm.minFontSize, Math.min(wm.maxFontSize, minDimension * wm.scale));
+
+                ctx.save();
+                ctx.globalAlpha = wm.alpha;
+                ctx.font = `${wm.fontWeight} ${fontSize}px ${wm.fontFamily}`;
+                ctx.fillStyle = wm.color;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                const centerX = ca.left + (ca.right - ca.left) / 2;
+                const centerY = ca.top + (ca.bottom - ca.top) / 2;
+                ctx.fillText(wm.text, centerX, centerY);
+
+                if (wm.showQr && qrCanvas) {
+                    const qrSize = Math.max(wm.qrMinSize, Math.min(wm.qrMaxSize, minDimension * wm.qrScale));
+                    const qrX = ca.right - qrSize - wm.qrPadding;
+                    const qrY = ca.bottom - qrSize - wm.qrPadding;
+
+                    ctx.save();
+                    ctx.globalAlpha = wm.qrBgAlpha;
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+                    ctx.strokeStyle = '#333333';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+                    ctx.restore();
+
+                    ctx.save();
+                    ctx.globalAlpha = 1.0;
+                    try {
+                        ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+                    } catch (err) {
+                        // no-op
+                    }
+                    ctx.restore();
+                }
+
+                ctx.restore();
+            }
+        };
+    }
+
+    window.alertsWatermarkPlugin = createWatermarkPlugin({ id: 'alerts-watermark-global' });
+    if (typeof Chart !== 'undefined') {
+        Chart.register(window.alertsWatermarkPlugin);
+    }
+    </script>
+
+    <!-- Header -->
+    <div class="flex justify-between items-center flex-wrap gap-3">
+        <div>
+            <h1 class="text-2xl font-bold">All Alerts</h1>
+            <p class="text-gray-500 text-sm">Diagnostic & telemetry alerts across all vehicles</p>
+        </div>
+        <div class="flex items-center gap-3 flex-wrap">
+            <div class="flex items-center gap-2">
+                <label class="text-sm font-medium text-gray-600">Date:</label>
+                <input type="date" id="datePicker" value="{{ selected_date }}" max="{{ selected_date }}"
+                       class="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                       onchange="applyDateAndType()">
+            </div>
+            <div class="flex items-center gap-2">
+                <label class="text-sm font-medium text-gray-600">Alert Type:</label>
+                <select id="alertTypeSelector"
+                        class="px-4 py-2 border border-gray-300 rounded-lg text-sm bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        onchange="applyDateAndType()">
+                    <option value="high_temp"     {% if alert_type == 'high_temp'     %}selected{% endif %}>High Temperature</option>
+                    <option value="low_soc"       {% if alert_type == 'low_soc'       %}selected{% endif %}>Low SOC Sessions</option>
+                    <option value="soc_jump_drop" {% if alert_type == 'soc_jump_drop' %}selected{% endif %}>SOC Jumps & Drops</option>
+                </select>
+            </div>
+        </div>
+    </div>
+
+    {% if alert_type == 'high_temp' %}
+    {% if not high_temp_data.success and high_temp_data.error %}
+    <div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 text-sm mb-2">{{ high_temp_data.error }}</div>
+    {% endif %}
+
+    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+        <div class="bg-orange-50 border border-orange-200 rounded-lg p-4 shadow-sm">
+            <p class="text-xs text-orange-600 font-medium uppercase tracking-wide">All Depots</p>
+            <p class="text-2xl font-bold text-orange-700 text-right mt-1">{{ high_temp_data.results|length }}</p>
+            <p class="text-xs text-orange-500 text-right">vehicles ≥ 40°C</p>
+        </div>
+        {% for spv, count in ht_spv_counts %}
+        <div class="bg-white border {% if count > 0 %}border-red-200{% endif %} rounded-lg p-4 shadow-sm">
+            <p class="text-xs text-gray-500 font-medium uppercase tracking-wide truncate" title="{{ spv }}">{{ spv }}</p>
+            <p class="text-2xl font-bold {% if count > 0 %}text-red-600{% else %}text-gray-300{% endif %} text-right mt-1">{{ count }}</p>
+            <p class="text-xs text-gray-400 text-right">vehicles</p>
+        </div>
+        {% endfor %}
+    </div>
+
+    <div class="chart-card" id="htFreqCard">
+        <button class="expand-btn" onclick="expandChart('htFreqCard')" title="Expand chart">⛶</button>
+        <h4>Alert Frequency by Depot — All SPVs</h4>
+        <div style="height:260px;"><canvas id="htFreqChart"></canvas></div>
+    </div>
+
+    <div>
+        <h3 class="text-sm font-semibold text-gray-700 mb-3">Max Temperature by Vehicle — Per Depot</h3>
+        <div class="space-y-4" id="htSpvChartsContainer"></div>
+    </div>
+
+    <script>
+    Chart.register({
+        id: 'htThresholdPlugin',
+        afterDraw(chart) {
+            if (!chart.canvas.id.startsWith('htSpv_')) return;
+            const { ctx, scales: { x, y } } = chart;
+            if (!y) return;
+            const yPos = y.getPixelForValue(40);
+            ctx.save();
+            ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 1.5; ctx.setLineDash([5,4]);
+            ctx.beginPath(); ctx.moveTo(x.left, yPos); ctx.lineTo(x.right, yPos); ctx.stroke();
+            ctx.setLineDash([]); ctx.fillStyle = '#ef4444'; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'right';
+            ctx.fillText('40°C', x.right - 4, yPos - 4); ctx.restore();
+        }
+    });
+    (function(){
+        const freqData = {{ ht_spv_counts_json|safe }};
+        if (freqData && freqData.length) {
+            const labels = freqData.map(c => c[0]);
+            const values = freqData.map(c => c[1]);
+            const mx = Math.max(...values, 1);
+            const colors = values.map(v => {
+                const t=v/mx;
+                return `rgb(${Math.round(251-t*(251-220))},${Math.round(191-t*(191-38))},${Math.round(36-t*(36-38))})`;
+            });
+            new Chart(document.getElementById('htFreqChart'), {
+                type:'bar', data:{ labels, datasets:[{ label:'Vehicles ≥40°C', data:values, backgroundColor:colors, borderRadius:4 }] },
+                options:{ responsive:true, maintainAspectRatio:false, plugins:{ legend:{display:false} },
+                    scales:{ x:{grid:{display:false},ticks:{font:{size:11}}}, y:{beginAtZero:true,ticks:{precision:0},title:{display:true,text:'No. of Vehicles'},grid:{color:'#f3f4f6'}} } }
+            });
+        }
+        const rows = {{ ht_chart_data|safe }};
+        if (!rows.length) return;
+        const bySpv = {};
+        rows.forEach(r => { if(!bySpv[r.spv]) bySpv[r.spv]=[]; bySpv[r.spv].push(r); });
+        const container = document.getElementById('htSpvChartsContainer');
+        const PAD=120;
+        Object.keys(bySpv).sort().forEach(spv => {
+            const data = bySpv[spv].sort((a,b)=>b.value-a.value);
+            const n=data.length;
+            const barW = Math.max(18, Math.min(34, Math.floor(900 / Math.max(n, 1))));
+            const chartW=Math.max(n*(barW+14)+PAD,620);
+            const colors = data.map(d => {
+                const t=Math.min(Math.max((d.value-40)/15,0),1);
+                return `rgb(${Math.round(251-t*(251-185))},${Math.round(146-t*(146-28))},${Math.round(60-t*(60-28))})`;
+            });
+            const safeId = 'htSpv_'+spv.replace(/[^a-zA-Z0-9]/g,'_');
+            const card=document.createElement('div'); card.className='chart-card'; card.id=safeId+'_card';
+            card.innerHTML=`<button class="expand-btn" onclick="expandChart('${safeId}_card')" title="Expand">⛶</button><h4>${spv} — ${n} vehicle${n!==1?'s':''}</h4><div class="per-depot-chart-scroll"><div class="per-depot-chart-inner" style="width:${chartW}px;height:300px;"><canvas id="${safeId}"></canvas></div></div>`;
+            container.appendChild(card);
+            requestAnimationFrame(()=>{
+                const cv=document.getElementById(safeId); if(!cv) return;
+                new Chart(cv,{ type:'bar', data:{ labels:data.map(d=>d.vehicle), datasets:[{ data:data.map(d=>d.value), backgroundColor:colors, borderRadius:3, maxBarThickness:42, categoryPercentage:0.8, barPercentage:0.9 }] },
+                    options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ x:{grid:{display:false},ticks:{font:{size:10},maxRotation:50,minRotation:25,autoSkip:false}}, y:{min:35,title:{display:true,text:'°C',font:{size:10}},grid:{color:'#f3f4f6'},ticks:{font:{size:10}}} } } });
+            });
+        });
+    })();
+    </script>
+
+    <div class="bg-white rounded-lg border shadow-sm">
+        <div class="p-5 border-b border-gray-200 flex flex-wrap justify-between items-center gap-3">
+            <h2 class="text-base font-semibold">High Temperature Alerts (≥ 40°C)</h2>
+            <div class="flex gap-2 items-center flex-wrap">
+                <input type="text" id="htVehicleInput" placeholder="Vehicle number" class="px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-36" oninput="applyHtFilters()">
+                <select id="htSpvFilter" class="px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" onchange="applyHtFilters()"><option value="all">All SPV</option></select>
+                <select id="htStatusFilter" class="px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" onchange="applyHtFilters()">
+                    <option value="all">All Status</option><option value="SEVERE">Severe</option><option value="NORMAL">Normal</option>
+                </select>
+            </div>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm" id="htTable">
+                <thead class="bg-gray-50 border-b"><tr>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('htTable',0)">Vehicle <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('htTable',1)">SPV <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('htTable',2)">Date <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('htTable',3)">Max Temp (°C) <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('htTable',4)">Min Temp (°C) <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Pack A Max</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Pack B Max</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Pack C Max</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('htTable',8)">Max Temp Time <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('htTable',9)">High Temp Duration <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('htTable',10)">Status <span class="sort-icon">⇅</span></th>
+                </tr></thead>
+                <tbody class="divide-y">
+                    {% if high_temp_data.success and high_temp_data.results %}
+                        {% for r in high_temp_data.results %}
+                        <tr class="hover:bg-gray-50" data-vehicle="{{ r.registration_number }}" data-spv="{{ r.spv }}" data-status="{{ r.status }}">
+                            <td class="px-4 py-3 font-medium text-gray-900">{{ r.registration_number }}</td>
+                            <td class="px-4 py-3 text-gray-600">{{ r.spv }}</td>
+                            <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ r.dt|default:"--" }}</td>
+                            <td class="px-4 py-3 font-semibold text-red-600">{{ r.max_temperature|default:"--" }}</td>
+                            <td class="px-4 py-3 text-gray-700">{{ r.min_temperature|default:"--" }}</td>
+                            <td class="px-4 py-3 text-gray-600">{{ r.max_temp_pack_a|default:"--" }}</td>
+                            <td class="px-4 py-3 text-gray-600">{{ r.max_temp_pack_b|default:"--" }}</td>
+                            <td class="px-4 py-3 text-gray-600">{{ r.max_temp_pack_c|default:"--" }}</td>
+                            <td class="px-4 py-3 text-gray-600 whitespace-nowrap font-mono text-xs">{% if r.max_temp_time %}{{ r.max_temp_time|slice:"11:19" }}{% else %}--{% endif %}</td>
+                            <td class="px-4 py-3 text-gray-600 font-mono">{{ r.high_temp_duration|default:"--" }}</td>
+                            <td class="px-4 py-3">{% if r.status == "SEVERE" %}<span class="px-2 py-1 rounded-full bg-red-100 text-red-700 text-xs font-semibold">SEVERE</span>{% else %}<span class="px-2 py-1 rounded-full bg-green-100 text-green-700 text-xs font-semibold">{{ r.status }}</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    {% else %}
+                    <tr><td colspan="11" class="px-6 py-8 text-center text-gray-500">{% if not high_temp_data.success %}<div class="text-red-500">Error loading data: {{ high_temp_data.error }}</div>{% else %}No vehicles with temperature ≥ 40°C found for this date.{% endif %}</td></tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    {% elif alert_type == 'low_soc' %}
+    {% if not low_soc_data.success and low_soc_data.error %}
+    <div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 text-sm mb-2">{{ low_soc_data.error }}</div>
+    {% endif %}
+
+    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+        <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-4 shadow-sm">
+            <p class="text-xs text-yellow-600 font-medium uppercase tracking-wide">All Depots</p>
+            <p class="text-2xl font-bold text-yellow-700 text-right mt-1">{{ low_soc_data.results|length }}</p>
+            <p class="text-xs text-yellow-500 text-right">total events</p>
+        </div>
+        {% for spv, count in soc_spv_counts %}
+        <div class="bg-white border {% if count > 0 %}border-yellow-200{% endif %} rounded-lg p-4 shadow-sm">
+            <p class="text-xs text-gray-500 font-medium uppercase tracking-wide truncate" title="{{ spv }}">{{ spv }}</p>
+            <p class="text-2xl font-bold {% if count > 0 %}text-yellow-600{% else %}text-gray-300{% endif %} text-right mt-1">{{ count }}</p>
+            <p class="text-xs text-gray-400 text-right">events</p>
+        </div>
+        {% endfor %}
+    </div>
+
+    <div class="chart-card" id="socFreqCard">
+        <button class="expand-btn" onclick="expandChart('socFreqCard')" title="Expand chart">⛶</button>
+        <h4>Low SOC Event Frequency by Depot — All SPVs</h4>
+        <div style="height:260px;"><canvas id="socFreqChart"></canvas></div>
+    </div>
+
+    <div>
+        <h3 class="text-sm font-semibold text-gray-700 mb-3">Min SOC by Vehicle — Per Depot</h3>
+        <div class="space-y-4" id="socSpvChartsContainer"></div>
+    </div>
+
+    <script>
+    Chart.register({
+        id: 'socThresholdPlugin',
+        afterDraw(chart) {
+            if (!chart.canvas.id.startsWith('socSpv_')) return;
+            const { ctx, scales:{ x, y } } = chart;
+            if (!y) return;
+            const yPos = y.getPixelForValue(20);
+            ctx.save();
+            ctx.strokeStyle='#f59e0b'; ctx.lineWidth=1.5; ctx.setLineDash([5,4]);
+            ctx.beginPath(); ctx.moveTo(x.left,yPos); ctx.lineTo(x.right,yPos); ctx.stroke();
+            ctx.setLineDash([]); ctx.fillStyle='#d97706'; ctx.font='bold 9px sans-serif'; ctx.textAlign='right';
+            ctx.fillText('20% threshold', x.right-4, yPos-4); ctx.restore();
+        }
+    });
+    (function(){
+        const freqData = {{ soc_spv_counts_json|safe }};
+        if (freqData && freqData.length) {
+            const labels=freqData.map(c=>c[0]), values=freqData.map(c=>c[1]), mx=Math.max(...values,1);
+            const colors=values.map(v=>{
+                const t=v/mx;
+                return `rgb(${Math.round(254-t*(254-202))},${Math.round(240-t*(240-138))},${Math.round(138-t*(138-4))})`;
+            });
+            new Chart(document.getElementById('socFreqChart'),{
+                type:'bar', data:{labels,datasets:[{label:'Low SOC Events',data:values,backgroundColor:colors,borderRadius:4}]},
+                options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{font:{size:11}}},y:{beginAtZero:true,ticks:{precision:0},title:{display:true,text:'No. of Events'},grid:{color:'#f3f4f6'}}}}
+            });
+        }
+        const rows = {{ soc_chart_data|safe }};
+        if (!rows.length) return;
+        const bySpv={};
+        rows.forEach(r=>{ if(!bySpv[r.spv]) bySpv[r.spv]=[]; bySpv[r.spv].push(r); });
+        const container=document.getElementById('socSpvChartsContainer');
+        const PAD=120;
+        Object.keys(bySpv).sort().forEach(spv=>{
+            const data=bySpv[spv].sort((a,b)=>a.value-b.value), n=data.length;
+            const barW = Math.max(18, Math.min(34, Math.floor(900 / Math.max(n, 1))));
+            const chartW=Math.max(n*(barW+14)+PAD,620);
+            const colors=data.map(d=>{
+                const t=Math.max(0,Math.min(1,d.value/20));
+                return `rgb(${Math.round(251-t*(251-180))},${Math.round(191-t*(191-83))},${Math.round(36-t*(36-9))})`;
+            });
+            const safeId='socSpv_'+spv.replace(/[^a-zA-Z0-9]/g,'_');
+            const card=document.createElement('div'); card.className='chart-card'; card.id=safeId+'_card';
+            card.innerHTML=`<button class="expand-btn" onclick="expandChart('${safeId}_card')" title="Expand">⛶</button><h4>${spv} — ${n} event${n!==1?'s':''}</h4><div class="per-depot-chart-scroll"><div class="per-depot-chart-inner" style="width:${chartW}px;height:300px;"><canvas id="${safeId}"></canvas></div></div>`;
+            container.appendChild(card);
+            requestAnimationFrame(()=>{
+                const cv=document.getElementById(safeId); if(!cv) return;
+                new Chart(cv,{type:'bar',data:{labels:data.map(d=>d.vehicle),datasets:[{data:data.map(d=>d.value),backgroundColor:colors,borderRadius:3,maxBarThickness:42,categoryPercentage:0.8,barPercentage:0.9}]},
+                    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{font:{size:10},maxRotation:50,minRotation:25,autoSkip:false}},y:{min:0,max:25,title:{display:true,text:'SOC %',font:{size:10}},grid:{color:'#f3f4f6'},ticks:{font:{size:10}}}}}});
+            });
+        });
+    })();
+    </script>
+
+    <div class="bg-white rounded-lg border shadow-sm">
+        <div class="p-5 border-b border-gray-200 flex flex-wrap justify-between items-center gap-3">
+            <h2 class="text-base font-semibold">Low SOC Sessions</h2>
+            <div class="flex gap-2 items-center flex-wrap">
+                <input type="text" id="socVehicleInput" placeholder="Vehicle number" class="px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-36" oninput="applySocFilters()">
+                <select id="socSpvFilter" class="px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" onchange="applySocFilters()"><option value="all">All SPV</option></select>
+            </div>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm" id="lowSocTable">
+                <thead class="bg-gray-50 border-b"><tr>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('lowSocTable',0)">Vehicle <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('lowSocTable',1)">SPV <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('lowSocTable',2)">Date <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('lowSocTable',3)">Start SOC (%) <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('lowSocTable',4)">Min SOC (%) <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('lowSocTable',5)">Start Time <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('lowSocTable',6)">End Time <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('lowSocTable',7)">Lowest SOC Time <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('lowSocTable',8)">Duration <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Readings</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Charging</th>
+                </tr></thead>
+                <tbody class="divide-y" id="lowSocTbody">
+                    {% if low_soc_data.success and low_soc_data.results %}
+                        {% for r in low_soc_data.results %}
+                        <tr class="hover:bg-gray-50" data-vehicle="{{ r.registration_number }}" data-spv="{{ r.spv }}">
+                            <td class="px-4 py-3 font-medium text-gray-900">{{ r.registration_number }}</td>
+                            <td class="px-4 py-3 text-gray-600">{{ r.spv }}</td>
+                            <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ r.dt|default:"--" }}</td>
+                            <td class="px-4 py-3 text-gray-700">{{ r.start_soc|default:"--" }}</td>
+                            <td class="px-4 py-3 font-semibold text-red-600">{{ r.min_soc|default:"--" }}</td>
+                            <td class="px-4 py-3 text-gray-600 whitespace-nowrap font-mono text-xs">{% if r.start_time %}{{ r.start_time|slice:"11:19" }}{% else %}--{% endif %}</td>
+                            <td class="px-4 py-3 text-gray-600 whitespace-nowrap font-mono text-xs">{% if r.end_time %}{{ r.end_time|slice:"11:19" }}{% else %}--{% endif %}</td>
+                            <td class="px-4 py-3 text-gray-600 whitespace-nowrap font-mono text-xs">{% if r.lowest_soc_time %}{{ r.lowest_soc_time|slice:"11:19" }}{% else %}--{% endif %}</td>
+                            <td class="px-4 py-3 text-gray-600 font-mono">{{ r.duration|default:"--" }}</td>
+                            <td class="px-4 py-3 text-gray-600">{{ r.readings_count|default:"--" }}</td>
+                            <td class="px-4 py-3 text-gray-600">
+                                {% if not r.charging_status %}<span class="text-gray-400">--</span>
+                                {% elif r.charging_status == "0.0" or r.charging_status == "0" %}<span class="px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 text-xs">Idle</span>
+                                {% else %}<span class="px-2 py-0.5 rounded-full bg-green-100 text-green-700 text-xs">{{ r.charging_status }}</span>{% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    {% else %}
+                    <tr><td colspan="11" class="px-6 py-8 text-center text-gray-500">{% if not low_soc_data.success %}<div class="text-red-500">Error loading data: {{ low_soc_data.error }}</div>{% else %}No low SOC events found for this date.{% endif %}</td></tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    {% elif alert_type == 'soc_jump_drop' %}
+    {% if not soc_jump_drop_data.success and soc_jump_drop_data.error %}
+    <div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 text-sm mb-2">{{ soc_jump_drop_data.error }}</div>
+    {% endif %}
+
+    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+        <div class="bg-purple-50 border border-purple-200 rounded-lg p-4 shadow-sm">
+            <p class="text-xs text-purple-600 font-medium uppercase tracking-wide">All Depots</p>
+            <p class="text-2xl font-bold text-purple-700 text-right mt-1">{{ soc_jump_drop_data.results|length }}</p>
+            <p class="text-xs text-purple-400 text-right"><span class="text-blue-500">↑{{ soc_jump_count }}</span>&nbsp;<span class="text-red-500">↓{{ soc_drop_count }}</span></p>
+        </div>
+        {% for spv, count in jd_spv_counts %}
+        <div class="bg-white border {% if count > 0 %}border-purple-200{% endif %} rounded-lg p-4 shadow-sm">
+            <p class="text-xs text-gray-500 font-medium uppercase tracking-wide truncate" title="{{ spv }}">{{ spv }}</p>
+            <p class="text-2xl font-bold {% if count > 0 %}text-purple-600{% else %}text-gray-300{% endif %} text-right mt-1">{{ count }}</p>
+            <p class="text-xs text-gray-400 text-right">events</p>
+        </div>
+        {% endfor %}
+    </div>
+
+    <div class="chart-card" id="jdFreqCard">
+        <button class="expand-btn" onclick="expandChart('jdFreqCard')" title="Expand chart">⛶</button>
+        <h4>SOC Jump/Drop Event Frequency by Depot — All SPVs</h4>
+        <div style="height:260px;"><canvas id="jdFreqChart"></canvas></div>
+    </div>
+
+    <div>
+        <h3 class="text-sm font-semibold text-gray-700 mb-1">SOC Jump/Drop — Bubble Chart per Depot</h3>
+        <p class="text-xs text-gray-400 mb-3">X = event frequency for that vehicle &nbsp;|&nbsp; Y = magnitude (% SOC Δ) &nbsp;|&nbsp; Bubble radius = magnitude &nbsp;|&nbsp; Background heatmap = frequency intensity</p>
+        <div class="space-y-4" id="jdSpvChartsContainer"></div>
+    </div>
+
+    <script>
+    (function(){
+        const freqData = {{ jd_spv_counts_json|safe }};
+        if (freqData && freqData.length) {
+            const labels=freqData.map(c=>c[0]), values=freqData.map(c=>c[1]), mx=Math.max(...values,1);
+            const colors=values.map(v=>{
+                const t=v/mx;
+                return `rgb(${Math.round(221-t*(221-109))},${Math.round(214-t*(214-40))},${Math.round(254-t*(254-217))})`;
+            });
+            new Chart(document.getElementById('jdFreqChart'),{
+                type:'bar', data:{labels,datasets:[{label:'Jump/Drop Events',data:values,backgroundColor:colors,borderRadius:4}]},
+                options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{font:{size:11}}},y:{beginAtZero:true,ticks:{precision:0},title:{display:true,text:'No. of Events'},grid:{color:'#f3f4f6'}}}}
+            });
+        }
+
+        const raw = {{ bubble_data|safe }};
+        const allBubbles = raw.bubbles || [];
+        if (!allBubbles.length) return;
+
+        const bySpv={};
+        allBubbles.forEach(b=>{ if(!bySpv[b.spv]) bySpv[b.spv]=[]; bySpv[b.spv].push(b); });
+
+        const allVehicles=[...new Set(allBubbles.map(b=>b.vehicle))].sort();
+        const PALETTE=['#1d4ed8','#0f766e','#6d28d9','#b45309','#be123c','#0ea5e9','#4d7c0f','#7c3aed','#0369a1','#15803d','#9f1239','#c2410c','#1e40af','#115e59','#7e22ce'];
+        const vehicleColor={};
+        allVehicles.forEach((v,i)=>vehicleColor[v]=PALETTE[i%PALETTE.length]);
+
+        const container=document.getElementById('jdSpvChartsContainer');
+
+        Object.keys(bySpv).sort().forEach(spv=>{
+            const bubbles=bySpv[spv];
+            const vFreq={};
+            bubbles.forEach(b=>{ vFreq[b.vehicle]=(vFreq[b.vehicle]||0)+1; });
+            const vehicles=[...new Set(bubbles.map(b=>b.vehicle))].sort();
+            const maxMag=Math.max(...bubbles.map(b=>b.y),1), maxFreq=Math.max(...Object.values(vFreq),1), n=vehicles.length;
+
+            const datasets=vehicles.map(vehicle=>{
+                const freq=vFreq[vehicle];
+                return {
+                    label:vehicle,
+                    data:bubbles.filter(b=>b.vehicle===vehicle).map(b=>({ x:freq, y:b.y, r:Math.max(5,Math.min(30,(b.y/maxMag)*28)), vehicle:b.vehicle, spv:b.spv, freq, mag:b.y })),
+                    backgroundColor:vehicleColor[vehicle]+'aa', borderColor:vehicleColor[vehicle], borderWidth:1.5
+                };
+            });
+
+            const safeId='jdSpv_'+spv.replace(/[^a-zA-Z0-9]/g,'_');
+            const card=document.createElement('div'); card.className='chart-card'; card.id=safeId+'_card';
+            card.innerHTML=`
+                <button class="expand-btn" onclick="expandChart('${safeId}_card')" title="Expand">⛶</button>
+                <h4>${spv} — ${bubbles.length} event${bubbles.length!==1?'s':''} across ${n} vehicle${n!==1?'s':''}</h4>
+                <div style="height:360px;position:relative;"><canvas id="${safeId}"></canvas></div>
+                <div id="jdLeg_${safeId}" class="flex flex-wrap gap-2 mt-2 text-xs"></div>`;
+            container.appendChild(card);
+
+            requestAnimationFrame(()=>{
+                const cv=document.getElementById(safeId); if(!cv) return;
+                const heatPlugin={
+                    id:'heat_'+safeId,
+                    beforeDraw(chart){
+                        const {ctx,chartArea:ca,scales}=chart; if(!ca) return;
+                        const xScale=scales.x;
+                        [...new Set(Object.values(vFreq))].sort((a,b)=>a-b).forEach(freq=>{
+                            const t=freq/maxFreq;
+                            ctx.save(); ctx.fillStyle=`rgba(139,92,246,${0.04+t*0.12})`;
+                            const x1=Math.max(ca.left,xScale.getPixelForValue(freq-0.5));
+                            const x2=Math.min(ca.right,xScale.getPixelForValue(freq+0.5));
+                            ctx.fillRect(x1,ca.top,x2-x1,ca.height); ctx.restore();
+                        });
+                    }
+                };
+                new Chart(cv,{
+                    type:'bubble', plugins:[heatPlugin], data:{datasets},
+                    options:{
+                        responsive:true, maintainAspectRatio:false,
+                        plugins:{legend:{display:false},tooltip:{callbacks:{label(ctx){const d=ctx.raw;return[`Vehicle: ${d.vehicle}`,`Magnitude: ${d.mag}% SOC`,`Total events (this vehicle): ${d.freq}`];}}}},
+                        scales:{
+                            x:{title:{display:true,text:'Event Frequency (count)',font:{size:10}},beginAtZero:false,ticks:{precision:0,font:{size:9}},grid:{color:'#f3f4f6'}},
+                            y:{title:{display:true,text:'Magnitude (% SOC Δ)',font:{size:10}},beginAtZero:true,ticks:{font:{size:9}},grid:{color:'#f3f4f6'}}
+                        }
+                    }
+                });
+                const leg=document.getElementById('jdLeg_'+safeId);
+                if(leg) vehicles.forEach(v=>{ leg.innerHTML+=`<span style="white-space:nowrap;"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${vehicleColor[v]};vertical-align:middle;margin-right:3px;"></span>${v}</span>`; });
+            });
+        });
+    })();
+    </script>
+
+    <div class="bg-white rounded-lg border shadow-sm">
+        <div class="p-5 border-b border-gray-200 flex flex-wrap justify-between items-center gap-3">
+            <h2 class="text-base font-semibold">SOC Jumps & Drops</h2>
+            <div class="flex gap-2 items-center flex-wrap">
+                <input type="text" id="jdVehicleInput" placeholder="Vehicle number" class="px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-36" oninput="applyJdFilters()">
+                <select id="jdSpvFilter" class="px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" onchange="applyJdFilters()"><option value="all">All SPV</option></select>
+                <select id="jdTypeFilter" class="px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" onchange="applyJdFilters()">
+                    <option value="all">All Events</option><option value="jump">Jumps Only</option><option value="drop">Drops Only</option>
+                </select>
+            </div>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm" id="jdTable">
+                <thead class="bg-gray-50 border-b"><tr>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('jdTable',0)">Vehicle <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('jdTable',1)">SPV <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('jdTable',2)">Date <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('jdTable',3)">Type <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('jdTable',4)">SOC Before (%) <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('jdTable',5)">SOC After (%) <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('jdTable',6)">SOC Change (%) <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('jdTable',7)">Rate/min <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('jdTable',8)">Time Before <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('jdTable',9)">Time After <span class="sort-icon">⇅</span></th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('jdTable',10)">Duration (s) <span class="sort-icon">⇅</span></th>
+                </tr></thead>
+                <tbody class="divide-y">
+                    {% if soc_jump_drop_data.success and soc_jump_drop_data.results %}
+                        {% for r in soc_jump_drop_data.results %}
+                        <tr class="hover:bg-gray-50" data-vehicle="{{ r.registration_number }}" data-spv="{{ r.spv }}" data-type="{{ r.event_type }}">
+                            <td class="px-4 py-3 font-medium text-gray-900">{{ r.registration_number }}</td>
+                            <td class="px-4 py-3 text-gray-600">{{ r.spv }}</td>
+                            <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ r.dt|default:"--" }}</td>
+                            <td class="px-4 py-3">{% if r.event_type == "jump" %}<span class="px-2 py-1 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold">↑ Jump</span>{% else %}<span class="px-2 py-1 rounded-full bg-red-100 text-red-700 text-xs font-semibold">↓ Drop</span>{% endif %}</td>
+                            <td class="px-4 py-3 text-gray-700">{{ r.soc_before|default:"--" }}</td>
+                            <td class="px-4 py-3 text-gray-700">{{ r.soc_after|default:"--" }}</td>
+                            <td class="px-4 py-3 font-semibold {% if r.event_type == 'jump' %}text-blue-600{% else %}text-red-600{% endif %}">{% if r.event_type == "jump" %}+{% else %}-{% endif %}{{ r.soc_change|default:"--" }}</td>
+                            <td class="px-4 py-3 text-gray-600">{{ r.rate_per_minute|default:"--" }}</td>
+                            <td class="px-4 py-3 text-gray-600 whitespace-nowrap font-mono text-xs">{% if r.time_before %}{{ r.time_before|slice:"11:19" }}{% else %}--{% endif %}</td>
+                            <td class="px-4 py-3 text-gray-600 whitespace-nowrap font-mono text-xs">{% if r.time_after %}{{ r.time_after|slice:"11:19" }}{% else %}--{% endif %}</td>
+                            <td class="px-4 py-3 text-gray-600 font-mono">{{ r.time_delta_seconds|default:"--" }}s</td>
+                        </tr>
+                        {% endfor %}
+                    {% else %}
+                    <tr><td colspan="11" class="px-6 py-8 text-center text-gray-500">{% if not soc_jump_drop_data.success %}<div class="text-red-500">Error loading data: {{ soc_jump_drop_data.error }}</div>{% else %}No SOC jump/drop events found for this date.{% endif %}</td></tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    {% endif %}
+</div>
+
+<script>
+function expandChart(cardId) {
+    const card=document.getElementById(cardId); if(!card) return;
+    const title=card.querySelector('h4')?.textContent||'';
+    const origCanvas=card.querySelector('canvas'); if(!origCanvas) return;
+    const origChart=Chart.getChart(origCanvas); if(!origChart) return;
+
+    document.getElementById('chartModalTitle').textContent=title;
+    const body=document.getElementById('chartModalBody');
+    body.innerHTML='';
+
+    // Determine if the chart uses a fixed-width inner div (scrollable bar charts)
+    const innerDiv=origCanvas.closest('div[style*="width"]');
+    const fixedW=innerDiv ? parseInt(innerDiv.style.width)||0 : 0;
+    const modalH=Math.round(window.innerHeight*0.65);
+    const modalW=fixedW>0 ? Math.max(fixedW, document.getElementById('chartModalInner').offsetWidth-48) : '100%';
+
+    const wrapper=document.createElement('div');
+    wrapper.style.cssText=`width:100%;height:${modalH}px;overflow-x:auto;`;
+    const inner=document.createElement('div');
+    inner.style.cssText=`width:${typeof modalW==='number'?modalW+'px':'100%'};height:100%;`;
+    const newCanvas=document.createElement('canvas');
+    newCanvas.id=origCanvas.id+'_modal';
+    newCanvas.style.cssText='width:100%;height:100%;';
+    inner.appendChild(newCanvas); wrapper.appendChild(inner); body.appendChild(wrapper);
+
+    // Re-draw with same config
+    try {
+        const cfg=origChart.config;
+        new Chart(newCanvas,{
+            type:cfg.type,
+            plugins: cfg.plugins || [],
+            data: JSON.parse(JSON.stringify(cfg.data)),
+            options:{ ...JSON.parse(JSON.stringify(cfg.options||{})), responsive:true, maintainAspectRatio:false, animation:false }
+        });
+    } catch(e) { console.warn('Modal chart error', e); }
+
+    document.getElementById('chartModal').classList.add('open');
+}
+
+function closeChartModal() {
+    document.getElementById('chartModal').classList.remove('open');
+    document.querySelectorAll('[id$="_modal"]').forEach(c=>{ Chart.getChart(c)?.destroy(); });
+    document.getElementById('chartModalBody').innerHTML='';
+}
+document.getElementById('chartModal').addEventListener('click',function(e){ if(e.target===this) closeChartModal(); });
+
+function applyDateAndType() {
+    const d=document.getElementById('datePicker').value, type=document.getElementById('alertTypeSelector').value;
+    if(!d) return;
+    document.getElementById('loadingOverlay').classList.remove('hidden');
+    window.location.href='?alert_type='+type+'&selected_date='+d;
+}
+
+function populateSpvDropdown(selectId, tbodyId) {
+    const select=document.getElementById(selectId), root=document.getElementById(tbodyId);
+    if(!select||!root) return;
+    const vals=new Set();
+    root.querySelectorAll('tr[data-spv]').forEach(r=>{ const v=r.getAttribute('data-spv'); if(v) vals.add(v); });
+    [...vals].sort().forEach(v=>{ const o=document.createElement('option'); o.value=v; o.textContent=v; select.appendChild(o); });
+}
+
+function applyRowFilters(tbodySelector, filters) {
+    const tbody=document.querySelector(tbodySelector); if(!tbody) return;
+    tbody.querySelectorAll('tr').forEach(row=>{
+        if(row.querySelector('td[colspan]')) return;
+        const visible=filters.every(f=>{ const el=document.getElementById(f.inputId); if(!el) return true; const val=el.value.trim().toLowerCase(); if(!val||val==='all') return true; const rv=(row.getAttribute(f.dataAttr)||'').toLowerCase(); return f.exact?rv===val:rv.includes(val); });
+        row.style.display=visible?'':'none';
+    });
+}
+function applyHtFilters()  { applyRowFilters('#htTable tbody',    [{inputId:'htVehicleInput',dataAttr:'data-vehicle',exact:false},{inputId:'htSpvFilter',dataAttr:'data-spv',exact:true},{inputId:'htStatusFilter',dataAttr:'data-status',exact:true}]); }
+function applySocFilters() { applyRowFilters('#lowSocTable tbody',[{inputId:'socVehicleInput',dataAttr:'data-vehicle',exact:false},{inputId:'socSpvFilter',dataAttr:'data-spv',exact:true}]); }
+function applyJdFilters()  { applyRowFilters('#jdTable tbody',    [{inputId:'jdVehicleInput',dataAttr:'data-vehicle',exact:false},{inputId:'jdSpvFilter',dataAttr:'data-spv',exact:true},{inputId:'jdTypeFilter',dataAttr:'data-type',exact:true}]); }
+
+const sortState={};
+function sortTable(tableId,colIndex) {
+    const table=document.getElementById(tableId); if(!table) return;
+    const tbody=table.querySelector('tbody'), key=tableId+'_'+colIndex;
+    sortState[key]=sortState[key]==='asc'?'desc':'asc';
+    const isAsc=sortState[key]==='asc';
+    const rows=Array.from(tbody.querySelectorAll('tr')).filter(r=>!r.querySelector('td[colspan]'));
+    rows.sort((a,b)=>{ const aT=(a.cells[colIndex]?.textContent||'').trim(), bT=(b.cells[colIndex]?.textContent||'').trim(); const aN=parseFloat(aT),bN=parseFloat(bT); if(!isNaN(aN)&&!isNaN(bN)) return isAsc?aN-bN:bN-aN; if(/^\d{2}:\d{2}:\d{2}$/.test(aT)&&/^\d{2}:\d{2}:\d{2}$/.test(bT)) return isAsc?aT.localeCompare(bT):bT.localeCompare(aT); const aD=new Date(aT),bD=new Date(bT); if(!isNaN(aD)&&!isNaN(bD)) return isAsc?aD-bD:bD-aD; return isAsc?aT.localeCompare(bT):bT.localeCompare(aT); });
+    rows.forEach(r=>tbody.appendChild(r));
+    table.querySelectorAll('th').forEach((th,i)=>{ const ic=th.querySelector('.sort-icon'); if(!ic) return; ic.textContent=i===colIndex?(isAsc?'↑':'↓'):'⇅'; ic.style.opacity=i===colIndex?'1':'0.3'; });
+}
+
+document.addEventListener('DOMContentLoaded',function(){
+    document.querySelectorAll('.sort-icon').forEach(i=>{ i.style.opacity='0.3'; i.style.transition='opacity .2s'; });
+    populateSpvDropdown('htSpvFilter','htTable');
+    populateSpvDropdown('socSpvFilter','lowSocTbody');
+    populateSpvDropdown('jdSpvFilter','jdTable');
+    setTimeout(()=>document.getElementById('loadingOverlay').classList.add('hidden'),100);
+});
+window.addEventListener('beforeunload',()=>document.getElementById('loadingOverlay')?.classList.remove('hidden'));
+</script>
+
+{% endblock %}

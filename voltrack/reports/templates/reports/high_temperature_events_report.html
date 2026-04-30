@@ -5,6 +5,115 @@
 
 {% block content %}
 
+<style>
+    body.theme-dark .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .bg-gray-50 {
+        background-color: #111827 !important;
+    }
+
+    body.theme-dark .border,
+    body.theme-dark .border-b,
+    body.theme-dark .border-t,
+    body.theme-dark .border-gray-100,
+    body.theme-dark .border-gray-200,
+    body.theme-dark .border-gray-300,
+    body.theme-dark .divide-gray-200 > :not([hidden]) ~ :not([hidden]) {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .text-gray-900,
+    body.theme-dark .text-gray-800,
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-600,
+    body.theme-dark .text-gray-500,
+    body.theme-dark .text-gray-400,
+    body.theme-dark .text-gray-300 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark input[type="text"],
+    body.theme-dark input[type="date"] {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark input::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark #prevStartDateBtn,
+    body.theme-dark #nextEndDateBtn,
+    body.theme-dark #resetChartBtn {
+        background-color: #1e293b !important;
+        color: #cbd5e1 !important;
+        border: 1px solid #475569 !important;
+    }
+
+    body.theme-dark #prevStartDateBtn:hover,
+    body.theme-dark #nextEndDateBtn:hover,
+    body.theme-dark #resetChartBtn:hover {
+        background-color: #334155 !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark .date-range-btn {
+        background-color: #1e293b !important;
+        color: #cbd5e1 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark .date-range-btn:hover,
+    body.theme-dark .hover\:bg-gray-50:hover,
+    body.theme-dark .hover\:bg-gray-100:hover,
+    body.theme-dark .hover\:bg-gray-200:hover,
+    body.theme-dark .hover\:bg-gray-300:hover {
+        background-color: #334155 !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark .date-range-btn.bg-blue-600,
+    body.theme-dark .date-range-btn.text-white {
+        background-color: #2563eb !important;
+        color: #ffffff !important;
+    }
+
+    body.theme-dark #dataTable tbody {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark #dataTable tbody tr:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark .text-red-600 {
+        color: #fca5a5 !important;
+    }
+
+    body.theme-dark .bg-green-100.text-green-800 {
+        background-color: rgba(34, 197, 94, 0.2) !important;
+        color: #86efac !important;
+    }
+
+    body.theme-dark .bg-orange-100.text-orange-800 {
+        background-color: rgba(249, 115, 22, 0.2) !important;
+        color: #fdba74 !important;
+    }
+
+    body.theme-dark #loadingIndicator > div {
+        background-color: #0f172a !important;
+        border: 1px solid #334155 !important;
+    }
+
+    body.theme-dark .bg-red-50.border-red-200 {
+        background-color: rgba(239, 68, 68, 0.16) !important;
+        border-color: rgba(239, 68, 68, 0.35) !important;
+    }
+</style>
+
 <!-- Loading Indicator -->
 <div id="loadingIndicator" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
     <div class="bg-white rounded-lg p-8 flex flex-col items-center gap-4">
@@ -348,6 +457,23 @@
 <script>
 const selectedDepot = '{{ selected_project }}' || 'report';
 
+function isDarkThemePage() {
+    return document.body.classList.contains('theme-dark');
+}
+
+function getChartTheme() {
+    const dark = isDarkThemePage();
+    return {
+        text: dark ? '#cbd5e1' : '#4b5563',
+        title: dark ? '#e2e8f0' : '#111827',
+        grid: dark ? 'rgba(148,163,184,0.22)' : 'rgba(0,0,0,0.08)',
+        plotBg: dark ? '#111827' : '#f9fafb',
+        paperBg: dark ? '#0f172a' : '#ffffff',
+        hoverBg: dark ? '#0b1220' : '#ffffff',
+        hoverBorder: dark ? '#334155' : '#d1d5db',
+    };
+}
+
 function showLoading() {
     document.getElementById('loadingIndicator').classList.remove('hidden');
 }
@@ -565,6 +691,8 @@ function setupTemperatureChart() {
     let chartData = {{ chart_data.json|safe }};
     
     if (chartData.vehicles && chartData.vehicles.length > 0) {
+        const chartTheme = getChartTheme();
+
         let trace = {
             x: chartData.vehicles,
             y: chartData.high_temps,
@@ -574,25 +702,40 @@ function setupTemperatureChart() {
             },
             text: chartData.high_temps,
             textposition: 'outside',
+            textfont: { color: chartTheme.text },
             hovertemplate: '<b>%{x}</b><br>High Temp Readings: %{y}<extra></extra>'
         };
         
         let layout = {
             title: {
                 text: 'High Temperature Readings by Vehicle',
-                font: { size: 16 }
+                font: { size: 16, color: chartTheme.title }
             },
             xaxis: {
                 title: 'Vehicle',
-                tickangle: -45
+                tickangle: -45,
+                titlefont: { color: chartTheme.text },
+                tickfont: { color: chartTheme.text },
+                gridcolor: chartTheme.grid,
+                zerolinecolor: chartTheme.grid
             },
             yaxis: {
-                title: 'High Temp Reading Count'
+                title: 'High Temp Reading Count',
+                titlefont: { color: chartTheme.text },
+                tickfont: { color: chartTheme.text },
+                gridcolor: chartTheme.grid,
+                zerolinecolor: chartTheme.grid
             },
             margin: { b: 120, l: 60, r: 40, t: 60 },
             hovermode: 'closest',
-            plot_bgcolor: '#f9fafb',
-            paper_bgcolor: 'white'
+            hoverlabel: {
+                bgcolor: chartTheme.hoverBg,
+                bordercolor: chartTheme.hoverBorder,
+                font: { color: chartTheme.text }
+            },
+            font: { color: chartTheme.text },
+            plot_bgcolor: chartTheme.plotBg,
+            paper_bgcolor: chartTheme.paperBg
         };
         
         let config = {
@@ -605,12 +748,45 @@ function setupTemperatureChart() {
     {% endif %}
 }
 
+function syncTemperatureChartTheme() {
+    const chartEl = document.getElementById('temperatureChart');
+    if (!chartEl || !chartEl.data || typeof Plotly === 'undefined') return;
+
+    const chartTheme = getChartTheme();
+
+    Plotly.relayout(chartEl, {
+        'font.color': chartTheme.text,
+        'title.font.color': chartTheme.title,
+        'xaxis.titlefont.color': chartTheme.text,
+        'xaxis.tickfont.color': chartTheme.text,
+        'xaxis.gridcolor': chartTheme.grid,
+        'xaxis.zerolinecolor': chartTheme.grid,
+        'yaxis.titlefont.color': chartTheme.text,
+        'yaxis.tickfont.color': chartTheme.text,
+        'yaxis.gridcolor': chartTheme.grid,
+        'yaxis.zerolinecolor': chartTheme.grid,
+        'hoverlabel.bgcolor': chartTheme.hoverBg,
+        'hoverlabel.bordercolor': chartTheme.hoverBorder,
+        'hoverlabel.font.color': chartTheme.text,
+        'plot_bgcolor': chartTheme.plotBg,
+        'paper_bgcolor': chartTheme.paperBg,
+    });
+
+    Plotly.restyle(chartEl, {
+        'textfont.color': [chartEl.data[0].y.map(() => chartTheme.text)]
+    }, [0]);
+}
+
 document.addEventListener('DOMContentLoaded', function() {
     hideLoading();
     setupTableSearch();
     setupCsvDownload();
     {% if chart_data.json %}
     setupTemperatureChart();
+    const themeObserver = new MutationObserver(() => {
+        syncTemperatureChartTheme();
+    });
+    themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     {% endif %}
 
     syncQuickRangeSelection();

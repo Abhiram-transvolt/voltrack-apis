@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 import os
+import logging.handlers
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -18,7 +19,7 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Load environment variables from .env file (same directory as manage.py)
-ENV_FILE = BASE_DIR.parent / '.env'
+ENV_FILE = BASE_DIR / '.env'
 load_dotenv(dotenv_path=ENV_FILE, override=True)
 
 # Quick-start development settings - unsuitable for production
@@ -57,7 +58,6 @@ INSTALLED_APPS = [
     "import_export",  # Django Import-Export for CSV/Excel import/export
     "django_celery_results",
     "django_celery_beat",
-    "dashboard",
     "email_service",
     "livenotif",
     "livetracker",
@@ -69,11 +69,13 @@ INSTALLED_APPS = [
     "vehicle",
     "csp",
     "alarms",
+    "django_recaptcha",
+    "dashboard.apps.DashboardConfig"
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    "whitenoise.middleware.WhiteNoiseMiddleware",
+    # "whitenoise.middleware.WhiteNoiseMiddleware",
     'csp.middleware.CSPMiddleware',
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -84,6 +86,8 @@ MIDDLEWARE = [
     "dashboard.middleware.ProjectURLMiddleware",
     "dashboard.middleware.UserActionLoggerMiddleware",  # User action logging
     "dashboard.middleware.ProjectRBACMiddleware",
+    "dashboard.middleware.SingleSessionMiddleware"
+
 ]
 
 
@@ -93,7 +97,7 @@ if DEBUG:
 
 
 ROOT_URLCONF = "voltrack.urls"
-
+GEOIP_PATH = BASE_DIR / "geoip"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
@@ -131,6 +135,7 @@ CNS_ACCESS_KEY = os.getenv("CNS_ACCESS_KEY")
 CNS_BASE_URL = os.getenv("CNS_BASE_URL")
 VOLTRACK_API_BASE_URL = os.getenv("VOLTRACK_API_BASE_URL")
 VOLTRACK_API_TOKEN = os.getenv("VOLTRACK_API_TOKEN")
+SESSION_COOKIE_AGE = 24 * 60 * 60
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
@@ -152,18 +157,23 @@ CONTENT_SECURITY_POLICY = {
             "'unsafe-inline'",  # inline scripts in templates
             "'unsafe-eval'",  # Tailwind CDN
             "cdn.tailwindcss.com",
+            "cdn.plot.ly",
             "cdn.jsdelivr.net",
             "cdnjs.cloudflare.com",
             "unpkg.com",
             "code.jquery.com",
             "https://lottie.host",  # Add Lottie animations
+            "www.google.com",
+            "www.gstatic.com",
         ],
         "style-src": [
             "'self'",
             "'unsafe-inline'",
             "cdn.tailwindcss.com",
+            "cdn.jsdelivr.net",
             "cdnjs.cloudflare.com",
             "unpkg.com",
+            "fonts.googleapis.com",
         ],
         "img-src": [
             "'self'",
@@ -174,8 +184,10 @@ CONTENT_SECURITY_POLICY = {
         "font-src": [
             "'self'",
             "data:",
+            "cdn.jsdelivr.net",
             "cdnjs.cloudflare.com",
             "unpkg.com",
+            "fonts.gstatic.com",
         ],
         "connect-src": [
             "'self'",
@@ -185,9 +197,11 @@ CONTENT_SECURITY_POLICY = {
             "unpkg.com",
             "code.jquery.com",
             "https://lottie.host",  # Lottie API requests
+            "www.google.com",
+            "www.gstatic.com",
             # Add any other API domains here if needed
         ],
-        "frame-src": ["'self'"],
+        "frame-src": ["'self'", "www.google.com", "www.gstatic.com"],
         "frame-ancestors": ["'self'"],
         "worker-src": ["'self'", "blob:"],
     }
@@ -199,6 +213,9 @@ SMARTFASTAPI_DOMAIN = os.getenv("SMARTFASTAPI_DOMAIN")
 SMARTFASTAPI_ACCESS_KEY = os.getenv("SMARTFASTAPI_ACCESS_KEY")
 PROCESSED_API_TOKEN = os.getenv("PROCESSED_API_TOKEN")
 PROCESSED_API_BASE_URL = os.getenv("PROCESSED_API_BASE_URL")
+JIRA_API_TOKEN = os.getenv("JIRA_API_TOKEN")
+JIRA_DOMAIN = os.getenv("JIRA_DOMAIN")
+JIRA_EMAIL = os.getenv("JIRA_EMAIL")
 
 # ============================
 # DYNAMIC VENDOR CONFIGURATION
@@ -228,6 +245,15 @@ if env_common_vendors:
 # TWINS API Configuration
 TWINS_API_URL = os.getenv("TWINS_API_URL")
 TWINS_API_TOKEN = os.getenv("TWINS_API_TOKEN", "")
+TWINS_VENDOR = os.getenv("TWINS_VENDOR", "intangles")
+TWINS_SPV = os.getenv("TWINS_SPV", "UMT")
+TWINS_LIMIT = int(os.getenv("TWINS_LIMIT", 5))
+
+# Per-project TWINS vendor/spv overrides (must match what the TWINS API accepts)
+TWINS_MBMT_VENDOR = os.getenv("TWINS_MBMT_VENDOR", "intangles")
+TWINS_MBMT_SPV = os.getenv("TWINS_MBMT_SPV", "MBMT")
+TWINS_NAGPUR_VENDOR = os.getenv("TWINS_NAGPUR_VENDOR", "eka")
+TWINS_NAGPUR_SPV = os.getenv("TWINS_NAGPUR_SPV", "nagpur")
 
 # Telemetry API Configuration (loaded from .env)
 TELEMETRY_API_URL = os.getenv("TELEMETRY_API_URL")
@@ -292,17 +318,16 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = "/static/"
+STATIC_ROOT = os.getenv("STATIC_ROOT", "/app/voltrack/staticfiles")
 
 STATICFILES_DIRS = []
-STATIC_ROOT = BASE_DIR / "staticfiles"
 NPM_BIN_PATH = "C:\\Program Files\\nodejs\\npm.cmd"
 
-STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+# STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 
 # Media files (user uploaded)
+MEDIA_ROOT = os.getenv("MEDIA_ROOT", "/app/voltrack/media")
 MEDIA_URL = "/media/"
-MEDIA_ROOT = BASE_DIR / "media"
-
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
@@ -365,8 +390,11 @@ INTERNAL_IPS = [
 
 CACHES = {
     "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "unique",
+        "BACKEND": "django_redis.cache.RedisCache",
+        "LOCATION": os.getenv("REDIS_PATH"),
+        "OPTIONS": {
+            "CLIENT_CLASS": "django_redis.client.DefaultClient",
+        }
     }
 }
 
@@ -386,14 +414,49 @@ WEBHOOK_EVENT_PAGE_URL = os.getenv("WEBHOOK_EVENT_PAGE_URL")
 VEHICLE_DATABASE_URL = os.environ.get("VEHICLE_DATABASE_URL", "")
 VEHICLE_MASTER_TABLE = os.environ.get("VEHICLE_MASTER_TABLE", "Vehicle_Master2")
 
+RECAPTCHA_PUBLIC_KEY  = os.getenv("CAPTCHA_SITE_KEY")
+RECAPTCHA_PRIVATE_KEY = os.getenv("CAPTCHA_SECRET_KEY")
 # ===== LOGGING CONFIGURATION =====
 # Quiet noisy runtime logs by default; override via env if needed
+LOG_DIR = BASE_DIR / "logs"
+LOG_DIR.mkdir(exist_ok=True)
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
+    "formatters": {
+        "verbose": {
+            "format": "{asctime} {levelname} {name} {message}",
+            "style": "{",
+        },
+    },
     "handlers": {
         "console": {
             "class": "logging.StreamHandler",
+        },
+        "mis_file": {
+            "class": "logging.handlers.RotatingFileHandler",
+            "filename": str(LOG_DIR / "mis.log"),
+            "maxBytes": 20 * 1024 * 1024,  # 20 MB
+            "backupCount": 5,
+            "formatter": "verbose",
+            "encoding": "utf-8",
+        },
+        "livetracker_file": {
+            "class": "logging.handlers.RotatingFileHandler",
+            "filename": str(LOG_DIR / "livetracker.log"),
+            "maxBytes": 20 * 1024 * 1024,
+            "backupCount": 5,
+            "formatter": "verbose",
+            "encoding": "utf-8",
+        },
+        "pipeline_file": {
+            "class": "logging.handlers.RotatingFileHandler",
+            "filename": str(LOG_DIR / "mis_pipeline.log"),
+            "maxBytes": 50 * 1024 * 1024,  # 50 MB
+            "backupCount": 10,
+            "formatter": "verbose",
+            "encoding": "utf-8",
         },
     },
     # Default root level kept conservative
@@ -425,18 +488,23 @@ LOGGING = {
         },
         # App modules
         "mis": {
-            "handlers": ["console"],
-            "level": os.getenv("MIS_LOG_LEVEL", "WARNING"),
+            "handlers": ["console", "mis_file"],
+            "level": os.getenv("MIS_LOG_LEVEL", "DEBUG"),
             "propagate": False,
         },
         "mis.services": {
-            "handlers": ["console"],
-            "level": os.getenv("MIS_SERVICES_LOG_LEVEL", "WARNING"),
+            "handlers": ["console", "mis_file"],
+            "level": os.getenv("MIS_SERVICES_LOG_LEVEL", "DEBUG"),
+            "propagate": False,
+        },
+        "mis.pipeline": {
+            "handlers": ["console", "mis_file", "pipeline_file"],
+            "level": "INFO",
             "propagate": False,
         },
         "livetracker": {
-            "handlers": ["console"],
-            "level": os.getenv("LIVETRACKER_LOG_LEVEL", "WARNING"),
+            "handlers": ["console", "livetracker_file"],
+            "level": os.getenv("LIVETRACKER_LOG_LEVEL", "DEBUG"),
             "propagate": False,
         },
         "livenotif": {

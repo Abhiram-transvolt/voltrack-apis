@@ -76,6 +76,16 @@ class UserActionLog(models.Model):
         help_text="Total session duration in seconds at time of action"
     )
 
+    location = models.CharField(
+        max_length=100,
+        blank=True,
+        help_text="Location of the user (city, country) if available"
+    )
+
+    is_unusual_ip = models.BooleanField(default=False)
+    is_unusual_time = models.BooleanField(default=False)
+    risk_score = models.IntegerField(default=0)
+
     created_at = models.DateTimeField(
         auto_now_add=True
     )

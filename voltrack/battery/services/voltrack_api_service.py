@@ -27,10 +27,11 @@ class VoltrackAPIService:
         vendor: Optional[str] = None,
         start_date: Optional[str] = None,
         end_date: Optional[str] = None,
+        cursor: Optional[str] = None,
         timeout: int = 30
     ) -> Dict[str, Any]:
         """
-        Fetch daily SOH (State of Health) data for vehicles.
+        Fetch daily SOH (State of Health) data for vehicles with pagination support.
         """
         endpoint = f"{self.base_url}/analytics/vehicle-soh-daily"
         
@@ -46,6 +47,8 @@ class VoltrackAPIService:
             params['start_date'] = start_date
         if end_date:
             params['end_date'] = end_date
+        if cursor:
+            params['cursor'] = cursor
         
         # Prepare headers with API token
         headers = {
@@ -116,9 +119,9 @@ class VoltrackAPIService:
             logger.error(f"Invalid JSON response from API: {str(e)}")
             raise
 
-    def get_vehicle_soh_daily_new(self, start_date: str, end_date: str, spv: str) -> dict:
+    def get_vehicle_soh_daily_new(self, start_date: str, end_date: str, spv: str, cursor: Optional[str] = None, registration_number: Optional[str] = None, limit: Optional[int] = None) -> dict:
         """
-        Fetch SOH data from the new /analytics/daily-soh endpoint.
+        Fetch SOH data from the new /analytics/daily-soh endpoint with pagination support.
         Used for ULTRATECH (vendor=intangles) and NAGPUR (vendor=eka) only.
         """
         url = f"{settings.VOLTRACK_API_BASE_URL}/analytics/daily-soh"
@@ -138,6 +141,12 @@ class VoltrackAPIService:
             "start_date": start_date,
             "end_date": end_date,
         }
+        if cursor:
+            params["cursor"] = cursor
+        if registration_number:
+            params["registration_number"] = registration_number
+        if limit:
+            params["limit"] = limit
 
         try:
             response = requests.get(url, headers=headers, params=params, timeout=30)

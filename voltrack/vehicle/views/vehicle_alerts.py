@@ -1,5 +1,6 @@
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
+from django.conf import settings
 from vehicle.service.webhook_Service import fetch_alerts
 from datetime import datetime
 
@@ -10,8 +11,8 @@ def vehicle_alerts(request):
     """
     # Get current project from session (default to ULTRATECH)
     spv = request.session.get("selected_project", "ULTRATECH")
-    # Map project to vendor
-    vendor = "iplt" if spv == "ULTRATECH" else "intangles"
+    # Map project to vendor using settings
+    vendor = getattr(settings, 'TWINS_VENDOR', 'intangles')
     
     # Get vehicle number from query parameter if provided
     vehicle_number = request.GET.get('vehicle_number', None)

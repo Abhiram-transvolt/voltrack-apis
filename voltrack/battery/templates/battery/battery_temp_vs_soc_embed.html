@@ -53,23 +53,22 @@
             </span>
         </div>
         <div>
-            <p class="text-xs text-gray-400">Min Temp</p>
-            <p class="font-semibold text-gray-700">{% if stats.min_temp_seen != None %}{{ stats.min_temp_seen|floatformat:1 }} °C{% else %}—{% endif %}</p>
-        </div>
-        <div>
             <p class="text-xs text-gray-400">Avg SOC</p>
             <p class="font-semibold text-gray-700">{% if stats.avg_soc != None %}{{ stats.avg_soc }}%{% else %}—{% endif %}</p>
         </div>
         <div>
             <p class="text-xs text-gray-400">Data Points</p>
-            <p class="font-semibold text-gray-700">{{ stats.total_points }}</p>
+            <p class="font-semibold text-gray-700" id="embedPointCount">{{ stats.total_points }}</p>
         </div>
     </div>
 </div>
 
 <!-- Main Chart: SOC & Temperature -->
 <div class="bg-white rounded-lg border shadow-sm p-4 mb-4">
-    <h2 class="text-sm font-semibold text-gray-700 mb-2">SOC & Cell Temperature</h2>
+    <div class="flex justify-between items-center mb-2">
+        <h2 class="text-sm font-semibold text-gray-700">SOC & Cell Temperature</h2>
+        <button id="resetMainEmbed" class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">Reset zoom</button>
+    </div>
     <div style="height:280px;">
         <canvas id="mainChart"></canvas>
     </div>
@@ -77,122 +76,231 @@
 
 <!-- Voltage & Current Chart -->
 <div class="bg-white rounded-lg border shadow-sm p-4">
-    <h2 class="text-sm font-semibold text-gray-700 mb-2">Voltage & Current</h2>
+    <div class="flex justify-between items-center mb-2">
+        <h2 class="text-sm font-semibold text-gray-700">Voltage & Current</h2>
+        <button id="resetVCEmbed" class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">Reset zoom</button>
+    </div>
     <div style="height:280px;">
         <canvas id="vcChart"></canvas>
     </div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/luxon@3.4.4/build/global/luxon.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-luxon@1.3.1/dist/chartjs-adapter-luxon.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
 <script>
-const TS    = {{ chart_timestamps|safe }};
-const SOC   = {{ chart_soc|safe }};
-const THIGH = {{ chart_temp_high|safe }};
-const VOLT  = {{ chart_voltage|safe }};
-const CURR  = {{ chart_current|safe }};
+// ── Page-1 data from Django ──────────────────────────────────────
+let masterTS   = {{ chart_timestamps|safe }};
+let masterSOC  = {{ chart_soc|safe }};
+let masterTH   = {{ chart_temp_high|safe }};
+let masterTL   = {{ chart_temp_low|safe }};
+let masterVolt = {{ chart_voltage|safe }};
+let masterCurr = {{ chart_current|safe }};
+
+// Pagination state
+let PAGE_HAS_MORE = {{ has_more|safe }};
+let PAGE_CURSOR   = {{ next_cursor|safe }};
+
+const REG  = '{{ registration_number|escapejs }}';
+const SPV  = '{{ spv|escapejs }}';
+const DATE = '{{ selected_date|escapejs }}';
+
+// Derive API base from the current page path (same view, same prefix)
+const API_BASE = window.location.pathname.replace(/\/battery\/.*$/, '/battery/api/temp-vs-soc/');
 
 const ns = arr => arr.map(v => (v === null || v === undefined) ? null : +v);
 
-// Downsample for performance if too many points
-function downsample(labels, ...datasets) {
-    const maxPoints = 500;
-    if (labels.length <= maxPoints) return { labels, datasets };
-    const step = Math.ceil(labels.length / maxPoints);
-    const newLabels = [];
-    const newDatasets = datasets.map(() => []);
-    for (let i = 0; i < labels.length; i += step) {
-        newLabels.push(labels[i]);
-        datasets.forEach((ds, idx) => newDatasets[idx].push(ds[i]));
-    }
-    return { labels: newLabels, datasets: newDatasets };
+function toXY(isoStrings, values) {
+    const cleaned = ns(values);
+    return isoStrings.map((t, i) => ({ x: new Date(t), y: cleaned[i] }));
 }
 
-const mainData = downsample(TS, ns(SOC), ns(THIGH));
-const vcData = downsample(TS, ns(VOLT), ns(CURR));
+function removeOutliers(arr) {
+    const vals = arr.filter(v => v !== null && v !== undefined && !isNaN(v));
+    if (vals.length < 4) return arr;
+    const sorted = [...vals].sort((a, b) => a - b);
+    const q1 = sorted[Math.floor(sorted.length * 0.25)];
+    const q3 = sorted[Math.floor(sorted.length * 0.75)];
+    const iqr = q3 - q1;
+    const lo = q1 - 1.5 * iqr;
+    const hi = q3 + 1.5 * iqr;
+    return arr.map(v => (v !== null && v !== undefined && !isNaN(v) && (v < lo || v > hi)) ? null : v);
+}
 
-// Main chart - SOC & Temperature
-new Chart(document.getElementById('mainChart'), {
+let LARGE = masterTS.length > 120;
+
+const timeXScale = {
+    type: 'time',
+    min: masterTS.length ? new Date(masterTS[0]) : undefined,
+    max: masterTS.length ? new Date(masterTS[masterTS.length - 1]) : undefined,
+    time: { unit: 'minute', stepSize: 15, displayFormats: { minute: 'HH:mm', hour: 'HH:mm' }, tooltipFormat: 'dd MMM yyyy, hh:mm a' },
+    ticks: { maxRotation: 45, font: { size: 9 }, source: 'auto' },
+    grid: { color: 'rgba(0,0,0,0.04)' },
+};
+
+const zoomCfg = {
+    zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
+    pan: { enabled: true, mode: 'x' },
+    limits: { x: { minRange: 5 * 60 * 1000 } },
+};
+
+const VOLT_CLEAN = removeOutliers(ns(masterVolt));
+const CURR_CLEAN = removeOutliers(ns(masterCurr));
+
+// ── Main chart ─────────────────────────────────────────────────
+const mainChart = new Chart(document.getElementById('mainChart'), {
     type: 'line',
     data: {
-        labels: mainData.labels,
         datasets: [
             {
-                label: 'SOC (%)',
-                data: mainData.datasets[0],
-                borderColor: '#22c55e',
-                backgroundColor: 'rgba(34,197,94,0.1)',
-                fill: true,
-                tension: 0.3,
-                pointRadius: 0,
-                yAxisID: 'ySoc',
-                spanGaps: true,
+                label: 'SOC (%)', data: toXY(masterTS, masterSOC),
+                borderColor: '#22c55e', backgroundColor: 'rgba(34,197,94,0.07)',
+                fill: true, tension: 0.3, pointRadius: 0, yAxisID: 'ySoc', spanGaps: true,
             },
             {
-                label: 'Temp (°C)',
-                data: mainData.datasets[1],
-                borderColor: '#ef4444',
-                backgroundColor: 'transparent',
-                tension: 0.3,
-                pointRadius: 0,
-                yAxisID: 'yTemp',
-                spanGaps: true,
+                label: 'Temp (°C)', data: toXY(masterTS, masterTH),
+                borderColor: '#ef4444', backgroundColor: 'transparent',
+                tension: 0.3, pointRadius: 0, yAxisID: 'yTemp', spanGaps: true,
             }
         ]
     },
     options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: { mode: 'index', intersect: false },
-        plugins: { legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10 } } } },
+        responsive: true, maintainAspectRatio: false,
+        interaction: { mode: 'nearest', axis: 'x', intersect: false },
+        plugins: {
+            legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10 } } },
+            zoom: zoomCfg,
+        },
         scales: {
-            x: { ticks: { maxRotation: 45, autoSkip: true, maxTicksLimit: 12, font: { size: 9 } } },
+            x: { ...timeXScale },
             ySoc: { type: 'linear', position: 'left', min: 0, max: 100, title: { display: true, text: 'SOC %', font: { size: 10 } }, ticks: { font: { size: 9 } } },
             yTemp: { type: 'linear', position: 'right', title: { display: true, text: '°C', font: { size: 10 } }, ticks: { font: { size: 9 } }, grid: { drawOnChartArea: false } }
         }
     }
 });
 
-// Voltage/Current chart
-new Chart(document.getElementById('vcChart'), {
+// ── VC chart ───────────────────────────────────────────────────
+const vcChart = new Chart(document.getElementById('vcChart'), {
     type: 'line',
     data: {
-        labels: vcData.labels,
         datasets: [
             {
-                label: 'Voltage (V)',
-                data: vcData.datasets[0],
-                borderColor: '#a855f7',
-                backgroundColor: 'rgba(168,85,247,0.1)',
-                fill: true,
-                tension: 0.3,
-                pointRadius: 0,
-                yAxisID: 'yVolt',
-                spanGaps: true,
+                label: 'Voltage (V)', data: toXY(masterTS, VOLT_CLEAN),
+                borderColor: '#a855f7', backgroundColor: 'rgba(168,85,247,0.1)',
+                fill: true, tension: 0.3, pointRadius: 0, yAxisID: 'yVolt', spanGaps: true,
             },
             {
-                label: 'Current (A)',
-                data: vcData.datasets[1],
-                borderColor: '#f97316',
-                backgroundColor: 'transparent',
-                tension: 0.3,
-                pointRadius: 0,
-                yAxisID: 'yCurr',
-                spanGaps: true,
+                label: 'Current (A)', data: toXY(masterTS, CURR_CLEAN),
+                borderColor: '#f97316', backgroundColor: 'transparent',
+                tension: 0.3, pointRadius: 0, yAxisID: 'yCurr', spanGaps: true,
             }
         ]
     },
     options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: { mode: 'index', intersect: false },
-        plugins: { legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10 } } } },
+        responsive: true, maintainAspectRatio: false,
+        interaction: { mode: 'nearest', axis: 'x', intersect: false },
+        plugins: {
+            legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10 } } },
+            zoom: zoomCfg,
+        },
         scales: {
-            x: { ticks: { maxRotation: 45, autoSkip: true, maxTicksLimit: 12, font: { size: 9 } } },
+            x: { ...timeXScale },
             yVolt: { type: 'linear', position: 'left', title: { display: true, text: 'V', font: { size: 10 } }, ticks: { font: { size: 9 } } },
             yCurr: { type: 'linear', position: 'right', title: { display: true, text: 'A', font: { size: 10 } }, ticks: { font: { size: 9 } }, grid: { drawOnChartArea: false } }
         }
     }
 });
+
+// ── Reset zoom buttons ─────────────────────────────────────────
+document.getElementById('resetMainEmbed')?.addEventListener('click', () => mainChart.resetZoom());
+document.getElementById('resetVCEmbed')?.addEventListener('click', () => vcChart.resetZoom());
+
+// ══════════════════════════════════════════════════════════════════
+// ── LAZY PAGINATION ─ fetch remaining pages in background ─────────
+// ══════════════════════════════════════════════════════════════════
+
+function mergePageIntoMaster(newTS, newSOC, newTH, newTL, newVolt, newCurr) {
+    const newTimes = newTS.map(t => new Date(t).getTime());
+    const existingTimes = masterTS.map(t => new Date(t).getTime());
+    const combined = [];
+    existingTimes.forEach((t, i) => combined.push({ t, src: 'old', i }));
+    newTimes.forEach((t, i) => combined.push({ t, src: 'new', i }));
+    combined.sort((a, b) => a.t - b.t);
+    const mTS = [], mSOC = [], mTH = [], mTL = [], mVolt = [], mCurr = [];
+    combined.forEach(({ src, i }) => {
+        if (src === 'old') {
+            mTS.push(masterTS[i]); mSOC.push(masterSOC[i]); mTH.push(masterTH[i]); mTL.push(masterTL[i]);
+            mVolt.push(masterVolt[i]); mCurr.push(masterCurr[i]);
+        } else {
+            mTS.push(newTS[i]); mSOC.push(newSOC[i]); mTH.push(newTH[i]); mTL.push(newTL[i]);
+            mVolt.push(newVolt[i]); mCurr.push(newCurr[i]);
+        }
+    });
+    masterTS = mTS; masterSOC = mSOC; masterTH = mTH; masterTL = mTL;
+    masterVolt = mVolt; masterCurr = mCurr;
+}
+
+function applyToCharts() {
+    const mainXMin = mainChart.scales.x.min;
+    const mainXMax = mainChart.scales.x.max;
+    const vcXMin = vcChart.scales.x.min;
+    const vcXMax = vcChart.scales.x.max;
+
+    const voltClean = removeOutliers(ns(masterVolt));
+    const currClean = removeOutliers(ns(masterCurr));
+
+    mainChart.data.datasets[0].data = toXY(masterTS, masterSOC);
+    mainChart.data.datasets[1].data = toXY(masterTS, masterTH);
+    vcChart.data.datasets[0].data = toXY(masterTS, voltClean);
+    vcChart.data.datasets[1].data = toXY(masterTS, currClean);
+
+    const newMin = masterTS.length ? new Date(masterTS[0]).getTime() : undefined;
+    const newMax = masterTS.length ? new Date(masterTS[masterTS.length - 1]).getTime() : undefined;
+    if (newMin !== undefined) {
+        mainChart.options.scales.x.min = Math.min(mainXMin ?? newMin, newMin);
+        mainChart.options.scales.x.max = Math.max(mainXMax ?? newMax, newMax);
+        vcChart.options.scales.x.min = Math.min(vcXMin ?? newMin, newMin);
+        vcChart.options.scales.x.max = Math.max(vcXMax ?? newMax, newMax);
+    }
+    mainChart.scales.x.options.min = mainXMin;
+    mainChart.scales.x.options.max = mainXMax;
+    vcChart.scales.x.options.min = vcXMin;
+    vcChart.scales.x.options.max = vcXMax;
+
+    mainChart.update('none');
+    vcChart.update('none');
+
+    // Update data point count in card
+    const el = document.getElementById('embedPointCount');
+    if (el) el.textContent = masterTS.length;
+}
+
+async function fetchNextPage(cursor) {
+    try {
+        const url = `${API_BASE}?registration_number=${encodeURIComponent(REG)}&date=${encodeURIComponent(DATE)}&spv=${encodeURIComponent(SPV)}&cursor=${encodeURIComponent(cursor)}`;
+        const resp = await fetch(url, { credentials: 'same-origin' });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (data.error) return;
+        const { chart_timestamps, chart_soc, chart_temp_high, chart_temp_low, chart_voltage, chart_current, has_more, next_cursor } = data;
+        if (chart_timestamps && chart_timestamps.length > 0) {
+            mergePageIntoMaster(chart_timestamps, chart_soc, chart_temp_high, chart_temp_low, chart_voltage, chart_current);
+            applyToCharts();
+        }
+        if (has_more && next_cursor) {
+            await new Promise(r => setTimeout(r, 50));
+            await fetchNextPage(next_cursor);
+        }
+    } catch (err) {
+        console.warn('[embed paginator]', err);
+    }
+}
+
+if (PAGE_HAS_MORE && PAGE_CURSOR) {
+    setTimeout(() => fetchNextPage(PAGE_CURSOR), 100);
+}
 </script>
 {% endif %}
 

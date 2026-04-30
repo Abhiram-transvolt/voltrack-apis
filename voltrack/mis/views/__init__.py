@@ -19,6 +19,7 @@ from .log_views import (
 from .report_views import (
     generate_report_view,
     download_report,
+    download_report_incremental,
     generate_report_async,
     report_task_status,
     download_async_report
@@ -56,6 +57,7 @@ __all__ = [
     # Reports
     'generate_report_view',
     'download_report',
+    'download_report_incremental',
     'generate_report_async',
     'report_task_status',
     'download_async_report',

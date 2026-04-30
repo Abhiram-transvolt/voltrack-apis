@@ -53,6 +53,58 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // Submenu toggle functionality
+    function openSubmenu(submenu) {
+        if (!submenu) return;
+        submenu.classList.remove('hidden');
+        submenu.classList.add('show');
+        submenu.style.display = 'block';
+        submenu.style.overflow = 'hidden';
+        submenu.style.transition = 'max-height 220ms ease, opacity 180ms ease';
+        submenu.style.maxHeight = '0px';
+        submenu.style.opacity = '0';
+
+        const targetHeight = submenu.scrollHeight;
+        requestAnimationFrame(() => {
+            submenu.style.maxHeight = `${targetHeight}px`;
+            submenu.style.opacity = '1';
+        });
+
+        const onEnd = (e) => {
+            if (e.propertyName !== 'max-height') return;
+            submenu.style.maxHeight = 'none';
+            submenu.style.overflow = '';
+            submenu.removeEventListener('transitionend', onEnd);
+        };
+        submenu.addEventListener('transitionend', onEnd);
+    }
+
+    function closeSubmenu(submenu) {
+        if (!submenu) return;
+        submenu.style.overflow = 'hidden';
+        submenu.style.transition = 'max-height 220ms ease, opacity 180ms ease';
+        submenu.style.maxHeight = `${submenu.scrollHeight}px`;
+        submenu.style.opacity = '1';
+
+        requestAnimationFrame(() => {
+            submenu.style.maxHeight = '0px';
+            submenu.style.opacity = '0';
+        });
+
+        submenu.classList.remove('show');
+
+        const onEnd = (e) => {
+            if (e.propertyName !== 'max-height') return;
+            submenu.classList.add('hidden');
+            submenu.style.display = '';
+            submenu.style.maxHeight = '';
+            submenu.style.opacity = '';
+            submenu.style.overflow = '';
+            submenu.style.transition = '';
+            submenu.removeEventListener('transitionend', onEnd);
+        };
+        submenu.addEventListener('transitionend', onEnd);
+    }
+
     function toggleSubmenu(button) {
         if (!sidebar || !button) return;
         const menuId = button.getAttribute('data-menu');
@@ -67,9 +119,7 @@ document.addEventListener('DOMContentLoaded', function () {
             setTimeout(() => {
                 // Open the clicked submenu
                 if (submenu) {
-                    submenu.classList.remove('hidden');
-                    submenu.classList.add('show');
-                    submenu.style.display = 'block';
+                    openSubmenu(submenu);
                     button.classList.add('open');
                     try { button.setAttribute('aria-expanded', 'true'); } catch (e) {}
                     if (chevron) chevron.style.transform = 'rotate(90deg)';
@@ -88,9 +138,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const otherMenuId = btn.getAttribute('data-menu');
             const otherMenu = document.getElementById(otherMenuId);
             if (otherMenu && !otherMenu.classList.contains('hidden')) {
-                otherMenu.classList.add('hidden');
-                otherMenu.classList.remove('show');
-                otherMenu.style.display = '';
+                closeSubmenu(otherMenu);
             }
             btn.classList.remove('open');
             try { btn.setAttribute('aria-expanded', 'false'); } catch (e) {}
@@ -101,17 +149,13 @@ document.addEventListener('DOMContentLoaded', function () {
         // Toggle current submenu
         if (isCurrentlyOpen) {
             // close
-            submenu.classList.add('hidden');
-            submenu.classList.remove('show');
-            submenu.style.display = '';
+            closeSubmenu(submenu);
             button.classList.remove('open');
             try { button.setAttribute('aria-expanded', 'false'); } catch (e) {}
             if (chevron) chevron.style.transform = 'rotate(0deg)';
         } else {
             // open
-            submenu.classList.remove('hidden');
-            submenu.classList.add('show');
-            submenu.style.display = 'block';
+            openSubmenu(submenu);
             button.classList.add('open');
             try { button.setAttribute('aria-expanded', 'true'); } catch (e) {}
             if (chevron) chevron.style.transform = 'rotate(90deg)';
@@ -129,6 +173,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 // Submenu is open in the DOM, sync button state and ensure visibility
                 submenu.classList.add('show');
                 submenu.style.display = 'block';
+                submenu.style.maxHeight = 'none';
+                submenu.style.opacity = '1';
                 button.classList.add('open');
                 try { button.setAttribute('aria-expanded', 'true'); } catch (e) {}
                 if (chevron) chevron.style.transform = 'rotate(90deg)';
@@ -137,6 +183,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 submenu.classList.add('hidden');
                 submenu.classList.remove('show');
                 submenu.style.display = '';
+                submenu.style.maxHeight = '';
+                submenu.style.opacity = '';
                 button.classList.remove('open');
                 try { button.setAttribute('aria-expanded', 'false'); } catch (e) {}
                 if (chevron) chevron.style.transform = 'rotate(0deg)';

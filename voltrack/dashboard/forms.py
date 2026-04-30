@@ -1,7 +1,9 @@
 from django import forms
+from django_recaptcha.fields import ReCaptchaField
+from django_recaptcha.widgets import ReCaptchaV2Checkbox
 from .models import ModelSpecification, Vendor
 from .widgets import KeyValueField
-
+from django.conf import settings
 
 class SpecificationAdminForm(forms.ModelForm):
     """Custom form for Specification admin with key-value widget"""
@@ -27,3 +29,7 @@ class VendorAdminForm(forms.ModelForm):
     class Meta:
         model = Vendor
         fields = "__all__"
+
+
+class LoginCaptchaForm(forms.Form):
+    captcha = ReCaptchaField(widget=ReCaptchaV2Checkbox())

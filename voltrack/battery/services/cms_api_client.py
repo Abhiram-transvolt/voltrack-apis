@@ -25,7 +25,7 @@ class CMSAPIClient:
     
     # API Configuration from environment variables
     BASE_URL = os.environ.get('CMS_API_BASE_URL')
-    DEPOT_ID = int(os.environ.get('CMS_API_DEPOT_ID'))
+    DEPOT_ID = int(os.environ.get('CMS_API_DEPOT_ID', 0))
     TOKEN = os.environ.get('CMS_API_TOKEN')
     
     # Request timeout in seconds

@@ -1,8 +1,8 @@
 from django.contrib import admin
 from import_export import resources
 from import_export.admin import ImportExportModelAdmin
-from .models import DailyLog, CalculatedTrip
-from .models import RecomputeRun
+from .models import DailyLog, CalculatedTrip, VehicleTripState
+from .models import RecomputeRun, TripPerformanceSummary, FullPipelineRun
 
 
 class DailyLogResource(resources.ModelResource):
@@ -123,11 +123,9 @@ class CalculatedTripAdmin(admin.ModelAdmin):
         }),
         ('Return Journey', {
             'fields': (
-                'km_return_julwaniya', 'end_soc_return', 'start_soc_return', 'closing_soc_return',
-                'julwaniya_entry_time_return', 'julwaniya_exit_time_return',
-                'julwaniya_return_charging_start_date', 'julwaniya_return_charging_start_time',
-                'julwaniya_return_charging_end_time', 'julwaniya_return_kwh',
-                'julwaniya_return_charging_duration', 'dhar_reach_time', 'trip_closed_km'
+                'dhar_reach_date', 'dhar_reach_time', 'trip_closed_km',
+                'manawar_julwaniya_moving', 'manawar_julwaniya_stoppage', 'manawar_julwaniya_total',
+                'julwaniya_dhule_stoppage', 'vehicle_out_time'
             )
         }),
         ('Totals', {
@@ -136,8 +134,142 @@ class CalculatedTripAdmin(admin.ModelAdmin):
                 'total_distance_km', 'total_kwh', 'efficiency_kwh_per_km'
             )
         }),
+        ('Trip Performance Metrics', {
+            'fields': (
+                'trip_duration_s', 'plant_area_time_s', 'plant_area_stop_time_s', 'plant_area_move_time_s',
+                'loading_stop_time_s', 'unloading_stop_time_s', 'charging_area_time_s', 'plugged_time_s',
+                'charging_area_stop_time_s', 'charging_area_move_time_s', 'unplanned_stoppage_time_s', 'gained_soc'
+            ),
+            'classes': ('collapse',)
+        }),
         ('Raw Data', {
             'fields': ('raw_data',),
             'classes': ('collapse',)
         })
+    )
+
+
+@admin.register(VehicleTripState)
+class VehicleTripStateAdmin(admin.ModelAdmin):
+    list_display = ('vehicle_no', 'state_date', 'last_cluster', 'last_ts', 'rows_count')
+    list_filter = ('state_date', 'last_cluster')
+    search_fields = ('vehicle_no',)
+    ordering = ('vehicle_no', '-state_date')
+    readonly_fields = ('vehicle_no', 'state_date', 'last_cluster', 'last_ts', 'rows_count', 'accumulated_rows_json')
+
+    fieldsets = (
+        (None, {
+            'fields': ('vehicle_no', 'state_date')
+        }),
+        ('State Summary', {
+            'fields': ('last_cluster', 'last_ts', 'rows_count')
+        }),
+        ('Raw Accumulated Rows', {
+            'fields': ('accumulated_rows_json',),
+            'classes': ('collapse',)
+        }),
+    )
+
+
+def _fmt_seconds(seconds):
+    """Convert a Decimal seconds value to HH:MM for display in admin."""
+    if seconds is None:
+        return "—"
+    s = int(seconds)
+    h, m = divmod(s, 3600)
+    m //= 60
+    return f"{h}h {m:02d}m"
+
+
+@admin.register(TripPerformanceSummary)
+class TripPerformanceSummaryAdmin(admin.ModelAdmin):
+    list_display = (
+        'month', 'vehicle_no', 'trip_count',
+        'avg_trip_duration_hm', 'avg_plant_area_time_hm',
+        'avg_loading_stop_time_hm', 'avg_unloading_stop_time_hm',
+        'avg_plugged_time_hm', 'avg_unplanned_stoppage_time_hm',
+        'avg_gained_soc', 'avg_efficiency_kwh_per_km', 'computed_at',
+    )
+    list_filter = ('month', 'vehicle_no')
+    search_fields = ('vehicle_no', 'month')
+    ordering = ('-month', 'vehicle_no')
+    readonly_fields = ('computed_at',)
+
+    @admin.display(description="Avg Trip Duration")
+    def avg_trip_duration_hm(self, obj):
+        return _fmt_seconds(obj.avg_trip_duration_s)
+
+    @admin.display(description="Avg Plant Area")
+    def avg_plant_area_time_hm(self, obj):
+        return _fmt_seconds(obj.avg_plant_area_time_s)
+
+    @admin.display(description="Avg Loading Stop")
+    def avg_loading_stop_time_hm(self, obj):
+        return _fmt_seconds(obj.avg_loading_stop_time_s)
+
+    @admin.display(description="Avg Unloading Stop")
+    def avg_unloading_stop_time_hm(self, obj):
+        return _fmt_seconds(obj.avg_unloading_stop_time_s)
+
+    @admin.display(description="Avg Plugged Time")
+    def avg_plugged_time_hm(self, obj):
+        return _fmt_seconds(obj.avg_plugged_time_s)
+
+    @admin.display(description="Avg Unplanned Stop")
+    def avg_unplanned_stoppage_time_hm(self, obj):
+        return _fmt_seconds(obj.avg_unplanned_stoppage_time_s)
+
+    fieldsets = (
+        ('Identity', {
+            'fields': ('month', 'vehicle_no', 'trip_count', 'computed_at')
+        }),
+        ('Trip & Efficiency', {
+            'fields': ('avg_trip_duration_s', 'avg_efficiency_kwh_per_km')
+        }),
+        ('Plant Area', {
+            'fields': ('avg_plant_area_time_s', 'avg_plant_area_stop_time_s', 'avg_plant_area_move_time_s',
+                       'avg_loading_stop_time_s', 'avg_unloading_stop_time_s')
+        }),
+        ('Charging', {
+            'fields': ('avg_charging_area_time_s', 'avg_plugged_time_s',
+                       'avg_charging_area_stop_time_s', 'avg_charging_area_move_time_s', 'avg_gained_soc')
+        }),
+        ('Stoppages', {
+            'fields': ('avg_unplanned_stoppage_time_s',)
+        }),
+    )
+
+
+@admin.register(FullPipelineRun)
+class FullPipelineRunAdmin(admin.ModelAdmin):
+    list_display = (
+        'id', 'start_date', 'end_date', 'vehicle_no', 'status',
+        'trips_calculated', 'trips_saved',
+        'summary_months_updated', 'summary_vehicles_updated',
+        'duration_seconds', 'started_at', 'ended_at',
+    )
+    list_filter = ('status', 'start_date')
+    search_fields = ('vehicle_no', 'error_message')
+    ordering = ('-started_at',)
+    readonly_fields = (
+        'started_at', 'ended_at', 'duration_seconds',
+        'trips_calculated', 'trips_saved',
+        'summary_months_updated', 'summary_vehicles_updated',
+        'status', 'error_message', 'log',
+    )
+
+    fieldsets = (
+        ('Run Parameters', {
+            'fields': ('start_date', 'end_date', 'vehicle_no')
+        }),
+        ('Status & Timing', {
+            'fields': ('status', 'started_at', 'ended_at', 'duration_seconds', 'error_message')
+        }),
+        ('Results', {
+            'fields': ('trips_calculated', 'trips_saved', 'summary_months_updated', 'summary_vehicles_updated')
+        }),
+        ('Run Log', {
+            'fields': ('log',),
+            'classes': ('collapse',)
+        }),
     )

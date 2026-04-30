@@ -38,6 +38,7 @@ GLOBAL_DASHBOARD_URL_NAMES = {
     "change_password_verify",
     "ms_login",
     "ms_callback",
+    "set_theme",
     "set_active_project",
     "api_user_projects",
 }
@@ -52,6 +53,7 @@ DASHBOARD_GLOBAL_SEGMENTS = {
     "forgot-password",
     "change-password",
     "microsoft",
+    "set-theme",
 }
 
 

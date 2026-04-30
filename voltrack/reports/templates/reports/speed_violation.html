@@ -79,6 +79,120 @@
         align-items: center;
         gap: 4px;
     }
+
+    body.theme-dark .chart-card,
+    body.theme-dark .stat-card,
+    body.theme-dark .bg-white {
+        background: #0f172a !important;
+        border-color: #334155 !important;
+        box-shadow: none;
+    }
+
+    body.theme-dark .chart-title,
+    body.theme-dark .text-gray-900,
+    body.theme-dark .text-gray-800,
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-600,
+    body.theme-dark .text-gray-500,
+    body.theme-dark .text-gray-400,
+    body.theme-dark .chart-subtitle,
+    body.theme-dark .stat-label,
+    body.theme-dark .stat-unit {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark .border,
+    body.theme-dark .border-gray-50,
+    body.theme-dark .border-gray-100,
+    body.theme-dark .border-gray-200,
+    body.theme-dark .divide-gray-50 > :not([hidden]) ~ :not([hidden]) {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .bg-gray-50,
+    body.theme-dark .bg-gray-50\/70 {
+        background-color: #111827 !important;
+    }
+
+    body.theme-dark input,
+    body.theme-dark select {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark input::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark #prevStartDateBtn,
+    body.theme-dark #nextEndDateBtn {
+        background-color: #1e293b !important;
+        color: #cbd5e1 !important;
+        border: 1px solid #475569 !important;
+    }
+
+    body.theme-dark #prevStartDateBtn:hover,
+    body.theme-dark #nextEndDateBtn:hover {
+        background-color: #334155 !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark .date-range-btn {
+        background-color: #1e293b !important;
+        color: #cbd5e1 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark .date-range-btn:hover {
+        background-color: #334155 !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark .date-range-btn.bg-blue-600,
+    body.theme-dark .date-range-btn.text-white {
+        background-color: #2563eb !important;
+        color: #ffffff !important;
+        border-color: #1d4ed8 !important;
+    }
+
+    body.theme-dark .hover\:bg-gray-50:hover,
+    body.theme-dark .hover\:bg-gray-200:hover,
+    body.theme-dark tr.hover\:bg-gray-50\/70:hover {
+        background-color: #1e293b !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark .expand-btn:hover {
+        background: #1e293b;
+        border-color: #475569;
+        color: #e2e8f0;
+    }
+
+    body.theme-dark .bg-red-50.text-red-600,
+    body.theme-dark .bg-red-50.border-red-100 {
+        background-color: rgba(239, 68, 68, 0.16) !important;
+        border-color: rgba(239, 68, 68, 0.35) !important;
+        color: #fca5a5 !important;
+    }
+
+    body.theme-dark .bg-orange-50.text-orange-600,
+    body.theme-dark .bg-orange-50.border-orange-100 {
+        background-color: rgba(245, 158, 11, 0.16) !important;
+        border-color: rgba(245, 158, 11, 0.35) !important;
+        color: #fcd34d !important;
+    }
+
+    body.theme-dark #violationModal > div,
+    body.theme-dark #speedModal > div {
+        background-color: #0f172a !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #violationModal,
+    body.theme-dark #speedModal {
+        background: rgba(2, 6, 23, 0.75) !important;
+    }
 </style>
 
 <div class="space-y-6">
@@ -664,7 +778,152 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
 <script>
+    function isDarkThemePage() {
+        return document.body.classList.contains('theme-dark');
+    }
+
+    function getChartTheme() {
+        const dark = isDarkThemePage();
+        return {
+            axis: dark ? '#cbd5e1' : '#4b5563',
+            grid: dark ? 'rgba(148,163,184,0.22)' : 'rgba(0,0,0,0.08)',
+            tooltipBg: dark ? '#0b1220' : '#111827',
+            tooltipText: '#f8fafc',
+            watermarkColor: dark ? '#e2e8f0' : '#000000',
+            watermarkAlpha: dark ? 0.05 : 0.08,
+        };
+    }
+
+    const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
+    const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
+
+    function generateQRImage(payload) {
+        return new Promise((resolve, reject) => {
+            let attempts = 0;
+            const maxAttempts = 30;
+
+            const tryGenerate = () => {
+                if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
+                    attempts++;
+                    if (attempts >= maxAttempts) {
+                        reject(new Error('QRCode library not available'));
+                        return;
+                    }
+                    setTimeout(tryGenerate, 200);
+                    return;
+                }
+
+                const canvasEl = document.createElement('canvas');
+                QRCode.toCanvas(
+                    canvasEl,
+                    payload,
+                    {
+                        errorCorrectionLevel: 'M',
+                        margin: 1,
+                        width: 256,
+                        color: { dark: '#000000', light: '#FFFFFF' }
+                    },
+                    function(err) {
+                        if (err) reject(err);
+                        else resolve(canvasEl);
+                    }
+                );
+            };
+
+            tryGenerate();
+        });
+    }
+
+    function createWatermarkPlugin(config = {}) {
+        const wm = {
+            text: 'TRANSVOLT',
+            alpha: 0.08,
+            scale: 0.26,
+            minFontSize: 16,
+            maxFontSize: 52,
+            color: '#000',
+            fontWeight: 'bold',
+            fontFamily: 'sans-serif',
+            showQr: true,
+            qrScale: 0.10,
+            qrMinSize: 36,
+            qrMaxSize: 120,
+            qrPadding: 8,
+            qrBgAlpha: 0.9,
+            qrUserName: chartQrUserName,
+            qrEmail: chartQrEmail,
+            id: 'speed-watermark',
+            ...config
+        };
+
+        let qrCanvas = null;
+        let qrInitialized = false;
+
+        async function ensureQrImage() {
+            if (!wm.showQr || qrCanvas || qrInitialized) return;
+            qrInitialized = true;
+            const qrPayload = `Name: ${wm.qrUserName || 'user'}\nEmail: ${wm.qrEmail || ''}`;
+            try {
+                qrCanvas = await generateQRImage(qrPayload);
+            } catch (err) {
+                qrInitialized = false;
+            }
+        }
+
+        return {
+            id: wm.id,
+            afterDraw(chart) {
+                const { ctx, chartArea: ca } = chart;
+                if (!ca) return;
+
+                ensureQrImage();
+
+                const chartWidth = ca.right - ca.left;
+                const chartHeight = ca.bottom - ca.top;
+                const minDimension = Math.min(chartWidth, chartHeight);
+                const fontSize = Math.max(wm.minFontSize, Math.min(wm.maxFontSize, minDimension * wm.scale));
+
+                ctx.save();
+                ctx.globalAlpha = wm.alpha;
+                ctx.font = `${wm.fontWeight} ${fontSize}px ${wm.fontFamily}`;
+                ctx.fillStyle = wm.color;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                const centerX = ca.left + (ca.right - ca.left) / 2;
+                const centerY = ca.top + (ca.bottom - ca.top) / 2;
+                ctx.fillText(wm.text, centerX, centerY);
+
+                if (wm.showQr && qrCanvas) {
+                    const qrSize = Math.max(wm.qrMinSize, Math.min(wm.qrMaxSize, minDimension * wm.qrScale));
+                    const qrX = ca.right - qrSize - wm.qrPadding;
+                    const qrY = ca.bottom - qrSize - wm.qrPadding;
+
+                    ctx.save();
+                    ctx.globalAlpha = wm.qrBgAlpha;
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+                    ctx.strokeStyle = '#333333';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+                    ctx.restore();
+
+                    ctx.save();
+                    ctx.globalAlpha = 1.0;
+                    try {
+                        ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+                    } catch (err) {
+                        // no-op
+                    }
+                    ctx.restore();
+                }
+
+                ctx.restore();
+            }
+        };
+    }
+
     const regLabels       = {{ chart_reg_labels|safe }};
     const regCounts       = {{ chart_reg_counts|safe }};
     const speedLabels     = {{ chart_speed_labels|safe }};
@@ -674,7 +933,19 @@
     const BAR_W  = 44;
     const PREVIEW = 15;
 
-    function setSize(canvasId, count) {
+    function setPreviewSize(canvasId) {
+        const c = document.getElementById(canvasId);
+        if (!c) return;
+        const wrap = c.parentElement;
+        if (wrap) {
+            wrap.style.width = '100%';
+            wrap.style.height = '300px';
+        }
+        c.style.width = '100%';
+        c.style.height = '300px';
+    }
+
+    function setModalSize(canvasId, count) {
         const c = document.getElementById(canvasId);
         if (!c) return;
         const w = Math.max(500, count * BAR_W);
@@ -682,8 +953,16 @@
         c.height = 300; c.style.height = '300px';
     }
 
-    function makeViolationConfig(labels, counts) {
+    function makeViolationConfig(labels, counts, isModal = false) {
+        const chartTheme = getChartTheme();
         return {
+            plugins: [
+                createWatermarkPlugin({
+                    id: 'watermark-violations',
+                    color: chartTheme.watermarkColor,
+                    alpha: chartTheme.watermarkAlpha,
+                })
+            ],
             type: 'bar',
             data: {
                 labels,
@@ -699,26 +978,43 @@
                 }]
             },
             options: {
-                responsive: false,
+                responsive: !isModal,
                 maintainAspectRatio: false,
                 plugins: {
                     legend: { display: false },
-                    tooltip: { callbacks: { label: ctx => `Violations: ${ctx.parsed.y}` } }
+                    tooltip: {
+                        backgroundColor: chartTheme.tooltipBg,
+                        titleColor: chartTheme.tooltipText,
+                        bodyColor: chartTheme.tooltipText,
+                        callbacks: { label: ctx => `Violations: ${ctx.parsed.y}` }
+                    }
                 },
                 scales: {
                     y: {
                         beginAtZero: true,
-                        title: { display: true, text: 'Number of Violations' },
-                        ticks: { stepSize: 1 }
+                        title: { display: true, text: 'Number of Violations', color: chartTheme.axis },
+                        ticks: { stepSize: 1, color: chartTheme.axis },
+                        grid: { color: chartTheme.grid }
                     },
-                    x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false } }
+                    x: {
+                        ticks: { maxRotation: 45, minRotation: 30, autoSkip: !isModal, color: chartTheme.axis },
+                        grid: { color: chartTheme.grid }
+                    }
                 }
             }
         };
     }
 
-    function makeSpeedConfig(labels, speeds, thresholds) {
+    function makeSpeedConfig(labels, speeds, thresholds, isModal = false) {
+        const chartTheme = getChartTheme();
         return {
+            plugins: [
+                createWatermarkPlugin({
+                    id: 'watermark-max-speed',
+                    color: chartTheme.watermarkColor,
+                    alpha: chartTheme.watermarkAlpha,
+                })
+            ],
             type: 'bar',
             data: {
                 labels,
@@ -750,11 +1046,14 @@
                 ]
             },
             options: {
-                responsive: false,
+                responsive: !isModal,
                 maintainAspectRatio: false,
                 plugins: {
                     legend: { display: false },
                     tooltip: {
+                        backgroundColor: chartTheme.tooltipBg,
+                        titleColor: chartTheme.tooltipText,
+                        bodyColor: chartTheme.tooltipText,
                         callbacks: {
                             label: ctx => ctx.dataset.label === 'Max Speed (km/h)'
                                 ? `Max Speed: ${ctx.parsed.y} km/h`
@@ -766,22 +1065,26 @@
                     y: {
                         beginAtZero: false,
                         min: 20,
-                        title: { display: true, text: 'Speed (km/h)' },
-                        ticks: { callback: v => v + ' km/h' }
+                        title: { display: true, text: 'Speed (km/h)', color: chartTheme.axis },
+                        ticks: { callback: v => v + ' km/h', color: chartTheme.axis },
+                        grid: { color: chartTheme.grid }
                     },
-                    x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false } }
+                    x: {
+                        ticks: { maxRotation: 45, minRotation: 30, autoSkip: !isModal, color: chartTheme.axis },
+                        grid: { color: chartTheme.grid }
+                    }
                 }
             }
         };
     }
 
     // Render preview charts
-    setSize('violationChart', Math.min(regLabels.length, PREVIEW));
-    setSize('speedChart', Math.min(speedLabels.length, PREVIEW));
+    setPreviewSize('violationChart');
+    setPreviewSize('speedChart');
     new Chart(document.getElementById('violationChart').getContext('2d'),
-        makeViolationConfig(regLabels.slice(0, PREVIEW), regCounts.slice(0, PREVIEW)));
+        makeViolationConfig(regLabels.slice(0, PREVIEW), regCounts.slice(0, PREVIEW), false));
     new Chart(document.getElementById('speedChart').getContext('2d'),
-        makeSpeedConfig(speedLabels.slice(0, PREVIEW), speedValues.slice(0, PREVIEW), thresholdValues.slice(0, PREVIEW)));
+        makeSpeedConfig(speedLabels.slice(0, PREVIEW), speedValues.slice(0, PREVIEW), thresholdValues.slice(0, PREVIEW), false));
 
     // Modal charts
     let violationModalChart = null;
@@ -794,16 +1097,16 @@
         document.body.style.overflow = 'hidden';
 
         if (id === 'violationModal' && !violationModalChart) {
-            setSize('violationChartModal', regLabels.length);
+            setModalSize('violationChartModal', regLabels.length);
             violationModalChart = new Chart(
                 document.getElementById('violationChartModal').getContext('2d'),
-                makeViolationConfig(regLabels, regCounts));
+                makeViolationConfig(regLabels, regCounts, true));
         }
         if (id === 'speedModal' && !speedModalChart) {
-            setSize('speedChartModal', speedLabels.length);
+            setModalSize('speedChartModal', speedLabels.length);
             speedModalChart = new Chart(
                 document.getElementById('speedChartModal').getContext('2d'),
-                makeSpeedConfig(speedLabels, speedValues, thresholdValues));
+                makeSpeedConfig(speedLabels, speedValues, thresholdValues, true));
         }
     }
 

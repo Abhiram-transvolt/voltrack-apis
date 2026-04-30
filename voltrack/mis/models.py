@@ -134,6 +134,53 @@ class CalculatedTrip(models.Model):
     total_kwh = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Total KWH")
     efficiency_kwh_per_km = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Efficiency (kWh/km)")
     total_trip_km = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Total Trip KM")
+
+    # Per-trip performance metrics (stored in seconds for aggregation)
+    trip_duration_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Trip Duration (s)")
+    plant_area_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Plant Area Time (s)")
+    plant_area_stop_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Plant Area Stop Time (s)")
+    plant_area_move_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Plant Area Move Time (s)")
+    loading_stop_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Loading Stop Time (s)")
+    unloading_stop_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Unloading Stop Time (s)")
+    charging_area_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Charging Area Total Time (s)")
+    plugged_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Plugged (Charging) Time (s)")
+    charging_area_stop_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Charging Area Stop Time (s)")
+    charging_area_move_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Charging Area Move Time (s)")
+    unplanned_stoppage_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Unplanned Stoppage Time (s)")
+    gained_soc = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True, verbose_name="Gained SOC (%)")
+    
+    # Plant-specific loading/unloading fields (calculated but not shown in exports)
+    manawar_loading_entry_date = models.DateField(null=True, blank=True, verbose_name="Manawar Load Entry Date")
+    manawar_loading_entry_time = models.TimeField(null=True, blank=True, verbose_name="Manawar Load Entry Time")
+    manawar_loading_exit_time = models.TimeField(null=True, blank=True, verbose_name="Manawar Load Exit Time")
+    extra_time_after_loading = models.CharField(max_length=10, null=True, blank=True, verbose_name="Extra Time After Loading (HH:MM)")
+    dhule_unload_date = models.DateField(null=True, blank=True, verbose_name="Dhule Unload Date")  
+    dhule_unload_entry_time = models.TimeField(null=True, blank=True, verbose_name="Dhule Unload Entry Time")
+    dhule_unload_exit_date = models.DateField(null=True, blank=True, verbose_name="Dhule Unload Exit Date")
+    dhule_unload_exit_time = models.TimeField(null=True, blank=True, verbose_name="Dhule Unload Exit Time")
+    dhule_unload_time = models.CharField(max_length=10, null=True, blank=True, verbose_name="Dhule Unload Time (HH:MM)")
+    dhule_plant_unload = models.CharField(max_length=10, null=True, blank=True, verbose_name="Dhule Plant Unload Time (HH:MM)")
+    stoppage_d_j_m = models.CharField(max_length=10, null=True, blank=True, verbose_name="Stoppage D→J→M (HH:MM)")
+    road_time_to_dhar = models.CharField(max_length=10, null=True, blank=True, verbose_name="Road Time to Dhar (HH:MM)")
+    
+    # Phase-specific delay metrics (in seconds) for trend graph optimization  
+    manawar_loading_delay_s = models.IntegerField(null=True, blank=True, verbose_name="Manawar Loading Delay (s)", help_text="Delay beyond SLA for loading operations")
+    dhule_unloading_delay_s = models.IntegerField(null=True, blank=True, verbose_name="Dhule Unloading Delay (s)", help_text="Delay beyond SLA for unloading operations")
+    manawar_charging_delay_s = models.IntegerField(null=True, blank=True, verbose_name="Manawar Charging Delay (s)", help_text="Delay beyond SLA for charging")
+    dhule_charging_delay_s = models.IntegerField(null=True, blank=True, verbose_name="Dhule Charging Delay (s)", help_text="Delay beyond SLA for charging") 
+    jhulwania_charging_delay_s = models.IntegerField(null=True, blank=True, verbose_name="Jhulwania Charging Delay (s)", help_text="Delay beyond SLA for charging")
+    maha_border_delay_s = models.IntegerField(null=True, blank=True, verbose_name="MH Border Delay (s)", help_text="Delay beyond SLA at border crossing")
+
+    # Aggregate delay fields (sum of phase delays for fast trend calculation)
+    total_delay_s = models.IntegerField(null=True, blank=True, verbose_name="Total Delay (s)", help_text="Sum of all phase delays beyond SLA")
+    ultratech_delay_s = models.IntegerField(null=True, blank=True, verbose_name="Ultratech Delay (s)", help_text="Delay at Ultratech facilities (Manawar + Dhule)")
+    driver_delay_s = models.IntegerField(null=True, blank=True, verbose_name="Driver/Transit Delay (s)", help_text="Delay during transit and other phases")
+
+    # Transit duration metrics for comprehensive analytics
+    manawar_to_jhulwania_duration_s = models.IntegerField(null=True, blank=True, verbose_name="Manawar→Jhulwania Duration (s)")
+    jhulwania_to_dhule_duration_s = models.IntegerField(null=True, blank=True, verbose_name="Jhulwania→Dhule Duration (s)")  
+    dhule_to_manawar_duration_s = models.IntegerField(null=True, blank=True, verbose_name="Dhule→Manawar Duration (s)")
+    total_drive_time_s = models.IntegerField(null=True, blank=True, verbose_name="Total Drive Time (s)", help_text="Sum of all transit phases")
     
     # Metadata
     calculated_at = models.DateTimeField(auto_now_add=True, verbose_name="Calculated At")
@@ -151,6 +198,9 @@ class CalculatedTrip(models.Model):
             models.Index(fields=['-log_date']),
             models.Index(fields=['vehicle_no']),
             models.Index(fields=['vehicle_no', 'log_date']),
+            # Performance indexes for fast trend queries
+            models.Index(fields=['log_date', 'total_delay_s'], name='mis_calc_trip_date_delay_idx'),
+            models.Index(fields=['log_date', 'vehicle_no'], name='mis_calc_trip_date_vehicle_idx'),
         ]
         unique_together = [['vehicle_no', 'manawar_in_time']]
     
@@ -166,6 +216,41 @@ class CalculatedTrip(models.Model):
         if self.raw_data:
             return json.loads(self.raw_data)
         return {}
+
+
+class VehicleTripState(models.Model):
+    """
+    Stores the carry-over state for a vehicle's in-progress trip.
+
+    Used by IncrementalTripOrchestrator to avoid re-fetching large date ranges.
+    After processing each day, the raw telemetry rows for the current unfinished
+    trip (from the last Manawar entry onwards) are stored here so the next day's
+    fetch can seamlessly continue trip calculation.
+    """
+    vehicle_no = models.CharField(max_length=50, db_index=True, verbose_name="Vehicle Number")
+    state_date = models.DateField(db_index=True, verbose_name="State As-Of Date")
+
+    # Raw telemetry rows (JSON array) for the current in-progress trip.
+    # Trimmed to rows >= last Manawar entry to keep size bounded.
+    accumulated_rows_json = models.TextField(default="[]", verbose_name="Accumulated Rows (JSON)")
+
+    # Summary fields for quick inspection / debugging
+    last_cluster = models.CharField(max_length=50, blank=True, null=True, verbose_name="Last Known Cluster")
+    last_ts = models.DateTimeField(null=True, blank=True, verbose_name="Last Telemetry Timestamp")
+    rows_count = models.IntegerField(default=0, verbose_name="Accumulated Row Count")
+
+    class Meta:
+        db_table = "mis_vehicle_trip_state"
+        verbose_name = "Vehicle Trip State"
+        verbose_name_plural = "Vehicle Trip States"
+        unique_together = [["vehicle_no", "state_date"]]
+        indexes = [
+            models.Index(fields=["vehicle_no", "-state_date"]),
+        ]
+        ordering = ["-state_date"]
+
+    def __str__(self):
+        return f"State {self.vehicle_no} @ {self.state_date} ({self.rows_count} rows, last: {self.last_cluster})"
 
 
 class RecomputeRun(models.Model):
@@ -207,3 +292,95 @@ class RecomputeRun(models.Model):
     def __str__(self):
         m = self.month.strftime('%Y-%m') if self.month else 'N/A'
         return f"Recompute {m} ({self.status})"
+
+
+class FullPipelineRun(models.Model):
+    """
+    Audit log for a full backfill/pipeline run that calculates trips
+    AND builds TripPerformanceSummary for a date range.
+    """
+    STATUS_CHOICES = (
+        ("running", "Running"),
+        ("success", "Success"),
+        ("failed", "Failed"),
+    )
+
+    start_date = models.DateField(verbose_name="Range Start Date")
+    end_date = models.DateField(verbose_name="Range End Date")
+    vehicle_no = models.CharField(max_length=50, blank=True, null=True, verbose_name="Vehicle Filter")
+
+    # Trip calculation metrics
+    trips_calculated = models.IntegerField(default=0, verbose_name="Trips Calculated")
+    trips_saved = models.IntegerField(default=0, verbose_name="Trips Saved to DB")
+
+    # Summary metrics
+    summary_months_updated = models.IntegerField(default=0, verbose_name="Summary Months Updated")
+    summary_vehicles_updated = models.IntegerField(default=0, verbose_name="Summary Vehicles Updated")
+
+    # Timing
+    duration_seconds = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, verbose_name="Duration (s)")
+    started_at = models.DateTimeField(auto_now_add=True, verbose_name="Started At")
+    ended_at = models.DateTimeField(null=True, blank=True, verbose_name="Ended At")
+
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="running", verbose_name="Status")
+    error_message = models.TextField(blank=True, null=True, verbose_name="Error Message")
+    log = models.TextField(blank=True, null=True, verbose_name="Run Log")
+
+    class Meta:
+        db_table = 'mis_full_pipeline_run'
+        verbose_name = 'Full Pipeline Run'
+        verbose_name_plural = 'Full Pipeline Runs'
+        ordering = ['-started_at']
+        indexes = [
+            models.Index(fields=['-started_at']),
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        return f"Pipeline {self.start_date} → {self.end_date} ({self.status})"
+
+    def append_log(self, msg: str):
+        from django.utils import timezone
+        ts = timezone.now().strftime('%H:%M:%S')
+        line = f"[{ts}] {msg}"
+        self.log = (self.log or "") + line + "\n"
+
+
+class TripPerformanceSummary(models.Model):
+    """
+    Monthly aggregated trip performance per vehicle.
+    Populated by the build_performance_summary management command.
+    All duration fields are stored in seconds for arithmetic simplicity.
+    """
+    month = models.CharField(max_length=7, db_index=True, verbose_name="Month (YYYY-MM)")
+    vehicle_no = models.CharField(max_length=50, db_index=True, verbose_name="Vehicle Number")
+
+    trip_count = models.IntegerField(default=0, verbose_name="Trip Count")
+    avg_trip_duration_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Avg Trip Duration (s)")
+    avg_efficiency_kwh_per_km = models.DecimalField(max_digits=8, decimal_places=3, null=True, blank=True, verbose_name="Avg Efficiency (kWh/km)")
+    avg_plant_area_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Avg Plant Area Time (s)")
+    avg_plant_area_stop_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Avg Plant Area Stop Time (s)")
+    avg_plant_area_move_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Avg Plant Area Move Time (s)")
+    avg_loading_stop_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Avg Loading Stop Time (s)")
+    avg_unloading_stop_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Avg Unloading Stop Time (s)")
+    avg_charging_area_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Avg Charging Area Time (s)")
+    avg_plugged_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Avg Plugged Time (s)")
+    avg_charging_area_stop_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Avg Charging Area Stop Time (s)")
+    avg_charging_area_move_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Avg Charging Area Move Time (s)")
+    avg_unplanned_stoppage_time_s = models.DecimalField(max_digits=12, decimal_places=1, null=True, blank=True, verbose_name="Avg Unplanned Stoppage Time (s)")
+    avg_gained_soc = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True, verbose_name="Avg Gained SOC (%)")
+
+    computed_at = models.DateTimeField(auto_now=True, verbose_name="Last Computed At")
+
+    class Meta:
+        db_table = 'mis_trip_performance_summary'
+        verbose_name = 'Trip Performance Summary'
+        verbose_name_plural = 'Trip Performance Summaries'
+        unique_together = [['month', 'vehicle_no']]
+        indexes = [
+            models.Index(fields=['month', 'vehicle_no']),
+        ]
+        ordering = ['month', 'vehicle_no']
+
+    def __str__(self):
+        return f"Performance {self.month} - {self.vehicle_no} ({self.trip_count} trips)"

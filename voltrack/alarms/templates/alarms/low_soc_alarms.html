@@ -24,6 +24,114 @@
 {% endblock %}
 
 {% block content %}
+<style>
+    body.theme-dark .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .bg-gray-50,
+    body.theme-dark .bg-gray-100,
+    body.theme-dark .bg-gray-200,
+    body.theme-dark .bg-slate-50,
+    body.theme-dark .bg-slate-100,
+    body.theme-dark .bg-slate-200 {
+        background-color: #111827 !important;
+    }
+
+    body.theme-dark .bg-black\/50 {
+        background-color: rgba(2, 6, 23, 0.72) !important;
+    }
+
+    body.theme-dark .bg-red-50 {
+        background-color: rgba(239, 68, 68, 0.16) !important;
+    }
+
+    body.theme-dark .bg-blue-50 {
+        background-color: rgba(37, 99, 235, 0.16) !important;
+    }
+
+    body.theme-dark .border,
+    body.theme-dark .border-gray-100,
+    body.theme-dark .border-gray-200,
+    body.theme-dark .border-gray-300,
+    body.theme-dark .border-slate-100,
+    body.theme-dark .border-slate-200,
+    body.theme-dark .border-slate-300,
+    body.theme-dark .border-red-200,
+    body.theme-dark .border-blue-200,
+    body.theme-dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .text-gray-900,
+    body.theme-dark .text-gray-800,
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-600,
+    body.theme-dark .text-gray-500,
+    body.theme-dark .text-gray-400,
+    body.theme-dark .text-slate-900,
+    body.theme-dark .text-slate-800,
+    body.theme-dark .text-slate-700,
+    body.theme-dark .text-slate-600,
+    body.theme-dark .text-slate-500,
+    body.theme-dark .text-slate-400,
+    body.theme-dark .text-slate-300 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark .text-blue-700,
+    body.theme-dark .text-blue-600,
+    body.theme-dark .hover\:text-blue-600:hover {
+        color: #93c5fd !important;
+    }
+
+    body.theme-dark .text-red-900,
+    body.theme-dark .text-red-700,
+    body.theme-dark .text-red-600 {
+        color: #fca5a5 !important;
+    }
+
+    body.theme-dark .text-orange-600 {
+        color: #fdba74 !important;
+    }
+
+    body.theme-dark .text-green-700,
+    body.theme-dark .text-green-600 {
+        color: #86efac !important;
+    }
+
+    body.theme-dark .hover\:bg-slate-50:hover,
+    body.theme-dark .hover\:bg-slate-100:hover,
+    body.theme-dark .hover\:bg-slate-200:hover,
+    body.theme-dark .hover\:bg-gray-100:hover,
+    body.theme-dark .hover\:bg-blue-700:hover,
+    body.theme-dark .hover\:bg-green-700:hover,
+    body.theme-dark .hover\:bg-slate-300:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark input,
+    body.theme-dark select,
+    body.theme-dark textarea {
+        background-color: #0f172a !important;
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark input::placeholder,
+    body.theme-dark textarea::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .focus\:ring-blue-500:focus,
+    body.theme-dark .focus\:ring-1:focus,
+    body.theme-dark .focus\:ring-2:focus {
+        --tw-ring-color: rgba(59, 130, 246, 0.5) !important;
+    }
+
+    body.theme-dark .sort-indicator {
+        color: #94a3b8 !important;
+    }
+</style>
 
 <div class="space-y-4">
     <!-- Header -->
@@ -191,7 +299,10 @@
                 </button>
             </div>
         </div>
-        <div id="chartContainer" style="width: 100%; height: 400px;"></div>
+        <div id="chartFrame" style="width: 100%; height: 400px; position: relative;">
+            <div id="chartContainer" style="width: 100%; height: 100%;"></div>
+            <canvas id="chartBrandingLayer" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;"></canvas>
+        </div>
     </div>
     {% endif %}
 
@@ -353,7 +464,279 @@
 <!-- Plotly Script -->
 {% if chart_data %}
 <script src="https://unpkg.com/plotly.js@latest/dist/plotly.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
 <script>
+    const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
+    const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
+    let lowSocQrCanvas = null;
+    let lowSocQrInitialized = false;
+    let lowSocGraphDiv = null;
+
+    function generateQRImage(payload) {
+        return new Promise((resolve, reject) => {
+            let attempts = 0;
+            const maxAttempts = 30;
+
+            const tryGenerate = () => {
+                if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
+                    attempts++;
+                    if (attempts >= maxAttempts) {
+                        reject(new Error('QRCode library not available'));
+                        return;
+                    }
+                    setTimeout(tryGenerate, 200);
+                    return;
+                }
+
+                const canvasEl = document.createElement('canvas');
+                QRCode.toCanvas(
+                    canvasEl,
+                    payload,
+                    {
+                        errorCorrectionLevel: 'M',
+                        margin: 1,
+                        width: 256,
+                        color: { dark: '#000000', light: '#FFFFFF' }
+                    },
+                    function(err) {
+                        if (err) reject(err);
+                        else resolve(canvasEl);
+                    }
+                );
+            };
+
+            tryGenerate();
+        });
+    }
+
+    async function ensureLowSocQrImage() {
+        if (lowSocQrCanvas || lowSocQrInitialized) return;
+        lowSocQrInitialized = true;
+        const qrPayload = `Name: ${chartQrUserName || 'user'}\nEmail: ${chartQrEmail || ''}`;
+        try {
+            lowSocQrCanvas = await generateQRImage(qrPayload);
+        } catch (err) {
+            lowSocQrInitialized = false;
+        }
+    }
+
+    function drawLowSocChartBranding() {
+        const chartEl = document.getElementById('chartContainer');
+        const layer = document.getElementById('chartBrandingLayer');
+        if (!chartEl || !layer) return;
+
+        const cssWidth = Math.max(1, chartEl.clientWidth || 0);
+        const cssHeight = Math.max(1, chartEl.clientHeight || 0);
+        if (!cssWidth || !cssHeight) return;
+
+        const dpr = window.devicePixelRatio || 1;
+        layer.width = Math.floor(cssWidth * dpr);
+        layer.height = Math.floor(cssHeight * dpr);
+        layer.style.width = cssWidth + 'px';
+        layer.style.height = cssHeight + 'px';
+
+        const ctx = layer.getContext('2d');
+        if (!ctx) return;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, cssWidth, cssHeight);
+
+        const minDim = Math.min(cssWidth, cssHeight);
+        const fontSize = Math.max(16, Math.min(52, minDim * 0.26));
+
+        ctx.save();
+        ctx.globalAlpha = 0.08;
+        ctx.fillStyle = '#000';
+        ctx.font = `bold ${fontSize}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('TRANSVOLT', cssWidth / 2, cssHeight / 2);
+        ctx.restore();
+
+        if (lowSocQrCanvas) {
+            const qrSize = Math.max(36, Math.min(120, minDim * 0.10));
+            const pad = 8;
+            const qrX = Math.max(0, cssWidth - qrSize - pad);
+            const qrY = Math.max(0, cssHeight - qrSize - pad);
+
+            ctx.save();
+            ctx.globalAlpha = 0.9;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+            ctx.strokeStyle = '#333333';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+            ctx.restore();
+
+            ctx.save();
+            ctx.globalAlpha = 1.0;
+            try {
+                ctx.drawImage(lowSocQrCanvas, qrX, qrY, qrSize, qrSize);
+            } catch (err) {
+                // no-op
+            }
+            ctx.restore();
+        }
+    }
+
+    async function renderLowSocChartBranding() {
+        await ensureLowSocQrImage();
+        drawLowSocChartBranding();
+    }
+
+    function isLowSocDarkTheme() {
+        const body = document.body;
+        const root = document.documentElement;
+
+        const bodyClassDark = !!(body && body.classList.contains('theme-dark'));
+        const rootClassDark = !!(root && root.classList.contains('theme-dark'));
+        const bodyDataDark = !!(body && body.getAttribute('data-theme') === 'dark');
+        const rootDataDark = !!(root && root.getAttribute('data-theme') === 'dark');
+
+        const isDark = bodyClassDark || rootClassDark || bodyDataDark || rootDataDark;
+       
+        return isDark;
+    }
+
+    function getLowSocAxisTheme(axisName) {
+        const dark = isLowSocDarkTheme();
+        const axisTitle = axisName === 'x' ? 'Date' : 'State of Charge (%)';
+        return {
+            title: axisTitle,
+            tickfont: { color: dark ? '#cbd5e1' : '#374151' },
+            titlefont: { color: dark ? '#94a3b8' : '#4b5563' },
+            gridcolor: dark ? '#334155' : '#e2e8f0',
+            zerolinecolor: dark ? '#334155' : '#e2e8f0'
+        };
+    }
+
+    function getLowSocPlotlyThemeLayout() {
+        const dark = isLowSocDarkTheme();
+        const layout = {
+            paper_bgcolor: dark ? '#0f172a' : 'white',
+            plot_bgcolor: dark ? '#111827' : 'rgba(249, 250, 251, 0.5)',
+            font: { color: dark ? '#cbd5e1' : '#374151' },
+            xaxis: {
+                tickfont: { color: dark ? '#cbd5e1' : '#374151' },
+                titlefont: { color: dark ? '#94a3b8' : '#4b5563' },
+                gridcolor: dark ? '#334155' : '#e2e8f0',
+                zerolinecolor: dark ? '#334155' : '#e2e8f0'
+            },
+            yaxis: {
+                tickfont: { color: dark ? '#cbd5e1' : '#374151' },
+                titlefont: { color: dark ? '#94a3b8' : '#4b5563' },
+                gridcolor: dark ? '#334155' : '#e2e8f0',
+                zerolinecolor: dark ? '#334155' : '#e2e8f0'
+            }
+        };
+        return layout;
+    }
+
+    function applyLowSocChartTheme() {
+        const chartContainer = lowSocGraphDiv || document.getElementById('chartContainer');
+        if (!chartContainer || typeof Plotly === 'undefined') return;
+
+        // Ensure chart is already initialized
+        if (!chartContainer.data || !chartContainer.layout) return;
+
+        const themed = getLowSocPlotlyThemeLayout();
+        const xAxisTheme = getLowSocAxisTheme('x');
+        const yAxisTheme = getLowSocAxisTheme('y');
+        const oldLayout = chartContainer.layout || {};
+
+        try {
+            // ✅ Preserve essential layout properties from original, inject new theme
+            const updatedLayout = {
+                // Core theme colors
+                paper_bgcolor: themed.paper_bgcolor,
+                plot_bgcolor: themed.plot_bgcolor,
+                font: themed.font,
+                
+                // Preserve structural properties
+                title: oldLayout.title,
+                margin: oldLayout.margin,
+                barmode: oldLayout.barmode,
+                hovermode: oldLayout.hovermode,
+                autosize: oldLayout.autosize,
+                responsive: oldLayout.responsive,
+                
+                // X-axis: merge carefully
+                xaxis: {
+                    title: oldLayout.xaxis?.title,
+                    tickangle: oldLayout.xaxis?.tickangle,
+                    tickfont: xAxisTheme.tickfont,
+                    titlefont: xAxisTheme.titlefont,
+                    gridcolor: xAxisTheme.gridcolor,
+                    zerolinecolor: xAxisTheme.zerolinecolor,
+                    // Preserve zoom/pan state
+                    autorange: oldLayout.xaxis?.autorange,
+                    range: oldLayout.xaxis?.range,
+                },
+                
+                // Y-axis: merge carefully
+                yaxis: {
+                    title: oldLayout.yaxis?.title,
+                    dtick: oldLayout.yaxis?.dtick,
+                    tickfont: yAxisTheme.tickfont,
+                    titlefont: yAxisTheme.titlefont,
+                    gridcolor: yAxisTheme.gridcolor,
+                    zerolinecolor: yAxisTheme.zerolinecolor,
+                    // Preserve zoom/pan state
+                    autorange: oldLayout.yaxis?.autorange,
+                    range: oldLayout.yaxis?.range,
+                }
+            };
+
+            
+            Plotly.relayout(chartContainer, updatedLayout)
+                .then(() => {
+                    drawLowSocChartBranding();
+                })
+                .catch((err) => {
+                    console.error('Low SOC Chart relayout error:', err);
+                });
+
+        } catch (err) {
+            console.error('Low SOC Chart theme apply error:', err);
+        }
+    }
+
+    function observeLowSocThemeChanges() {
+        if (typeof MutationObserver === 'undefined') return;
+
+        let scheduled = false;
+        const scheduleThemeApply = () => {
+            if (scheduled) return;
+            scheduled = true;
+            requestAnimationFrame(() => {
+                scheduled = false;
+                applyLowSocChartTheme();
+            });
+        };
+
+        const observer = new MutationObserver((mutations) => {
+            for (const mutation of mutations) {
+                if (mutation.type !== 'attributes') continue;
+                if (mutation.attributeName === 'class' || mutation.attributeName === 'data-theme') {
+                    scheduleThemeApply();
+                    break;
+                }
+            }
+        });
+
+        if (document.body) {
+            observer.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+        }
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+    }
+
+    function bindLowSocChartEvents() {
+        const chartContainer = document.getElementById('chartContainer');
+        if (!chartContainer || typeof chartContainer.on !== 'function') return;
+
+        chartContainer.on('plotly_afterplot', drawLowSocChartBranding);
+        chartContainer.on('plotly_relayout', drawLowSocChartBranding);
+    }
+
     document.addEventListener('DOMContentLoaded', function() {
         if (window.showLoading) {
             window.showLoading();
@@ -361,7 +744,6 @@
 
         const chartData = {{ chart_data|safe }};
         const vehicleSearch = '{{ filter_params.vehicle_search|escapejs }}';
-        
         // Check if we're filtering a single vehicle
         if (vehicleSearch && vehicleSearch.trim() !== '') {
             // Single vehicle view - show sessions chart
@@ -409,15 +791,24 @@
                     }
                 };
                 
+                const themeLayout = getLowSocPlotlyThemeLayout();
                 const layout = {
                     title: '',
                     xaxis: {
                         title: 'Date',
-                        tickangle: -45
+                        tickangle: -45,
+                        tickfont: themeLayout.xaxis.tickfont,
+                        titlefont: themeLayout.xaxis.titlefont,
+                        gridcolor: themeLayout.xaxis.gridcolor,
+                        zerolinecolor: themeLayout.xaxis.zerolinecolor
                     },
                     yaxis: {
                         title: 'State of Charge (%)',
-                        range: [0, 40]
+                        range: [0, 40],
+                        tickfont: themeLayout.yaxis.tickfont,
+                        titlefont: themeLayout.yaxis.titlefont,
+                        gridcolor: themeLayout.yaxis.gridcolor,
+                        zerolinecolor: themeLayout.yaxis.zerolinecolor
                     },
                     barmode: 'stack',
                     margin: {
@@ -425,11 +816,19 @@
                     },
                     responsive: true,
                     autosize: true,
-                    hovermode: 'closest'
+                    hovermode: 'closest',
+                    plot_bgcolor: themeLayout.plot_bgcolor,
+                    paper_bgcolor: themeLayout.paper_bgcolor,
+                    font: themeLayout.font
                 };
                 
                 Plotly.newPlot('chartContainer', [trace1, trace2], layout, {responsive: true, displayModeBar: false})
-                    .then(() => window.hideLoading && window.hideLoading())
+                    .then((graphDiv) => {
+                        lowSocGraphDiv = graphDiv;
+                        renderLowSocChartBranding();
+                        bindLowSocChartEvents();
+                        window.hideLoading && window.hideLoading();
+                    })
                     .catch(() => window.hideLoading && window.hideLoading());
             } else {
                 if (window.hideLoading) {
@@ -471,44 +870,63 @@
                 }
             };
             
+            const themeLayout = getLowSocPlotlyThemeLayout();
             const layout = {
                 title: '',
                 xaxis: {
                     title: 'Vehicle',
-                    tickangle: -45
+                    tickangle: -45,
+                    tickfont: themeLayout.xaxis.tickfont,
+                    titlefont: themeLayout.xaxis.titlefont,
+                    gridcolor: themeLayout.xaxis.gridcolor,
+                    zerolinecolor: themeLayout.xaxis.zerolinecolor
                 },
                 yaxis: {
                     title: 'Number of Low SOC Sessions',
-                    dtick: 1
+                    dtick: 1,
+                    tickfont: themeLayout.yaxis.tickfont,
+                    titlefont: themeLayout.yaxis.titlefont,
+                    gridcolor: themeLayout.yaxis.gridcolor,
+                    zerolinecolor: themeLayout.yaxis.zerolinecolor
                 },
                 margin: {
                     bottom: 120
                 },
                 responsive: true,
                 autosize: true,
-                hovermode: 'closest'
+                hovermode: 'closest',
+                plot_bgcolor: themeLayout.plot_bgcolor,
+                paper_bgcolor: themeLayout.paper_bgcolor,
+                font: themeLayout.font
             };
             
             Plotly.newPlot('chartContainer', [trace], layout, {responsive: true, displayModeBar: false})
-                .then(() => window.hideLoading && window.hideLoading())
+                .then((graphDiv) => {
+                    lowSocGraphDiv = graphDiv;
+                    renderLowSocChartBranding();
+                    bindLowSocChartEvents();
+                    window.hideLoading && window.hideLoading();
+                })
                 .catch(() => window.hideLoading && window.hideLoading());
             
             // Add click event to chart bars for multiple vehicles view
             const chartContainer = document.getElementById('chartContainer');
-            chartContainer.on('plotly_click', function(data) {
-                const vehicleName = data.points[0].x;
-                
-                // Filter the table to show only this vehicle by triggering the search
-                const params = new URLSearchParams(window.location.search);
-                params.set('vehicle_search', vehicleName);
-                params.set('page', '1'); // Reset to first page
-                
-                // Navigate to filtered view
-                if (window.showLoading) {
-                    window.showLoading();
-                }
-                window.location.href = '?' + params.toString();
-            });
+            if (chartContainer && typeof chartContainer.on === 'function') {
+                chartContainer.on('plotly_click', function(data) {
+                    const vehicleName = data.points[0].x;
+                    
+                    // Filter the table to show only this vehicle by triggering the search
+                    const params = new URLSearchParams(window.location.search);
+                    params.set('vehicle_search', vehicleName);
+                    params.set('page', '1'); // Reset to first page
+                    
+                    // Navigate to filtered view
+                    if (window.showLoading) {
+                        window.showLoading();
+                    }
+                    window.location.href = '?' + params.toString();
+                });
+            }
         }
 
         if (!chartData || (chartData.vehicles && chartData.vehicles.length === 0)) {
@@ -516,6 +934,9 @@
                 window.hideLoading();
             }
         }
+
+        window.addEventListener('resize', drawLowSocChartBranding);
+        observeLowSocThemeChanges();
     });
 </script>
 {% endif %}
@@ -899,10 +1320,22 @@
     
     // Reset Chart Functionality
     function resetChart() {
+        if (typeof Plotly === 'undefined') return;
         const container = document.getElementById('chartContainer');
+        if (!container) return;
+
+        // Plotly attaches data/layout after initialization; guard to avoid runtime errors.
+        if (!container.data || !container.layout) {
+            return;
+        }
+
         Plotly.relayout(container, {
             'xaxis.autorange': true,
             'yaxis.autorange': true
+        }).then(() => {
+            drawLowSocChartBranding();
+        }).catch(() => {
+            // no-op
         });
     }
     

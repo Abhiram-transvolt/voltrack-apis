@@ -15,6 +15,7 @@ urlpatterns = [
     # Report generation URLs
     path('reports/generate/', views.generate_report_view, name='generate_report'),
     path('reports/download/', views.download_report, name='download_report'),
+    path('reports/download-incremental/', views.download_report_incremental, name='download_report_incremental'),
     path('reports/calculate/', views.calculate_trips_background, name='calculate_trips'),
     path('reports/calculate-daily/', views.calculate_daily_cache, name='calculate_daily_cache'),
     path('reports/clear-cache/', views.clear_trip_cache, name='clear_trip_cache'),

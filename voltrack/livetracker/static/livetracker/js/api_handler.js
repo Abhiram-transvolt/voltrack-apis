@@ -104,8 +104,8 @@ export async function fetchVehicleDayStoppageHeatmap(reg_no, date) {
  * API endpoints using multiple backends
  */
 const API = {
-  ALL: `/livetracker/api/twins/latest-points/?limit=2`,  // Local Django proxy (avoids CSP issues)
-  ONE_DAY: reg => `/livetracker/api/twins/24hr-route/?registration_number=${encodeURIComponent(reg)}&vendor=iplt&spv=ultratech`,  // Django proxy for TWINS full 24hr route
+  ALL: `/livetracker/api/twins/latest-points/`,  // Local Django proxy (avoids CSP issues) — limit controlled by TWINS_LIMIT in .env
+  ONE_DAY: reg => `/livetracker/api/twins/24hr-route/?registration_number=${encodeURIComponent(reg)}&vendor=intangles&spv=ultratech`,  // Django proxy for TWINS full 24hr route
   // Django API endpoint for historical data - uses Telemetry API with start_date and end_date
   HISTORICAL: (date, vehicleNo) => {
     // For a single date, use Telemetry API with that date as both start and end date
@@ -532,7 +532,7 @@ export async function fetchAllVehicles() {
           gps_speed: safeParseNumber(row.gps_speed ?? row.speed),
           gps_heading: safeParseNumber(row.gps_heading ?? row.heading ?? row.direction),
           heading: safeParseNumber(row.gps_heading ?? row.heading ?? row.direction),
-          odometer: safeParseNumber(row.end_odometer ?? row.odometer),
+          odometer: safeParseNumber(row.vcu_odometer ?? row.end_odometer ?? row.odometer),
           start_odometer: safeParseNumber(row.start_odometer),
           end_odometer: safeParseNumber(row.end_odometer),
           soc: safeParseNumber(row.soc),
@@ -712,7 +712,7 @@ export async function fetchVehicleOneDay(reg_no, date = null) {
           gps_speed: safeParseNumber(row.gps_speed ?? row.speed),
           gps_heading: safeParseNumber(row.gps_heading ?? row.heading ?? row.direction),
           heading: safeParseNumber(row.gps_heading ?? row.heading ?? row.direction),
-          odometer: safeParseNumber(row.end_odometer ?? row.odometer),
+          odometer: safeParseNumber(row.vcu_odometer ?? row.end_odometer ?? row.odometer),
           start_odometer: safeParseNumber(row.start_odometer),
           end_odometer: safeParseNumber(row.end_odometer),
           soc: safeParseNumber(row.soc),

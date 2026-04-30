@@ -28,6 +28,8 @@ def soc_jumps_drops_report(request):
     start_date = request.GET.get('start_date', yesterday)
     end_date = request.GET.get('end_date', yesterday)
     page = int(request.GET.get('page', 1))
+    DarkTheme=request.session.get('theme') == 'dark'
+    
     
     # Pagination settings
     items_per_page = 50
@@ -57,6 +59,7 @@ def soc_jumps_drops_report(request):
         'total_events': 0,
         'total_pages': 0
     }
+    context['dark_theme'] = DarkTheme
     
     # # Fetch data if filters are provided or project exists
     # print(f"DEBUG: Checking if should fetch - vehicle_search: {bool(vehicle_search)}, selected_project: {bool(selected_project)}")

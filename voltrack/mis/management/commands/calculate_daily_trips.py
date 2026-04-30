@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from mis.services.trip_report_orchestrator import TripReportOrchestrator
+from mis.services.incremental_trip_orchestrator import IncrementalTripOrchestrator
 from mis.models import CalculatedTrip
 
 logger = logging.getLogger(__name__)
@@ -56,17 +56,19 @@ class Command(BaseCommand):
                 )
                 return
             
-            # Generate report (this calculates and caches trips)
-            orchestrator = TripReportOrchestrator()
-            
-            self.stdout.write(f'Fetching data from API for {start_date} to {today}...')
-            excel_file = orchestrator.generate_report(
+            # Calculate trips using incremental (state-based) orchestrator
+            vehicle_list = IncrementalTripOrchestrator.get_known_vehicles()
+            if not vehicle_list:
+                self.stdout.write(self.style.WARNING('No known vehicles found in state/trips. Skipping.'))
+                return
+
+            self.stdout.write(f'Running incremental calculation for {len(vehicle_list)} vehicle(s): {start_date} to {today}...')
+            inc = IncrementalTripOrchestrator()
+            inc.process_date_range(
                 start_date=start_date,
                 end_date=today,
-                report_type='daily',
-                vehicle_no=None,
+                vehicle_list=vehicle_list,
                 save_to_db=True,
-                use_cached=False  # Always fetch fresh from API
             )
             
             # Count new trips

@@ -4,6 +4,107 @@
 {% block title %}Battery Voltage Report - Voltrack{% endblock %}
 
 {% block content %}
+<style>
+    body.theme-dark h1 {
+        color: #f8fafc;
+    }
+
+    body.theme-dark p,
+    body.theme-dark label,
+    body.theme-dark .text-gray-600,
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-500,
+    body.theme-dark .text-gray-400 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .border,
+    body.theme-dark .border-b,
+    body.theme-dark .border-t,
+    body.theme-dark .divide-y > :not([hidden]) ~ :not([hidden]) {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #filterForm input,
+    body.theme-dark #tableSearch,
+    body.theme-dark #dateInput {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark #tableSearch::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark #prevDateBtn,
+    body.theme-dark #nextDateBtn,
+    body.theme-dark #resetZoomBtn {
+        background-color: #1e293b !important;
+        color: #cbd5e1 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark #prevDateBtn:hover,
+    body.theme-dark #nextDateBtn:hover,
+    body.theme-dark #resetZoomBtn:hover {
+        background-color: #334155 !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark #dataTable thead,
+    body.theme-dark #dataTable thead th {
+        background-color: #111827 !important;
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark #dataTable tbody {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark #dataTable tbody tr:hover,
+    body.theme-dark #dataTable thead th:hover,
+    body.theme-dark .hover\:bg-gray-50:hover,
+    body.theme-dark .hover\:bg-gray-100:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark #dataTable td,
+    body.theme-dark #dataTable th {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .bg-gray-50.border-b {
+        background-color: #111827 !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #visibleCount,
+    body.theme-dark #totalCount,
+    body.theme-dark #tableCount,
+    body.theme-dark .bg-gray-50.border-b .text-xs,
+    body.theme-dark .bg-gray-50.border-b .text-gray-600 {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark #voltageModal .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark #voltageModal .text-gray-800,
+    body.theme-dark #voltageModal .text-gray-600,
+    body.theme-dark #voltageModal .text-gray-400 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark #loadingOverlay > div {
+        background-color: #0f172a !important;
+    }
+</style>
 <div class="space-y-6">
 
     <!-- Loading Overlay -->
@@ -187,6 +288,7 @@
         <div class="px-6 py-3 bg-gray-50 border-b">
             <p class="text-xs text-gray-600">
                 Showing <span id="visibleCount">{{ total }}</span> of <span id="totalCount">{{ total }}</span> records.
+                &nbsp;·&nbsp; <span class="text-blue-500">Click a registration number to view per-pack cell voltage</span>
             </p>
         </div>
         <div class="overflow-x-auto">
@@ -194,28 +296,28 @@
                 <thead class="bg-gray-50">
                     <tr>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(0)" data-column="0">
-                            <div class="flex items-center gap-2">Date <span class="sort-icon text-gray-400">⇅</span></div>
+                            <div class="flex items-center gap-2">Registration <span class="sort-icon text-gray-400">⇅</span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(1)" data-column="1">
-                            <div class="flex items-center gap-2">Registration <span class="sort-icon text-gray-400">⇅</span></div>
+                            <div class="flex items-center gap-2">Date <span class="sort-icon text-gray-400">⇅</span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(2)" data-column="2">
                             <div class="flex items-center gap-2">SPV <span class="sort-icon text-gray-400">⇅</span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(3)" data-column="3">
-                            <div class="flex items-center gap-2">Avg V Min (V) <span class="sort-icon text-gray-400">⇅</span></div>
+                            <div class="flex items-center gap-2">Avg V Max (V) <span class="sort-icon text-gray-400">⇅</span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(4)" data-column="4">
-                            <div class="flex items-center gap-2">Avg V Max (V) <span class="sort-icon text-gray-400">⇅</span></div>
+                            <div class="flex items-center gap-2">Avg V Min (V) <span class="sort-icon text-gray-400">⇅</span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(5)" data-column="5">
                             <div class="flex items-center gap-2">Delta (V) <span class="sort-icon text-gray-400">⇅</span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(6)" data-column="6">
-                            <div class="flex items-center gap-2">Cell V Min (V) <span class="sort-icon text-gray-400">⇅</span></div>
+                            <div class="flex items-center gap-2">Cell V Max (V) <span class="sort-icon text-gray-400">⇅</span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(7)" data-column="7">
-                            <div class="flex items-center gap-2">Cell V Max (V) <span class="sort-icon text-gray-400">⇅</span></div>
+                            <div class="flex items-center gap-2">Cell V Min (V) <span class="sort-icon text-gray-400">⇅</span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(8)" data-column="8">
                             <div class="flex items-center gap-2">Cell V Delta (V) <span class="sort-icon text-gray-400">⇅</span></div>
@@ -225,17 +327,23 @@
                 <tbody class="bg-white divide-y divide-gray-100">
                     {% for row in data %}
                     <tr class="hover:bg-gray-50 transition-colors">
-                        <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ row.date|default:"-" }}</td>
-                        <td class="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">{{ row.registration_number }}</td>
-                        <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ row.spv|default:"-" }}</td>
-                        <td class="px-4 py-3 whitespace-nowrap">
-                            {% if row.avg_voltage_min != None %}
-                                <span class="font-mono text-blue-700">{{ row.avg_voltage_min }}</span>
-                            {% else %}-{% endif %}
+                        <td class="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">
+                            <button type="button"
+                                onclick="openVehicleModal('{{ row.registration_number }}')"
+                                class="font-mono font-semibold text-blue-600 hover:text-blue-800 hover:underline focus:outline-none">
+                                {{ row.registration_number }}
+                            </button>
                         </td>
+                        <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ row.date|default:"-" }}</td>
+                        <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ row.spv|default:"-" }}</td>
                         <td class="px-4 py-3 whitespace-nowrap">
                             {% if row.avg_voltage_max != None %}
                                 <span class="font-mono text-green-700">{{ row.avg_voltage_max }}</span>
+                            {% else %}-{% endif %}
+                        </td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                            {% if row.avg_voltage_min != None %}
+                                <span class="font-mono text-blue-700">{{ row.avg_voltage_min }}</span>
                             {% else %}-{% endif %}
                         </td>
                         <td class="px-4 py-3 whitespace-nowrap">
@@ -249,10 +357,10 @@
                             {% else %}-{% endif %}
                         </td>
                         <td class="px-4 py-3 whitespace-nowrap font-mono text-gray-600">
-                            {{ row.avg_cell_volt_min|default:"-" }}
+                            {{ row.avg_cell_volt_max|default:"-" }}
                         </td>
                         <td class="px-4 py-3 whitespace-nowrap font-mono text-gray-600">
-                            {{ row.avg_cell_volt_max|default:"-" }}
+                            {{ row.avg_cell_volt_min|default:"-" }}
                         </td>
                         <td class="px-4 py-3 whitespace-nowrap font-mono text-gray-600" data-cell-v-min="{{ row.avg_cell_volt_min|default:'' }}" data-cell-v-max="{{ row.avg_cell_volt_max|default:'' }}">
                             {% if row.avg_cell_volt_max != None and row.avg_cell_volt_min != None %}
@@ -327,8 +435,86 @@
 
 {% endif %}
 
+<!-- Vehicle Cell Detail Modal -->
+{% if data %}
+<div id="vehicleDetailModal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black bg-opacity-60 p-4">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-4xl flex flex-col max-h-[90vh]">
+        <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
+            <div>
+                <h3 class="text-lg font-semibold text-gray-800" id="vmTitle">Cell Voltage Differential</h3>
+                <p class="text-xs text-gray-400 mt-0.5" id="vmSubtitle">30-day history</p>
+            </div>
+            <button onclick="closeVehicleModal()" class="text-gray-400 hover:text-gray-600 p-1 rounded-md hover:bg-gray-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </div>
+        <div class="p-6 overflow-y-auto flex-1 space-y-4">
+            <!-- Summary stats (from table data) -->
+            <div class="bg-gray-50 rounded-lg p-4 flex flex-wrap gap-x-6 gap-y-3 text-sm">
+                <div><p class="text-xs text-gray-400">Avg Pack V Max</p><p class="font-semibold text-green-700 font-mono" id="vmAvgVMax">—</p></div>
+                <div><p class="text-xs text-gray-400">Avg Pack V Min</p><p class="font-semibold text-blue-700 font-mono" id="vmAvgVMin">—</p></div>
+                <div><p class="text-xs text-gray-400">Pack Delta</p><p class="font-semibold text-gray-700 font-mono" id="vmDelta">—</p></div>
+                <div><p class="text-xs text-gray-400">Avg Cell V Max</p><p class="font-semibold text-gray-700 font-mono" id="vmCellVMax">—</p></div>
+                <div><p class="text-xs text-gray-400">Avg Cell V Min</p><p class="font-semibold text-gray-700 font-mono" id="vmCellVMin">—</p></div>
+            </div>
+
+            <!-- Spinner -->
+            <div id="vmSpinner" class="flex flex-col items-center justify-center py-12">
+                <div class="w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+                <p class="text-sm text-gray-500 mt-3">Fetching 30-day differential…</p>
+            </div>
+
+            <!-- Error -->
+            <div id="vmError" class="hidden bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm"></div>
+
+            <!-- No data -->
+            <div id="vmNoData" class="hidden py-12 text-center text-gray-400">
+                <svg class="w-10 h-10 mx-auto mb-3 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+                <p class="text-sm font-medium text-gray-500">Pack-wise differential data unavailable for this vehicle.</p>
+                <p class="text-xs mt-1 text-gray-400">No records found in the last 30 days.</p>
+            </div>
+
+            <!-- Chart -->
+            <div id="vmChartWrap" class="hidden bg-white rounded-lg border p-4">
+                <div class="flex justify-between items-center mb-3">
+                    <h4 class="text-sm font-semibold text-gray-700">Cell Voltage Differential per Pack — 30 days</h4>
+                    <button onclick="if(vehicleModalChart) vehicleModalChart.resetZoom()"
+                        class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">
+                        Reset zoom
+                    </button>
+                </div>
+                <div style="height: 300px;">
+                    <canvas id="vehiclePackChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
 <!-- Scripts -->
 <script>
+    function isDarkThemePage() {
+        return document.body.classList.contains('theme-dark');
+    }
+
+    function getChartTheme() {
+        const dark = isDarkThemePage();
+        return {
+            axisText: dark ? '#cbd5e1' : '#374151',
+            grid: dark ? 'rgba(148,163,184,0.22)' : 'rgba(0,0,0,0.05)',
+            legend: dark ? '#e2e8f0' : '#374151',
+            tooltipBg: dark ? '#0b1220' : '#111827',
+            tooltipText: '#f8fafc',
+            watermarkColor: dark ? '#e2e8f0' : '#000000',
+            watermarkAlpha: dark ? 0.05 : 0.08,
+        };
+    }
+
     // Loading overlay
     document.addEventListener('DOMContentLoaded', function () {
         const filterForm = document.getElementById('filterForm');
@@ -501,9 +687,140 @@
 
 {% if data %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
 <script>
+    const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
+    const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
+
+    function generateQRImage(payload) {
+        return new Promise((resolve, reject) => {
+            let attempts = 0;
+            const maxAttempts = 30;
+
+            const tryGenerate = () => {
+                if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
+                    attempts++;
+                    if (attempts >= maxAttempts) {
+                        reject(new Error('QRCode library not available'));
+                        return;
+                    }
+                    setTimeout(tryGenerate, 200);
+                    return;
+                }
+
+                const canvasEl = document.createElement('canvas');
+                QRCode.toCanvas(
+                    canvasEl,
+                    payload,
+                    {
+                        errorCorrectionLevel: 'M',
+                        margin: 1,
+                        width: 256,
+                        color: { dark: '#000000', light: '#FFFFFF' }
+                    },
+                    function(err) {
+                        if (err) reject(err);
+                        else resolve(canvasEl);
+                    }
+                );
+            };
+
+            tryGenerate();
+        });
+    }
+
+    function createWatermarkPlugin(config = {}) {
+        const wm = {
+            text: 'TRANSVOLT',
+            alpha: 0.08,
+            scale: 0.30,
+            minFontSize: 22,
+            maxFontSize: 72,
+            color: '#000',
+            fontWeight: 'bold',
+            fontFamily: 'sans-serif',
+            showQr: true,
+            qrScale: 0.10,
+            qrMinSize: 40,
+            qrMaxSize: 150,
+            qrPadding: 8,
+            qrBgAlpha: 0.9,
+            qrUserName: chartQrUserName,
+            qrEmail: chartQrEmail,
+            id: 'transvolt-watermark',
+            ...config
+        };
+
+        let qrCanvas = null;
+        let qrInitialized = false;
+
+        async function ensureQrImage() {
+            if (!wm.showQr || qrCanvas || qrInitialized) return;
+            qrInitialized = true;
+            const qrPayload = `Name: ${wm.qrUserName || 'user'}\nEmail: ${wm.qrEmail || ''}`;
+
+            try {
+                qrCanvas = await generateQRImage(qrPayload);
+            } catch (err) {
+                qrInitialized = false;
+            }
+        }
+
+        return {
+            id: wm.id,
+            afterDraw(chart) {
+                const { ctx, chartArea: ca } = chart;
+                if (!ca) return;
+
+                ensureQrImage();
+
+                const chartWidth = ca.right - ca.left;
+                const chartHeight = ca.bottom - ca.top;
+                const minDimension = Math.min(chartWidth, chartHeight);
+                const fontSize = Math.max(wm.minFontSize, Math.min(wm.maxFontSize, minDimension * wm.scale));
+
+                ctx.save();
+                ctx.globalAlpha = wm.alpha;
+                ctx.font = `${wm.fontWeight} ${fontSize}px ${wm.fontFamily}`;
+                ctx.fillStyle = wm.color;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                const centerX = ca.left + (ca.right - ca.left) / 2;
+                const centerY = ca.top + (ca.bottom - ca.top) / 2;
+                ctx.fillText(wm.text, centerX, centerY);
+
+                if (wm.showQr && qrCanvas) {
+                    const qrSize = Math.max(wm.qrMinSize, Math.min(wm.qrMaxSize, minDimension * wm.qrScale));
+                    const qrX = ca.right - qrSize - wm.qrPadding;
+                    const qrY = ca.bottom - qrSize - wm.qrPadding;
+
+                    ctx.save();
+                    ctx.globalAlpha = wm.qrBgAlpha;
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
+                    ctx.strokeStyle = '#333333';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
+                    ctx.restore();
+
+                    ctx.save();
+                    ctx.globalAlpha = 1.0;
+                    try {
+                        ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+                    } catch (err) {
+                        // no-op
+                    }
+                    ctx.restore();
+                }
+
+                ctx.restore();
+            }
+        };
+    }
+
     // ── Raw data from view ──
     const rangeData   = {{ chart_range_data|safe }};   // [{reg, v_min, v_max, delta}, ...]
     // const deltaLabels = {{ chart_delta_labels|safe }};
@@ -542,6 +859,7 @@
     // ────────────────────────────────────────────────
 
     function makeRangeConfig(data) {
+        const chartTheme = getChartTheme();
         const labels    = data.map(d => d.reg);
         const floatData = data.map(d => (d.v_min != null && d.v_max != null) ? [d.v_min, d.v_max] : null);
         const maxDots   = data.map(d => d.v_max);
@@ -571,6 +889,16 @@ const barBorders = data.map(d => {
 });
 
         return {
+            plugins: [
+                createWatermarkPlugin({
+                    id: 'watermark-voltage-range',
+                    scale: 0.30,
+                    minFontSize: 22,
+                    maxFontSize: 64,
+                    alpha: chartTheme.watermarkAlpha,
+                    color: chartTheme.watermarkColor,
+                })
+            ],
             type: 'bar',
             data: {
                 labels,
@@ -626,7 +954,8 @@ const barBorders = data.map(d => {
                         labels: {
                             usePointStyle: true,
                             filter: item => item.text !== 'Voltage Range',
-                            font: { size: 11 }
+                            font: { size: 11 },
+                            color: chartTheme.legend,
                         }
                     },
                     zoom: {
@@ -634,6 +963,9 @@ const barBorders = data.map(d => {
                         zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
                     },
                     tooltip: {
+                        backgroundColor: chartTheme.tooltipBg,
+                        titleColor: chartTheme.tooltipText,
+                        bodyColor: chartTheme.tooltipText,
                         callbacks: {
                             label: ctx => {
                                 if (ctx.dataset.label === 'Voltage Range') {
@@ -657,18 +989,20 @@ const barBorders = data.map(d => {
                     y: {
                         min: yMin,
                         max: yMax,
-                        title: { display: true, text: 'Voltage (V)' },
+                        title: { display: true, text: 'Voltage (V)', color: chartTheme.axisText },
                         ticks: {
                             callback: v => v + ' V',
                             maxTicksLimit: 8,
+                            color: chartTheme.axisText,
                         },
-                        grid: { color: 'rgba(0,0,0,0.05)' }
+                        grid: { color: chartTheme.grid }
                     },
                     x: {
                         ticks: {
                             maxRotation: 45, minRotation: 30,
                             autoSkip: true, maxTicksLimit: 30,
-                            font: { size: 10 }
+                            font: { size: 10 },
+                            color: chartTheme.axisText,
                         },
                         grid: { display: false }
                     }
@@ -755,6 +1089,157 @@ const barBorders = data.map(d => {
             document.querySelectorAll('[id$="Modal"]').forEach(m => {
                 if (!m.classList.contains('hidden')) closeModal(m.id);
             });
+    });
+
+    // ── Vehicle detail modal ──
+    const vehiclePackData = {{ vehicle_pack_data|safe }};
+    const VOLT_DIFF_API = "{% url 'vehicle:vehicle_voltage_diff_api' %}";
+    const SELECTED_DATE  = "{{ selected_date|escapejs }}";
+    let vehicleModalChart = null;
+
+    function openVehicleModal(reg) {
+        const d = vehiclePackData[reg];
+        if (!d) return;
+
+        // Populate summary stats from already-loaded table data
+        document.getElementById('vmTitle').textContent   = 'Cell Voltage Differential — ' + reg;
+        document.getElementById('vmSubtitle').textContent = '30-day history ending ' + (d.date || SELECTED_DATE);
+        document.getElementById('vmAvgVMax').textContent  = d.avg_voltage_max   != null ? d.avg_voltage_max   + ' V' : '—';
+        document.getElementById('vmAvgVMin').textContent  = d.avg_voltage_min   != null ? d.avg_voltage_min   + ' V' : '—';
+        document.getElementById('vmDelta').textContent    = d.voltage_delta     != null ? d.voltage_delta     + ' V' : '—';
+        document.getElementById('vmCellVMax').textContent = d.avg_cell_volt_max != null ? d.avg_cell_volt_max + ' V' : '—';
+        document.getElementById('vmCellVMin').textContent = d.avg_cell_volt_min != null ? d.avg_cell_volt_min + ' V' : '—';
+
+        // Show modal
+        const modal = document.getElementById('vehicleDetailModal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        document.body.style.overflow = 'hidden';
+
+        // Reset chart area
+        if (vehicleModalChart) { vehicleModalChart.destroy(); vehicleModalChart = null; }
+        document.getElementById('vmSpinner').classList.remove('hidden');
+        document.getElementById('vmError').classList.add('hidden');
+        document.getElementById('vmNoData').classList.add('hidden');
+        document.getElementById('vmChartWrap').classList.add('hidden');
+
+        // Fetch 30-day differential
+        const url = VOLT_DIFF_API + '?registration_number=' + encodeURIComponent(reg) + '&date=' + encodeURIComponent(d.date || SELECTED_DATE);
+        fetch(url)
+            .then(res => res.json())
+            .then(json => {
+                document.getElementById('vmSpinner').classList.add('hidden');
+                if (json.error) {
+                    const el = document.getElementById('vmError');
+                    el.textContent = json.error;
+                    el.classList.remove('hidden');
+                    return;
+                }
+                renderDiffChart(json);
+            })
+            .catch(err => {
+                document.getElementById('vmSpinner').classList.add('hidden');
+                const el = document.getElementById('vmError');
+                el.textContent = 'Failed to load differential data.';
+                el.classList.remove('hidden');
+            });
+    }
+
+    function renderDiffChart(json) {
+        const labels = json.labels || [];
+        const pa = json.pack_a || [];
+        const pb = json.pack_b || [];
+        const pc = json.pack_c || [];
+
+        const hasAnyData = [...pa, ...pb, ...pc].some(v => v != null);
+        if (!hasAnyData) {
+            document.getElementById('vmNoData').classList.remove('hidden');
+            return;
+        }
+
+        document.getElementById('vmChartWrap').classList.remove('hidden');
+
+        // Only include packs that have at least one non-null value
+        const datasets = [];
+        const packDefs = [
+            { key: pa, label: 'Pack A', color: 'rgba(99,155,200,1)',  bg: 'rgba(99,155,200,0.12)' },
+            { key: pb, label: 'Pack B', color: 'rgba(249,115,22,1)',  bg: 'rgba(249,115,22,0.12)' },
+            { key: pc, label: 'Pack C', color: 'rgba(34,197,94,1)',   bg: 'rgba(34,197,94,0.12)'  },
+        ];
+        packDefs.forEach(p => {
+            if (p.key.some(v => v != null)) {
+                datasets.push({
+                    label: p.label,
+                    data: p.key,
+                    borderColor: p.color,
+                    backgroundColor: p.bg,
+                    fill: true,
+                    tension: 0.3,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
+                    spanGaps: true,
+                });
+            }
+        });
+
+        // Tight y-axis
+        const allVals = [...pa, ...pb, ...pc].filter(v => v != null);
+        const dMin = allVals.length ? Math.min(...allVals) : 0;
+        const dMax = allVals.length ? Math.max(...allVals) : 0.2;
+        const pad  = Math.max((dMax - dMin) * 0.15, 0.005);
+
+        // Short date labels (MM-DD)
+        const shortLabels = labels.map(l => l.slice(5));
+
+        vehicleModalChart = new Chart(document.getElementById('vehiclePackChart'), {
+            type: 'line',
+            data: { labels: shortLabels, datasets },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: { position: 'top', labels: { font: { size: 11 }, usePointStyle: true } },
+                    zoom: {
+                        pan:  { enabled: true, mode: 'x' },
+                        zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
+                    },
+                    tooltip: {
+                        callbacks: {
+                            title: items => labels[items[0]?.dataIndex] || '',
+                            label: ctx => {
+                                const v = ctx.parsed.y;
+                                return `${ctx.dataset.label}: ${v != null ? v.toFixed(3) + ' V' : 'N/A'}`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        min: Math.floor((dMin - pad) * 1000) / 1000,
+                        max: Math.ceil((dMax  + pad) * 1000) / 1000,
+                        title: { display: true, text: 'Cell V Differential (V)' },
+                        ticks: { callback: v => v.toFixed(3) + ' V', maxTicksLimit: 8 },
+                        grid: { color: 'rgba(0,0,0,0.05)' }
+                    },
+                    x: {
+                        ticks: { maxRotation: 45, minRotation: 30, font: { size: 9 } },
+                        grid: { display: false }
+                    }
+                }
+            }
+        });
+    }
+
+    function closeVehicleModal() {
+        const modal = document.getElementById('vehicleDetailModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        document.body.style.overflow = '';
+    }
+
+    document.getElementById('vehicleDetailModal').addEventListener('click', function(e) {
+        if (e.target === this) closeVehicleModal();
     });
 </script>
 {% endif %}

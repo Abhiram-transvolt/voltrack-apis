@@ -206,6 +206,7 @@ def vehicle_min_max_voltage(request):
         "chart_temp_labels":  json.dumps([]),
         "chart_temp_min":     json.dumps([]),
         "chart_temp_max":     json.dumps([]),
+        "vehicle_pack_data":  json.dumps({}),
         "date_mismatch":      False,
         "actual_data_date":   "",
     }
@@ -319,6 +320,18 @@ def vehicle_min_max_voltage(request):
             "chart_temp_labels":  json.dumps(chart_temp_labels),
             "chart_temp_min":     json.dumps(chart_temp_min_vals),
             "chart_temp_max":     json.dumps(chart_temp_max_vals),
+            "vehicle_pack_data":  json.dumps({
+                row.get('registration_number', ''): {
+                    'date':             row.get('date', ''),
+                    'avg_voltage_min':  row.get('avg_voltage_min'),
+                    'avg_voltage_max':  row.get('avg_voltage_max'),
+                    'voltage_delta':    row.get('voltage_delta'),
+                    'avg_cell_volt_min': row.get('avg_cell_volt_min'),
+                    'avg_cell_volt_max': row.get('avg_cell_volt_max'),
+                    'packs':            row.get('packs', []),
+                }
+                for row in enriched if row.get('registration_number')
+            }),
         })
 
     except requests.exceptions.ConnectionError:

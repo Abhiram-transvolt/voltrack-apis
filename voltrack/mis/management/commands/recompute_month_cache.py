@@ -17,9 +17,9 @@ import time
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from mis.services.trip_report_orchestrator import TripReportOrchestrator
 from mis.services.telemetry_fetcher import TelemetryFetcher
 from mis.services.raw_storage import save_daily_raw
+from mis.services.manual_entry_merger import ManualEntryMerger
 from mis.models import CalculatedTrip, RecomputeRun
 
 logger = logging.getLogger(__name__)
@@ -81,13 +81,19 @@ class Command(BaseCommand):
             else:
                 logger.warning("No raw data fetched for target day")
 
-            # 2) Calculate trips with lookback for month-to-date
-            orch = TripReportOrchestrator()
+            # 2) Calculate trips incrementally (state-based) for month-to-date
+            from mis.services.incremental_trip_orchestrator import IncrementalTripOrchestrator
+            if vehicle_no:
+                vehicle_list = [vehicle_no]
+            else:
+                vehicle_list = IncrementalTripOrchestrator.get_known_vehicles()
             self.stdout.write(
-                f"Calculating trips with lookback={lookback_days} for {month_start}..{month_end}"
+                f"Calculating trips (incremental) for {month_start}..{month_end}, "
+                f"{len(vehicle_list)} vehicle(s)"
             )
-            trips = orch.calculate_trips_with_lookback(
-                month_start, month_end, vehicle_no=vehicle_no, lookback_days=lookback_days
+            inc_orch = IncrementalTripOrchestrator()
+            trips = inc_orch.process_date_range(
+                month_start, month_end, vehicle_list, save_to_db=False
             )
             run.calculated_trips = len(trips)
 
@@ -110,7 +116,7 @@ class Command(BaseCommand):
                 self.stdout.write(f"Deleted {deleted} trips from cache for {month_start:%Y-%m}")
 
                 if trips_in_month:
-                    saved = orch.merger.save_calculated_trips(trips_in_month)
+                    saved = ManualEntryMerger().save_calculated_trips(trips_in_month)
                 else:
                     saved = 0
             run.deleted_count = deleted

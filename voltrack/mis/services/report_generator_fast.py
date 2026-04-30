@@ -112,6 +112,7 @@ class ReportGenerator:
         
         ("Dhar Reach Date & Time", "dhar_reach_time"),
         ("Trip Closed KM", "trip_closed_km"),
+        ("Total Distance (KM)", "total_distance_km"),
         ("All Station Total Charging Hours", "all_station_total_charging_hours"),
         ("Vehicle Total Trip Time", "vehicle_total_trip_time"),
         ("Total KWH", "total_kwh"),

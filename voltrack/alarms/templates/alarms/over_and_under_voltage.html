@@ -24,6 +24,105 @@
 {% endblock %}
 
 {% block content %}
+<style>
+    body.theme-dark .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .bg-gray-50,
+    body.theme-dark .bg-gray-100,
+    body.theme-dark .bg-gray-200,
+    body.theme-dark .bg-slate-50,
+    body.theme-dark .bg-slate-100,
+    body.theme-dark .bg-slate-200 {
+        background-color: #111827 !important;
+    }
+
+    body.theme-dark .bg-blue-100 {
+        background-color: rgba(37, 99, 235, 0.16) !important;
+    }
+
+    body.theme-dark .bg-red-50,
+    body.theme-dark .bg-red-100 {
+        background-color: rgba(239, 68, 68, 0.16) !important;
+    }
+
+    body.theme-dark .border,
+    body.theme-dark .border-gray-100,
+    body.theme-dark .border-gray-200,
+    body.theme-dark .border-gray-300,
+    body.theme-dark .border-slate-100,
+    body.theme-dark .border-slate-200,
+    body.theme-dark .border-slate-300,
+    body.theme-dark .border-red-200,
+    body.theme-dark .border-blue-200,
+    body.theme-dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .text-gray-900,
+    body.theme-dark .text-gray-800,
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-600,
+    body.theme-dark .text-gray-500,
+    body.theme-dark .text-gray-400,
+    body.theme-dark .text-slate-900,
+    body.theme-dark .text-slate-800,
+    body.theme-dark .text-slate-700,
+    body.theme-dark .text-slate-600,
+    body.theme-dark .text-slate-500,
+    body.theme-dark .text-slate-400,
+    body.theme-dark .text-slate-300 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark .text-blue-700,
+    body.theme-dark .text-blue-600,
+    body.theme-dark .hover\:text-blue-600:hover {
+        color: #93c5fd !important;
+    }
+
+    body.theme-dark .text-red-900,
+    body.theme-dark .text-red-700,
+    body.theme-dark .text-red-600 {
+        color: #fca5a5 !important;
+    }
+
+    body.theme-dark .text-orange-600 {
+        color: #fdba74 !important;
+    }
+
+    body.theme-dark .hover\:bg-slate-50:hover,
+    body.theme-dark .hover\:bg-slate-100:hover,
+    body.theme-dark .hover\:bg-slate-200:hover,
+    body.theme-dark .hover\:bg-gray-100:hover,
+    body.theme-dark .hover\:bg-blue-700:hover,
+    body.theme-dark .hover\:bg-green-700:hover,
+    body.theme-dark .hover\:bg-slate-300:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark input,
+    body.theme-dark select,
+    body.theme-dark textarea {
+        background-color: #0f172a !important;
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark input::placeholder,
+    body.theme-dark textarea::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .focus\:ring-blue-500:focus,
+    body.theme-dark .focus\:ring-1:focus {
+        --tw-ring-color: rgba(59, 130, 246, 0.5) !important;
+    }
+
+    body.theme-dark .sort-indicator {
+        color: #94a3b8 !important;
+    }
+</style>
 
 <div class="space-y-4">
     <!-- Header -->
@@ -297,11 +396,139 @@
 
 <!-- Scripts -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
 <script src="{% static 'js/vehicle-suggester.js' %}"></script>
 
 <script>
     // Table sorting state
     let sortState = {};
+    const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
+    const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
+
+    function generateQRImage(payload) {
+        return new Promise((resolve, reject) => {
+            let attempts = 0;
+            const maxAttempts = 30;
+
+            const tryGenerate = () => {
+                if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
+                    attempts++;
+                    if (attempts >= maxAttempts) {
+                        reject(new Error('QRCode library not available'));
+                        return;
+                    }
+                    setTimeout(tryGenerate, 200);
+                    return;
+                }
+
+                const canvasEl = document.createElement('canvas');
+                QRCode.toCanvas(
+                    canvasEl,
+                    payload,
+                    {
+                        errorCorrectionLevel: 'M',
+                        margin: 1,
+                        width: 256,
+                        color: { dark: '#000000', light: '#FFFFFF' }
+                    },
+                    function(err) {
+                        if (err) reject(err);
+                        else resolve(canvasEl);
+                    }
+                );
+            };
+
+            tryGenerate();
+        });
+    }
+
+    function createWatermarkPlugin(config = {}) {
+        const wm = {
+            text: 'TRANSVOLT',
+            alpha: 0.08,
+            scale: 0.26,
+            minFontSize: 16,
+            maxFontSize: 52,
+            color: '#000',
+            fontWeight: 'bold',
+            fontFamily: 'sans-serif',
+            showQr: true,
+            qrScale: 0.10,
+            qrMinSize: 36,
+            qrMaxSize: 120,
+            qrPadding: 8,
+            qrBgAlpha: 0.9,
+            qrUserName: chartQrUserName,
+            qrEmail: chartQrEmail,
+            id: 'over-under-voltage-watermark',
+            ...config
+        };
+
+        let qrCanvas = null;
+        let qrInitialized = false;
+
+        async function ensureQrImage() {
+            if (!wm.showQr || qrCanvas || qrInitialized) return;
+            qrInitialized = true;
+            const qrPayload = `Name: ${wm.qrUserName || 'user'}\nEmail: ${wm.qrEmail || ''}`;
+            try {
+                qrCanvas = await generateQRImage(qrPayload);
+            } catch (err) {
+                qrInitialized = false;
+            }
+        }
+
+        return {
+            id: wm.id,
+            afterDraw(chart) {
+                const { ctx, chartArea: ca } = chart;
+                if (!ca) return;
+
+                ensureQrImage();
+
+                const chartWidth = ca.right - ca.left;
+                const chartHeight = ca.bottom - ca.top;
+                const minDimension = Math.min(chartWidth, chartHeight);
+                const fontSize = Math.max(wm.minFontSize, Math.min(wm.maxFontSize, minDimension * wm.scale));
+
+                ctx.save();
+                ctx.globalAlpha = wm.alpha;
+                ctx.font = `${wm.fontWeight} ${fontSize}px ${wm.fontFamily}`;
+                ctx.fillStyle = wm.color;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                const centerX = ca.left + (ca.right - ca.left) / 2;
+                const centerY = ca.top + (ca.bottom - ca.top) / 2;
+                ctx.fillText(wm.text, centerX, centerY);
+
+                if (wm.showQr && qrCanvas) {
+                    const qrSize = Math.max(wm.qrMinSize, Math.min(wm.qrMaxSize, minDimension * wm.qrScale));
+                    const qrX = ca.right - qrSize - wm.qrPadding;
+                    const qrY = ca.bottom - qrSize - wm.qrPadding;
+
+                    ctx.save();
+                    ctx.globalAlpha = wm.qrBgAlpha;
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+                    ctx.strokeStyle = '#333333';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+                    ctx.restore();
+
+                    ctx.save();
+                    ctx.globalAlpha = 1.0;
+                    try {
+                        ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+                    } catch (err) {
+                        // no-op
+                    }
+                    ctx.restore();
+                }
+
+                ctx.restore();
+            }
+        };
+    }
 
     // Date helper functions
     function formatDateString(date) {
@@ -616,8 +843,12 @@
         if (chartData && chartData.vehicles && chartData.vehicles.length > 0) {
             const ctx = document.getElementById('voltageChart');
             if (ctx) {
+                const isDarkTheme = document.body.classList.contains('theme-dark');
                 new Chart(ctx, {
                     type: 'bar',
+                    plugins: [
+                        createWatermarkPlugin({ id: 'watermark-over-under-voltage' })
+                    ],
                     data: {
                         labels: chartData.vehicles,
                         datasets: [
@@ -645,16 +876,23 @@
                         plugins: {
                             legend: {
                                 display: true,
-                                position: 'top'
+                                position: 'top',
+                                labels: {
+                                    color: isDarkTheme ? '#cbd5e1' : '#374151'
+                                }
                             }
                         },
                         scales: {
                             y: {
                                 beginAtZero: true,
-                                title: { display: true, text: 'Number of Events' }
+                                title: { display: true, text: 'Number of Events', color: isDarkTheme ? '#94a3b8' : '#4b5563' },
+                                ticks: { color: isDarkTheme ? '#cbd5e1' : '#374151' },
+                                grid: { color: isDarkTheme ? '#334155' : '#e2e8f0' }
                             },
                             x: {
-                                title: { display: true, text: 'Vehicle' }
+                                title: { display: true, text: 'Vehicle', color: isDarkTheme ? '#94a3b8' : '#4b5563' },
+                                ticks: { color: isDarkTheme ? '#cbd5e1' : '#374151' },
+                                grid: { color: isDarkTheme ? '#334155' : '#e2e8f0' }
                             }
                         }
                     }

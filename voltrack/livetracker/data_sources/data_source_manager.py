@@ -58,6 +58,199 @@ class DataSourceManager:
             return {}
     
     @staticmethod
+    def _fetch_iplt_historical_data(registration_number: str, start_date: str, end_date: str, spv: str) -> Dict[str, Any]:
+        """
+        Fetch and merge location + BMS data for iplt vendor.
+
+        iplt exposes data via two separate endpoints:
+          - /location  — GPS position, speed, gps_time
+          - /bms       — SOC, voltage, current, temperatures, gps_time
+
+        We fetch both concurrently and merge on nearest gps_time using a
+        two-pointer approach, matching each location point to its closest BMS
+        record.
+
+        Returns:
+            Dict with 'points' key containing merged, transformed data points.
+        """
+        import requests
+        import concurrent.futures
+        from datetime import datetime, timezone
+
+        api_base = getattr(settings, 'VOLTRACK_API_BASE_URL', '').rstrip('/')
+        api_token = getattr(settings, 'VOLTRACK_API_TOKEN', '') or getattr(settings, 'TELEMETRY_API_KEY', '')
+        headers = {'x-api-key': api_token} if api_token else {}
+
+        common_params = {
+            'registration_number': registration_number,
+            'vendor': 'iplt',
+            'spv': spv,
+            'start_date': start_date,
+            'end_date': end_date,
+        }
+
+        def _get(endpoint):
+            url = f"{api_base}/{endpoint}"
+            resp = requests.get(url, params=common_params, headers=headers, timeout=60)
+            resp.raise_for_status()
+            data = resp.json()
+            return data if isinstance(data, list) else data.get('data', [])
+
+        # Fetch location and BMS in parallel
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            loc_future = pool.submit(_get, 'location')
+            bms_future = pool.submit(_get, 'bms')
+            try:
+                loc_raw = loc_future.result()
+            except Exception as exc:
+                logger.warning(f"iplt /location fetch failed for {registration_number}: {exc}")
+                loc_raw = []
+            try:
+                bms_raw = bms_future.result()
+            except Exception as exc:
+                logger.warning(f"iplt /bms fetch failed for {registration_number}: {exc}")
+                bms_raw = []
+
+        if not loc_raw:
+            logger.debug(f"iplt: no location data for {registration_number}")
+            return {'points': []}
+
+        def _parse_ts(value):
+            """Parse gps_time (seconds or ms epoch, or ISO string) → epoch seconds float."""
+            if value is None:
+                return None
+            try:
+                v = float(value)
+                # Heuristic: timestamps > 1e12 are milliseconds; <= 1e12 are seconds
+                # Year 2001+ in ms  = 978307200000 (>1e12 only for ms)
+                # Year 2286  in sec = ~1e13 (safe upper bound for seconds)
+                return v / 1000.0 if v > 1e12 else v
+            except (ValueError, TypeError):
+                pass
+            try:
+                # ISO string
+                for fmt in ('%Y-%m-%dT%H:%M:%S%z', '%Y-%m-%dT%H:%M:%SZ', '%Y-%m-%d %H:%M:%S'):
+                    try:
+                        dt = datetime.strptime(str(value), fmt)
+                        if dt.tzinfo is None:
+                            dt = dt.replace(tzinfo=timezone.utc)
+                        return dt.timestamp()
+                    except ValueError:
+                        continue
+            except Exception:
+                pass
+            return None
+
+        def _to_iso(ts_seconds):
+            if ts_seconds is None:
+                return None
+            return datetime.fromtimestamp(ts_seconds, tz=timezone.utc).isoformat()
+
+        def _safe_float(v, default=None):
+            try:
+                return float(v) if v is not None and v != '' else default
+            except (ValueError, TypeError):
+                return default
+
+        def _safe_int(v, lo=None, hi=None, default=0):
+            try:
+                r = int(float(v))
+                if lo is not None and r < lo:
+                    return lo
+                if hi is not None and r > hi:
+                    return hi
+                return r
+            except (ValueError, TypeError):
+                return default
+
+        # Parse and sort location points
+        loc_points = []
+        for r in loc_raw:
+            ts = _parse_ts(r.get('gps_time'))
+            lat = _safe_float(r.get('latitude'))
+            lng = _safe_float(r.get('longitude'))
+            if ts is None or lat is None or lng is None:
+                continue
+            if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+                continue
+            if lat == 0.0 and lng == 0.0:
+                continue
+            loc_points.append({'ts': ts, 'rec': r, 'lat': lat, 'lng': lng})
+        loc_points.sort(key=lambda x: x['ts'])
+
+        # Parse and sort BMS points
+        bms_points = []
+        for r in bms_raw:
+            ts = _parse_ts(r.get('gps_time'))
+            if ts is None:
+                continue
+            bms_points.append({'ts': ts, 'rec': r})
+        bms_points.sort(key=lambda x: x['ts'])
+
+        # Two-pointer merge: for each loc point find nearest BMS record
+        bms_ptr = 0
+        merged = []
+        for loc in loc_points:
+            while (
+                bms_ptr < len(bms_points) - 1 and
+                abs(bms_points[bms_ptr + 1]['ts'] - loc['ts']) <= abs(bms_points[bms_ptr]['ts'] - loc['ts'])
+            ):
+                bms_ptr += 1
+
+            loc_rec = loc['rec']
+            bms_rec = bms_points[bms_ptr]['rec'] if bms_points else {}
+
+            speed = _safe_float(loc_rec.get('speed'), 0)
+            soc = _safe_int(bms_rec.get('soc') or bms_rec.get('state_of_charge'), 0, 100)
+
+            if speed and speed > 0:
+                status = 'Move'
+            elif soc and soc > 0:
+                status = 'Stop'
+            else:
+                status = 'Offline'
+
+            ts_iso = _to_iso(loc['ts'])
+            merged.append({
+                'vehicle_no': registration_number,
+                'registration_number': registration_number,
+                'vehicle_id': loc_rec.get('device_id', f'VEH{registration_number}'),
+                'driver_name': f'DRI{registration_number}',
+                'latitude': loc['lat'],
+                'longitude': loc['lng'],
+                'gps_location': f"{loc['lat']},{loc['lng']}",
+                'gps_heading': _safe_float(loc_rec.get('head') or loc_rec.get('heading'), 0),
+                'gps_speed': speed,
+                'speed': speed,
+                'altitude': _safe_float(loc_rec.get('altitude'), 0),
+                'soc': soc,
+                'soh': _safe_float(bms_rec.get('soh') or bms_rec.get('state_of_health')),
+                'battery_temp': _safe_float(
+                    bms_rec.get('cell_temperature_highest') or
+                    bms_rec.get('temperature_highest') or
+                    bms_rec.get('temp_highest') or
+                    bms_rec.get('battery_temp')
+                ),
+                'temp_lowest': _safe_float(
+                    bms_rec.get('cell_temperature_lowest') or
+                    bms_rec.get('temperature_lowest') or
+                    bms_rec.get('temp_lowest')
+                ),
+                'battery_voltage': _safe_float(bms_rec.get('voltage') or bms_rec.get('pack_voltage')),
+                'current': _safe_float(bms_rec.get('current') or bms_rec.get('pack_current')),
+                'vehicle_status': status,
+                'last_connected': ts_iso,
+                'gps_time': ts_iso,
+                'vendor': 'iplt',
+                'device_id': loc_rec.get('device_id', f'DEV{registration_number}'),
+                'spv': loc_rec.get('spv', spv),
+                'odometer': _safe_float(loc_rec.get('total_vehicle_distance') or loc_rec.get('odometer')),
+            })
+
+        logger.info(f"iplt merge: {len(loc_points)} loc + {len(bms_points)} bms → {len(merged)} points for {registration_number}")
+        return {'points': merged}
+
+    @staticmethod
     def fetch_historical_data(registration_number: str, start_date: str = None, end_date: str = None, spv: str = None, vendor: str = None) -> Dict[str, Any]:
         """
         Fetch historical vehicle data from Telemetry API.
@@ -104,6 +297,15 @@ class DataSourceManager:
                     spv = getattr(settings, 'TELEMETRY_SPV', 'ULTRATECH')
                 if not vendor:
                     vendor = 'intangles'
+
+                # iplt uses separate /location + /bms endpoints; merge them here
+                if vendor == 'iplt':
+                    return DataSourceManager._fetch_iplt_historical_data(
+                        registration_number=registration_number,
+                        start_date=start_date,
+                        end_date=end_date,
+                        spv=spv,
+                    )
                 
                 # API parameters (based on real Telemetry API at localhost:8888)
                 params = {
@@ -118,44 +320,62 @@ class DataSourceManager:
                 if DataSourceManager.TELEMETRY_API_KEY:
                     headers['x-api-key'] = DataSourceManager.TELEMETRY_API_KEY
                 
-                logger.debug(f"Calling Telemetry API with params: {params}")
-                response = requests.get(
-                    DataSourceManager.TELEMETRY_API_URL,
-                    params=params,
-                    headers=headers,
-                    timeout=None
-                )
-                
-                if response.status_code == 200:
+                # Paginate through all pages using cursor-based pagination.
+                # API returns {"data": [...], "pagination": {"has_more": bool, "next_cursor": "<ms_ts>"}}
+                all_records = []
+                cursor = None
+                page = 0
+
+                while True:
+                    page += 1
+                    page_params = dict(params)
+                    if cursor:
+                        page_params['cursor'] = cursor
+
+                    logger.debug(f"Calling Telemetry API page {page}, params: {page_params}")
+                    response = requests.get(
+                        DataSourceManager.TELEMETRY_API_URL,
+                        params=page_params,
+                        headers=headers,
+                        timeout=None
+                    )
+
+                    if response.status_code != 200:
+                        logger.warning(f"Telemetry API returned status {response.status_code} on page {page}")
+                        break
+
                     response_data = response.json()
-                    
+
                     # Handle two response formats:
                     # 1. Direct array: [record1, record2, ...]
-                    # 2. Object with data key: {data: [...], count: ..., ...}
-                    if isinstance(response_data, dict) and 'data' in response_data:
-                        records = response_data.get('data', [])
-                    elif isinstance(response_data, list):
-                        records = response_data
+                    # 2. Object with data key: {data: [...], pagination: {...}, ...}
+                    if isinstance(response_data, list):
+                        all_records.extend(response_data)
+                        break  # No pagination info — assume single page
+                    elif isinstance(response_data, dict) and 'data' in response_data:
+                        page_records = response_data.get('data', [])
+                        all_records.extend(page_records)
+                        logger.info(f"Page {page}: {len(page_records)} records (total so far: {len(all_records)})")
+
+                        pagination = response_data.get('pagination', {})
+                        if pagination.get('has_more') and pagination.get('next_cursor'):
+                            cursor = pagination['next_cursor']
+                        else:
+                            break  # No more pages
                     else:
                         logger.warning(f"Unexpected API response format: {type(response_data)}")
-                        return {'points': []}
-                    
-                    if records and isinstance(records, list):
-                        # Transform records
-                        batch_result = adapter.transform_batch(records)
-                        logger.info(f"Successfully transformed {len(records)} records for {registration_number}")
-                        
-                        # Extract points for the requested vehicle
-                        if registration_number in batch_result:
-                            return batch_result[registration_number]
-                        else:
-                            # If no data for this vehicle, return empty
-                            return {'points': []}
+                        break
+
+                if all_records:
+                    batch_result = adapter.transform_batch(all_records)
+                    logger.info(f"Successfully transformed {len(all_records)} records for {registration_number}")
+
+                    if registration_number in batch_result:
+                        return batch_result[registration_number]
                     else:
-                        logger.debug(f"Telemetry API returned empty data for {registration_number}")
                         return {'points': []}
                 else:
-                    logger.warning(f"Telemetry API returned status {response.status_code}")
+                    logger.debug(f"Telemetry API returned empty data for {registration_number}")
                     return {'points': []}
                     
             except requests.exceptions.ConnectionError:
@@ -399,35 +619,69 @@ def fetch_range_as_dataframe(
     logger = logging.getLogger(__name__)
     
     try:
+        # Determine whether the caller pinned a specific vendor or wants auto-routing.
+        # Auto-routing = intangles first, iplt as fallback for missing vehicles.
+        explicit_vendor = vendor  # None means "auto"
+
+        def _fetch_with_fallback(reg: str) -> list:
+            """Try intangles; fall back to iplt if no data returned."""
+            if explicit_vendor:
+                # Caller pinned a vendor — use it directly, no fallback.
+                r = DataSourceManager.fetch_historical_data(
+                    registration_number=reg,
+                    start_date=start_date, end_date=end_date,
+                    spv=spv, vendor=explicit_vendor,
+                )
+                return r.get('points', []) if isinstance(r, dict) else []
+
+            # Auto-routing: intangles primary → iplt fallback
+            r = DataSourceManager.fetch_historical_data(
+                registration_number=reg,
+                start_date=start_date, end_date=end_date,
+                spv=spv, vendor='intangles',
+            )
+            pts = r.get('points', []) if isinstance(r, dict) else []
+            if pts:
+                logger.debug(f"{reg}: {len(pts)} points from intangles")
+                return pts
+
+            logger.info(f"{reg}: no intangles data, trying iplt fallback")
+            r = DataSourceManager.fetch_historical_data(
+                registration_number=reg,
+                start_date=start_date, end_date=end_date,
+                spv=spv, vendor='iplt',
+            )
+            pts = r.get('points', []) if isinstance(r, dict) else []
+            if pts:
+                logger.info(f"{reg}: {len(pts)} points from iplt fallback")
+            return pts
+
         # If vehicle_no specified, fetch for that vehicle
         if vehicle_no:
             logger.info(f"Fetching range {start_date} to {end_date} for vehicle {vehicle_no}")
-            result = DataSourceManager.fetch_historical_data(
-                registration_number=vehicle_no,
-                start_date=start_date,
-                end_date=end_date,
-                spv=spv,
-                vendor=vendor
-            )
-            points = result.get('points', []) if isinstance(result, dict) else []
-            
+            points = _fetch_with_fallback(vehicle_no)
+
             if not points:
                 logger.info(f"No points fetched for {vehicle_no}")
                 return pd.DataFrame()
-            
+
             # Convert list of dicts to DataFrame
             df = pd.DataFrame(points)
             logger.info(f"Fetched {len(df)} points for {vehicle_no}")
-            
+
         else:
-            # Fetch all vehicles for date range
-            logger.info(f"Fetching range {start_date} to {end_date} for all vehicles")
-            
-            # For "all vehicles", we need to iterate through known vehicles or use a bulk fetch
-            # For now, return empty DataFrame (batch fetch can be implemented later)
-            # In production, you'd query a list of active vehicles from DB and loop
-            logger.warning("Bulk vehicle fetch not implemented; please specify vehicle_no")
-            return pd.DataFrame()
+            # Fetch all vehicles for date range using known fleet list
+            from voltrack.vendor_config import KNOWN_FLEET
+            logger.info(f"Fetching range {start_date} to {end_date} for all {len(KNOWN_FLEET)} fleet vehicles")
+            all_dfs = []
+            for reg in KNOWN_FLEET:
+                v_points = _fetch_with_fallback(reg)
+                if v_points:
+                    all_dfs.append(pd.DataFrame(v_points))
+            if not all_dfs:
+                logger.warning("No data found for any fleet vehicle")
+                return pd.DataFrame()
+            df = pd.concat(all_dfs, ignore_index=True)
         
         if df.empty:
             return df
@@ -458,13 +712,23 @@ def fetch_range_as_dataframe(
             df['lon'] = None
         
         # Add odometer fields if missing (required by geofence processor for interval building)
-        # Telemetry API doesn't provide odometer, so use NaN (geofence processor handles this)
-        if 'end_odometer' not in df.columns:
-            df['end_odometer'] = None
+        # total_vehicle_distance from API is mapped to 'odometer' by the adapter.
+        # build_intervals() renames 'end_odometer' → 'odometer', so we must not keep
+        # a separate 'odometer' column alongside 'end_odometer' — that would produce
+        # duplicate columns after the rename.
+        if 'odometer' in df.columns:
+            if 'end_odometer' not in df.columns:
+                df['end_odometer'] = df['odometer']
+            else:
+                # fill end_odometer where missing from odometer column
+                df['end_odometer'] = df['end_odometer'].fillna(df['odometer'])
+            # Drop the raw 'odometer' column so build_intervals rename is unambiguous
+            df = df.drop(columns=['odometer'])
+        else:
+            if 'end_odometer' not in df.columns:
+                df['end_odometer'] = None
         if 'start_odometer' not in df.columns:
             df['start_odometer'] = None
-        if 'odometer' not in df.columns:
-            df['odometer'] = None
         
         # Ensure timestamps are datetime objects (not strings) for MIS geofence_processor
         # MIS needs datetime objects for arithmetic operations like (end_ts - last_connected)
@@ -481,7 +745,13 @@ def fetch_range_as_dataframe(
         # Sort by vehicle_no and gps_time ascending
         if 'gps_time' in df.columns:
             df = df.sort_values(['vehicle_no', 'gps_time']).reset_index(drop=True)
-        
+
+        # Normalize vehicle_status values to what MIS expects.
+        # Both the intangles telemetry adapter and iplt adapter emit 'Move',
+        # but MIS geofence_processor and trip_calculator check for 'Moving'.
+        if 'vehicle_status' in df.columns:
+            df['vehicle_status'] = df['vehicle_status'].replace({'Move': 'Moving'})
+
         logger.info(f"Returning DataFrame with {len(df)} rows, {len(df.columns)} columns")
         return df
         

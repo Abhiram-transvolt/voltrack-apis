@@ -4,6 +4,82 @@
 {% block title %}Battery Swap History - Voltrack{% endblock %}
 
 {% block content %}
+<style>
+    body.theme-dark h1,
+    body.theme-dark h2 {
+        color: #f8fafc;
+    }
+
+    body.theme-dark p,
+    body.theme-dark .text-gray-600,
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-500,
+    body.theme-dark .text-gray-400,
+    body.theme-dark .text-gray-900 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .border,
+    body.theme-dark .border-b,
+    body.theme-dark .divide-y > :not([hidden]) ~ :not([hidden]) {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark input[type="text"],
+    body.theme-dark select {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark input[type="text"]::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark thead.bg-gray-50,
+    body.theme-dark thead.bg-gray-50 th {
+        background-color: #111827 !important;
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark tbody tr:hover,
+    body.theme-dark .hover\:bg-gray-50:hover,
+    body.theme-dark .hover\:bg-gray-200:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark .bg-blue-100.text-blue-700 {
+        background-color: #1e3a8a !important;
+        color: #dbeafe !important;
+    }
+
+    body.theme-dark .bg-green-100.text-green-700 {
+        background-color: #14532d !important;
+        color: #bbf7d0 !important;
+    }
+
+    body.theme-dark .bg-red-100.text-red-700 {
+        background-color: #7f1d1d !important;
+        color: #fecaca !important;
+    }
+
+    body.theme-dark .text-xl.text-center.text-gray-500 {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .bg-gray-100.text-gray-700 {
+        background-color: #1e293b !important;
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark .bg-gray-100.text-gray-700:hover {
+        background-color: #334155 !important;
+    }
+</style>
 <div class="space-y-6">
     <!-- Header -->
     <div class="flex justify-between items-start">

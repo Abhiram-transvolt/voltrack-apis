@@ -5,6 +5,346 @@
 
 {% block content %}
 
+<style>
+    /* Dark theme compatibility for filter inputs and date navigation arrows */
+    body.theme-dark #filterForm {
+        background-color: #0f172a !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #filterForm label,
+    body.theme-dark #filterForm .text-gray-600,
+    body.theme-dark #filterForm .text-gray-700 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark #filterForm input,
+    body.theme-dark #filterForm select {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #filterForm input::placeholder {
+        color: #94a3b8;
+    }
+
+    body.theme-dark #prevStartDateBtn,
+    body.theme-dark #nextEndDateBtn {
+        background-color: #1f2937 !important;
+        color: #cbd5e1 !important;
+        border: 1px solid #334155;
+    }
+
+    body.theme-dark #prevStartDateBtn:hover,
+    body.theme-dark #nextEndDateBtn:hover {
+        background-color: #334155 !important;
+        color: #e2e8f0 !important;
+    }
+
+    body.theme-dark #prevStartDateBtn:disabled,
+    body.theme-dark #nextEndDateBtn:disabled {
+        background-color: #0f172a !important;
+        color: #64748b !important;
+        border-color: #1f2937 !important;
+        opacity: 1;
+    }
+
+    body.theme-dark #filterForm .inline-flex.rounded.border {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #filterForm .date-range-btn {
+        background-color: #1f2937 !important;
+        color: #cbd5e1 !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #filterForm .date-range-btn:hover {
+        background-color: #334155 !important;
+        color: #e2e8f0 !important;
+    }
+
+    body.theme-dark #filterForm .date-range-btn.bg-blue-600 {
+        background-color: #2563eb !important;
+        color: #ffffff !important;
+    }
+
+    body.theme-dark #filterForm .date-range-btn.border-l {
+        border-left-color: #334155 !important;
+    }
+
+    /* Apply Button Dark Mode */
+    body.theme-dark #filterForm button[type="submit"] {
+        background-color: #2563eb !important;
+        color: #ffffff !important;
+    }
+
+    body.theme-dark #filterForm button[type="submit"]:hover {
+        background-color: #1d4ed8 !important;
+    }
+
+    body.theme-dark thead .hover\:bg-gray-100:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark #tableBody tr.hover\:bg-gray-50:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark #energyPage thead.bg-gray-50 {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark #energyPage thead.bg-gray-50 th {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark #energyPage thead th .text-gray-600,
+    body.theme-dark #energyPage thead th .text-gray-400,
+    body.theme-dark #energyPage thead th .text-gray-600,
+    body.theme-dark #energyPage thead th .sort-indicator {
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark #energyPage thead th {
+        color: #f1f5f9 !important;
+    }
+
+
+    /* Header Dark Mode */
+    body.theme-dark #energyPage > .flex.justify-between h1 {
+        color: #f1f5f9 !important;
+    }
+
+    body.theme-dark #energyPage > .flex.justify-between p {
+        color: #94a3b8 !important;
+    }
+
+    /* Summary Cards Dark Mode */
+    body.theme-dark .grid.grid-cols-1 .bg-white {
+        background-color: #0f172a !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .grid.grid-cols-1 .bg-white p:first-child {
+        color: #64748b !important;
+    }
+
+    body.theme-dark .grid.grid-cols-1 .bg-white .text-right {
+        color: #e2e8f0 !important;
+    }
+
+    /* Chart Section Dark Mode */
+    body.theme-dark .bg-white.rounded-lg.border.shadow-sm.p-6 {
+        background-color: #0f172a !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .bg-white.rounded-lg.border.shadow-sm.p-6 h2 {
+        color: #f1f5f9 !important;
+    }
+
+    body.theme-dark .bg-white.rounded-lg.border.shadow-sm.p-6 p {
+        color: #94a3b8 !important;
+    }
+
+    /* Chart canvas legend & axis text via Chart.js global defaults override in JS */
+    /* Fallback: make chart container text white in dark mode */
+    body.theme-dark #efficiencyChart {
+        color: #f1f5f9;
+    }
+
+    /* Data Table Container Dark Mode */
+    body.theme-dark .bg-white.rounded-lg.border.shadow-sm.overflow-hidden {
+        background-color: #0f172a !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .bg-white.rounded-lg.border.shadow-sm.overflow-hidden h2 {
+        color: #f1f5f9 !important;
+    }
+
+    body.theme-dark .bg-white.rounded-lg.border.shadow-sm.overflow-hidden .border-b {
+        border-color: #334155 !important;
+    }
+
+    /* Default table text color in dark mode */
+    body.theme-dark #energyPage #tableBody tr td,
+    body.theme-dark #energyPage #tableBody tr span {
+        color: #e2e8f0 !important;
+    }
+
+    /* No Data State Dark Mode */
+    body.theme-dark .bg-white.border.rounded-lg.p-16 {
+        background-color: #0f172a !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .bg-white.border.rounded-lg.p-16 h3 {
+        color: #e2e8f0 !important;
+    }
+
+    body.theme-dark .bg-white.border.rounded-lg.p-16 p {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .bg-white.border.rounded-lg.p-16 span {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark #energyPage #chartLegend .text-gray-500,
+    body.theme-dark #energyPage #chartLegend .text-gray-400 {
+        color: #f8fafc !important;
+    }
+
+    /* Override blue text in dark mode table */
+    body.theme-dark #energyPage #tableBody .text-blue-600,
+    body.theme-dark #energyPage #tableBody span.font-semibold {
+        color: #e2e8f0 !important;
+    }
+
+    body.theme-dark #energyPage #tableBody .bg-red-100.text-red-700 {
+        background-color: #7f1d1d !important;
+        color: #fca5a5 !important;
+    }
+
+    /* Search Input Dark Mode */
+    body.theme-dark #tableSearchEnergy {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #tableSearchEnergy::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark #tableSearchEnergy:focus {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #3b82f6 !important;
+        ring-color: #3b82f6 !important;
+    }
+
+    /* Download Button Dark Mode */
+    body.theme-dark #downloadCsvBtnEnergy {
+        background-color: #16a34a !important;
+        color: #ffffff !important;
+        border: none;
+    }
+
+    body.theme-dark #downloadCsvBtnEnergy:hover {
+        background-color: #15803d !important;
+    }
+
+    /* Back to Fleet Button Dark Mode */
+    body.theme-dark .inline-flex.items-center.gap-1.5.px-3.py-1.5.rounded-lg.text-xs.font-medium.bg-white.text-gray-800.border {
+        background-color: #1f2937 !important;
+        color: #e2e8f0 !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .inline-flex.items-center.gap-1.5.px-3.py-1.5.rounded-lg.text-xs.font-medium.bg-white.text-gray-800.border:hover {
+        background-color: #374151 !important;
+        color: #f1f5f9 !important;
+    }
+
+    /* Filter Badge Dark Mode */
+    body.theme-dark .inline-flex.items-center.px-3.py-1.5.rounded-lg.text-xs.font-medium.bg-blue-50.text-blue-800.border {
+        background-color: #1e3a5f !important;
+        color: #93c5fd !important;
+        border-color: #3b82f6 !important;
+    }
+
+    body.theme-dark .inline-flex.items-center.px-3.py-1.5.rounded-lg.text-xs.font-medium.bg-blue-50.text-blue-800.border a {
+        color: #60a5fa !important;
+    }
+
+    body.theme-dark .inline-flex.items-center.px-3.py-1.5.rounded-lg.text-xs.font-medium.bg-blue-50.text-blue-800.border a:hover {
+        color: #93c5fd !important;
+    }
+
+    /* Table Row Hover Dark Mode - Normal rows */
+    body.theme-dark #energyPage #tableBody tr:not(.bg-blue-50):not(.bg-red-50):not(.bg-orange-50) {
+        background-color: transparent;
+    }
+
+    body.theme-dark #energyPage #tableBody tr:not(.bg-blue-50):not(.bg-red-50):not(.bg-orange-50):hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark #energyPage #tableBody tr:not(.bg-blue-50):not(.bg-red-50):not(.bg-orange-50):hover td,
+    body.theme-dark #energyPage #tableBody tr:not(.bg-blue-50):not(.bg-red-50):not(.bg-orange-50):hover span {
+        color: #f1f5f9 !important;
+    }
+
+    /* Red Highlighted Row Styling - Subtle Red Tint */
+    body.theme-dark #energyPage #tableBody tr.bg-red-50 {
+        background-color: #2d1f1f !important;
+        border-left-color: #ef4444 !important;
+    }
+
+    body.theme-dark #energyPage #tableBody tr.bg-red-50 td,
+    body.theme-dark #energyPage #tableBody tr.bg-red-50 span {
+        color: #e2e8f0 !important;
+    }
+
+    body.theme-dark #energyPage #tableBody tr.bg-red-50:hover {
+        background-color: #3d2929 !important;
+    }
+
+    body.theme-dark #energyPage #tableBody tr.bg-red-50:hover td,
+    body.theme-dark #energyPage #tableBody tr.bg-red-50:hover span {
+        color: #f1f5f9 !important;
+    }
+
+    body.theme-dark #energyPage #tableBody tr.bg-red-50 .bg-red-100.text-red-700 {
+        background-color: #7f1d1d !important;
+        color: #fca5a5 !important;
+    }
+
+    /* Blue Highlighted Row Styling */
+    body.theme-dark #energyPage #tableBody tr.bg-blue-50 {
+        background-color: #1e3a5f !important;
+        border-left-color: #3b82f6 !important;
+    }
+
+    body.theme-dark #energyPage #tableBody tr.bg-blue-50 td,
+    body.theme-dark #energyPage #tableBody tr.bg-blue-50 span {
+        color: #e2e8f0 !important;
+    }
+
+    body.theme-dark #energyPage #tableBody tr.bg-blue-50:hover {
+        background-color: #254974 !important;
+    }
+
+    body.theme-dark #energyPage #tableBody tr.bg-blue-50:hover td,
+    body.theme-dark #energyPage #tableBody tr.bg-blue-50:hover span {
+        color: #f1f5f9 !important;
+    }
+
+    /* Orange Highlighted Row Styling */
+    body.theme-dark #energyPage #tableBody tr.bg-orange-50 {
+        background-color: #3d2817 !important;
+        border-left-color: #f97316 !important;
+    }
+
+    body.theme-dark #energyPage #tableBody tr.bg-orange-50 td,
+    body.theme-dark #energyPage #tableBody tr.bg-orange-50 span {
+        color: #e2e8f0 !important;
+    }
+
+    body.theme-dark #energyPage #tableBody tr.bg-orange-50:hover {
+        background-color: #4d3622 !important;
+    }
+
+    body.theme-dark #energyPage #tableBody tr.bg-orange-50:hover td,
+    body.theme-dark #energyPage #tableBody tr.bg-orange-50:hover span {
+        color: #f1f5f9 !important;
+    }
+</style>
+
 <!-- Loading Overlay -->
 <div id="loadingOverlay" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden items-center justify-center backdrop-blur-sm">
     <div class="bg-white rounded-xl shadow-2xl p-8 flex flex-col items-center gap-4">
@@ -18,7 +358,7 @@
     </div>
 </div>
 
-<div class="space-y-6">
+<div class="space-y-6" id="energyPage">
     <!-- Header -->
     <div class="flex justify-between items-center">
         <div>
@@ -149,7 +489,7 @@
             </p>
 
             <!-- Colour legend with outlier range -->
-            <div class="flex flex-wrap items-center gap-4 mt-2">
+            <div class="flex flex-wrap items-center gap-4 mt-2" id="chartLegend">
                 <span class="flex items-center gap-1.5 text-xs text-gray-500">
                     <span class="inline-block w-3 h-3 rounded-sm bg-blue-500"></span>
                     Included in averages
@@ -173,6 +513,7 @@
             {% if selected_vehicle %}
             <div class="mt-3 flex flex-wrap items-center gap-2">
                 <a href="?start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}"
+                   data-show-loading
                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-gray-800 border border-gray-200 hover:bg-gray-50">
                     <span aria-hidden="true">←</span>
                     Back to Fleet
@@ -180,7 +521,7 @@
 
                 <div class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-50 text-blue-800 border border-blue-200">
                     Filtered: {{ selected_vehicle }}
-                    <a href="?start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}" class="ml-2 text-purple-600 hover:text-purple-800" title="Clear vehicle filter">×</a>
+                    <a href="?start_date={{ start_date|date:'Y-m-d' }}&end_date={{ end_date|date:'Y-m-d' }}" data-show-loading class="ml-2 text-purple-600 hover:text-purple-800" title="Clear vehicle filter">×</a>
                 </div>
             </div>
             {% endif %}
@@ -315,10 +656,177 @@
 
 <!-- Chart.js Library -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
 <!-- Vehicle Registration Number Suggester -->
 <script src="{% static 'js/vehicle-suggester.js' %}"></script>
 
 <script>
+const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
+    const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
+
+    // Global QR cache to share across charts
+    const qrImageCache = {};
+
+    // Wait for QRCode library to load
+    function waitForQRCode(maxWait = 5000) {
+        return new Promise((resolve) => {
+            const start = Date.now();
+            const checkInterval = setInterval(() => {
+                if (typeof QRCode !== 'undefined' && typeof QRCode.toCanvas === 'function') {
+                    clearInterval(checkInterval);
+                    console.log('✓ QRCode library loaded');
+                    resolve(true);
+                } else if (Date.now() - start > maxWait) {
+                    clearInterval(checkInterval);
+                    console.warn('⚠ QRCode library timeout after ' + maxWait + 'ms');
+                    resolve(false);
+                }
+            }, 50);
+        });
+    }
+
+    function generateQRImage(payload) {
+        return new Promise((resolve, reject) => {
+            let attempts = 0;
+            const maxAttempts = 30; // 30 * 200ms = 6 seconds
+            
+            const tryGenerate = () => {
+                if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
+                    attempts++;
+                    if (attempts >= maxAttempts) {
+                   
+                        reject(new Error('QRCode library not available'));
+                        return;
+                    }
+                    // Retry after 200ms
+                    setTimeout(tryGenerate, 200);
+                    return;
+                }
+
+              
+
+                const canvasEl = document.createElement('canvas');
+                QRCode.toCanvas(
+                    canvasEl,
+                    payload,
+                    {
+                        errorCorrectionLevel: 'M',
+                        margin: 1,
+                        width: 256,
+                        color: { dark: '#000000', light: '#FFFFFF' }
+                    },
+                    function(err) {
+                        if (err) {
+                            
+                            reject(err);
+                        } else {
+                            
+                            resolve(canvasEl);
+                        }
+                    }
+                );
+            };
+
+            tryGenerate();
+        });
+    }
+
+    function createWatermarkPlugin(config = {}) {
+        const wm = {
+            text: 'TRANSVOLT',
+            alpha: 0.10,
+            scale: 0.30,
+            minFontSize: 22,
+            maxFontSize: 72,
+            color: '#000',
+            fontWeight: 'bold',
+            fontFamily: 'sans-serif',
+            showQr: true,
+            qrScale: 0.10,
+            qrMinSize: 40,
+            qrMaxSize: 150,
+            qrPadding: 8,
+            qrBgAlpha: 0.9,
+            qrUserName: chartQrUserName,
+            qrEmail: chartQrEmail,
+            id: 'transvolt-watermark',
+            ...config
+        };
+
+        let qrCanvas = null;
+        let qrInitialized = false;
+
+        async function ensureQrImage(chart) {
+            if (!wm.showQr || qrCanvas || qrInitialized) return;
+            qrInitialized = true;
+
+            const qrPayload = `Name: ${wm.qrUserName || 'user'}\nEmail: ${wm.qrEmail || ''}`;
+            
+            try {
+                qrCanvas = await generateQRImage(qrPayload);
+               
+            } catch (err) {
+             
+                qrInitialized = false;
+            }
+        }
+
+        return {
+            id: wm.id,
+            afterDraw(chart) {
+                const { ctx, chartArea: ca } = chart;
+                if (!ca) return;
+
+                // Start QR generation in background (non-blocking)
+                ensureQrImage(chart);
+
+                const chartWidth = ca.right - ca.left;
+                const chartHeight = ca.bottom - ca.top;
+                const minDimension = Math.min(chartWidth, chartHeight);
+                const fontSize = Math.max(wm.minFontSize, Math.min(wm.maxFontSize, minDimension * wm.scale));
+
+                ctx.save();
+                ctx.globalAlpha = wm.alpha;
+                ctx.font = `${wm.fontWeight} ${fontSize}px ${wm.fontFamily}`;
+                ctx.fillStyle = wm.color;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                const centerX = ca.left + (ca.right - ca.left) / 2;
+                const centerY = ca.top + (ca.bottom - ca.top) / 2;
+                ctx.fillText(wm.text, centerX, centerY);
+
+                if (wm.showQr && qrCanvas) {
+                    const qrSize = Math.max(wm.qrMinSize, Math.min(wm.qrMaxSize, minDimension * wm.qrScale));
+                    const qrX = ca.right - qrSize - wm.qrPadding;
+                    const qrY = ca.bottom - qrSize - wm.qrPadding;
+
+                    // Save current state before changing alpha
+                    ctx.save();
+                    ctx.globalAlpha = wm.qrBgAlpha;
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
+                    ctx.strokeStyle = '#333333';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
+                    ctx.restore();
+
+                    // Draw QR with full opacity
+                    ctx.save();
+                    ctx.globalAlpha = 1.0;
+                    try {
+                        ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+                        console.log(`✓ QR rendered for ${wm.id}`);
+                    } catch (err) {
+                        console.error(`✗ Failed to draw QR for ${wm.id}:`, err);
+                    }
+                    ctx.restore();
+                }
+
+                ctx.restore();
+            }
+        };
+    }
 // Clear all filters when vendor/project is changed
 function clearFiltersAndSubmit() {
     const form = document.getElementById('filterForm');
@@ -333,10 +841,19 @@ function clearFiltersAndSubmit() {
     }
 }
 
+function showLoadingOverlay() {
+    const loadingOverlay = document.getElementById('loadingOverlay');
+    if (loadingOverlay) {
+        loadingOverlay.classList.remove('hidden');
+        loadingOverlay.classList.add('flex');
+    }
+}
+
 // Loading overlay management
 document.addEventListener('DOMContentLoaded', function() {
     const filterForm = document.getElementById('filterForm');
     const loadingOverlay = document.getElementById('loadingOverlay');
+    const loadingNavLinks = document.querySelectorAll('a[data-show-loading]');
 
     if (filterForm) {
         filterForm.addEventListener('submit', function() {
@@ -351,6 +868,12 @@ document.addEventListener('DOMContentLoaded', function() {
         loadingOverlay.classList.add('hidden');
         loadingOverlay.classList.remove('flex');
     }
+
+    loadingNavLinks.forEach(function(link) {
+        link.addEventListener('click', function() {
+            showLoadingOverlay();
+        });
+    });
 
     // Set default date range and auto-submit if no dates are present
     const startDateInput = document.getElementById('startDateInput');
@@ -713,7 +1236,7 @@ document.addEventListener('DOMContentLoaded', function() {
             let displayData   = [...data];
             let displayColors = colors.length > 0
                 ? [...colors]
-                : Array(data.length).fill('rgba(59, 130, 246, 0.8)');
+                : Array(data.length).fill('rgba(59, 130, 246, 0.7)');
 
             if (displayLabels.length > 1) {
                 const combined = displayLabels.map((l, i) => ({
@@ -814,52 +1337,34 @@ document.addEventListener('DOMContentLoaded', function() {
             const datasets = [];
 
             if (isLineChart) {
-                // Line chart — single vehicle, daily records
+                // Bar chart — single vehicle, daily records
                 datasets.push({
-                    type: 'line',
                     label: 'Normal',
                     data: normalData,
+                    backgroundColor: 'rgba(59, 130, 246, 0.7)',
                     borderColor: 'rgba(59, 130, 246, 1)',
-                    backgroundColor: 'rgba(59, 130, 246, 0.08)',
-                    pointBackgroundColor: 'rgba(59, 130, 246, 0.9)',
-                    pointBorderColor: 'rgba(59, 130, 246, 1)',
-                    borderWidth: 2,
-                    pointRadius: 5,
-                    tension: 0.3,
-                    fill: true,
-                    spanGaps: false,
+                    borderWidth: 1,
+                    borderRadius: 4,
                     order: 1,
                     hidden: false
                 });
                 datasets.push({
-                    type: 'line',
                     label: 'Excluded (dist < 10 km or discharge < 10%)',
                     data: excludedData,
+                    backgroundColor: 'rgba(249, 115, 22, 0.7)',
                     borderColor: 'rgba(249, 115, 22, 1)',
-                    backgroundColor: 'rgba(249, 115, 22, 0.08)',
-                    pointBackgroundColor: 'rgba(249, 115, 22, 0.9)',
-                    pointBorderColor: 'rgba(249, 115, 22, 1)',
-                    borderWidth: 2,
-                    pointRadius: 6,
-                    tension: 0.3,
-                    fill: false,
-                    spanGaps: false,
+                    borderWidth: 1,
+                    borderRadius: 4,
                     order: 1,
                     hidden: true
                 });
                 datasets.push({
-                    type: 'line',
                     label: 'Outlier (> 2\u03c3)',
                     data: outlierData,
+                    backgroundColor: 'rgba(239, 68, 68, 0.7)',
                     borderColor: 'rgba(239, 68, 68, 1)',
-                    backgroundColor: 'rgba(239, 68, 68, 0.08)',
-                    pointBackgroundColor: 'rgba(239, 68, 68, 0.9)',
-                    pointBorderColor: 'rgba(239, 68, 68, 1)',
-                    borderWidth: 2,
-                    pointRadius: 6,
-                    tension: 0.3,
-                    fill: false,
-                    spanGaps: false,
+                    borderWidth: 1,
+                    borderRadius: 4,
                     order: 1,
                     hidden: true
                 });
@@ -868,7 +1373,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 datasets.push({
                     label: 'Normal',
                     data: filtNormal,
-                    backgroundColor: 'rgba(59, 130, 246, 0.8)',
+                    backgroundColor: 'rgba(59, 130, 246, 0.7)',
                     borderColor: 'rgba(59, 130, 246, 1)',
                     borderWidth: 1,
                     borderRadius: 4,
@@ -878,7 +1383,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 datasets.push({
                     label: 'Excluded (dist < 10 km or discharge < 10%)',
                     data: filtExcluded,
-                    backgroundColor: 'rgba(249, 115, 22, 0.8)',
+                    backgroundColor: 'rgba(249, 115, 22, 0.7)',
                     borderColor: 'rgba(249, 115, 22, 1)',
                     borderWidth: 1,
                     borderRadius: 4,
@@ -888,7 +1393,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 datasets.push({
                     label: 'Outlier (> 2\u03c3)',
                     data: filtOutlier,
-                    backgroundColor: 'rgba(239, 68, 68, 0.8)',
+                    backgroundColor: 'rgba(239, 68, 68, 0.7)',
                     borderColor: 'rgba(239, 68, 68, 1)',
                     borderWidth: 1,
                     borderRadius: 4,
@@ -942,6 +1447,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 });
             }
 
+            // ── Dark mode detection (runtime, based on body class) ──
+            const isDark = () => document.body.classList.contains('theme-dark');
+            const chartTextColor  = () => isDark() ? '#e2e8f0' : '#374151';
+            const chartGridColor  = () => isDark() ? 'rgba(148,163,184,0.15)' : 'rgba(0,0,0,0.1)';
+
             const chartConfig = {
                 type: 'bar',
                 data: {
@@ -956,22 +1466,30 @@ document.addEventListener('DOMContentLoaded', function() {
                         x: {
                             title: {
                                 display: true,
-                                text: (chartType === 'daily_records') ? 'Date' : 'Vehicle'
-                            }
+                                text: (chartType === 'daily_records') ? 'Date' : 'Vehicle',
+                                color: chartTextColor()
+                            },
+                            ticks: { color: chartTextColor() },
+                            grid: { color: chartGridColor() }
                         },
                         y: {
                             beginAtZero: true,
                             title: {
                                 display: true,
-                                text: 'Energy Efficiency (kWh/km)'
-                            }
+                                text: 'Energy Efficiency (kWh/km)',
+                                color: chartTextColor()
+                            },
+                            ticks: { color: chartTextColor() },
+                            grid: { color: chartGridColor() }
                         }
                     },
                     plugins: {
                         legend: {
                             display: true,
                             labels: {
+                                color: chartTextColor(),
                                 generateLabels: function(chart) {
+                                    const dark = isDark();
                                     return chart.data.datasets.map((ds, i) => ({
                                         text: ds.label,
                                         fillStyle: Array.isArray(ds.backgroundColor)
@@ -984,7 +1502,7 @@ document.addEventListener('DOMContentLoaded', function() {
                                         lineDash: ds.borderDash || [],
                                         hidden: !chart.isDatasetVisible(i),
                                         datasetIndex: i,
-                                        fontColor: '#374151'
+                                        fontColor: dark ? '#e2e8f0' : '#111827'
                                     }));
                                 },
                                 boxWidth: 14,
@@ -1033,13 +1551,25 @@ document.addEventListener('DOMContentLoaded', function() {
                             thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
                             url.searchParams.set('start_date', thirtyDaysAgo.toISOString().slice(0, 10));
                             url.searchParams.set('end_date', today.toISOString().slice(0, 10));
+                            showLoadingOverlay();
                             window.location.href = url.toString();
                         }
                     }
                 }
             };
 
-            new Chart(chartCanvas, chartConfig);
+            new Chart(chartCanvas, {
+                ...chartConfig,
+                plugins: [
+                    createWatermarkPlugin({
+                        id: 'watermark-efficiency',
+                        scale: 0.30,
+                        minFontSize: 22,
+                        maxFontSize: 64,
+                        alpha: 0.08
+                    })
+                ]
+            });
         }
     }
 });
@@ -1060,6 +1590,7 @@ document.addEventListener('DOMContentLoaded', function() {
             thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
             url.searchParams.set('start_date', thirtyDaysAgo.toISOString().slice(0, 10));
             url.searchParams.set('end_date', today.toISOString().slice(0, 10));
+            showLoadingOverlay();
             window.location.href = url.toString();
         });
     });

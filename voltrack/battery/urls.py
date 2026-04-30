@@ -1,6 +1,7 @@
 from django.urls import path
 from . import views
 from .views.admin import battery_master, battery_swap_history
+from battery.views.battery_health_overview import fleet_soh_trend_60d_api, vehicle_soh_history_api
 from battery.views.battery_temp_vs_soc import battery_temp_vs_soc, battery_temp_vs_soc_api
 
 app_name = 'battery'
@@ -16,6 +17,8 @@ urlpatterns = [
     path('temp-vs-soc/', battery_temp_vs_soc, name='battery_temp_vs_soc'),
     path('temp-vs-soc/', battery_temp_vs_soc, name='temp_vs_soc'),  # Alias for backward compatibility
     path('api/temp-vs-soc/', battery_temp_vs_soc_api, name='battery_temp_vs_soc_api'),
+    path('api/fleet-soh-trend-60d/', fleet_soh_trend_60d_api, name='fleet_soh_trend_60d_api'),
+    path('api/vehicle-soh-history/', vehicle_soh_history_api, name='vehicle_soh_history_api'),
     
     # Battery Master and Swap History
     path('master/', battery_master.battery_master_list, name='battery_master_list'),

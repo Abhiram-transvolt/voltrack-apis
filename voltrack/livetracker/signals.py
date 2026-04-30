@@ -4,12 +4,42 @@ Handles automated actions when model instances are created/updated
 """
 import logging
 from threading import Thread
+from django.conf import settings
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from livetracker.models.livetracker_feedback import Feedback
 from email_service.services.emailservice import cns_email_service
+from email_service.services.jira_service import create_jira_issue
 
 logger = logging.getLogger(__name__)
+
+
+def _build_feedback_jira_payload(feedback_instance):
+    reporter_name = "Unknown"
+    reporter_email = "Unknown"
+
+    if feedback_instance.reported_by:
+        reporter_name = (
+            feedback_instance.reported_by.get_full_name()
+            or feedback_instance.reported_by.username
+        )
+        reporter_email = feedback_instance.reported_by.email or "Unknown"
+
+    feedback_type_label = feedback_instance.get_feedback_type_display()
+
+    summary = f"[Feedback] {feedback_type_label}: {feedback_instance.title}"
+
+    description_text = (
+        f"Feedback ID: #{feedback_instance.id}\n"
+        f"Type: {feedback_type_label}\n"
+        f"Title: {feedback_instance.title}\n"
+        f"Description: {feedback_instance.description}\n\n"
+        f"Reported by: {reporter_name}\n"
+        f"Page URL: {feedback_instance.page_url or 'N/A'}\n"
+        f"Created at: {feedback_instance.created_at}\n\n"
+    )
+
+    return summary, description_text
 
 
 def send_feedback_email_async(feedback_instance):
@@ -29,6 +59,21 @@ def send_feedback_email_async(feedback_instance):
             logger.info(f"Feedback notification sent successfully for #{feedback_instance.id}")
         else:
             logger.error(f"Failed to send feedback notification for #{feedback_instance.id}: {result.get('error')}")
+
+        summary, description_text = _build_feedback_jira_payload(feedback_instance)
+        jira_response = create_jira_issue(
+            project_key='BFI',
+            summary=summary,
+            description_text=description_text,
+            issue_type='Task',
+        )
+        jira_key = jira_response.get("key")
+        if jira_key:
+            logger.info(f"Jira issue created for feedback #{feedback_instance.id}: {jira_key}")
+        else:
+            logger.error(
+                f"Jira issue creation may have failed for feedback #{feedback_instance.id}: {jira_response}"
+            )
             
     except Exception as e:
         # Log error but don't break anything

@@ -314,6 +314,7 @@ class ManualEntryMerger:
         from ..models import CalculatedTrip
         
         saved_count = 0
+        affected_months: set = set()
         
         for trip in calculated_trips:
             try:
@@ -374,6 +375,20 @@ class ManualEntryMerger:
                     'total_kwh': trip.get('total_kwh'),
                     'efficiency_kwh_per_km': trip.get('efficiency_kwh_per_km'),
                     'total_trip_km': trip.get('total_trip_km'),
+
+                    # Per-trip performance metrics (seconds)
+                    'trip_duration_s': trip.get('trip_duration_s'),
+                    'plant_area_time_s': trip.get('plant_area_time_s'),
+                    'plant_area_stop_time_s': trip.get('plant_area_stop_time_s'),
+                    'plant_area_move_time_s': trip.get('plant_area_move_time_s'),
+                    'loading_stop_time_s': trip.get('loading_stop_time_s'),
+                    'unloading_stop_time_s': trip.get('unloading_stop_time_s'),
+                    'charging_area_time_s': trip.get('charging_area_time_s'),
+                    'plugged_time_s': trip.get('plugged_time_s'),
+                    'charging_area_stop_time_s': trip.get('charging_area_stop_time_s'),
+                    'charging_area_move_time_s': trip.get('charging_area_move_time_s'),
+                    'unplanned_stoppage_time_s': trip.get('unplanned_stoppage_time_s'),
+                    'gained_soc': trip.get('gained_soc'),
                     
                     # SOC and odometer
                     'start_soc': trip.get('start_soc'),
@@ -381,10 +396,12 @@ class ManualEntryMerger:
                     'trip_start_km': trip.get('trip_start_km'),
                     'trip_closed_km': trip.get('trip_closed_km'),
                     'closing_km_julwaniya': trip.get('closing_km_julwaniya'),
+                    'end_soc_julwaniya': trip.get('end_soc_julwaniya'),
                     'start_soc_julwaniya': trip.get('start_soc_julwaniya'),
                     'closing_soc_julwaniya': trip.get('closing_soc_julwaniya'),
                     'start_km_after_julwaniya': trip.get('start_km_after_julwaniya'),
                     'closing_km_dhule': trip.get('closing_km_dhule'),
+                    'end_soc_dhule': trip.get('end_soc_dhule'),
                     'start_soc_dhule': trip.get('start_soc_dhule'),
                     'closing_soc_dhule': trip.get('closing_soc_dhule'),
                 }
@@ -400,7 +417,11 @@ class ManualEntryMerger:
                     'end_soc_julwaniya', 'start_soc_julwaniya', 'closing_soc_julwaniya', 'julwaniya_kwh',
                     'start_km_after_julwaniya', 'closing_km_dhule', 'end_soc_dhule', 'start_soc_dhule',
                     'closing_soc_dhule', 'dhule_kwh', 'trip_closed_km',
-                    'total_distance_km', 'total_kwh', 'efficiency_kwh_per_km', 'total_trip_km'
+                    'total_distance_km', 'total_kwh', 'efficiency_kwh_per_km', 'total_trip_km',
+                    'trip_duration_s', 'plant_area_time_s', 'plant_area_stop_time_s', 'plant_area_move_time_s',
+                    'loading_stop_time_s', 'unloading_stop_time_s', 'charging_area_time_s', 'plugged_time_s',
+                    'charging_area_stop_time_s', 'charging_area_move_time_s', 'unplanned_stoppage_time_s',
+                    'gained_soc',
                 ]
                 for field in decimal_fields:
                     if field in trip_data:
@@ -432,6 +453,12 @@ class ManualEntryMerger:
                         defaults=trip_data
                     )
                     saved_count += 1
+                    # Track affected months for summary refresh
+                    ld = trip_data.get('log_date')
+                    if ld:
+                        from datetime import date as _date
+                        if hasattr(ld, 'strftime'):
+                            affected_months.add(ld.strftime('%Y-%m'))
                     if created:
                         logger.debug(f"Created new trip for {vehicle_no}")
                     else:
@@ -444,8 +471,38 @@ class ManualEntryMerger:
                 continue
         
         logger.info(f"Saved {saved_count} trips to database")
+
+        # Refresh TripPerformanceSummary for every affected month
+        if affected_months:
+            try:
+                from .trip_performance_summary_service import TripPerformanceSummaryService
+                for month in affected_months:
+                    updated = TripPerformanceSummaryService.build_for_month(month)
+                    logger.info(f"[PerfSummary] Refreshed {updated} vehicle(s) for {month}")
+            except Exception as _ps_err:
+                logger.warning(f"[PerfSummary] Failed to refresh summaries: {_ps_err}")
+
         return saved_count
-    
+
+    def _save_trips_no_summary(self, calculated_trips: List[Dict[str, Any]]) -> int:
+        """
+        Same as save_calculated_trips but skips the automatic TripPerformanceSummary
+        refresh. Used by run_full_pipeline which does a single bulk refresh at the end.
+        """
+        import sys
+        # Temporarily suppress the summary call by setting a flag the normal method reads.
+        # Simplest approach: just reuse save_calculated_trips but swap out the summary import.
+        original = None
+        try:
+            from . import trip_performance_summary_service as _tps_mod
+            original = _tps_mod.TripPerformanceSummaryService.build_for_month
+            _tps_mod.TripPerformanceSummaryService.build_for_month = staticmethod(lambda *a, **kw: 0)
+            return self.save_calculated_trips(calculated_trips)
+        finally:
+            if original is not None:
+                from . import trip_performance_summary_service as _tps_mod
+                _tps_mod.TripPerformanceSummaryService.build_for_month = original
+
     def merge_trips_with_logs(
         self,
         calculated_trips: List[Dict[str, Any]],

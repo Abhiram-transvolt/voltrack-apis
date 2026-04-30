@@ -1,10 +1,12 @@
-{% extends 'dashboard/base/base.html' %}
+﻿{% extends 'dashboard/base/base.html' %}
 {% load static %}
 
 {% block title %}Battery Health Overview - Voltrack{% endblock %}
 
 {% block extra_head %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
 <style>
     .stat-card {
         transition: transform 0.2s;
@@ -89,7 +91,6 @@
         text-decoration: underline;
     }
 
-    /* Outlier badge styles */
     .outlier-above {
         background-color: #dcfce7;
         color: #166534;
@@ -126,12 +127,166 @@
         transition: transform 0.15s ease;
         transform-origin: 50% 50%;
     }
+
+    .soh-modal-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0, 0, 0, 0.5);
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .soh-modal-content {
+        background: white;
+        border-radius: 12px;
+        padding: 24px;
+        width: 90%;
+        max-width: 720px;
+        max-height: 90vh;
+        overflow-y: auto;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+    }
+
+    /* Dark theme support */
+    body.theme-dark #pageContent .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark #pageContent .bg-gray-50 {
+        background-color: #111827 !important;
+    }
+
+    body.theme-dark #pageContent .text-gray-900,
+    body.theme-dark #pageContent .text-gray-800,
+    body.theme-dark #pageContent .text-gray-700,
+    body.theme-dark #pageContent .text-gray-600,
+    body.theme-dark #pageContent .text-gray-500,
+    body.theme-dark #pageContent .text-gray-400 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark #pageContent .border-gray-100,
+    body.theme-dark #pageContent .border-gray-200,
+    body.theme-dark #pageContent .border-gray-300 {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #pageContent .shadow-sm {
+        box-shadow: 0 8px 18px rgba(2, 6, 23, 0.45);
+    }
+
+    body.theme-dark #pageContent .stat-card:hover {
+        box-shadow: 0 14px 28px rgba(2, 6, 23, 0.55);
+    }
+
+    body.theme-dark #pageContent .sortable-header:hover,
+    body.theme-dark #pageContent .vehicle-row:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark #pageContent #outlierSection tr.hover\:bg-gray-50:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark #pageContent #outlierSection thead tr,
+    body.theme-dark #pageContent #outlierSection tbody tr {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #pageContent #outlierSection .text-gray-500,
+    body.theme-dark #pageContent #outlierSection .text-gray-700 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark #pageContent .registration-link {
+        color: #93c5fd;
+    }
+
+    body.theme-dark #pageContent .registration-link:hover {
+        color: #bfdbfe;
+    }
+
+    body.theme-dark #pageContent input,
+    body.theme-dark #pageContent select {
+        background-color: #111827;
+        color: #e2e8f0;
+        border-color: #334155;
+    }
+
+    body.theme-dark #pageContent input::placeholder {
+        color: #94a3b8;
+    }
+
+    body.theme-dark #pageContent .loading-spinner {
+        border-color: #334155;
+        border-top-color: #60a5fa;
+    }
+
+    body.theme-dark #pageContent .empty-state-icon {
+        color: #475569;
+    }
+
+    body.theme-dark #vehicleSohModal .soh-modal-overlay {
+        background: rgba(2, 6, 23, 0.75);
+    }
+
+    body.theme-dark #vehicleSohModal .soh-modal-content {
+        background: #0f172a;
+        border: 1px solid #334155;
+        box-shadow: 0 20px 60px rgba(2, 6, 23, 0.65);
+    }
+
+    body.theme-dark #pageContent .status-badge-healthy {
+        background-color: rgba(34, 197, 94, 0.2);
+        color: #86efac;
+    }
+
+    body.theme-dark #pageContent .status-badge-warning {
+        background-color: rgba(217, 119, 6, 0.25);
+        color: #fcd34d;
+    }
+
+    body.theme-dark #pageContent .status-badge-critical {
+        background-color: rgba(239, 68, 68, 0.25);
+        color: #fca5a5;
+    }
+
+    body.theme-dark #trendlineStats .bg-blue-50 {
+        background-color: #1e293b !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #trendlineStats .text-blue-700,
+    body.theme-dark #trendlineStats .text-blue-800 {
+        color: #93c5fd !important;
+    }
+
+    body.theme-dark #trendlineStats .bg-blue-100 {
+        background-color: #0f172a !important;
+        color: #bfdbfe !important;
+        border: 1px solid #334155;
+    }
+
+    body.theme-dark #trendlineStats .bg-orange-50 {
+        background-color: #3b2a17 !important;
+        border-color: #7c2d12 !important;
+    }
+
+    body.theme-dark #trendlineStats .text-orange-700,
+    body.theme-dark #trendlineStats .text-orange-800 {
+        color: #fdba74 !important;
+    }
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="space-y-6" id="pageContent">
-    <!-- Loading State -->
+<div class="space-y-3" id="pageContent">
+    <!-- Page Loading State -->
     <div id="loadingState" style="display: none;">
         <div class="flex flex-col items-center justify-center py-20">
             <div class="loading-spinner mb-4"></div>
@@ -177,8 +332,8 @@
     {% endif %}
 
     <!-- Summary Stats -->
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <div class="stat-card bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="stat-card bg-white p-3 rounded-lg shadow-sm border border-gray-200">
             <div class="flex items-center justify-between">
                 <div class="p-3 bg-blue-100 rounded-lg">
                     <i data-lucide="activity" class="w-6 h-6 text-blue-600"></i>
@@ -191,7 +346,7 @@
             </div>
         </div>
 
-        <div class="stat-card bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+        <div class="stat-card bg-white p-3 rounded-lg shadow-sm border border-gray-200">
             <div class="flex items-center justify-between">
                 <div class="p-3 bg-green-100 rounded-lg">
                     <i data-lucide="battery-charging" class="w-6 h-6 text-green-600"></i>
@@ -204,7 +359,7 @@
             </div>
         </div>
 
-        <div class="stat-card bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+        <div class="stat-card bg-white p-3 rounded-lg shadow-sm border border-gray-200">
             <div class="flex items-center justify-between">
                 <div class="p-3 bg-amber-600 rounded-lg">
                     <i data-lucide="alert-triangle" class="w-6 h-6 text-white"></i>
@@ -217,7 +372,7 @@
             </div>
         </div>
 
-        <div class="stat-card bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+        <div class="stat-card bg-white p-3 rounded-lg shadow-sm border border-gray-200">
             <div class="flex items-center justify-between">
                 <div class="p-3 bg-red-100 rounded-lg">
                     <i data-lucide="battery-warning" class="w-6 h-6 text-red-600"></i>
@@ -232,9 +387,9 @@
     </div>
 
     <!-- Charts Section -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <!-- Battery Health Distribution -->
-        <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+        <div class="bg-white p-3 rounded-lg shadow-sm border border-gray-200">
             <div class="flex items-center justify-between mb-4">
                 <h2 class="text-lg font-semibold text-gray-900">Battery Health Distribution</h2>
                 <i data-lucide="pie-chart" class="w-5 h-5 text-gray-400"></i>
@@ -254,36 +409,51 @@
             </div>
         </div>
 
-        <!-- Battery Health Trend -->
-        <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+        <!-- Fleet Health Trend (60 Days) - Loaded via AJAX -->
+        <div class="bg-white p-3 rounded-lg shadow-sm border border-gray-200">
             <div class="flex items-center justify-between mb-4">
-                <h2 class="text-lg font-semibold text-gray-900">Health Trend (Last 30 Days)</h2>
+                <h2 class="text-lg font-semibold text-gray-900">Fleet Health Trend (Last 60 Days)</h2>
                 <i data-lucide="trending-up" class="w-5 h-5 text-gray-400"></i>
             </div>
             <div class="h-64">
-                {% if trend_data %}
-                <canvas id="healthTrendChart"></canvas>
-                {% else %}
-                <div class="h-full flex items-center justify-center bg-gray-50 rounded-lg">
+                <div id="trendChartLoader" class="h-full flex flex-col items-center justify-center bg-gray-50 rounded-lg">
+                    <div class="loading-spinner mb-3"></div>
+                    <p class="text-sm text-gray-500 font-medium">Loading 60-day trend...</p>
+                </div>
+                <div id="trendChartWrap" style="display: none;" class="h-full">
+                    <canvas id="healthTrendChart"></canvas>
+                </div>
+                <div id="trendChartError" style="display: none;" class="h-full flex items-center justify-center bg-gray-50 rounded-lg">
                     <div class="empty-state">
                         <i data-lucide="trending-up" class="empty-state-icon"></i>
-                        <p class="text-gray-600 font-medium">No Trend Data</p>
-                        <p class="text-sm text-gray-500 mt-1">Health trends will appear after collecting 30 days of data</p>
+                        <p class="text-gray-600 font-medium">Unable to load trend data</p>
+                        <p class="text-sm text-gray-500 mt-1">Please try refreshing the page</p>
                     </div>
                 </div>
-                {% endif %}
             </div>
         </div>
     </div>
 
     <!-- SOH vs Odometer Scatter Plot (with moving average overlay) -->
-    <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+    <div class="bg-white p-3 rounded-lg shadow-sm border border-gray-200">
         <div class="flex items-center justify-between mb-2">
             <div>
                 <h2 class="text-lg font-semibold text-gray-900">SOH vs Odometer Reading</h2>
                 <p class="text-xs text-gray-500 mt-0.5">Includes 7-day moving average of fleet SOH over the last 30 days (right axis)</p>
             </div>
-            <i data-lucide="scatter-chart" class="w-5 h-5 text-gray-400"></i>
+            <div class="flex items-center gap-3">
+                <button id="scatterOdoOutlierBtn" type="button"
+                        class="hidden items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors
+                               bg-white border-gray-300 text-gray-600 hover:bg-gray-50"
+                        title="Vehicles with absurdly high or low odometer readings (IQR method) are currently shown">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2a1 1 0 01-.293.707L13 13.414V19a1 1 0 01-.553.894l-4 2A1 1 0 017 21v-7.586L3.293 6.707A1 1 0 013 6V4z"/>
+                    </svg>
+                    <span id="scatterOdoOutlierBtnText">Exclude Odo Outliers</span>
+                </button>
+                <i data-lucide="scatter-chart" class="w-5 h-5 text-gray-400"></i>
+            </div>
         </div>
         <div class="h-96">
             {% if scatter_data %}
@@ -307,7 +477,7 @@
 
     <!-- Outlier Detection Chart -->
     {% if outlier_stats %}
-    <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+    <div class="bg-white p-3 rounded-lg shadow-sm border border-gray-200">
         <div class="flex items-center justify-between">
             <button id="outlierToggleBtn" type="button" class="flex items-center gap-2 text-left" aria-controls="outlierSection" aria-expanded="false">
                 <span id="outlierToggleIcon" class="inline-flex">
@@ -332,7 +502,6 @@
                 <canvas id="outlierChart"></canvas>
             </div>
 
-            <!-- Outlier vehicles list -->
             {% if outlier_stats.outliers %}
             <div class="mt-4 pt-4 border-t border-gray-100">
                 <p class="text-sm font-semibold text-gray-700 mb-3">
@@ -383,7 +552,7 @@
 
     <!-- Battery Details Table -->
     <div class="bg-white rounded-lg shadow-sm border border-gray-200">
-        <div class="p-6 border-b border-gray-200">
+        <div class="p-3 border-b border-gray-200">
             <div class="flex items-center justify-between">
                 <h2 class="text-lg font-semibold text-gray-900">Battery Details</h2>
                 <div class="flex gap-2">
@@ -405,22 +574,22 @@
             <table class="w-full">
                 <thead class="bg-gray-50 border-b border-gray-200">
                     <tr>
-                        <th class="sortable-header px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" onclick="sortTable('registration')" data-sort="registration">
+                        <th class="sortable-header px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" onclick="sortTable('registration')" data-sort="registration">
                             Registration No. <span class="sort-icon">↕</span>
                         </th>
-                        <th class="sortable-header px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" onclick="sortTable('spv')" data-sort="spv">
+                        <th class="sortable-header px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" onclick="sortTable('spv')" data-sort="spv">
                             SPV <span class="sort-icon">↕</span>
                         </th>
-                        <th class="sortable-header px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" onclick="sortTable('soh')" data-sort="soh">
+                        <th class="sortable-header px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" onclick="sortTable('soh')" data-sort="soh">
                             Battery Health (SOH) <span class="sort-icon">↕</span>
                         </th>
-                        <th class="sortable-header px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" onclick="sortTable('status')" data-sort="status">
+                        <th class="sortable-header px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" onclick="sortTable('status')" data-sort="status">
                             Status <span class="sort-icon">↕</span>
                         </th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                             Odometer (km)
                         </th>
-                        <th class="sortable-header px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" onclick="sortTable('date')" data-sort="date">
+                        <th class="sortable-header px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" onclick="sortTable('date')" data-sort="date">
                             Last Updated <span class="sort-icon">↕</span>
                         </th>
                     </tr>
@@ -450,7 +619,7 @@
                                 </div>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
-                                <span class="px-2 py-1 text-xs font-semibold rounded-full status-badge-{{ vehicle.status_class }}">
+                                <span class="px-2 py1 text-xs font-semibold rounded-full status-badge-{{ vehicle.status_class }}">
                                     {{ vehicle.health_status|title }}
                                 </span>
                             </td>
@@ -477,30 +646,243 @@
         </div>
     </div>
 
+    <!-- Vehicle SOH History Modal -->
+    <div id="vehicleSohModal" class="soh-modal-overlay" style="display: none;">
+        <div class="soh-modal-content">
+            <div class="flex items-center justify-between mb-4">
+                <h3 id="modalVehicleTitle" class="text-lg font-semibold text-gray-900">Vehicle SOH History</h3>
+                <button id="modalCloseBtn" class="p-1 rounded-lg hover:bg-gray-100 transition-colors" aria-label="Close">
+                    <i data-lucide="x" class="w-5 h-5 text-gray-500"></i>
+                </button>
+            </div>
+            <div id="modalStatsRow" style="display: none;" class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
+                <div class="bg-blue-50 rounded-lg p-3 text-center">
+                    <p class="text-xs text-gray-500 font-medium">Latest SOH</p>
+                    <p id="modalStatLatest" class="text-xl font-bold text-blue-600 mt-1">--</p>
+                </div>
+                <div class="bg-green-50 rounded-lg p-3 text-center">
+                    <p class="text-xs text-gray-500 font-medium">Max SOH</p>
+                    <p id="modalStatMax" class="text-xl font-bold text-green-600 mt-1">--</p>
+                </div>
+                <div class="bg-amber-50 rounded-lg p-3 text-center">
+                    <p class="text-xs text-gray-500 font-medium">Avg SOH</p>
+                    <p id="modalStatAvg" class="text-xl font-bold text-amber-600 mt-1">--</p>
+                </div>
+                <div class="bg-red-50 rounded-lg p-3 text-center">
+                    <p class="text-xs text-gray-500 font-medium">Min SOH</p>
+                    <p id="modalStatMin" class="text-xl font-bold text-red-600 mt-1">--</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-3 mb-3">
+                <button id="noiseFilterBtn" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-purple-600 text-white hover:bg-purple-700 transition-colors">
+                    Noise Filter: On
+                </button>
+            </div>
+            <div id="modalChartLoader" class="h-72 flex flex-col items-center justify-center bg-gray-50 rounded-lg">
+                <div class="loading-spinner mb-3"></div>
+                <p class="text-sm text-gray-500 font-medium">Loading SOH history...</p>
+            </div>
+            <div id="modalChartWrap" style="display: none;" class="h-72">
+                <canvas id="vehicleSohModalChart"></canvas>
+            </div>
+            <div id="modalChartError" style="display: none;" class="h-72 flex items-center justify-center bg-gray-50 rounded-lg">
+                <div class="empty-state">
+                    <p class="text-gray-600 font-medium">Unable to load SOH data</p>
+                    <p class="text-sm text-gray-500 mt-1">Please try again later</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
     </div>{# end #mainContent #}
 </div>{# end #pageContent #}
 {% endblock %}
 
 {% block extra_js %}
 <script>
+    const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
+    const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
+
+    // Global QR cache to share across charts
+    const qrImageCache = {};
+
+    // Wait for QRCode library to load
+    function waitForQRCode(maxWait = 5000) {
+        return new Promise((resolve) => {
+            const start = Date.now();
+            const checkInterval = setInterval(() => {
+                if (typeof QRCode !== 'undefined' && typeof QRCode.toCanvas === 'function') {
+                    clearInterval(checkInterval);
+                    console.log('✓ QRCode library loaded');
+                    resolve(true);
+                } else if (Date.now() - start > maxWait) {
+                    clearInterval(checkInterval);
+                    console.warn('⚠ QRCode library timeout after ' + maxWait + 'ms');
+                    resolve(false);
+                }
+            }, 50);
+        });
+    }
+
+    function generateQRImage(payload) {
+        return new Promise((resolve, reject) => {
+            let attempts = 0;
+            const maxAttempts = 30; // 30 * 200ms = 6 seconds
+            
+            const tryGenerate = () => {
+                if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
+                    attempts++;
+                    if (attempts >= maxAttempts) {
+                   
+                        reject(new Error('QRCode library not available'));
+                        return;
+                    }
+                    // Retry after 200ms
+                    setTimeout(tryGenerate, 200);
+                    return;
+                }
+
+              
+
+                const canvasEl = document.createElement('canvas');
+                QRCode.toCanvas(
+                    canvasEl,
+                    payload,
+                    {
+                        errorCorrectionLevel: 'M',
+                        margin: 1,
+                        width: 256,
+                        color: { dark: '#000000', light: '#FFFFFF' }
+                    },
+                    function(err) {
+                        if (err) {
+                            
+                            reject(err);
+                        } else {
+                            
+                            resolve(canvasEl);
+                        }
+                    }
+                );
+            };
+
+            tryGenerate();
+        });
+    }
+
+    function createWatermarkPlugin(config = {}) {
+        const wm = {
+            text: 'TRANSVOLT',
+            alpha: 0.08,
+            scale: 0.30,
+            minFontSize: 22,
+            maxFontSize: 72,
+            color: '#000',
+            fontWeight: 'bold',
+            fontFamily: 'sans-serif',
+            showQr: true,
+            qrScale: 0.10,
+            qrMinSize: 40,
+            qrMaxSize: 150,
+            qrPadding: 8,
+            qrBgAlpha: 0.9,
+            qrUserName: chartQrUserName,
+            qrEmail: chartQrEmail,
+            id: 'transvolt-watermark',
+            ...config
+        };
+
+        let qrCanvas = null;
+        let qrInitialized = false;
+
+        async function ensureQrImage(chart) {
+            if (!wm.showQr || qrCanvas || qrInitialized) return;
+            qrInitialized = true;
+
+            const qrPayload = `Name: ${wm.qrUserName || 'user'}\nEmail: ${wm.qrEmail || ''}`;
+            
+            try {
+                qrCanvas = await generateQRImage(qrPayload);
+               
+            } catch (err) {
+             
+                qrInitialized = false;
+            }
+        }
+
+        return {
+            id: wm.id,
+            afterDraw(chart) {
+                const { ctx, chartArea: ca } = chart;
+                if (!ca) return;
+
+                // Start QR generation in background (non-blocking)
+                ensureQrImage(chart);
+
+                const chartWidth = ca.right - ca.left;
+                const chartHeight = ca.bottom - ca.top;
+                const minDimension = Math.min(chartWidth, chartHeight);
+                const fontSize = Math.max(wm.minFontSize, Math.min(wm.maxFontSize, minDimension * wm.scale));
+
+                ctx.save();
+                ctx.globalAlpha = wm.alpha;
+                ctx.font = `${wm.fontWeight} ${fontSize}px ${wm.fontFamily}`;
+                ctx.fillStyle = wm.color;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                const centerX = ca.left + (ca.right - ca.left) / 2;
+                const centerY = ca.top + (ca.bottom - ca.top) / 2;
+                ctx.fillText(wm.text, centerX, centerY);
+
+                if (wm.showQr && qrCanvas) {
+                    const qrSize = Math.max(wm.qrMinSize, Math.min(wm.qrMaxSize, minDimension * wm.qrScale));
+                    const qrX = ca.right - qrSize - wm.qrPadding;
+                    const qrY = ca.bottom - qrSize - wm.qrPadding;
+
+                    // Save current state before changing alpha
+                    ctx.save();
+                    ctx.globalAlpha = wm.qrBgAlpha;
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
+                    ctx.strokeStyle = '#333333';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
+                    ctx.restore();
+
+                    // Draw QR with full opacity
+                    ctx.save();
+                    ctx.globalAlpha = 1.0;
+                    try {
+                        ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+                        console.log(`✓ QR rendered for ${wm.id}`);
+                    } catch (err) {
+                        console.error(`✗ Failed to draw QR for ${wm.id}:`, err);
+                    }
+                    ctx.restore();
+                }
+
+                ctx.restore();
+            }
+        };
+    }
+
     function formatKpiNumbers() {
         document.querySelectorAll('[data-kpi-number]').forEach((el) => {
             const raw = (el.textContent || '').trim();
             if (!raw || raw === '--' || raw === '—') return;
-
             const numeric = Number(String(raw).replace(/,/g, ''));
             if (!Number.isFinite(numeric)) return;
-
             el.textContent = numeric.toLocaleString('en-US', { maximumFractionDigits: 0 });
         });
     }
 
     window.addEventListener('beforeunload', function() {
         const loadingState = document.getElementById('loadingState');
-        const mainContent = document.getElementById('mainContent');
+        const mainContent  = document.getElementById('mainContent');
         if (loadingState && mainContent) {
             loadingState.style.display = 'block';
-            mainContent.style.display = 'none';
+            mainContent.style.display  = 'none';
         }
     });
 
@@ -508,22 +890,25 @@
         formatKpiNumbers();
 
         const loadingState = document.getElementById('loadingState');
-        const mainContent = document.getElementById('mainContent');
+        const mainContent  = document.getElementById('mainContent');
         if (loadingState && mainContent) {
             loadingState.style.display = 'none';
-            mainContent.style.display = 'block';
+            mainContent.style.display  = 'block';
         }
+
+   
 
         if (typeof lucide !== 'undefined') lucide.createIcons();
 
         const selectedProject = '{{ selected_project|lower }}';
 
-        // Registration link click handlers
+        // Registration link click handlers — open SOH history modal
         document.querySelectorAll('.registration-link').forEach(link => {
             link.addEventListener('click', function(e) {
                 e.preventDefault();
+                e.stopPropagation();
                 const vehicleReg = this.getAttribute('data-vehicle');
-                if (vehicleReg) window.location.href = `/${selectedProject}/vehicles/${vehicleReg}/`;
+                if (vehicleReg) openVehicleSohModal(vehicleReg);
             });
         });
 
@@ -533,7 +918,7 @@
                 if (e.target.closest('.registration-link')) return;
                 const vehicleReg = this.querySelector('.registration-link')?.getAttribute('data-vehicle');
                 if (vehicleReg) {
-                    const today = new Date();
+                    const today      = new Date();
                     const oneMonthAgo = new Date(today);
                     oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
                     const fmt = d => d.toISOString().split('T')[0];
@@ -550,13 +935,22 @@
         const distributionCtx = document.getElementById('healthDistributionChart');
         if (distributionCtx) {
             new Chart(distributionCtx, {
+                plugins: [
+                    createWatermarkPlugin({
+                        id: 'watermark-distribution',
+                        scale: 0.22,
+                        minFontSize: 18,
+                        maxFontSize: 60,
+                        alpha: 0.09
+                    })
+                ],
                 type: 'doughnut',
                 data: {
                     labels: ['Healthy (>95%)', 'Warning (90-95%)', 'Critical (<90%)'],
                     datasets: [{
                         data: [{{ health_distribution.healthy }}, {{ health_distribution.warning }}, {{ health_distribution.critical }}],
                         backgroundColor: ['rgb(34,197,94)', 'rgb(217,119,6)', 'rgb(239,68,68)'],
-                        borderColor: ['rgb(22,163,74)', 'rgb(202,138,4)', 'rgb(220,38,38)'],
+                        borderColor:     ['rgb(22,163,74)',  'rgb(202,138,4)', 'rgb(220,38,38)'],
                         borderWidth: 2
                     }]
                 },
@@ -570,7 +964,7 @@
                                 label: function(context) {
                                     const value = context.parsed || 0;
                                     const total = {{ total_vehicles }};
-                                    const pct = ((value / total) * 100).toFixed(1);
+                                    const pct   = ((value / total) * 100).toFixed(1);
                                     return `${context.label}: ${value} vehicles (${pct}%)`;
                                 }
                             }
@@ -581,65 +975,118 @@
         }
         {% endif %}
 
-        // ── Chart 2: Health Trend Line ───────────────────────────────────────
-        {% if trend_data %}
-        const trendCtx = document.getElementById('healthTrendChart');
-        if (trendCtx) {
-            new Chart(trendCtx, {
+        // ── Chart 2: Fleet Health Trend (60 Days) – loaded via AJAX ─────────
+        (function loadFleetTrend60d() {
+            const loader = document.getElementById('trendChartLoader');
+            const wrap   = document.getElementById('trendChartWrap');
+            const errDiv = document.getElementById('trendChartError');
+            const canvas = document.getElementById('healthTrendChart');
+
+            fetch('/battery/api/fleet-soh-trend-60d/')
+                .then(r => { if (!r.ok) throw new Error(r.statusText); return r.json(); })
+                .then(data => {
+                    if (data.error) throw new Error(data.error);
+                    const labels = data.map(d => d.date);
+                    const values = data.map(d => d.avg_soh);
+                    const validValues = values.filter(v => v !== null && v > 0);
+                    const yMin = validValues.length ? Math.max(0, Math.floor(Math.min(...validValues) - 1)) : 90;
+
+                    new Chart(canvas, {
+                        plugins: [
+                    createWatermarkPlugin({
+                        id: 'watermark-trend',
+                        scale: 0.30,
+                        minFontSize: 22,
+                        maxFontSize: 64,
+                        alpha: 0.08
+                    })
+                ],
                 type: 'line',
-                data: {
-                    labels: {{ trend_labels|safe }},
-                    datasets: [{
-                        label: 'Average SOH (%)',
-                        data: {{ trend_values|safe }},
-                        borderColor: 'rgb(59,130,246)',
-                        backgroundColor: 'rgba(59,130,246,0.1)',
-                        borderWidth: 2,
-                        fill: true,
-                        tension: 0.4
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: { display: false },
-                        tooltip: { mode: 'index', intersect: false }
-                    },
-                    scales: {
-                        y: {
-                            beginAtZero: false, min: 90, max: 100,
-                            ticks: { callback: v => v + '%' },
-                            title: { display: true, text: 'SOH (%)' }
+                        data: {
+                            labels,
+                            datasets: [{
+                                label: 'Average SOH (%)',
+                                data: values,
+                                borderColor: 'rgb(59,130,246)',
+                                backgroundColor: 'rgba(59,130,246,0.1)',
+                                borderWidth: 2,
+                                fill: true,
+                                tension: 0.4,
+                                spanGaps: true
+                            }]
                         },
-                        x: { ticks: { maxRotation: 45, minRotation: 45 } }
-                    }
-                }
-            });
-        }
-        {% endif %}
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: {
+                                legend: { display: false },
+                                tooltip: { mode: 'index', intersect: false }
+                            },
+                            scales: {
+                                y: {
+                                    beginAtZero: false,
+                                    min: yMin,
+                                    max: 100,
+                                    ticks: { callback: v => v + '%' },
+                                    title: { display: true, text: 'SOH (%)' }
+                                },
+                                x: { ticks: { maxRotation: 45, minRotation: 45 } }
+                            }
+                        }
+                    });
+
+                    if (loader) loader.style.display = 'none';
+                    if (wrap)   wrap.style.display   = '';
+                })
+                .catch(err => {
+                    console.error('Fleet trend load error:', err);
+                    if (loader) loader.style.display = 'none';
+                    if (errDiv) errDiv.style.display = '';
+                });
+        })();
 
         // ── Chart 3: SOH vs Odometer Scatter + Moving Average overlay ───────
         {% if scatter_data %}
         const scatterCtx = document.getElementById('sohOdometerScatterChart');
         if (scatterCtx) {
-            const scatterData    = {{ scatter_data_json|safe }};
-            const movingAvgData  = {{ moving_average_json|safe }};
+            const scatterData   = {{ scatter_data_json|safe }};
+            const movingAvgData = {{ moving_average_json|safe }};
 
-            const dataPoints = scatterData.map(item => ({
+            // Build full point list (all vehicles)
+            const allDataPoints = scatterData.map(item => ({
                 x: item.odometer,
                 y: item.soh,
                 label: item.registration_number,
                 backgroundColor: item.status_color === 'green'  ? 'rgba(34,197,94,0.6)'  :
-                                 item.status_color === 'yellow' ? 'rgba(217, 119, 6,0.6)'  :
+                                 item.status_color === 'yellow' ? 'rgba(217,119,6,0.6)'   :
                                                                    'rgba(239,68,68,0.6)',
                 borderColor:     item.status_color === 'green'  ? 'rgb(22,163,74)'  :
-                                 item.status_color === 'yellow' ? 'rgb(217, 119, 6)'  :
+                                 item.status_color === 'yellow' ? 'rgb(217,119,6)'   :
                                                                    'rgb(220,38,38)'
             }));
 
-            // Linear regression trendline
-            const numericPoints = dataPoints.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y));
+            // ── IQR-based odometer outlier detection (upper end only) ────
+            // Only flags vehicles with absurdly HIGH odometer readings.
+            // Low-odometer vehicles (including those with low SOH) are never excluded.
+            function computeIQROdoOutliers(points) {
+                const xs = points.map(p => p.x).filter(v => Number.isFinite(v) && v >= 0).sort((a, b) => a - b);
+                if (xs.length < 4) return new Set();
+                const q1 = xs[Math.floor(xs.length * 0.25)];
+                const q3 = xs[Math.floor(xs.length * 0.75)];
+                const iqr = q3 - q1;
+                const hi = q3 + 1.5 * iqr;
+                const outlierSet = new Set();
+                points.forEach(p => {
+                    if (!Number.isFinite(p.x) || p.x > hi) {
+                        outlierSet.add(p.label);
+                    }
+                });
+                return outlierSet;
+            }
+
+            const odoOutlierLabels = computeIQROdoOutliers(allDataPoints.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y)));
+
+            // ── Regression helper ────────────────────────────────────────
             const computeRegression = pts => {
                 if (!pts || pts.length < 2) return null;
                 const n = pts.length;
@@ -652,76 +1099,95 @@
                 return { m, b };
             };
 
-            const regression = computeRegression(numericPoints);
-            const minX = numericPoints.length ? Math.min(...numericPoints.map(p=>p.x)) : 0;
-            const maxX = numericPoints.length ? Math.max(...numericPoints.map(p=>p.x)) : 0;
-            const trendlinePoints = regression
-                ? [{ x: minX, y: regression.m*minX+regression.b }, { x: maxX, y: regression.m*maxX+regression.b }]
-                : [];
+            // ── Build chart datasets from a filtered point list ──────────
+            function buildDatasets(dataPoints) {
+                const numericPts = dataPoints.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y));
+                const reg = computeRegression(numericPts);
+                const minX = numericPts.length ? Math.min(...numericPts.map(p=>p.x)) : 0;
+                const maxX = numericPts.length ? Math.max(...numericPts.map(p=>p.x)) : 0;
+                const trendlinePoints = reg
+                    ? [{ x: minX, y: reg.m*minX+reg.b }, { x: maxX, y: reg.m*maxX+reg.b }]
+                    : [];
+                const maPts = movingAvgData.map((d, i) => ({
+                    x: minX + (maxX - minX) * (i / Math.max(movingAvgData.length - 1, 1)),
+                    y: d.moving_avg,
+                    date: d.date
+                }));
 
-            // Moving average — mapped as scatter points along x-axis index (0,1,2,...) — we use a secondary Y axis
-            // We represent MA as a line dataset using the index as a pseudo-x so it overlays on the right axis.
-            // Because the scatter x-axis is odometer (numeric) and MA x-axis is date (categorical),
-            // we render the MA on its own Y2 axis driven by dataset index rather than odometer value.
-            const maLabels = movingAvgData.map(d => d.date);
-            const maValues = movingAvgData.map(d => d.moving_avg);
+                const datasets = [
+                    {
+                        label: 'Fleet Vehicles',
+                        data: dataPoints,
+                        backgroundColor: dataPoints.map(p => p.backgroundColor),
+                        borderColor:     dataPoints.map(p => p.borderColor),
+                        borderWidth: 2,
+                        pointRadius: 6,
+                        pointHoverRadius: 8,
+                        yAxisID: 'y'
+                    },
+                    ...(trendlinePoints.length ? [{
+                        type: 'line',
+                        label: 'Linear Trendline',
+                        data: trendlinePoints,
+                        parsing: false,
+                        borderColor: 'rgba(2,132,199,0.9)',
+                        borderWidth: 2,
+                        borderDash: [6, 4],
+                        pointRadius: 0,
+                        pointHoverRadius: 0,
+                        tension: 0,
+                        fill: false,
+                        yAxisID: 'y'
+                    }] : []),
+                    ...(maPts.length >= 2 ? [{
+                        type: 'line',
+                        label: '7-Day Moving Avg SOH',
+                        data: maPts,
+                        parsing: false,
+                        borderColor: 'rgba(168,85,247,0.9)',
+                        backgroundColor: 'rgba(168,85,247,0.08)',
+                        borderWidth: 2.5,
+                        borderDash: [3, 3],
+                        pointRadius: 3,
+                        pointHoverRadius: 6,
+                        tension: 0.4,
+                        fill: false,
+                        yAxisID: 'y'
+                    }] : [])
+                ];
 
-            // Build the MA dataset using index-based x values scaled to odometer range
-            // so it spans the full width of the chart visually.
-            const maPoints = movingAvgData.map((d, i) => ({
-                x: minX + (maxX - minX) * (i / Math.max(movingAvgData.length - 1, 1)),
-                y: d.moving_avg,
-                date: d.date
-            }));
+                return { datasets, reg, minX, maxX, maPts, numericPts };
+            }
 
-            new Chart(scatterCtx, {
+            // ── Initial render with all points ───────────────────────────
+            let scatterExcludeOdo = false;
+            let { datasets: initDS, reg: initReg, minX: initMinX, maxX: initMaxX, maPts: initMaPts, numericPts: initNumericPts } = buildDatasets(allDataPoints);
+
+            const scatterChartInstance = new Chart(scatterCtx, {
+                plugins: [
+                    createWatermarkPlugin({
+                        id: 'watermark-scatter',
+                        scale: 0.40,
+                        minFontSize: 44,
+                        maxFontSize: 72,
+                        alpha: 0.08
+                    })
+                ],
                 type: 'scatter',
-                data: {
-                    datasets: [
-                        {
-                            label: 'Fleet Vehicles',
-                            data: dataPoints,
-                            backgroundColor: dataPoints.map(p => p.backgroundColor),
-                            borderColor: dataPoints.map(p => p.borderColor),
-                            borderWidth: 2,
-                            pointRadius: 6,
-                            pointHoverRadius: 8,
-                            yAxisID: 'y'
-                        },
-                        ...(trendlinePoints.length ? [{
-                            type: 'line',
-                            label: 'Linear Trendline',
-                            data: trendlinePoints,
-                            parsing: false,
-                            borderColor: 'rgba(2,132,199,0.9)',
-                            borderWidth: 2,
-                            borderDash: [6, 4],
-                            pointRadius: 0,
-                            pointHoverRadius: 0,
-                            tension: 0,
-                            fill: false,
-                            yAxisID: 'y'
-                        }] : []),
-                        ...(maPoints.length >= 2 ? [{
-                            type: 'line',
-                            label: '7-Day Moving Avg SOH',
-                            data: maPoints,
-                            parsing: false,
-                            borderColor: 'rgba(168,85,247,0.9)',
-                            backgroundColor: 'rgba(168,85,247,0.08)',
-                            borderWidth: 2.5,
-                            borderDash: [3, 3],
-                            pointRadius: 3,
-                            pointHoverRadius: 6,
-                            tension: 0.4,
-                            fill: false,
-                            yAxisID: 'y'
-                        }] : [])
-                    ]
-                },
+                data: { datasets: initDS },
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
+                    onClick: function(event, elements) {
+                        if (elements.length > 0 && elements[0].datasetIndex === 0) {
+                            const pts = this.data.datasets[0].data;
+                            const reg = pts[elements[0].index]?.label;
+                            if (reg) openVehicleSohModal(reg);
+                        }
+                    },
+                    onHover: function(event, elements) {
+                        event.native.target.style.cursor = (elements.length > 0 && elements[0].datasetIndex === 0) ? 'pointer' : 'default';
+                    },
                     plugins: {
                         legend: {
                             display: true,
@@ -736,15 +1202,18 @@
                             callbacks: {
                                 label: function(context) {
                                     if (context.dataset.label === 'Linear Trendline') {
-                                        if (!regression) return 'Trendline';
-                                        const s = regression.m * 10000;
+                                        const r = context.chart._scatterReg;
+                                        if (!r) return 'Trendline';
+                                        const s = r.m * 10000;
                                         return `Trendline: ${s.toFixed(3)}% per 10,000 km`;
                                     }
                                     if (context.dataset.label === '7-Day Moving Avg SOH') {
-                                        const pt = maPoints[context.dataIndex];
+                                        const maPts = context.chart._scatterMaPts || [];
+                                        const pt = maPts[context.dataIndex];
                                         return [`7-Day MA: ${context.parsed.y.toFixed(2)}%`, `Date: ${pt?.date || ''}`];
                                     }
-                                    const point = dataPoints[context.dataIndex];
+                                    const pts = context.chart.data.datasets[0].data;
+                                    const point = pts[context.dataIndex];
                                     return [
                                         `Vehicle: ${point.label}`,
                                         `SOH: ${context.parsed.y}%`,
@@ -769,47 +1238,208 @@
                     }
                 }
             });
+            // store helpers on instance for tooltip access
+            scatterChartInstance._scatterReg   = initReg;
+            scatterChartInstance._scatterMaPts = initMaPts;
 
-            // Trendline stats panel
-            const statsDiv = document.getElementById('trendlineStats');
-            if (statsDiv && regression) {
-                const fmt = (n, dec=4) => Number(n).toFixed(dec);
-                const fmtKm = km => Number.isFinite(km)
-                    ? Math.round(km).toLocaleString() + ' km'
-                    : 'N/A';
-                const sign = regression.b >= 0 ? '+' : '−';
-                const absB = Math.abs(regression.b);
-                const equationStr = `SOH(%) = ${fmt(regression.m, 6)} × odometer ${sign} ${fmt(absB, 2)}`;
-                const km80 = regression.m !== 0 ? (80 - regression.b) / regression.m : null;
-                const km80Valid = km80 !== null && km80 > 0 && Number.isFinite(km80);
-                const yIntercept = fmt(regression.b, 2);
-                const xIntercept = regression.m !== 0 ? -regression.b / regression.m : null;
-                const xInterceptValid = xIntercept !== null && xIntercept > 0 && Number.isFinite(xIntercept);
-
+            // ── Trendline stats panel updater ────────────────────────────
+            function updateTrendlineStats(reg, pts) {
+                const statsDiv = document.getElementById('trendlineStats');
+                if (!statsDiv || !reg) return;
+                const fmt   = (n, dec=4) => Number(n).toFixed(dec);
+                const fmtKm = km => Number.isFinite(km) ? Math.round(km).toLocaleString() + ' km' : 'N/A';
+                const sign  = reg.b >= 0 ? '+' : '−';
+                const absB  = Math.abs(reg.b);
+                const equationStr = `SOH(%) = ${fmt(reg.m, 6)} × odometer ${sign} ${fmt(absB, 2)}`;
+                const km80        = reg.m !== 0 ? (80 - reg.b) / reg.m : null;
+                const km80Valid   = km80 !== null && km80 > 0 && Number.isFinite(km80);
                 statsDiv.innerHTML = `
                     <div class="flex items-center gap-2 bg-blue-50 border border-blue-100 rounded-lg px-4 py-2">
-                        <svg class="w-4 h-4 text-blue-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 20l16-16M4 4h4m8 0h4v4M4 20v-4m12 4h4v-4"/></svg>
                         <span><strong class="text-blue-700">Trendline:</strong>
                         <code class="ml-1 font-mono text-blue-800 bg-blue-100 px-1 rounded text-xs">${equationStr}</code></span>
                     </div>
                     <div class="flex items-center gap-2 bg-orange-50 border border-orange-100 rounded-lg px-4 py-2">
-                        <svg class="w-4 h-4 text-orange-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
                         <span><strong class="text-orange-700">Reaches 80% SOH at:</strong>
                         <span class="ml-1 font-semibold text-orange-800">${km80Valid ? fmtKm(km80) : 'Beyond range'}</span></span>
-                    </div>
-                   
-                    <div class="flex items-center gap-2 bg-red-50 border border-red-100 rounded-lg px-4 py-2">
-                        <svg class="w-4 h-4 text-red-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
-                        <span><strong class="text-red-600">X-intercept</strong> (SOH=0%):
-                        <span class="ml-1 font-semibold text-red-700">${xInterceptValid ? fmtKm(xIntercept) : 'Does not reach 0%'}</span></span>
                     </div>`;
+            }
+            updateTrendlineStats(initReg, initNumericPts);
+
+            // ── Show toggle button only when outliers exist ───────────────
+            const odoBtn = document.getElementById('scatterOdoOutlierBtn');
+            const odoBtnText = document.getElementById('scatterOdoOutlierBtnText');
+            if (odoBtn && odoOutlierLabels.size > 0) {
+                odoBtn.classList.remove('hidden');
+                odoBtn.classList.add('flex');
+
+                odoBtn.addEventListener('click', function() {
+                    scatterExcludeOdo = !scatterExcludeOdo;
+
+                    // Filter points
+                    const filteredPoints = scatterExcludeOdo
+                        ? allDataPoints.filter(p => !odoOutlierLabels.has(p.label))
+                        : allDataPoints;
+
+                    const { datasets: newDS, reg: newReg, maxX: newMaxX, maPts: newMaPts, numericPts: newNumericPts } = buildDatasets(filteredPoints);
+
+                    // Recalculate y-min from filtered points to rescale properly
+                    const filteredNumeric = filteredPoints.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y));
+                    const newYMin = filteredNumeric.length
+                        ? Math.max(0, Math.floor(Math.min(...filteredNumeric.map(p => p.y)) - 1))
+                        : {{ scatter_y_min }};
+                    const newXMax = filteredNumeric.length
+                        ? Math.ceil(Math.max(...filteredNumeric.map(p => p.x)) * 1.05)
+                        : undefined;
+
+                    scatterChartInstance.data.datasets = newDS;
+                    scatterChartInstance._scatterReg   = newReg;
+                    scatterChartInstance._scatterMaPts = newMaPts;
+
+                    // Rescale axes to fit the (possibly filtered) data
+                    scatterChartInstance.options.scales.y.min = newYMin;
+                    scatterChartInstance.options.scales.x.max = newXMax;
+
+                    scatterChartInstance.update();
+                    updateTrendlineStats(newReg, newNumericPts);
+
+                    // Update button appearance
+                    const excluded = scatterExcludeOdo;
+                    odoBtn.classList.toggle('bg-amber-50',      excluded);
+                    odoBtn.classList.toggle('border-amber-300', excluded);
+                    odoBtn.classList.toggle('text-amber-700',   excluded);
+                    odoBtn.classList.toggle('bg-white',        !excluded);
+                    odoBtn.classList.toggle('border-gray-300', !excluded);
+                    odoBtn.classList.toggle('text-gray-600',   !excluded);
+                    odoBtnText.textContent = excluded
+                        ? `Showing ${filteredPoints.length} vehicles (${odoOutlierLabels.size} excluded)`
+                        : 'Exclude Odo Outliers';
+                    odoBtn.title = excluded
+                        ? `Click to show all vehicles including ${odoOutlierLabels.size} odometer outlier(s)`
+                        : `${odoOutlierLabels.size} vehicle(s) with outlier odometer readings detected. Click to exclude.`;
+                });
             }
         }
         {% endif %}
 
-        // ── Chart 4: Outlier Detection Bar Chart (lazy init) ────────────────
+        // ── Chart 4: SOH Over Time – All Vehicles (last 30 days) ────────────
+        (function() {
+            const loader = document.getElementById('sohTimeseriesLoader');
+            const wrap   = document.getElementById('sohTimeseriesWrap');
+            const canvas = document.getElementById('sohTimeseriesChart');
+
+            {% if vehicle_soh_timeseries %}
+            if (!canvas) {
+                if (loader) loader.style.display = 'none';
+                if (wrap)   wrap.style.display   = '';
+                return;
+            }
+
+            // Defer so the loader paints before Chart.js blocks the thread
+            setTimeout(function() {
+                const timeseriesData = {{ vehicle_soh_timeseries_json|safe }};
+
+                // Collect every unique date across all vehicles, sorted chronologically
+                const allDates = new Set();
+                Object.values(timeseriesData).forEach(pts => pts.forEach(p => allDates.add(p.date)));
+                const sortedDates = Array.from(allDates).sort();
+
+                // 20-colour palette that cycles for large fleets
+                const palette = [
+                    '#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6',
+                    '#06b6d4','#f97316','#84cc16','#ec4899','#14b8a6',
+                    '#6366f1','#a3e635','#fb923c','#e879f9','#38bdf8',
+                    '#4ade80','#facc15','#f87171','#c084fc','#34d399'
+                ];
+
+                // One dataset per vehicle — label used in tooltip only, not legend
+                const datasets = Object.entries(timeseriesData).map(([reg, pts], idx) => {
+                    const byDate = Object.fromEntries(pts.map(p => [p.date, p.soh]));
+                    const color  = palette[idx % palette.length];
+                    return {
+                        label: reg,
+                        data: sortedDates.map(d => byDate[d] ?? null),
+                        borderColor: color,
+                        backgroundColor: color + '18',
+                        borderWidth: 1.5,
+                        pointRadius: 0,            // dots hidden by default
+                        pointHoverRadius: 5,       // appear on hover
+                        pointHoverBackgroundColor: color,
+                        tension: 0.3,
+                        fill: false,
+                        spanGaps: true             // connect across missing days
+                    };
+                });
+
+                new Chart(canvas, {
+                    type: 'line',
+                    data: { labels: sortedDates, datasets },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        animation: { duration: 400 },
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: {
+                            // Legend hidden — vehicle numbers appear only in tooltip
+                            legend: { display: false },
+                            tooltip: {
+                                callbacks: {
+                                    title: ctx => `Date: ${ctx[0].label}`,
+                                    label: ctx =>
+                                        ctx.parsed.y != null
+                                            ? `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(2)}%`
+                                            : null
+                                },
+                                // Skip vehicles with no data on that date
+                                filter: item => item.parsed.y != null,
+                                // Highest SOH first for easy scanning
+                                itemSort: (a, b) => b.parsed.y - a.parsed.y,
+                                maxHeight: 320,
+                                padding: 10
+                            }
+                        },
+                        scales: {
+                            x: {
+                                ticks: {
+                                    maxRotation: 45,
+                                    minRotation: 45,
+                                    font: { size: 10 }
+                                },
+                                title: {
+                                    display: true,
+                                    text: 'Date',
+                                    font: { size: 13, weight: 'bold' }
+                                }
+                            },
+                            y: {
+                                title: {
+                                    display: true,
+                                    text: 'State of Health (%)',
+                                    font: { size: 13, weight: 'bold' }
+                                },
+                                ticks: { callback: v => v + '%', stepSize: 1 },
+                                min: {{ scatter_y_min }},
+                                max: 100
+                            }
+                        }
+                    }
+                });
+
+                // Swap loader → chart
+                if (loader) loader.style.display = 'none';
+                if (wrap)   wrap.style.display   = '';
+
+            }, 50); // 50ms lets the browser paint the loader before Chart.js runs
+
+            {% else %}
+            // No data — hide loader and reveal empty-state
+            if (loader) loader.style.display = 'none';
+            if (wrap)   wrap.style.display   = '';
+            {% endif %}
+        })();
+
+        // ── Chart 5: Outlier Detection Bar Chart (lazy / collapsible) ───────
         {% if outlier_stats %}
-        let outlierChartInstance = null;
+        let outlierChartInstance    = null;
         let outlierChartInitialized = false;
 
         function initOutlierChartIfNeeded() {
@@ -819,36 +1449,39 @@
             if (!outlierCtx) return;
 
             const outlierStats = {{ outlier_stats_json|safe }};
-            const mean        = outlierStats.mean;
-            const std         = outlierStats.std;
-            const upper       = outlierStats.upper_bound;   // already clamped ≤ 100
-            const lower       = outlierStats.lower_bound;   // already clamped ≥ 0
+            const mean         = outlierStats.mean;
+            const std          = outlierStats.std;
+            const upper        = outlierStats.upper_bound;
+            const lower        = outlierStats.lower_bound;
             const upperClamped = outlierStats.upper_clamped;
-            const lowerClamped = outlierStats.lower_clamped;
 
-            // Combine inliers + outliers, sort by SOH ascending for a clean bar chart
             const allVehicles = [
-                ...outlierStats.inliers.map(v => ({ ...v, is_outlier: false })),
-                ...outlierStats.outliers.map(v => ({ ...v, is_outlier: true }))
+                ...outlierStats.inliers.map(v  => ({ ...v, is_outlier: false })),
+                ...outlierStats.outliers.map(v => ({ ...v, is_outlier: true  }))
             ].sort((a, b) => a.soh - b.soh);
 
-            const labels = allVehicles.map(v => v.registration_number);
+            const labels    = allVehicles.map(v => v.registration_number);
             const sohValues = allVehicles.map(v => v.soh);
 
-            // Colour bars: red for below-outlier, green for above-outlier, blue-grey for inlier
             const barColors = allVehicles.map(v => {
-                if (!v.is_outlier) return 'rgba(99,102,241,0.6)';          // indigo – normal
-                return v.outlier_direction === 'above'
-                    ? 'rgba(34,197,94,0.85)'   // green – unusually healthy
-                    : 'rgba(239,68,68,0.85)';  // red   – critically low
+                if (!v.is_outlier) return 'rgba(99,102,241,0.6)';
+                return v.outlier_direction === 'above' ? 'rgba(34,197,94,0.85)' : 'rgba(239,68,68,0.85)';
             });
             const barBorders = allVehicles.map(v => {
                 if (!v.is_outlier) return 'rgba(99,102,241,0.9)';
                 return v.outlier_direction === 'above' ? 'rgb(22,163,74)' : 'rgb(220,38,38)';
             });
 
-            // Annotation plugin is NOT loaded, so we draw the bounds as extra line datasets
             outlierChartInstance = new Chart(outlierCtx, {
+                plugins: [
+                    createWatermarkPlugin({
+                        id: 'watermark-outlier',
+                        scale: 2,
+                        minFontSize: 16,
+                        maxFontSize: 56,
+                        alpha: 0.07
+                    })
+                ],
                 type: 'bar',
                 data: {
                     labels,
@@ -863,7 +1496,6 @@
                             order: 3
                         },
                         {
-                            // Mean line
                             type: 'line',
                             label: `Mean (${mean}%)`,
                             data: new Array(labels.length).fill(mean),
@@ -876,9 +1508,10 @@
                             order: 1
                         },
                         {
-                            // Upper bound (+2σ) line — label shows clamped note if applicable
                             type: 'line',
-                            label: upperClamped ? `+2σ clamped to ${upper}% (raw: ${outlierStats.raw_upper}%)` : `+2σ (${upper}%)`,
+                            label: upperClamped
+                                ? `+2σ clamped to ${upper}% (raw: ${outlierStats.raw_upper}%)`
+                                : `+2σ (${upper}%)`,
                             data: new Array(labels.length).fill(upper),
                             borderColor: upperClamped ? 'rgba(245,158,11,0.9)' : 'rgba(34,197,94,0.9)',
                             borderWidth: 1.5,
@@ -889,7 +1522,6 @@
                             order: 2
                         },
                         {
-                            // Lower bound (-2σ) line
                             type: 'line',
                             label: `-2σ (${lower}%)`,
                             data: new Array(labels.length).fill(lower),
@@ -907,11 +1539,7 @@
                     responsive: true,
                     maintainAspectRatio: false,
                     plugins: {
-                        legend: {
-                            display: true,
-                            position: 'top',
-                            labels: { font: { size: 11 }, padding: 12 }
-                        },
+                        legend: { display: true, position: 'top', labels: { font: { size: 11 }, padding: 12 } },
                         tooltip: {
                             callbacks: {
                                 title: ctx => ctx[0].label,
@@ -933,11 +1561,7 @@
                     },
                     scales: {
                         x: {
-                            ticks: {
-                                maxRotation: 60,
-                                minRotation: 45,
-                                font: { size: 10 }
-                            },
+                            ticks: { maxRotation: 60, minRotation: 45, font: { size: 10 } },
                             title: { display: true, text: 'Vehicle Registration', font: { size: 12 } }
                         },
                         y: {
@@ -953,39 +1577,33 @@
             outlierChartInitialized = true;
         }
 
-        // Collapsible outlier section (hidden by default)
-        const outlierToggleBtn = document.getElementById('outlierToggleBtn');
-        const outlierSection = document.getElementById('outlierSection');
+        const outlierToggleBtn  = document.getElementById('outlierToggleBtn');
+        const outlierSection    = document.getElementById('outlierSection');
         const outlierToggleIcon = document.getElementById('outlierToggleIcon');
 
         function setOutlierOpen(isOpen) {
             if (!outlierSection) return;
             outlierSection.style.display = isOpen ? '' : 'none';
-            if (outlierToggleBtn) outlierToggleBtn.setAttribute('aria-expanded', String(isOpen));
+            if (outlierToggleBtn)  outlierToggleBtn.setAttribute('aria-expanded', String(isOpen));
             if (outlierToggleIcon) outlierToggleIcon.style.transform = isOpen ? 'rotate(90deg)' : 'rotate(0deg)';
-
             if (isOpen) {
                 initOutlierChartIfNeeded();
-                // Ensure proper sizing after it becomes visible
-                if (outlierChartInstance) {
-                    try { outlierChartInstance.resize(); } catch (e) {}
-                }
+                if (outlierChartInstance) { try { outlierChartInstance.resize(); } catch(e) {} }
             }
         }
 
         setOutlierOpen(false);
         if (outlierToggleBtn) {
             outlierToggleBtn.addEventListener('click', function() {
-                const expanded = outlierToggleBtn.getAttribute('aria-expanded') === 'true';
-                setOutlierOpen(!expanded);
+                setOutlierOpen(outlierToggleBtn.getAttribute('aria-expanded') !== 'true');
             });
         }
         {% endif %}
 
         // ── Table Filtering ──────────────────────────────────────────────────
-        const searchInput  = document.getElementById('searchInput');
-        const statusFilter = document.getElementById('statusFilter');
-        const tableRows    = document.querySelectorAll('.vehicle-row');
+        const searchInput    = document.getElementById('searchInput');
+        const statusFilter   = document.getElementById('statusFilter');
+        const tableRows      = document.querySelectorAll('.vehicle-row');
         const downloadCsvBtn = document.getElementById('downloadCsvBtn');
 
         function filterTable() {
@@ -1027,9 +1645,9 @@
                 const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
                 const url  = URL.createObjectURL(blob);
                 const a    = document.createElement('a');
-                a.href = url;
+                a.href     = url;
                 const depot = ('{{ selected_project|escapejs }}' || 'depot').replace(/[^a-zA-Z0-9_-]+/g, '_');
-                a.download = `battery_health_${depot}_${new Date().toISOString().slice(0, 10)}.csv`;
+                a.download  = `battery_health_${depot}_${new Date().toISOString().slice(0, 10)}.csv`;
                 document.body.appendChild(a); a.click();
                 document.body.removeChild(a); URL.revokeObjectURL(url);
             });
@@ -1051,15 +1669,15 @@
                 let aVal, bVal;
                 switch(column) {
                     case 'registration': aVal = a.dataset.registration; bVal = b.dataset.registration; break;
-                    case 'spv':         aVal = a.dataset.spv;           bVal = b.dataset.spv;          break;
-                    case 'soh':         aVal = parseFloat(a.dataset.soh); bVal = parseFloat(b.dataset.soh); break;
+                    case 'spv':          aVal = a.dataset.spv;           bVal = b.dataset.spv;          break;
+                    case 'soh':          aVal = parseFloat(a.dataset.soh); bVal = parseFloat(b.dataset.soh); break;
                     case 'status': {
                         const o = { critical: 0, warning: 1, healthy: 2 };
                         aVal = o[a.dataset.status]; bVal = o[b.dataset.status]; break;
                     }
                     case 'date': aVal = new Date(a.dataset.date).getTime(); bVal = new Date(b.dataset.date).getTime(); break;
                 }
-                if (aVal < bVal) return currentSort.direction === 'asc' ? -1 : 1;
+                if (aVal < bVal) return currentSort.direction === 'asc' ? -1 :  1;
                 if (aVal > bVal) return currentSort.direction === 'asc' ?  1 : -1;
                 return 0;
             });
@@ -1078,6 +1696,154 @@
                 if (icon) icon.textContent = currentSort.direction === 'asc' ? '↑' : '↓';
             }
         };
+
+        // ── Vehicle SOH History Modal ────────────────────────────────────────
+        let vehicleModalChart   = null;
+        let vehicleModalRawData = null;
+        let noiseFilterOn       = true;
+
+        function openVehicleSohModal(regNum) {
+            const modal     = document.getElementById('vehicleSohModal');
+            const title     = document.getElementById('modalVehicleTitle');
+            const loader    = document.getElementById('modalChartLoader');
+            const chartWrap = document.getElementById('modalChartWrap');
+            const errDiv    = document.getElementById('modalChartError');
+            const noiseBtn  = document.getElementById('noiseFilterBtn');
+
+            title.textContent = 'SOH History \u2013 ' + regNum + ' (Last 60 Days)';
+            modal.style.display = 'flex';
+            loader.style.display = '';
+            chartWrap.style.display = 'none';
+            errDiv.style.display = 'none';
+            document.getElementById('modalStatsRow').style.display = 'none';
+            noiseFilterOn = true;
+            if (noiseBtn) {
+                noiseBtn.textContent = 'Noise Filter: On';
+                noiseBtn.className = 'px-3 py-1.5 text-xs font-medium rounded-lg bg-purple-600 text-white hover:bg-purple-700 transition-colors';
+            }
+
+            if (vehicleModalChart) { vehicleModalChart.destroy(); vehicleModalChart = null; }
+
+            fetch('/battery/api/vehicle-soh-history/?registration_number=' + encodeURIComponent(regNum))
+                .then(function(r) { if (!r.ok) throw new Error(r.statusText); return r.json(); })
+                .then(function(data) {
+                    if (data.error) throw new Error(data.error);
+                    vehicleModalRawData = data;
+                    populateModalStats(data);
+                    renderModalChart(data, true);
+                    loader.style.display = 'none';
+                    chartWrap.style.display = '';
+                    if (typeof lucide !== 'undefined') lucide.createIcons();
+                })
+                .catch(function(err) {
+                    console.error('Vehicle SOH history error:', err);
+                    loader.style.display = 'none';
+                    errDiv.style.display = '';
+                });
+        }
+
+        function populateModalStats(data) {
+            if (!data || !data.length) return;
+            var sohs    = data.map(function(d) { return d.soh; });
+            var latest  = sohs[sohs.length - 1];
+            var minSoh  = Math.min.apply(null, sohs);
+            var maxSoh  = Math.max.apply(null, sohs);
+            var avgSoh  = sohs.reduce(function(a, b) { return a + b; }, 0) / sohs.length;
+            document.getElementById('modalStatLatest').textContent = latest.toFixed(1) + '%';
+            document.getElementById('modalStatMax').textContent    = maxSoh.toFixed(1) + '%';
+            document.getElementById('modalStatAvg').textContent    = avgSoh.toFixed(1) + '%';
+            document.getElementById('modalStatMin').textContent    = minSoh.toFixed(1) + '%';
+            document.getElementById('modalStatsRow').style.display = '';
+        }
+
+        function smoothData(data, window) {
+            if (!data || data.length < window) return data;
+            return data.map(function(item, i) {
+                var start = Math.max(0, i - Math.floor(window / 2));
+                var end   = Math.min(data.length, i + Math.ceil(window / 2));
+                var slice = data.slice(start, end);
+                var avg   = slice.reduce(function(s, d) { return s + d.soh; }, 0) / slice.length;
+                return { date: item.date, soh: Math.round(avg * 100) / 100 };
+            });
+        }
+
+        function renderModalChart(rawData, smooth) {
+            var canvas = document.getElementById('vehicleSohModalChart');
+            if (vehicleModalChart) { vehicleModalChart.destroy(); vehicleModalChart = null; }
+
+            var displayData = smooth ? smoothData(rawData, 5) : rawData;
+            var labels    = displayData.map(function(d) { return d.date; });
+            var values    = displayData.map(function(d) { return d.soh; });
+            var validVals = values.filter(function(v) { return v > 0; });
+            var yMin      = validVals.length ? Math.max(0, Math.floor(Math.min.apply(null, validVals) - 1)) : 0;
+
+            vehicleModalChart = new Chart(canvas, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: smooth ? 'SOH Smoothed (%)' : 'SOH (%)',
+                            data: values,
+                            borderColor: smooth ? 'rgb(139,92,246)' : 'rgb(59,130,246)',
+                            backgroundColor: smooth ? 'rgba(139,92,246,0.08)' : 'rgba(59,130,246,0.08)',
+                            borderWidth: 2,
+                            fill: true,
+                            tension: smooth ? 0.4 : 0.1,
+                            pointRadius: smooth ? 0 : 3,
+                            pointHoverRadius: 5
+                        }
+                    ].concat(smooth ? [{
+                        label: 'Raw SOH (%)',
+                        data: rawData.map(function(d) { return d.soh; }),
+                        borderColor: 'rgba(59,130,246,0.25)',
+                        borderWidth: 1,
+                        pointRadius: 2,
+                        pointHoverRadius: 4,
+                        fill: false,
+                        tension: 0
+                    }] : [])
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: smooth },
+                        tooltip: { mode: 'index', intersect: false }
+                    },
+                    scales: {
+                        y: { min: yMin, max: 100, ticks: { callback: function(v) { return v + '%'; } }, title: { display: true, text: 'SOH (%)' } },
+                        x: { ticks: { maxRotation: 45, minRotation: 45 } }
+                    }
+                }
+            });
+        }
+
+        function closeVehicleSohModal() {
+            document.getElementById('vehicleSohModal').style.display = 'none';
+            if (vehicleModalChart) { vehicleModalChart.destroy(); vehicleModalChart = null; }
+            vehicleModalRawData = null;
+        }
+
+        document.getElementById('modalCloseBtn').addEventListener('click', closeVehicleSohModal);
+        document.getElementById('vehicleSohModal').addEventListener('click', function(e) {
+            if (e.target === this) closeVehicleSohModal();
+        });
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && document.getElementById('vehicleSohModal').style.display !== 'none') {
+                closeVehicleSohModal();
+            }
+        });
+
+        document.getElementById('noiseFilterBtn').addEventListener('click', function() {
+            if (!vehicleModalRawData) return;
+            noiseFilterOn = !noiseFilterOn;
+            this.textContent = noiseFilterOn ? 'Noise Filter: On' : 'Noise Filter: Off';
+            this.className = noiseFilterOn
+                ? 'px-3 py-1.5 text-xs font-medium rounded-lg bg-purple-600 text-white hover:bg-purple-700 transition-colors'
+                : 'px-3 py-1.5 text-xs font-medium rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors';
+            renderModalChart(vehicleModalRawData, noiseFilterOn);
+        });
 
     }); // end DOMContentLoaded
 </script>

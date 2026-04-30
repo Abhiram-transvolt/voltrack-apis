@@ -46,6 +46,7 @@ class ExtendedUserAdmin(BaseUserAdmin):
 
     # Display user fields + profile information in list view
     list_display = (
+         "id", 
         "username",
         "email",
         "first_name",
@@ -67,7 +68,7 @@ class ExtendedUserAdmin(BaseUserAdmin):
     )
 
     # Search across user and profile fields
-    search_fields = ("username", "first_name", "last_name", "email")
+    search_fields = ("id", "username", "first_name", "last_name", "email")
 
     def get_msal_connected(self, obj):
         """Display MSAL connection status"""
@@ -755,6 +756,10 @@ class UserActionLogAdmin(admin.ModelAdmin):
         'response_status',
         'duration_ms',
         'ip_address',
+        'is_unusual_ip',
+        'is_unusual_time',
+        'risk_score',
+        'location',
     )
     
     list_filter = (
@@ -763,6 +768,10 @@ class UserActionLogAdmin(admin.ModelAdmin):
         'method',
         'response_status',
         'section',
+        'is_unusual_ip',
+        'is_unusual_time',
+        'risk_score',
+        'location',
     )
     
     search_fields = (
@@ -772,6 +781,10 @@ class UserActionLogAdmin(admin.ModelAdmin):
         'path',
         'ip_address',
         'session_id',
+        'is_unusual_ip',
+        'is_unusual_time',
+        'risk_score',
+        'location',
     )
     
     readonly_fields = (
@@ -787,6 +800,10 @@ class UserActionLogAdmin(admin.ModelAdmin):
         'response_status',
         'duration_ms',
         'session_duration',
+        'is_unusual_ip',
+        'is_unusual_time',
+        'location',
+        'risk_score',
         'created_at',
     )
     
@@ -806,6 +823,12 @@ class UserActionLogAdmin(admin.ModelAdmin):
         ('Technical Details', {
             'fields': ('user_agent',),
             'classes': ('collapse',)
+        }),
+        ('Anomaly Detection', {
+            'fields': ('is_unusual_ip', 'is_unusual_time', 'risk_score'),
+        }),
+        ('Location', {
+            'fields': ('location',)
         }),
         ('Timestamp', {
             'fields': ('created_at',)

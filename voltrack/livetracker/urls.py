@@ -37,6 +37,18 @@ urlpatterns = [
         views.timebox_avg_delay_series,
         name="timebox_avg_delay_series",
     ),
+    # ⚡ OPTIMIZED trend graph API (v2) - uses pre-computed delays from CalculatedTrip
+    path(
+        "api/timebox/avg-delay-series/v2/",
+        views.timebox_avg_delay_series_v2,
+        name="timebox_avg_delay_series_v2",
+    ),
+    # 🆕 Phase-wise delay breakdown API for analytics
+    path(
+        "api/timebox/phase-breakdown/",
+        views.timebox_phase_breakdown_api,
+        name="timebox_phase_breakdown",
+    ),
     path(
         "api/alerts/<int:alert_id>/seen/", views.mark_alert_seen, name="mark_alert_seen"
     ),  # /livetracker/api/alerts/<id>/seen/

@@ -129,6 +129,9 @@ class TelemetryAPIAdapter:
                 'spv': record.get('spv'),
                 'soh': record.get('soh'),
                 'charge_cycles': record.get('charge_cycles'),
+
+                # Odometer — sourced from total_vehicle_distance (lifetime km); sparse field
+                'odometer': self._safe_float(record.get('total_vehicle_distance') or record.get('odometer')),
             }
             
             return transformed

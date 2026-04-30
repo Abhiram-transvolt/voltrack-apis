@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: static-nginx-config
+data:
+  default.conf: |
+    server {
+      listen 80;
+
+      location /static/ {
+        alias /usr/share/nginx/html/static/;
+        expires 30d;
+        add_header Cache-Control "public, max-age=2592000, immutable";
+      }
+
+      location /media/ {
+        alias /usr/share/nginx/html/media/;
+        expires 7d;
+        add_header Cache-Control "public, max-age=604800";
+      }
+
+      location / {
+        return 404;
+      }
+    }

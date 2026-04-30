@@ -124,7 +124,7 @@ def battery_fleet_mileage(request):
                 if sorted_vehicles:
                     chart_labels = [v.get('date', 'Unknown') for v in sorted_vehicles]
                     distance_values = [float(v['distance_km']) for v in sorted_vehicles]
-                    chart_colors = ['rgba(249, 115, 22, 0.8)' if v['is_excluded'] else 'rgba(59, 130, 246, 0.8)' for v in sorted_vehicles]
+                    chart_colors = ['rgba(249, 115, 22, 0.7)' if v['is_excluded'] else 'rgba(59, 130, 246, 0.7)' for v in sorted_vehicles]
 
                     context['chart_labels'] = chart_labels
                     context['chart_data'] = distance_values
@@ -147,31 +147,47 @@ def battery_fleet_mileage(request):
                             'distance_km': 0,
                             'energy_consumed_kwh': 0,
                             'total_discharge_percent': 0,
-                            'record_count': 0
+                            'record_count': 0,
+                            'valid_distance_km': 0,
+                            'valid_record_count': 0,
                         }
                     else:
                         # Keep latest date seen for this vehicle (YYYY-MM-DD compares lexicographically)
                         if dt_value and (not vehicle_aggregates[reg_number].get('dt') or dt_value > vehicle_aggregates[reg_number]['dt']):
                             vehicle_aggregates[reg_number]['dt'] = dt_value
 
-                    vehicle_aggregates[reg_number]['distance_km'] += float(vehicle.get('distance_km', 0))
+                    daily_dist = float(vehicle.get('distance_km', 0))
+                    daily_discharge = float(vehicle.get('total_discharge_pct', 0))
+
+                    vehicle_aggregates[reg_number]['distance_km'] += daily_dist
                     vehicle_aggregates[reg_number]['energy_consumed_kwh'] += float(vehicle.get('energy_consumed_kwh', 0))
-                    vehicle_aggregates[reg_number]['total_discharge_percent'] += float(vehicle.get('total_discharge_pct', 0))
+                    vehicle_aggregates[reg_number]['total_discharge_percent'] += daily_discharge
                     vehicle_aggregates[reg_number]['record_count'] += 1
+                    # Track valid days separately for avg daily distance calculation
+                    if daily_dist >= 10 and daily_discharge >= 10:
+                        vehicle_aggregates[reg_number]['valid_distance_km'] += daily_dist
+                        vehicle_aggregates[reg_number]['valid_record_count'] += 1
 
                 # Convert aggregated data; flag below-threshold vehicles (shown in red, excluded from stats)
                 aggregated_vehicles = []
                 for reg_number, data in vehicle_aggregates.items():
                     avg_discharge = data['total_discharge_percent'] / data['record_count'] if data['record_count'] > 0 else 0
                     total_dist = data['distance_km']
-                    is_excluded = total_dist < 10 or avg_discharge < 10
+                    valid_count = data['valid_record_count']
+                    valid_dist = data['valid_distance_km']
+                    # Exclude vehicles that have no valid records (all trips were too short/low-charge)
+                    is_excluded = valid_count == 0
+                    # Avg daily distance from valid records only
+                    avg_daily_dist = valid_dist / valid_count if valid_count > 0 else 0
                     aggregated_vehicles.append({
                         'registration_number': data['registration_number'],
                         'dt': data.get('dt', ''),
                         'date': data.get('dt', ''),
                         'distance_km': round(total_dist, 2),
+                        'avg_daily_distance_km': round(avg_daily_dist, 2),
                         'energy_consumed_kwh': round(data['energy_consumed_kwh'], 2),
                         'total_discharge_percent': round(avg_discharge, 2),
+                        'valid_record_count': valid_count,
                         'is_excluded': is_excluded,
                     })
 
@@ -185,7 +201,9 @@ def battery_fleet_mileage(request):
                     included_agg = [v for v in sorted_vehicles if not v['is_excluded']]
                     total_distance_km = sum(float(v['distance_km']) for v in included_agg)
                     total_vehicles = len(sorted_vehicles)
-                    avg_distance = total_distance_km / len(included_agg) if included_agg else 0
+                    # avg_distance = avg daily distance per vehicle (not total per vehicle)
+                    total_valid_days = sum(v.get('valid_record_count', 1) for v in included_agg)
+                    avg_distance = total_distance_km / total_valid_days if total_valid_days > 0 else 0
 
                     context['summary'] = {
                         'total_vehicles': total_vehicles,
@@ -196,7 +214,7 @@ def battery_fleet_mileage(request):
                     # Chart data — all vehicles, excluded ones shown as orange bars
                     vehicle_labels = [v['registration_number'] for v in sorted_vehicles]
                     distance_values = [float(v['distance_km']) for v in sorted_vehicles]
-                    chart_colors = ['rgba(249, 115, 22, 0.8)' if v['is_excluded'] else 'rgba(59, 130, 246, 0.8)' for v in sorted_vehicles]
+                    chart_colors = ['rgba(249, 115, 22, 0.7)' if v['is_excluded'] else 'rgba(59, 130, 246, 0.7)' for v in sorted_vehicles]
 
                     context['chart_labels'] = vehicle_labels
                     context['chart_data'] = distance_values

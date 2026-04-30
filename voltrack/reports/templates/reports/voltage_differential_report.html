@@ -5,6 +5,105 @@
 
 {% block content %}
 
+<style>
+    body.theme-dark .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .bg-gray-50 {
+        background-color: #111827 !important;
+    }
+
+    body.theme-dark .border,
+    body.theme-dark .border-b,
+    body.theme-dark .border-t,
+    body.theme-dark .border-gray-100,
+    body.theme-dark .border-gray-200,
+    body.theme-dark .border-gray-300,
+    body.theme-dark .divide-gray-200 > :not([hidden]) ~ :not([hidden]) {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .text-gray-900,
+    body.theme-dark .text-gray-800,
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-600,
+    body.theme-dark .text-gray-500,
+    body.theme-dark .text-gray-400,
+    body.theme-dark .text-gray-300 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark input[type="text"],
+    body.theme-dark input[type="date"] {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark input::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark #prevStartDateBtn,
+    body.theme-dark #nextEndDateBtn,
+    body.theme-dark #resetChartBtn {
+        background-color: #1e293b !important;
+        color: #cbd5e1 !important;
+        border: 1px solid #475569 !important;
+    }
+
+    body.theme-dark #prevStartDateBtn:hover,
+    body.theme-dark #nextEndDateBtn:hover,
+    body.theme-dark #resetChartBtn:hover {
+        background-color: #334155 !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark .date-range-btn {
+        background-color: #1e293b !important;
+        color: #cbd5e1 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark .date-range-btn:hover,
+    body.theme-dark .hover\:bg-gray-50:hover,
+    body.theme-dark .hover\:bg-gray-100:hover,
+    body.theme-dark .hover\:bg-gray-200:hover,
+    body.theme-dark .hover\:bg-gray-300:hover {
+        background-color: #334155 !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark .date-range-btn.bg-blue-600,
+    body.theme-dark .date-range-btn.text-white {
+        background-color: #2563eb !important;
+        color: #ffffff !important;
+    }
+
+    body.theme-dark #dataTable tbody {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark #dataTable tbody tr:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark .text-red-600 {
+        color: #fca5a5 !important;
+    }
+
+    body.theme-dark #loadingIndicator > div {
+        background-color: #0f172a !important;
+        border: 1px solid #334155 !important;
+    }
+
+    body.theme-dark .bg-red-50.border-red-200 {
+        background-color: rgba(239, 68, 68, 0.16) !important;
+        border-color: rgba(239, 68, 68, 0.35) !important;
+    }
+</style>
+
 <!-- Loading Indicator -->
 <div id="loadingIndicator" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
     <div class="bg-white rounded-lg p-8 flex flex-col items-center gap-4">
@@ -151,8 +250,11 @@
                 Reset
             </button>
         </div>
-        <div style="height: 400px;">
-            <div id="voltageChart"></div>
+        <div id="voltageChartFrame" style="height: 400px; position: relative;">
+            <div id="voltageChartViewport" style="height: 100%; overflow-x: auto;">
+                <div id="voltageChart" style="height: 100%;"></div>
+            </div>
+            <canvas id="voltageChartBrandingLayer" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;"></canvas>
         </div>
     </div>
     {% endif %}
@@ -367,10 +469,147 @@
 
 <!-- Scripts -->
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@latest/plotly.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
 <script src="{% static 'js/vehicle-suggester.js' %}"></script>
 
 <script>
 const selectedDepot = '{{ selected_project }}' || 'report';
+const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
+const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
+
+function isDarkThemePage() {
+    return document.body.classList.contains('theme-dark');
+}
+
+function getChartTheme() {
+    const dark = isDarkThemePage();
+    return {
+        text: dark ? '#cbd5e1' : '#4b5563',
+        title: dark ? '#e2e8f0' : '#111827',
+        grid: dark ? 'rgba(148,163,184,0.22)' : 'rgba(0,0,0,0.08)',
+        plotBg: dark ? '#111827' : '#f9fafb',
+        paperBg: dark ? '#0f172a' : '#ffffff',
+        hoverBg: dark ? '#0b1220' : '#ffffff',
+        hoverBorder: dark ? '#334155' : '#d1d5db',
+        watermarkColor: dark ? '#e2e8f0' : '#000000',
+        watermarkAlpha: dark ? 0.05 : 0.08,
+    };
+}
+
+let voltageQrCanvas = null;
+let voltageQrInitialized = false;
+
+function generateQRImage(payload) {
+    return new Promise((resolve, reject) => {
+        let attempts = 0;
+        const maxAttempts = 30;
+
+        const tryGenerate = () => {
+            if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
+                attempts++;
+                if (attempts >= maxAttempts) {
+                    reject(new Error('QRCode library not available'));
+                    return;
+                }
+                setTimeout(tryGenerate, 200);
+                return;
+            }
+
+            const canvasEl = document.createElement('canvas');
+            QRCode.toCanvas(
+                canvasEl,
+                payload,
+                {
+                    errorCorrectionLevel: 'M',
+                    margin: 1,
+                    width: 256,
+                    color: { dark: '#000000', light: '#FFFFFF' }
+                },
+                function(err) {
+                    if (err) reject(err);
+                    else resolve(canvasEl);
+                }
+            );
+        };
+
+        tryGenerate();
+    });
+}
+
+async function ensureVoltageQrImage() {
+    if (voltageQrCanvas || voltageQrInitialized) return;
+    voltageQrInitialized = true;
+    const qrPayload = `Name: ${chartQrUserName || 'user'}\nEmail: ${chartQrEmail || ''}`;
+    try {
+        voltageQrCanvas = await generateQRImage(qrPayload);
+    } catch (err) {
+        voltageQrInitialized = false;
+    }
+}
+
+function drawVoltageChartBranding() {
+    const viewport = document.getElementById('voltageChartViewport');
+    const layer = document.getElementById('voltageChartBrandingLayer');
+    if (!viewport || !layer) return;
+
+    const cssWidth = Math.max(1, viewport.clientWidth || 0);
+    const cssHeight = Math.max(1, viewport.clientHeight || 0);
+    if (!cssWidth || !cssHeight) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    layer.width = Math.floor(cssWidth * dpr);
+    layer.height = Math.floor(cssHeight * dpr);
+    layer.style.width = cssWidth + 'px';
+    layer.style.height = cssHeight + 'px';
+
+    const ctx = layer.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssWidth, cssHeight);
+
+    const minDim = Math.min(cssWidth, cssHeight);
+    const chartTheme = getChartTheme();
+    const fontSize = Math.max(16, Math.min(52, minDim * 0.26));
+
+    ctx.save();
+    ctx.globalAlpha = chartTheme.watermarkAlpha;
+    ctx.fillStyle = chartTheme.watermarkColor;
+    ctx.font = `bold ${fontSize}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('TRANSVOLT', cssWidth / 2, cssHeight / 2);
+    ctx.restore();
+
+    if (voltageQrCanvas) {
+        const qrSize = Math.max(36, Math.min(120, minDim * 0.10));
+        const pad = 8;
+        const qrX = Math.max(0, cssWidth - qrSize - pad);
+        const qrY = Math.max(0, cssHeight - qrSize - pad);
+
+        ctx.save();
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+        ctx.strokeStyle = '#333333';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+        ctx.restore();
+
+        ctx.save();
+        ctx.globalAlpha = 1.0;
+        try {
+            ctx.drawImage(voltageQrCanvas, qrX, qrY, qrSize, qrSize);
+        } catch (err) {
+            // no-op
+        }
+        ctx.restore();
+    }
+}
+
+async function renderVoltageChartBranding() {
+    await ensureVoltageQrImage();
+    drawVoltageChartBranding();
+}
 
 function showLoading() {
     document.getElementById('loadingIndicator').classList.remove('hidden');
@@ -590,6 +829,18 @@ function setupVoltageChart() {
     let chartData = {{ chart_data.json|safe }};
     
     if (chartData.vehicles && chartData.vehicles.length > 0) {
+        const chartTheme = getChartTheme();
+
+        const viewport = document.getElementById('voltageChartViewport');
+        const chartContainer = document.getElementById('voltageChart');
+        const viewportWidth = (viewport && viewport.clientWidth) ? viewport.clientWidth : 900;
+        const plotWidth = Math.max(viewportWidth, chartData.vehicles.length * 80);
+
+        if (chartContainer) {
+            chartContainer.style.width = plotWidth + 'px';
+            chartContainer.style.height = '100%';
+        }
+
         let trace = {
             x: chartData.vehicles,
             y: chartData.high_diffs,
@@ -599,25 +850,42 @@ function setupVoltageChart() {
             },
             text: chartData.high_diffs,
             textposition: 'outside',
+            textfont: { color: chartTheme.text },
             hovertemplate: '<b>%{x}</b><br>High Diff Count: %{y}<extra></extra>'
         };
         
         let layout = {
             title: {
                 text: 'Voltage Differential Count by Vehicle',
-                font: { size: 16 }
+                font: { size: 16, color: chartTheme.title }
             },
             xaxis: {
                 title: 'Vehicle',
-                tickangle: -45
+                tickangle: -45,
+                titlefont: { color: chartTheme.text },
+                tickfont: { color: chartTheme.text },
+                gridcolor: chartTheme.grid,
+                zerolinecolor: chartTheme.grid
             },
             yaxis: {
-                title: 'High Differential Count'
+                title: 'High Differential Count',
+                titlefont: { color: chartTheme.text },
+                tickfont: { color: chartTheme.text },
+                gridcolor: chartTheme.grid,
+                zerolinecolor: chartTheme.grid
             },
             margin: { b: 120, l: 60, r: 40, t: 60 },
             hovermode: 'closest',
-            plot_bgcolor: '#f9fafb',
-            paper_bgcolor: 'white'
+            hoverlabel: {
+                bgcolor: chartTheme.hoverBg,
+                bordercolor: chartTheme.hoverBorder,
+                font: { color: chartTheme.text }
+            },
+            font: { color: chartTheme.text },
+            plot_bgcolor: chartTheme.plotBg,
+            paper_bgcolor: chartTheme.paperBg,
+            width: plotWidth,
+            autosize: false
         };
         
         let config = {
@@ -625,17 +893,60 @@ function setupVoltageChart() {
             responsive: true
         };
         
-        Plotly.newPlot('voltageChart', [trace], layout, config);
+        Plotly.newPlot('voltageChart', [trace], layout, config).then(() => {
+            renderVoltageChartBranding();
+            const chartEl = document.getElementById('voltageChart');
+            if (chartEl && typeof chartEl.on === 'function') {
+                chartEl.on('plotly_afterplot', drawVoltageChartBranding);
+                chartEl.on('plotly_relayout', drawVoltageChartBranding);
+            }
+        });
     }
     {% endif %}
+}
+
+function syncVoltageChartTheme() {
+    const chartEl = document.getElementById('voltageChart');
+    if (!chartEl || !chartEl.data || typeof Plotly === 'undefined') return;
+
+    const chartTheme = getChartTheme();
+    const newTextColors = chartEl.data[0]?.y ? chartEl.data[0].y.map(() => chartTheme.text) : [];
+
+    Plotly.relayout(chartEl, {
+        'font.color': chartTheme.text,
+        'title.font.color': chartTheme.title,
+        'xaxis.titlefont.color': chartTheme.text,
+        'xaxis.tickfont.color': chartTheme.text,
+        'xaxis.gridcolor': chartTheme.grid,
+        'xaxis.zerolinecolor': chartTheme.grid,
+        'yaxis.titlefont.color': chartTheme.text,
+        'yaxis.tickfont.color': chartTheme.text,
+        'yaxis.gridcolor': chartTheme.grid,
+        'yaxis.zerolinecolor': chartTheme.grid,
+        'hoverlabel.bgcolor': chartTheme.hoverBg,
+        'hoverlabel.bordercolor': chartTheme.hoverBorder,
+        'hoverlabel.font.color': chartTheme.text,
+        'plot_bgcolor': chartTheme.plotBg,
+        'paper_bgcolor': chartTheme.paperBg,
+    });
+
+    Plotly.restyle(chartEl, { 'textfont.color': [newTextColors] }, [0]);
+    drawVoltageChartBranding();
 }
 
 document.addEventListener('DOMContentLoaded', function() {
     hideLoading();
     setupTableSearch();
     setupCsvDownload();
+
+    window.addEventListener('resize', drawVoltageChartBranding);
+
     {% if chart_data.json %}
     setupVoltageChart();
+    const themeObserver = new MutationObserver(() => {
+        syncVoltageChartTheme();
+    });
+    themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     {% endif %}
 
     syncQuickRangeSelection();

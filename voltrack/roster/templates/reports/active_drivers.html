@@ -37,6 +37,61 @@
 
 {% block content %}
 
+<style>
+    body.theme-dark .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .bg-slate-50 {
+        background-color: #111827 !important;
+    }
+
+    body.theme-dark .border-slate-200,
+    body.theme-dark .border-slate-100,
+    body.theme-dark .divide-slate-200 {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .text-slate-900,
+    body.theme-dark .text-slate-800,
+    body.theme-dark .text-slate-700,
+    body.theme-dark .text-slate-600,
+    body.theme-dark .text-slate-500,
+    body.theme-dark .text-slate-400,
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-500,
+    body.theme-dark .text-gray-400 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark input,
+    body.theme-dark select {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark input::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .hover\:bg-slate-50:hover,
+    body.theme-dark .hover\:bg-slate-100:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark #no-results {
+        background-color: rgba(202, 138, 4, 0.12) !important;
+        border-color: rgba(202, 138, 4, 0.45) !important;
+    }
+
+    body.theme-dark #no-results .text-yellow-900,
+    body.theme-dark #no-results .text-yellow-700,
+    body.theme-dark #no-results .text-yellow-600 {
+        color: #fcd34d !important;
+    }
+</style>
+
 <div class="space-y-4">
 
     <!-- Filters Section -->
@@ -334,6 +389,18 @@ document.addEventListener('DOMContentLoaded', function() {
     const totalRecordsEl = document.getElementById('total-records');
     const totalCountEl = document.getElementById('total-count');
 
+    function setLucideIcon(container, iconName, iconClass) {
+        if (!container) return;
+        const oldIcon = container.querySelector('i[data-lucide], svg.lucide');
+        if (!oldIcon) return;
+
+        const klass = iconClass || oldIcon.getAttribute('class') || '';
+        const newIcon = document.createElement('i');
+        newIcon.setAttribute('data-lucide', iconName);
+        if (klass) newIcon.setAttribute('class', klass);
+        oldIcon.replaceWith(newIcon);
+    }
+
     // Set default date values
     const today = new Date();
     const todayString = today.toISOString().split('T')[0];
@@ -360,21 +427,22 @@ document.addEventListener('DOMContentLoaded', function() {
             const btn = e.target.closest('.toggle-phone-row');
             const phoneText = btn.parentElement.querySelector('.phone-text');
             const phone = phoneText.dataset.phone;
-            const icon = btn.querySelector('i');
             
             if (phoneText.textContent.trim() === '••••••••••') {
                 phoneText.textContent = phone;
                 phoneText.classList.remove('text-slate-400');
                 phoneText.classList.add('text-green-700');
-                icon.setAttribute('data-lucide', 'eye-off');
+                setLucideIcon(btn, 'eye-off', 'w-3.5 h-3.5');
             } else {
                 phoneText.textContent = '••••••••••';
                 phoneText.classList.remove('text-green-700');
                 phoneText.classList.add('text-slate-400');
-                icon.setAttribute('data-lucide', 'eye');
+                setLucideIcon(btn, 'eye', 'w-3.5 h-3.5');
             }
-            
-            lucide.createIcons();
+
+            if (typeof lucide !== 'undefined') {
+                lucide.createIcons();
+            }
         }
     });
 
@@ -564,17 +632,29 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function updateSortIcons() {
-        document.querySelectorAll('.sortable i').forEach(icon => {
-            icon.setAttribute('data-lucide', 'chevrons-up-down');
-        });
-        
-        const activeTh = document.querySelector(`[data-sort="${currentSort.column}"]`);
-        if (activeTh) {
-            const icon = activeTh.querySelector('i');
-            icon.setAttribute('data-lucide', currentSort.direction === 'asc' ? 'chevron-up' : 'chevron-down');
+        // Lucide replaces <i data-lucide> with <svg>, so rebuild icon nodes safely.
+        function replaceSortIcon(th, iconName) {
+            if (!th) return;
+            const oldIcon = th.querySelector('i[data-lucide], svg.lucide');
+            if (!oldIcon) return;
+
+            const iconClass = oldIcon.getAttribute('class') || 'w-4 h-4 text-slate-400';
+            const newIcon = document.createElement('i');
+            newIcon.setAttribute('data-lucide', iconName);
+            newIcon.setAttribute('class', iconClass);
+            oldIcon.replaceWith(newIcon);
         }
-        
-        lucide.createIcons();
+
+        document.querySelectorAll('.sortable').forEach(th => {
+            replaceSortIcon(th, 'chevrons-up-down');
+        });
+
+        const activeTh = document.querySelector(`[data-sort="${currentSort.column}"]`);
+        replaceSortIcon(activeTh, currentSort.direction === 'asc' ? 'chevron-up' : 'chevron-down');
+
+        if (typeof lucide !== 'undefined') {
+            lucide.createIcons();
+        }
     }
 
     // Export CSV

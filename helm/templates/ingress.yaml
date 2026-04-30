@@ -1,0 +1,43 @@
+# apiVersion: networking.k8s.io/v1
+# kind: Ingress
+# metadata:
+#   name: voltrack-ingress
+#   annotations:
+#     cert-manager.io/cluster-issuer: "letsencrypt-prod"
+#     nginx.ingress.kubernetes.io/ssl-redirect: "true"
+# spec:
+#   ingressClassName: nginx
+
+#   tls:
+#     - hosts:
+#         - {{ .Values.ingress.host }}
+#       secretName: voltrack-tls
+
+#   rules:
+#     - host: {{ .Values.ingress.host }}
+#       http:
+#         paths:
+
+#           - path: /static
+#             pathType: Prefix
+#             backend:
+#               service:
+#                 name: static-service
+#                 port:
+#                   number: 80
+
+#           - path: /media
+#             pathType: Prefix
+#             backend:
+#               service:
+#                 name: media-service
+#                 port:
+#                   number: 80
+
+#           - path: /
+#             pathType: Prefix
+#             backend:
+#               service:
+#                 name: voltrack-dashboard
+#                 port:
+#                   number: {{ .Values.service.port }}

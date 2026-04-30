@@ -11,6 +11,7 @@
         const loadingSpinner = document.getElementById("loadingSpinner");
         const loginIcon = document.getElementById("loginIcon");
         const buttonText = document.getElementById("buttonText");
+        const captchaHint = document.getElementById("captchaHint");
 
         // Collapsible form toggle
         const toggleLoginFormBtn = document.getElementById("toggleLoginForm");
@@ -49,6 +50,12 @@
         // Form submission loading state
         if (loginForm && loginButton) {
           loginForm.addEventListener("submit", function (e) {
+            if (hasCaptchaWidget() && !isCaptchaVerified()) {
+              e.preventDefault();
+              updateLoginButtonForCaptcha();
+              return;
+            }
+
             // Show loading state
             loginButton.disabled = true;
             loginButton.classList.add("opacity-75", "cursor-not-allowed");
@@ -71,14 +78,55 @@
         // Reset login button function
         function resetLoginButton() {
           if (loginButton) {
-            loginButton.disabled = false;
-            loginButton.classList.remove("opacity-75", "cursor-not-allowed");
-            loginButton.classList.add("hover:bg-blue-700");
             loadingSpinner.classList.add("hidden");
             loginIcon.classList.remove("hidden");
             buttonText.textContent = "Login";
+            updateLoginButtonForCaptcha();
           }
         }
+
+        function getCaptchaResponseInput() {
+          return document.querySelector('textarea[name="g-recaptcha-response"]');
+        }
+
+        function hasCaptchaWidget() {
+          return !!document.querySelector(".g-recaptcha") || !!getCaptchaResponseInput();
+        }
+
+        function isCaptchaVerified() {
+          const captchaInput = getCaptchaResponseInput();
+          return !!(captchaInput && captchaInput.value && captchaInput.value.trim().length > 0);
+        }
+
+        function updateLoginButtonForCaptcha() {
+          if (!loginButton) return;
+
+          // If captcha is not present on the page, preserve normal login behavior.
+          if (!hasCaptchaWidget()) {
+            loginButton.disabled = false;
+            loginButton.classList.remove("opacity-75", "cursor-not-allowed");
+            loginButton.classList.add("hover:bg-blue-700");
+            if (captchaHint) captchaHint.classList.add("hidden");
+            return;
+          }
+
+          const verified = isCaptchaVerified();
+          loginButton.disabled = !verified;
+
+          if (verified) {
+            loginButton.classList.remove("opacity-75", "cursor-not-allowed");
+            loginButton.classList.add("hover:bg-blue-700");
+            if (captchaHint) captchaHint.classList.add("hidden");
+          } else {
+            loginButton.classList.add("opacity-75", "cursor-not-allowed");
+            loginButton.classList.remove("hover:bg-blue-700");
+            if (captchaHint) captchaHint.classList.remove("hidden");
+          }
+        }
+
+        // Keep login button state in sync with captcha interaction.
+        setInterval(updateLoginButtonForCaptcha, 400);
+        updateLoginButtonForCaptcha();
 
         // Reset button state if there are validation errors
         window.addEventListener("load", function () {

@@ -281,71 +281,47 @@ class GeofenceProcessor:
     
     def _mark_charging_sessions(self, intervals_df: pd.DataFrame) -> pd.DataFrame:
         """
-        Detect charging sessions and mark intervals that belong to charging.
-        
-        Uses session_detectors.detect_charging_sessions() to identify realistic
-        charging sessions instead of point-to-point SOC comparisons.
-        
+        Mark intervals where the vehicle is actively charging.
+
+        An interval is classified as charging when SOC increases from the
+        start of the interval to the start of the next interval (soc_next >
+        soc).  The pre-computed soc_next column (built via shift in
+        build_intervals) is used directly, which is far more reliable than
+        passing aggregate intervals to detect_charging_sessions() whose 0.5 %
+        per-point threshold is never met when telemetry arrives every ~60 s
+        and EOC gain is only ~0.1 % per interval.
+
         Args:
-            intervals_df: DataFrame with intervals
-            
+            intervals_df: DataFrame with intervals (must have 'soc' and 'soc_next')
+
         Returns:
             DataFrame with 'is_charging' column added
         """
         if intervals_df.empty:
             intervals_df['is_charging'] = False
             return intervals_df
-        
-        try:
-            # Initialize charging column
+
+        has_soc = 'soc' in intervals_df.columns and 'soc_next' in intervals_df.columns
+        if not has_soc:
             intervals_df['is_charging'] = False
-            
-            # Process each vehicle separately
-            for vehicle_no in intervals_df['vehicle_no'].unique():
-                vehicle_data = intervals_df[intervals_df['vehicle_no'] == vehicle_no].copy()
-                
-                # Convert intervals to points for charging session detection
-                # Each interval becomes a point with SOC from that interval
-                points = []
-                for _, row in vehicle_data.iterrows():
-                    points.append({
-                        'gps_time': row['start_ts'],
-                        'soc': row['soc'],
-                        'speed': 0.0,  # During charging, vehicle is stopped
-                    })
-                
-                if not points:
-                    continue
-                
-                # Detect charging sessions using proper session detection logic
-                charging_sessions = detect_charging_sessions(
-                    points,
-                    min_session_duration_min=5.0,      # Min 5 minutes
-                    min_soc_gain=2.0,                  # Min 2% gain
-                    max_soc_rate_per_min=10.0,         # Max 10% per minute
-                    max_speed_during_charge=5.0        # Max 5 km/h (stationary)
-                )
-                
-                # Mark intervals that fall within charging sessions
-                for session in charging_sessions:
-                    session_start = pd.to_datetime(session['start_time'])
-                    session_end = pd.to_datetime(session['end_time'])
-                    
-                    # Find all intervals that overlap with this charging session
-                    mask = (
-                        (vehicle_data['start_ts'] >= session_start) &
-                        (vehicle_data['start_ts'] <= session_end)
-                    )
-                    
-                    for idx in vehicle_data[mask].index:
-                        intervals_df.loc[idx, 'is_charging'] = True
-                
-                logger.debug(f"Vehicle {vehicle_no}: Found {len(charging_sessions)} charging sessions")
-                
-        except Exception as e:
-            logger.warning(f"Error detecting charging sessions: {e}")
-            intervals_df['is_charging'] = False
-        
+            return intervals_df
+
+        # Charging: SOC is increasing AND vehicle is not moving.
+        # soc=0 readings are sensor resets/bad data (not real low SOC during charging)
+        # and must be excluded to avoid pulling session start/end to noise points.
+        soc_increasing = (
+            intervals_df['soc'].notna() &
+            intervals_df['soc_next'].notna() &
+            (intervals_df['soc'] > 0) &
+            (intervals_df['soc_next'] > intervals_df['soc'])
+        )
+        not_moving = True  # geofence filtering in trip_calculator handles location
+        if 'status' in intervals_df.columns:
+            not_moving = intervals_df['status'] != 'Moving'
+
+        intervals_df['is_charging'] = soc_increasing & not_moving
+        count = int(intervals_df['is_charging'].sum())
+        logger.info(f"Marked {count} charging intervals out of {len(intervals_df)} total")
         return intervals_df
     
     def build_cluster_visits(self, intervals_df: pd.DataFrame) -> List[Dict[str, Any]]:

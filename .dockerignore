@@ -103,3 +103,17 @@ logs/
 logs/*.log
 
 todo
+
+.env.*
+
+# Environment-specific runtime dirs
+voltrack-dev/
+voltrack-uat/
+voltrack-prod/
+
+voltrack/data/
+voltrack/media/
+voltrack/staticfiles/
+
+venv/
+.git

@@ -5,7 +5,9 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
 from ..vendor_spv_list import VENDOR_SPV_LIST
 from ..project_routing import build_project_prefixed_path, project_to_slug
-
+from django.contrib.auth import login
+from django.core.cache import cache
+from django.contrib.sessions.models import Session
 
 def generate_otp():
     """Generate a 6-digit OTP"""
@@ -65,4 +67,19 @@ def set_project(request):
             "spv_list": VENDOR_SPV_LIST[project],
             "redirect_url": redirect_url,
         }
+    )
+
+def session_login(request, user):
+    cache_key = f"user_session:{user.id}"
+
+    old_session = cache.get(cache_key)
+    if old_session:
+        Session.objects.filter(session_key=old_session).delete()
+
+    login(request, user)
+
+    cache.set(
+        cache_key,
+        request.session.session_key,
+        timeout=request.session.get_expiry_age()
     )

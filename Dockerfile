@@ -5,7 +5,7 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-# Install system deps (numpy, psycopg2, etc.)
+# System dependencies
 RUN apt-get update && apt-get install -y \
     gcc \
     g++ \
@@ -23,10 +23,13 @@ COPY voltrack ./voltrack
 
 WORKDIR /app/voltrack
 
-# Collect static
-RUN python manage.py collectstatic --noinput
+# Collect static files
+# RUN python manage.py collectstatic --noinput
 
-# Container will run on 8003 internally
 EXPOSE 8003
 
-CMD ["gunicorn", "voltrack.wsgi:application", "--bind", "0.0.0.0:8003", "--workers", "3"]
+CMD ["gunicorn", "voltrack.wsgi:application", "--bind", "0.0.0.0:8003", "--workers", "2", "--threads", "2", "--timeout", "120", "--max-requests", "500", "--max-requests-jitter", "50"]
+
+
+# Simple Backup Command
+# CMD ["gunicorn", "voltrack.wsgi:application", "--bind", "0.0.0.0:8003", "--workers", "3"]

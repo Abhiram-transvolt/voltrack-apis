@@ -30,6 +30,7 @@ def battery_energy_consumption(request):
         'errors': [],
         'selected_project': selected_project
     }
+
     
     # Get parameters from request and always fetch data (including first load)
     try:
@@ -44,6 +45,8 @@ def battery_energy_consumption(request):
             vehicle_search = request.GET.get('vehicle_search', '').strip()
             
         # Validate and parse dates
+        DarkTheme=request.session.get('theme') == 'dark'
+        context['dark_theme'] = DarkTheme
         if not start_date_str or not end_date_str:
             yesterday = date.today() - timedelta(days=1)
             start_date = yesterday
@@ -141,9 +144,9 @@ def battery_energy_consumption(request):
                         chart_labels = [v.get('date', 'Unknown') for v in sorted_vehicles]
                         efficiency_values = [float(v['energy_efficiency_kwh_per_km']) for v in sorted_vehicles]
                         chart_colors = [
-                            'rgba(239, 68, 68, 0.8)' if v['is_outlier']
-                            else 'rgba(249, 115, 22, 0.8)' if v['is_excluded']
-                            else 'rgba(59, 130, 246, 0.8)'
+                            'rgba(239, 68, 68, 0.7)' if v['is_outlier']
+                            else 'rgba(249, 115, 22, 0.7)' if v['is_excluded']
+                            else 'rgba(59, 130, 246, 0.7)'
                             for v in sorted_vehicles
                         ]
                         context['chart_labels'] = chart_labels
@@ -168,27 +171,37 @@ def battery_energy_consumption(request):
                                 'energy_efficiency_kwh_per_km_sum': 0,
                                 'distance_km': 0,
                                 'total_discharge_percent': 0,
-                                'record_count': 0
+                                'record_count': 0,
+                                'valid_efficiency_count': 0,
                             }
                         else:
                             # Keep the latest date (YYYY-MM-DD compares lexicographically)
                             if dt_value and (not vehicle_aggregates[reg_number].get('dt') or dt_value > vehicle_aggregates[reg_number]['dt']):
                                 vehicle_aggregates[reg_number]['dt'] = dt_value
                         
+                        daily_dist = float(vehicle.get('distance_km', 0))
+                        daily_discharge = float(vehicle.get('total_discharge_pct', 0))
+
                         # Sum metrics across multiple days for this vehicle
                         vehicle_aggregates[reg_number]['energy_consumed_kwh'] += float(vehicle.get('energy_consumed_kwh', 0))
-                        vehicle_aggregates[reg_number]['energy_efficiency_kwh_per_km_sum'] += float(vehicle.get('efficiency_kwh_per_km', 0))
-                        vehicle_aggregates[reg_number]['distance_km'] += float(vehicle.get('distance_km', 0))
-                        vehicle_aggregates[reg_number]['total_discharge_percent'] += float(vehicle.get('total_discharge_pct', 0))
+                        vehicle_aggregates[reg_number]['distance_km'] += daily_dist
+                        vehicle_aggregates[reg_number]['total_discharge_percent'] += daily_discharge
                         vehicle_aggregates[reg_number]['record_count'] += 1
+                        # Only average efficiency from valid daily records to prevent short/low-quality trips
+                        # from inflating the average (e.g. 0.5 km trip → 10+ kwh/km)
+                        if daily_dist >= 10 and daily_discharge >= 10:
+                            vehicle_aggregates[reg_number]['energy_efficiency_kwh_per_km_sum'] += float(vehicle.get('efficiency_kwh_per_km', 0))
+                            vehicle_aggregates[reg_number]['valid_efficiency_count'] += 1
                     
                     # Convert aggregated data; flag below-threshold vehicles (shown in orange, excluded from stats)
                     aggregated_vehicles = []
                     for reg_number, data in vehicle_aggregates.items():
-                        avg_efficiency = data['energy_efficiency_kwh_per_km_sum'] / data['record_count'] if data['record_count'] > 0 else 0
+                        valid_count = data['valid_efficiency_count']
+                        avg_efficiency = data['energy_efficiency_kwh_per_km_sum'] / valid_count if valid_count > 0 else 0
                         avg_discharge = data['total_discharge_percent'] / data['record_count'] if data['record_count'] > 0 else 0
                         total_dist = data['distance_km']
-                        is_excluded = total_dist < 10 or avg_discharge < 10
+                        # Exclude vehicles that have no valid records (all trips were too short/low-charge)
+                        is_excluded = valid_count == 0
                         aggregated_vehicles.append({
                             'registration_number': data['registration_number'],
                             'dt': data.get('dt', ''),
@@ -239,9 +252,9 @@ def battery_energy_consumption(request):
                         vehicle_labels = [v['registration_number'] for v in sorted_vehicles]
                         efficiency_values = [float(v['energy_efficiency_kwh_per_km']) for v in sorted_vehicles]
                         chart_colors = [
-                            'rgba(239, 68, 68, 0.8)' if v['is_outlier']
-                            else 'rgba(249, 115, 22, 0.8)' if v['is_excluded']
-                            else 'rgba(59, 130, 246, 0.8)'
+                            'rgba(239, 68, 68, 0.7)' if v['is_outlier']
+                            else 'rgba(249, 115, 22, 0.7)' if v['is_excluded']
+                            else 'rgba(59, 130, 246, 0.7)'
                             for v in sorted_vehicles
                         ]
                         context['chart_labels'] = vehicle_labels

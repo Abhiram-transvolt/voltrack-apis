@@ -55,7 +55,6 @@ def health_check(request):
 # API PROXY ENDPOINTS (Same as livetracker)
 # ======================
 
-@login_required
 @require_http_methods(["GET"])
 def twins_api_proxy(request):
     """
@@ -78,15 +77,22 @@ def twins_api_proxy(request):
         except (ValueError, TypeError):
             limit = 5
 
-        # Allow vendor/spv to be passed as query params; whitelist for security
-        ALLOWED_VENDORS = {'intangles', 'eka', 'propel', 'vecv'}
-        ALLOWED_SPVS = {'UMT', 'MBMT', 'nagpur', 'all', 'ultratech', 'ULTRATECH', 'STAR_CEMENT', 'VECV', 'NAGPUR'}
-        vendor = request.GET.get('vendor', 'intangles').strip()
-        spv = request.GET.get('spv', 'UMT').strip()
-        if vendor not in ALLOWED_VENDORS:
-            vendor = 'intangles'
-        if spv not in ALLOWED_SPVS:
-            spv = 'UMT'
+        # Map frontend project names to the vendor+spv values the TWINS API expects
+        PROJECT_TO_TWINS = {
+            'UMT':      (getattr(settings, 'TWINS_UMT_VENDOR', 'intangles'),      getattr(settings, 'TWINS_UMT_SPV', 'UMT')),
+            'ULTRATECH':(getattr(settings, 'TWINS_VENDOR', 'intangles'),           getattr(settings, 'TWINS_SPV', 'ultratech')),
+            'MBMT':     (getattr(settings, 'TWINS_MBMT_VENDOR', 'intangles'),     getattr(settings, 'TWINS_MBMT_SPV', 'mbmt')),
+            'nagpur':   (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),         getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
+            'NAGPUR':   (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),         getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
+        }
+        raw_spv = request.GET.get('spv', 'UMT').strip()
+        raw_vendor = request.GET.get('vendor', 'intangles').strip()
+        if raw_spv in PROJECT_TO_TWINS:
+            vendor, spv = PROJECT_TO_TWINS[raw_spv]
+        else:
+            # Unknown project — fall back to primary configured project
+            vendor = getattr(settings, 'TWINS_VENDOR', 'intangles')
+            spv = getattr(settings, 'TWINS_SPV', 'ultratech')
 
         twins_url = settings.TWINS_API_URL
         twins_token = settings.TWINS_API_TOKEN
@@ -115,7 +121,14 @@ def twins_api_proxy(request):
             },
             timeout=20  # 20 second timeout
         )
-        
+
+        # A 400 from the TWINS API means the vendor/spv combination is not
+        # supported by that API instance. Return an empty-but-valid response
+        # so the frontend renders a "no vehicles" state instead of an error.
+        if response.status_code == 400:
+            logger.warning(f"⚠️ TWINS API returned 400 for vendor={vendor} spv={spv} — project may not be available")
+            return JsonResponse({'total_vehicles': 0, 'vehicles': {}, 'vendor_filter': vendor}, safe=True)
+
         response.raise_for_status()
         
         data = response.json()
@@ -127,7 +140,18 @@ def twins_api_proxy(request):
         if 'vehicles' in data:
             logger.debug(f"   Vehicles count: {len(data.get('vehicles', {}))}")
         logger.info(f"   Proxying response back to client")
-        
+
+        # Normalise field names: EKA returns 'lat'/'lon', Intangles returns 'latitude'/'longitude'.
+        # Always emit 'latitude'/'longitude' so the frontend can use a single field name.
+        if 'vehicles' in data:
+            for reg, points in data['vehicles'].items():
+                if isinstance(points, list):
+                    for p in points:
+                        if 'latitude' not in p and 'lat' in p:
+                            p['latitude'] = p['lat']
+                        if 'longitude' not in p and 'lon' in p:
+                            p['longitude'] = p['lon']
+
         return JsonResponse(data, safe=True)
         
     except requests.Timeout:
@@ -181,15 +205,20 @@ def twins_24hr_route_proxy(request):
                 status=400
             )
 
-        # Allow vendor/spv to be passed as query params; whitelist for security
-        ALLOWED_VENDORS = {'intangles', 'eka', 'propel', 'vecv'}
-        ALLOWED_SPVS = {'UMT', 'MBMT', 'nagpur', 'all', 'ultratech', 'ULTRATECH', 'STAR_CEMENT', 'VECV', 'NAGPUR'}
-        vendor = request.GET.get('vendor', 'intangles').strip()
-        spv = request.GET.get('spv', 'UMT').strip()
-        if vendor not in ALLOWED_VENDORS:
-            vendor = 'intangles'
-        if spv not in ALLOWED_SPVS:
-            spv = 'UMT'
+        # Map frontend project names to the vendor+spv values the TWINS API expects
+        PROJECT_TO_TWINS = {
+            'UMT':      (getattr(settings, 'TWINS_UMT_VENDOR', 'intangles'),      getattr(settings, 'TWINS_UMT_SPV', 'UMT')),
+            'ULTRATECH':(getattr(settings, 'TWINS_VENDOR', 'intangles'),           getattr(settings, 'TWINS_SPV', 'ultratech')),
+            'MBMT':     (getattr(settings, 'TWINS_MBMT_VENDOR', 'intangles'),     getattr(settings, 'TWINS_MBMT_SPV', 'mbmt')),
+            'nagpur':   (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),         getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
+            'NAGPUR':   (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),         getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
+        }
+        raw_spv = request.GET.get('spv', 'UMT').strip()
+        if raw_spv in PROJECT_TO_TWINS:
+            vendor, spv = PROJECT_TO_TWINS[raw_spv]
+        else:
+            vendor = getattr(settings, 'TWINS_VENDOR', 'intangles')
+            spv = getattr(settings, 'TWINS_SPV', 'ultratech')
 
         twins_url = settings.TWINS_API_URL
         twins_token = settings.TWINS_API_TOKEN
@@ -223,7 +252,12 @@ def twins_24hr_route_proxy(request):
                 'points': [],
                 'registration_number': registration_number
             }, status=200)
-        
+
+        # A 400 means the vendor/spv is not supported by this API instance
+        if response.status_code == 400:
+            logger.warning(f"⚠️ TWINS API returned 400 for vendor={vendor} spv={spv} — project may not be available")
+            return JsonResponse({'points': [], 'registration_number': registration_number}, safe=True)
+
         response.raise_for_status()
         
         data = response.json()

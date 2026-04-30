@@ -410,7 +410,9 @@ let isInitialLoad = !sessionStorage.getItem(MAP_STATE_KEY + '_loaded');
 
 // Active project (vendor + spv) - Get from Django context
 const djangoSelectedProject = '{{ selected_project|default:"UMT" }}';
-let activeProject = { vendor: 'intangles', spv: djangoSelectedProject, label: djangoSelectedProject };
+const PROJECT_VENDOR_MAP = { 'NAGPUR': 'eka', 'nagpur': 'eka' };
+const djangoVendor = PROJECT_VENDOR_MAP[djangoSelectedProject] || 'intangles';
+let activeProject = { vendor: djangoVendor, spv: djangoSelectedProject, label: djangoSelectedProject };
 window.activeProject = activeProject;
 
 // API endpoints
@@ -788,7 +790,7 @@ function toggleLoading(show, message = 'Loading...') {
 }
 
 // Health check to verify backend is running
-async function checkBackendHealth() {
+async function checkBackendHealth(showNotifications = true) {
     try {
         const response = await fetch('/globaltracker/api/health/', {
             method: 'GET',
@@ -799,28 +801,34 @@ async function checkBackendHealth() {
         });
         
         if (!response.ok) {
-            showNotification(`Backend error: ${response.status}`, 'error');
+            if (showNotifications) {
+                showNotification(`Backend error: ${response.status}`, 'error');
+            }
             return false;
         }
         
         const data = await response.json();
         
-        if (!data.twins_configured) {
+        if (!data.twins_configured && showNotifications) {
             showNotification('TWINS API credentials not configured on backend', 'warning');
         }
         
         return true;
     } catch {
-        showNotification('Cannot reach backend - is the server running?', 'error');
+        if (showNotifications) {
+            showNotification('Cannot reach backend - is the server running?', 'error');
+        }
         return false;
     }
 }
 
 // Fetch vehicles from TWINS API
-async function fetchAllVehicles() {
+async function fetchAllVehicles(showLoading = true) {
     if (isLoading) return {};
     
-    toggleLoading(true, 'Fetching vehicle data...');
+    if (showLoading) {
+        toggleLoading(true, 'Fetching vehicle data...');
+    }
     
     try {
         const apiUrl = API.ALL();
@@ -838,7 +846,7 @@ async function fetchAllVehicles() {
         }
 
         const data = await response.json();
-        
+
         if (data.error) {
             throw new Error(data.error);
         }
@@ -883,17 +891,17 @@ async function fetchAllVehicles() {
                             ...p,
                             registration_number: reg,
                             vehicle_no: reg,
-                            latitude: parseFloat(p.latitude),
-                            longitude: parseFloat(p.longitude),
+                            // Normalise lat/lon: EKA uses 'lat'/'lon', Intangles uses 'latitude'/'longitude'
+                            latitude: parseFloat(p.latitude ?? p.lat),
+                            longitude: parseFloat(p.longitude ?? p.lon),
                             speed: parseFloat(p.speed || 0),
                             gps_speed: parseFloat(p.speed || 0),
                             heading: parseFloat(p.head || p.heading || 0),
                             gps_heading: parseFloat(p.head || p.heading || 0),
                             gps_time: p.gps_time || p.event_datetime,
                             last_connected: p.gps_time || p.event_datetime,
-                            // Intangles: charging_status (1=charging), no SOC field available
                             charging_status: p.charging_status ?? 0,
-                            soc: null,  // SOC not provided by Intangles UMT API
+                            soc: p.soc ?? null,
                             vehicle_status: p.vehicle_status || (p.charging_status ? 'charging' : (parseFloat(p.speed || 0) > 0 ? 'moving' : 'stopped'))
                         }))
                     };
@@ -907,8 +915,32 @@ async function fetchAllVehicles() {
         showNotification('Error loading vehicles: ' + error.message, 'error');
         return {};
     } finally {
-        toggleLoading(false);
+        if (showLoading) {
+            toggleLoading(false);
+        }
     }
+}
+
+// Keep map focused on majority cluster (ignore far-out outliers)
+function getMajorityVehicleBounds(bounds) {
+    if (!Array.isArray(bounds) || bounds.length <= 3) return bounds;
+
+    const lats = bounds.map(([lat]) => lat).sort((a, b) => a - b);
+    const lngs = bounds.map(([, lng]) => lng).sort((a, b) => a - b);
+    const mid = Math.floor(bounds.length / 2);
+
+    const medianLat = bounds.length % 2 ? lats[mid] : (lats[mid - 1] + lats[mid]) / 2;
+    const medianLng = bounds.length % 2 ? lngs[mid] : (lngs[mid - 1] + lngs[mid]) / 2;
+
+    const pointsWithDistance = bounds.map(([lat, lng]) => {
+        const dx = (lng - medianLng) * Math.cos((medianLat * Math.PI) / 180);
+        const dy = lat - medianLat;
+        return { point: [lat, lng], distance: (dx * dx) + (dy * dy) };
+    });
+
+    pointsWithDistance.sort((a, b) => a.distance - b.distance);
+    const keepCount = Math.max(3, Math.ceil(bounds.length * 0.8));
+    return pointsWithDistance.slice(0, keepCount).map((x) => x.point);
 }
 
 // Get CSRF token
@@ -1029,12 +1061,18 @@ function getVehicleState(latest) {
 }
 
 // Load and display all vehicles with trails
-async function loadVehicles() {
+async function loadVehicles(options = {}) {
+    const {
+        showLoading = true,
+        showSuccessNotification = true,
+        silentHealthCheck = false,
+    } = options;
+
     // First, check if backend is reachable
-    const isHealthy = await checkBackendHealth();
+    const isHealthy = await checkBackendHealth(!silentHealthCheck);
     if (!isHealthy) return;
     
-    const vehicles = await fetchAllVehicles();
+    const vehicles = await fetchAllVehicles(showLoading);
     allVehicles = vehicles;
     
     const activeRegs = new Set();
@@ -1042,6 +1080,7 @@ async function loadVehicles() {
     
     // Process each vehicle
     for (const [regNo, vehicle] of Object.entries(vehicles)) {
+      try {
         const { registration_number, points } = vehicle;
         if (!points?.length) continue;
 
@@ -1107,11 +1146,14 @@ async function loadVehicles() {
         }
         
         // Create or update vehicle trail polyline
-        const latlngs = trail.map(pt => [parseFloat(pt.latitude), parseFloat(pt.longitude)]);
-        if (vehiclePolylines[registration_number]) {
-            vehiclePolylines[registration_number].setLatLngs(latlngs);
-        } else {
-            const polyline = L.polyline(latlngs, {
+        const latlngs = trail
+            .map(pt => [parseFloat(pt.latitude), parseFloat(pt.longitude)])
+            .filter(([la, lo]) => !isNaN(la) && !isNaN(lo) && la !== 0 && lo !== 0);
+        if (latlngs.length >= 2) {
+            if (vehiclePolylines[registration_number]) {
+                vehiclePolylines[registration_number].setLatLngs(latlngs);
+            } else {
+                const polyline = L.polyline(latlngs, {
                 color: '#3b82f6',
                 weight: 6,
                 opacity: 0.8,
@@ -1131,7 +1173,11 @@ async function loadVehicles() {
                 }
             };
             vehiclePolylineIntervals[registration_number] = setInterval(animateTrail, 100);
+            }
         }
+      } catch (vehicleErr) {
+            console.warn(`[GlobalTracker] Skipping vehicle ${regNo} due to render error:`, vehicleErr.message);
+      }
     }
     
     // Clean up stale markers and polylines
@@ -1151,27 +1197,25 @@ async function loadVehicles() {
         }
     });
     
-    // Fit map to show all vehicles with padding
+    // Keep map focused on majority vehicles area
     if (bounds.length > 0) {
-        // Only auto-fit on initial load, preserve user's zoom/pan on refreshes
-        if (isInitialLoad) {
-            map.fitBounds(bounds, {
-                padding: [50, 50],
-                maxZoom: 12
-            });
-            isInitialLoad = false;
-            sessionStorage.setItem(MAP_STATE_KEY + '_loaded', 'true');
-            saveMapState();  // Save the initial state
-        } else {
-            // Restore saved zoom level and center
-            restoreMapState();
-        }
+        const majorityBounds = getMajorityVehicleBounds(bounds);
+        map.fitBounds(majorityBounds, {
+            padding: [50, 50],
+            maxZoom: 13,
+            animate: false
+        });
+        isInitialLoad = false;
+        sessionStorage.setItem(MAP_STATE_KEY + '_loaded', 'true');
+        saveMapState();
     }
     
     updateVehicleList(vehicles);
     
-    const count = Object.keys(vehicles).length;
-    showNotification(`Loaded ${count} vehicles with trails from TWINS API`, 'success');
+    if (showSuccessNotification) {
+        const count = Object.keys(vehicles).length;
+        showNotification(`Loaded ${count} vehicles with trails from TWINS API`, 'success');
+    }
 }
 
 // Update vehicle list in sidebar
@@ -1394,7 +1438,13 @@ function showNotification(message, type = 'info') {
 
 // Auto-refresh vehicles every 30 seconds
 function startAutoRefresh() {
-    setInterval(loadVehicles, 2*60*1000);
+    setInterval(() => {
+        loadVehicles({
+            showLoading: false,
+            showSuccessNotification: false,
+            silentHealthCheck: true,
+        });
+    }, 2*60*1000);
 }
 
 // Initialize everything when page loads
@@ -1406,7 +1456,9 @@ document.addEventListener('DOMContentLoaded', function() {
     initMap();
     
     // Set up event handlers
-    document.getElementById('refresh-btn').addEventListener('click', loadVehicles);
+    document.getElementById('refresh-btn').addEventListener('click', () => {
+        loadVehicles({ showLoading: true, showSuccessNotification: true, silentHealthCheck: false });
+    });
 
     // Project switcher dropdown
     const projectBtn = document.getElementById('projectDropdownBtn');
@@ -1440,7 +1492,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // Reset initial load flag when switching projects
             isInitialLoad = true;
             sessionStorage.removeItem(MAP_STATE_KEY + '_loaded');
-            loadVehicles();
+            loadVehicles({ showLoading: true, showSuccessNotification: true, silentHealthCheck: false });
         });
     });
     
@@ -1451,7 +1503,7 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('vehicle-search').addEventListener('input', applyFilters);
     
     // Initial load
-    loadVehicles();
+    loadVehicles({ showLoading: true, showSuccessNotification: true, silentHealthCheck: false });
     
     // Start auto-refresh
     startAutoRefresh();

@@ -25,6 +25,51 @@ def seconds_to_hhmm(sec: float) -> str:
     return f"{hours:02d}:{minutes:02d}"
 
 
+def charging_duration_sec(charging_intervals: pd.DataFrame, gap_tolerance_min: float = 90.0):
+    """
+    Sum actual charging time from intervals where is_charging=True.
+
+    SOC is reported sparsely (~every 30-60 min), so only a handful of
+    intervals have soc_next > soc even during a 5-hour charge.  Simply
+    summing duration_s gives ~17 min; using the raw wall-clock span
+    (first→last) can overcount when the vehicle stays at the fence after
+    charging ends.
+
+    Approach: group consecutive is_charging intervals where the gap between
+    them is ≤ gap_tolerance_min (default 90 min, safely above the ~60-min
+    SOC-update cadence).  Use the wall-clock span of each contiguous group
+    and sum those spans.
+
+    Returns:
+        (total_sec, first_session_start, last_session_end)
+        where first_session_start/last_session_end are pd.Timestamp or None.
+    """
+    if charging_intervals.empty:
+        return 0.0, None, None
+
+    sorted_df = charging_intervals.sort_values('start_ts').reset_index(drop=True)
+    gap_tolerance_s = gap_tolerance_min * 60.0
+
+    sessions = []  # list of (start, end) per contiguous group
+    session_start = sorted_df.iloc[0]['start_ts']
+    session_end = sorted_df.iloc[0]['end_ts']
+
+    for _, row in sorted_df.iloc[1:].iterrows():
+        gap_s = (row['start_ts'] - session_end).total_seconds()
+        if gap_s <= gap_tolerance_s:
+            if row['end_ts'] > session_end:
+                session_end = row['end_ts']
+        else:
+            sessions.append((session_start, session_end))
+            session_start = row['start_ts']
+            session_end = row['end_ts']
+
+    sessions.append((session_start, session_end))
+
+    total_sec = sum((end - start).total_seconds() for start, end in sessions)
+    return max(total_sec, 0.0), sessions[0][0], sessions[-1][1]
+
+
 class TripCalculator:
     """Calculate trip metrics from telemetry intervals."""
     def __init__(self):
@@ -339,15 +384,22 @@ class TripCalculator:
             except (IndexError, ValueError, TypeError, AttributeError, KeyError):
                 row["start_soc"] = None
         
-        # Trip start km (odometer at trip start)
-        row["trip_start_km"] = None  # Odometer data not available from API
+        # Trip start km (odometer at Manawar departure - from total_vehicle_distance field)
+        try:
+            manawar1_df_local = visit_slice(M1)
+            odo_start = None
+            if not manawar1_df_local.empty and 'odometer' in manawar1_df_local.columns:
+                valid_odos = manawar1_df_local[manawar1_df_local['odometer'].notna()]['odometer']
+                if not valid_odos.empty:
+                    odo_start = valid_odos.iloc[-1]  # last valid reading before departure
+            row["trip_start_km"] = float(odo_start) if odo_start is not None else None
+        except Exception:
+            row["trip_start_km"] = None
         
-        charge_M_sec = sub_charge_M["duration_s"].sum() if not sub_charge_M.empty else 0
+        charge_M_sec, charge_start_M, charge_end_M = charging_duration_sec(sub_charge_M)
         row["dhar_charging_duration"] = seconds_to_hhmm(charge_M_sec)
         
-        if not sub_charge_M.empty:
-            charge_start_M = sub_charge_M.iloc[0]['start_ts']
-            charge_end_M = sub_charge_M.iloc[-1]['end_ts']
+        if not sub_charge_M.empty and charge_start_M is not None:
             row["dhar_charging_start_date"] = charge_start_M.date()
             row["dhar_charging_start_time"] = charge_start_M.time()
             row["dhar_charging_end_time"] = charge_end_M.time()
@@ -425,25 +477,41 @@ class TripCalculator:
         
         if not julwaniya_df.empty:
             try:
-                odo_val = julwaniya_df.iloc[0]['odometer'] if 'odometer' in julwaniya_df.columns and pd.notna(julwaniya_df.iloc[0]['odometer']) else None
-                soc_val = julwaniya_df.iloc[0]['soc'] if 'soc' in julwaniya_df.columns and pd.notna(julwaniya_df.iloc[0]['soc']) else None
+                # Odometer: first valid reading at Julwaniya entry
+                odo_val = None
+                if 'odometer' in julwaniya_df.columns:
+                    valid_odos = julwaniya_df[julwaniya_df['odometer'].notna()]['odometer']
+                    if not valid_odos.empty:
+                        odo_val = valid_odos.iloc[0]
                 row["closing_km_julwaniya"] = float(odo_val) if odo_val is not None else None
-                # If first row has no SOC, look ahead for first valid SOC value
-                if soc_val is None and 'soc' in julwaniya_df.columns:
+                # SOC at Julwaniya entry: first valid SOC reading
+                soc_val = None
+                if 'soc' in julwaniya_df.columns:
                     valid_socs = julwaniya_df[julwaniya_df['soc'].notna()]['soc']
                     if not valid_socs.empty:
                         soc_val = valid_socs.iloc[0]
                 row["start_soc_julwaniya"] = float(soc_val) if soc_val is not None else None
-            except (KeyError, TypeError, ValueError):
+                # end_soc_julwaniya: last valid SOC at Julwaniya exit
+                end_soc_val = None
+                if 'soc_next' in julwaniya_df.columns:
+                    valid_end = julwaniya_df[julwaniya_df['soc_next'].notna()]['soc_next']
+                    if not valid_end.empty:
+                        end_soc_val = valid_end.iloc[-1]
+                if end_soc_val is None and 'soc' in julwaniya_df.columns:
+                    valid_end = julwaniya_df[julwaniya_df['soc'].notna()]['soc']
+                    if not valid_end.empty:
+                        end_soc_val = valid_end.iloc[-1]
+                row["end_soc_julwaniya"] = float(end_soc_val) if end_soc_val is not None else None
+            except (KeyError, TypeError, ValueError, AttributeError) as _e:
+                logger.debug(f"julwaniya soc/odo error: {_e}")
                 row["closing_km_julwaniya"] = None
                 row["start_soc_julwaniya"] = None
+                row["end_soc_julwaniya"] = None
         
-        charge_J_sec = sub_charge_J["duration_s"].sum() if not sub_charge_J.empty else 0
+        charge_J_sec, charge_start_ts, charge_end_ts = charging_duration_sec(sub_charge_J)
         row["julwaniya_charging_duration"] = seconds_to_hhmm(charge_J_sec)
         
-        if not sub_charge_J.empty:
-            charge_start_ts = sub_charge_J.iloc[0]['start_ts']
-            charge_end_ts = sub_charge_J.iloc[-1]['end_ts']
+        if not sub_charge_J.empty and charge_start_ts is not None:
             row["julwaniya_charging_start_date"] = charge_start_ts.date()
             row["julwaniya_charging_start_time"] = charge_start_ts.time()
             row["julwaniya_charging_end_time"] = charge_end_ts.time()
@@ -495,27 +563,25 @@ class TripCalculator:
         
         if not road2.empty:
             try:
-                odo_val = road2.iloc[0]['odometer'] if 'odometer' in road2.columns and pd.notna(road2.iloc[0]['odometer']) else None
+                odo_val = None
+                if 'odometer' in road2.columns:
+                    valid_odos = road2[road2['odometer'].notna()]['odometer']
+                    if not valid_odos.empty:
+                        odo_val = valid_odos.iloc[0]
                 row["start_km_after_julwaniya"] = float(odo_val) if odo_val is not None else None
             except (KeyError, TypeError, ValueError):
                 row["start_km_after_julwaniya"] = None
         
         # ========== DHULE BLOCK (D) ==========
         dhule_unloading_fence = dhule_df[
-            dhule_df["geofence"] == "Dhule Unloading Point"
+            dhule_df["geofence"] == "Dhule unloading"
         ] if not dhule_df.empty else pd.DataFrame()
         dhule_charging_fence = dhule_df[
-            (dhule_df["geofence"] == "Dhule Charging Point 1") |
-            (dhule_df["geofence"] == "Dhule Charging Point 2") |
-            (dhule_df["geofence"] == "Dhule Charging Point 3") |
             (dhule_df["geofence"] == "Charging Fence Dhule")
         ] if not dhule_df.empty else pd.DataFrame()
         # Use proper charging session detection instead of status=='Charging'
         sub_charge_D = dhule_df[
-            ((dhule_df["geofence"] == "Dhule Charging Point 1") |
-             (dhule_df["geofence"] == "Dhule Charging Point 2") |
-             (dhule_df["geofence"] == "Dhule Charging Point 3") |
-             (dhule_df["geofence"] == "Charging Fence Dhule")) &
+            (dhule_df["geofence"] == "Charging Fence Dhule") &
             (dhule_df["is_charging"] == True)
         ] if (not dhule_df.empty and "is_charging" in dhule_df.columns) else pd.DataFrame()
         exit_timestamps = [D["end_ts"]]
@@ -532,25 +598,41 @@ class TripCalculator:
         
         if not dhule_df.empty:
             try:
-                odo_val = dhule_df.iloc[0]['odometer'] if 'odometer' in dhule_df.columns and pd.notna(dhule_df.iloc[0]['odometer']) else None
-                soc_val = dhule_df.iloc[0]['soc'] if 'soc' in dhule_df.columns and pd.notna(dhule_df.iloc[0]['soc']) else None
+                # Odometer: first valid reading at Dhule entry
+                odo_val = None
+                if 'odometer' in dhule_df.columns:
+                    valid_odos = dhule_df[dhule_df['odometer'].notna()]['odometer']
+                    if not valid_odos.empty:
+                        odo_val = valid_odos.iloc[0]
                 row["closing_km_dhule"] = float(odo_val) if odo_val is not None else None
-                # If first row has no SOC, look ahead for first valid SOC value
-                if soc_val is None and 'soc' in dhule_df.columns:
+                # SOC at Dhule entry: first valid SOC reading
+                soc_val = None
+                if 'soc' in dhule_df.columns:
                     valid_socs = dhule_df[dhule_df['soc'].notna()]['soc']
                     if not valid_socs.empty:
                         soc_val = valid_socs.iloc[0]
                 row["start_soc_dhule"] = float(soc_val) if soc_val is not None else None
-            except (KeyError, TypeError, ValueError):
+                # end_soc_dhule: last valid SOC at Dhule exit
+                end_soc_val = None
+                if 'soc_next' in dhule_df.columns:
+                    valid_end = dhule_df[dhule_df['soc_next'].notna()]['soc_next']
+                    if not valid_end.empty:
+                        end_soc_val = valid_end.iloc[-1]
+                if end_soc_val is None and 'soc' in dhule_df.columns:
+                    valid_end = dhule_df[dhule_df['soc'].notna()]['soc']
+                    if not valid_end.empty:
+                        end_soc_val = valid_end.iloc[-1]
+                row["end_soc_dhule"] = float(end_soc_val) if end_soc_val is not None else None
+            except (KeyError, TypeError, ValueError, AttributeError) as _e:
+                logger.debug(f"dhule soc/odo error: {_e}")
                 row["closing_km_dhule"] = None
                 row["start_soc_dhule"] = None
+                row["end_soc_dhule"] = None
         
-        charge_D_sec = sub_charge_D["duration_s"].sum() if not sub_charge_D.empty else 0
+        charge_D_sec, charge_start_D, charge_end_D = charging_duration_sec(sub_charge_D)
         row["dhule_charging_duration"] = seconds_to_hhmm(charge_D_sec)
         
-        if not sub_charge_D.empty:
-            charge_start_D = sub_charge_D.iloc[0]['start_ts']
-            charge_end_D = sub_charge_D.iloc[-1]['end_ts']
+        if not sub_charge_D.empty and charge_start_D is not None:
             row["dhule_charging_start_date"] = charge_start_D.date()
             row["dhule_charging_start_time"] = charge_start_D.time()
             row["dhule_charging_end_time"] = charge_end_D.time()
@@ -595,7 +677,11 @@ class TripCalculator:
         
         if not manawar2_df.empty:
             try:
-                odo_val = manawar2_df.iloc[0]['odometer'] if 'odometer' in manawar2_df.columns and pd.notna(manawar2_df.iloc[0]['odometer']) else None
+                odo_val = None
+                if 'odometer' in manawar2_df.columns:
+                    valid_odos = manawar2_df[manawar2_df['odometer'].notna()]['odometer']
+                    if not valid_odos.empty:
+                        odo_val = valid_odos.iloc[0]
                 row["trip_closed_km"] = float(odo_val) if odo_val is not None else None
             except (KeyError, TypeError, ValueError):
                 row["trip_closed_km"] = None
@@ -691,8 +777,177 @@ class TripCalculator:
             logger.warning(f"Error calculating total trip km for {vehicle_no}: {e}")
             row["total_trip_km"] = None
 
+        # ========== PER-TRIP PERFORMANCE METRICS ==========
+        # These granular seconds-based fields power the TripPerformanceSummary aggregation.
+        try:
+            dhule_charging_fence_names = {"Charging Fence Dhule"}
+
+            # --- Plant area: ALL Manawar cluster + ALL Dhule cluster intervals ---
+            loading_rows = manawar1_df[manawar1_df["geofence"] == "Manawar Loading Area"] if not manawar1_df.empty else pd.DataFrame()
+            unloading_rows = dhule_df[dhule_df["geofence"] == "Dhule unloading"] if not dhule_df.empty else pd.DataFrame()
+
+            def _sum_status(df, status_val):
+                if df.empty or "status" not in df.columns or "duration_s" not in df.columns:
+                    return 0.0
+                return float(df[df["status"] == status_val]["duration_s"].sum())
+
+            # loading/unloading stop times remain scoped to specific sub-fences
+            loading_stop_s = _sum_status(loading_rows, "Stop")
+            unloading_stop_s = _sum_status(unloading_rows, "Stop")
+            row["loading_stop_time_s"] = loading_stop_s
+            row["unloading_stop_time_s"] = unloading_stop_s
+
+            # plant_area covers full Manawar cluster + full Dhule cluster
+            plant_frames = [f for f in [manawar1_df, dhule_df] if not f.empty]
+            if plant_frames:
+                plant_all = pd.concat(plant_frames, ignore_index=True)
+                row["plant_area_time_s"] = float(plant_all["duration_s"].sum()) if "duration_s" in plant_all.columns else 0.0
+                row["plant_area_stop_time_s"] = _sum_status(plant_all, "Stop")
+                row["plant_area_move_time_s"] = _sum_status(plant_all, "Moving")
+            else:
+                row["plant_area_time_s"] = 0.0
+                row["plant_area_stop_time_s"] = 0.0
+                row["plant_area_move_time_s"] = 0.0
+
+            # --- Charging area (all charging geofences across all stations) ---
+            m_charge_area = manawar1_df[manawar1_df["geofence"] == "Manawar Charging Point"] if not manawar1_df.empty else pd.DataFrame()
+            j_charge_area = julwaniya_df[julwaniya_df["geofence"] == "Jhulwania Charging Point"] if not julwaniya_df.empty else pd.DataFrame()
+            d_charge_area = dhule_df[dhule_df["geofence"] == "Charging Fence Dhule"] if not dhule_df.empty else pd.DataFrame()
+
+            charge_area_frames = [f for f in [m_charge_area, j_charge_area, d_charge_area] if not f.empty]
+            if charge_area_frames:
+                all_charge_area = pd.concat(charge_area_frames, ignore_index=True)
+                row["charging_area_time_s"] = float(all_charge_area["duration_s"].sum()) if "duration_s" in all_charge_area.columns else 0.0
+                # Stop/move while NOT actively charging
+                if "is_charging" in all_charge_area.columns:
+                    not_plugged = all_charge_area[all_charge_area["is_charging"] != True]
+                else:
+                    not_plugged = all_charge_area
+                row["charging_area_stop_time_s"] = _sum_status(not_plugged, "Stop")
+                row["charging_area_move_time_s"] = _sum_status(not_plugged, "Moving")
+            else:
+                row["charging_area_time_s"] = 0.0
+                row["charging_area_stop_time_s"] = 0.0
+                row["charging_area_move_time_s"] = 0.0
+
+            # Plugged time = sum of actual is_charging=True durations across all stations
+            row["plugged_time_s"] = float(charge_M_sec + charge_J_sec + charge_D_sec)
+
+            # --- Unplanned stoppages on road segments (outside all geofences) ---
+            road_stop_s = 0.0
+            for seg in [road1, road2, road3]:
+                if not seg.empty and "status" in seg.columns and "cluster" in seg.columns and "duration_s" in seg.columns:
+                    outside = seg[seg["cluster"].isna() | ~seg["cluster"].isin(["Manawar", "Julwaniya", "Dhule"])]
+                    road_stop_s += float(outside[outside["status"] == "Stop"]["duration_s"].sum())
+            row["unplanned_stoppage_time_s"] = road_stop_s
+
+            # --- Gained SOC (sum of SOC charged at each station) ---
+            def _soc_gain(start, end, has_charging):
+                if not has_charging:
+                    return 0.0
+                try:
+                    if start is not None and end is not None and pd.notna(start) and pd.notna(end) and float(end) > float(start):
+                        return float(end) - float(start)
+                except (TypeError, ValueError):
+                    pass
+                return 0.0
+
+            m_gain = _soc_gain(row.get("start_soc"), row.get("closing_soc"), not sub_charge_M.empty)
+            j_gain = _soc_gain(row.get("start_soc_julwaniya"), row.get("closing_soc_julwaniya"), not sub_charge_J.empty)
+            d_gain = _soc_gain(row.get("start_soc_dhule"), row.get("closing_soc_dhule"), not sub_charge_D.empty)
+            row["gained_soc"] = round(m_gain + j_gain + d_gain, 2)
+
+            # --- Trip duration in seconds (mirrors vehicle_total_trip_time as numeric) ---
+            row["trip_duration_s"] = float(total_trip_sec) if pd.notna(total_trip_sec) else None
+
+        except Exception as _perf_err:
+            logger.warning(f"Error computing performance metrics for {vehicle_no}: {_perf_err}")
+            for _f in ["plant_area_time_s", "plant_area_stop_time_s", "plant_area_move_time_s",
+                       "loading_stop_time_s", "unloading_stop_time_s", "charging_area_time_s",
+                       "plugged_time_s", "charging_area_stop_time_s", "charging_area_move_time_s",
+                       "unplanned_stoppage_time_s", "gained_soc", "trip_duration_s"]:
+                if _f not in row:
+                    row[_f] = None
+
         # Deviation metrics are intentionally excluded from TripCalculator to
         # keep MIS reporting isolated. Use the separate trip_deviation_service
         # for any deviation analysis outside MIS flows.
+        
+        # ========== PLANT-SPECIFIC LOADING/UNLOADING CALCULATIONS ==========
+        # Calculate additional plant-level fields (not shown in exports)
+        try:
+            # Manawar Loading operations
+            manawar_loading_area = manawar1_df[
+                manawar1_df["geofence"] == "Manawar Loading Area"
+            ] if not manawar1_df.empty else pd.DataFrame()
+            
+            if not manawar_loading_area.empty:
+                load_entry_ts = manawar_loading_area.iloc[0]['start_ts']
+                load_exit_ts = manawar_loading_area.iloc[-1]['end_ts']
+                
+                row["manawar_loading_entry_date"] = load_entry_ts.date()
+                row["manawar_loading_entry_time"] = load_entry_ts.time()
+                row["manawar_loading_exit_time"] = load_exit_ts.time()
+                
+                # Extra time after loading (from loading exit to vehicle departure)
+                extra_time_sec = (manawar_out_ts - load_exit_ts).total_seconds()
+                row["extra_time_after_loading"] = seconds_to_hhmm(max(extra_time_sec, 0))
+            
+            # Dhule Unloading operations
+            dhule_unloading_area = dhule_df[
+                dhule_df["geofence"] == "Dhule unloading"
+            ] if not dhule_df.empty else pd.DataFrame()
+            
+            if not dhule_unloading_area.empty:
+                unload_entry_ts = dhule_unloading_area.iloc[0]['start_ts']
+                unload_exit_ts = dhule_unloading_area.iloc[-1]['end_ts']
+                unload_duration_sec = (unload_exit_ts - unload_entry_ts).total_seconds()
+                
+                row["dhule_unload_date"] = unload_entry_ts.date()
+                row["dhule_unload_entry_time"] = unload_entry_ts.time()
+                row["dhule_unload_exit_date"] = unload_exit_ts.date()
+                row["dhule_unload_exit_time"] = unload_exit_ts.time()
+                row["dhule_unload_time"] = seconds_to_hhmm(unload_duration_sec)
+                
+                # Plant unload time (same as unload time for this implementation)
+                row["dhule_plant_unload"] = seconds_to_hhmm(unload_duration_sec)
+            
+            # Journey time calculations
+            # Stoppage D→J→M (return journey stoppage time)
+            return_stoppage_sec = 0
+            if not road3.empty:
+                # Calculate stoppage time on return journey (excluding charge stations)
+                return_road_stops = road3[
+                    (road3["status"] == "Stop") & 
+                    (~road3["cluster"].isin(["Manawar", "Julwaniya", "Dhule"])) &
+                    (road3["cluster"].notna())
+                ]
+                if not return_road_stops.empty:
+                    return_stoppage_sec = return_road_stops["duration_s"].sum()
+            row["stoppage_d_j_m"] = seconds_to_hhmm(return_stoppage_sec)
+            
+            # Road time to Dhar (return journey moving time)
+            return_moving_sec = 0
+            if not road3.empty:
+                # Calculate moving time on return journey
+                return_road_moving = road3[
+                    (road3["status"] == "Moving") & 
+                    (~road3["cluster"].isin(["Manawar", "Julwaniya", "Dhule"])) &
+                    (road3["cluster"].notna())
+                ]
+                if not return_road_moving.empty:
+                    return_moving_sec = return_road_moving["duration_s"].sum()
+            row["road_time_to_dhar"] = seconds_to_hhmm(return_moving_sec)
+            
+        except Exception as plant_err:
+            logger.warning(f"Error computing plant-specific fields for {vehicle_no}: {plant_err}")
+            # Set defaults for any missing fields
+            for field in ["manawar_loading_entry_date", "manawar_loading_entry_time", 
+                         "manawar_loading_exit_time", "extra_time_after_loading",
+                         "dhule_unload_date", "dhule_unload_entry_time", "dhule_unload_exit_date",
+                         "dhule_unload_exit_time", "dhule_unload_time", "dhule_plant_unload",
+                         "stoppage_d_j_m", "road_time_to_dhar"]:
+                if field not in row:
+                    row[field] = None
         
         return row

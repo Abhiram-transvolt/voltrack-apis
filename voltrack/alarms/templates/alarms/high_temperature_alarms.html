@@ -24,6 +24,130 @@
 {% endblock %}
 
 {% block content %}
+<style>
+    body.theme-dark .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .bg-gray-50,
+    body.theme-dark .bg-gray-100,
+    body.theme-dark .bg-gray-200,
+    body.theme-dark .bg-slate-50,
+    body.theme-dark .bg-slate-100,
+    body.theme-dark .bg-slate-200 {
+        background-color: #111827 !important;
+    }
+
+    body.theme-dark .bg-black\/50 {
+        background-color: rgba(2, 6, 23, 0.72) !important;
+    }
+
+    body.theme-dark .bg-red-50 {
+        background-color: rgba(239, 68, 68, 0.16) !important;
+    }
+
+    body.theme-dark .bg-orange-50 {
+        background-color: rgba(249, 115, 22, 0.16) !important;
+    }
+
+    body.theme-dark .bg-yellow-50 {
+        background-color: rgba(234, 179, 8, 0.16) !important;
+    }
+
+    body.theme-dark .bg-green-50 {
+        background-color: rgba(34, 197, 94, 0.16) !important;
+    }
+
+    body.theme-dark .border,
+    body.theme-dark .border-gray-100,
+    body.theme-dark .border-gray-200,
+    body.theme-dark .border-gray-300,
+    body.theme-dark .border-slate-100,
+    body.theme-dark .border-slate-200,
+    body.theme-dark .border-slate-300,
+    body.theme-dark .border-red-200,
+    body.theme-dark .border-red-500,
+    body.theme-dark .border-orange-200,
+    body.theme-dark .border-yellow-200,
+    body.theme-dark .border-green-500,
+    body.theme-dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .text-gray-900,
+    body.theme-dark .text-gray-800,
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-600,
+    body.theme-dark .text-gray-500,
+    body.theme-dark .text-gray-400,
+    body.theme-dark .text-slate-900,
+    body.theme-dark .text-slate-800,
+    body.theme-dark .text-slate-700,
+    body.theme-dark .text-slate-600,
+    body.theme-dark .text-slate-500,
+    body.theme-dark .text-slate-400,
+    body.theme-dark .text-slate-300 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark .text-blue-700,
+    body.theme-dark .text-blue-600,
+    body.theme-dark .hover\:text-blue-600:hover {
+        color: #93c5fd !important;
+    }
+
+    body.theme-dark .text-red-900,
+    body.theme-dark .text-red-700,
+    body.theme-dark .text-red-600 {
+        color: #fca5a5 !important;
+    }
+
+    body.theme-dark .text-orange-700,
+    body.theme-dark .text-orange-600 {
+        color: #fdba74 !important;
+    }
+
+    body.theme-dark .text-yellow-700,
+    body.theme-dark .text-yellow-600 {
+        color: #fcd34d !important;
+    }
+
+    body.theme-dark .text-green-700,
+    body.theme-dark .text-green-600 {
+        color: #86efac !important;
+    }
+
+    body.theme-dark .hover\:bg-slate-50:hover,
+    body.theme-dark .hover\:bg-slate-100:hover,
+    body.theme-dark .hover\:bg-slate-200:hover,
+    body.theme-dark .hover\:bg-gray-100:hover,
+    body.theme-dark .hover\:bg-blue-700:hover,
+    body.theme-dark .hover\:bg-green-700:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark input,
+    body.theme-dark select,
+    body.theme-dark textarea {
+        background-color: #0f172a !important;
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark input::placeholder,
+    body.theme-dark textarea::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .focus\:ring-blue-500:focus,
+    body.theme-dark .focus\:ring-1:focus,
+    body.theme-dark .focus\:ring-2:focus {
+        --tw-ring-color: rgba(59, 130, 246, 0.5) !important;
+    }
+
+    body.theme-dark .sort-indicator {
+        color: #94a3b8 !important;
+    }
+</style>
 
 <div class="space-y-4">
     <!-- Header -->
@@ -197,7 +321,10 @@
                 </button>
             </div>
         </div>
-        <div id="temperatureChart" style="height: 400px; padding: 20px; background: white;"></div>
+        <div id="temperatureChartFrame" style="height: 400px; background: white; position: relative;">
+            <div id="temperatureChart" style="height: 100%;"></div>
+            <canvas id="temperatureChartBrandingLayer" style="position: absolute; inset: 20px; width: calc(100% - 40px); height: calc(100% - 40px); pointer-events: none;"></canvas>
+        </div>
     </div>
 
     <!-- Results Section -->
@@ -317,8 +444,268 @@
 <script src="https://cdn.jsdelivr.net/npm/lucide@0.263.1/dist/umd/lucide.min.js"></script>
 <!-- Plotly from jsDelivr (whitelisted CDN) -->
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
 <script src="{% static 'js/vehicle-suggester.js' %}"></script>
 <script>
+    const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
+    const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
+    let highTempQrCanvas = null;
+    let highTempQrInitialized = false;
+    let highTempGraphDiv = null;
+
+    function generateQRImage(payload) {
+        return new Promise((resolve, reject) => {
+            let attempts = 0;
+            const maxAttempts = 30;
+
+            const tryGenerate = () => {
+                if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
+                    attempts++;
+                    if (attempts >= maxAttempts) {
+                        reject(new Error('QRCode library not available'));
+                        return;
+                    }
+                    setTimeout(tryGenerate, 200);
+                    return;
+                }
+
+                const canvasEl = document.createElement('canvas');
+                QRCode.toCanvas(
+                    canvasEl,
+                    payload,
+                    {
+                        errorCorrectionLevel: 'M',
+                        margin: 1,
+                        width: 256,
+                        color: { dark: '#000000', light: '#FFFFFF' }
+                    },
+                    function(err) {
+                        if (err) reject(err);
+                        else resolve(canvasEl);
+                    }
+                );
+            };
+
+            tryGenerate();
+        });
+    }
+
+    async function ensureHighTempQrImage() {
+        if (highTempQrCanvas || highTempQrInitialized) return;
+        highTempQrInitialized = true;
+        const qrPayload = `Name: ${chartQrUserName || 'user'}\nEmail: ${chartQrEmail || ''}`;
+        try {
+            highTempQrCanvas = await generateQRImage(qrPayload);
+        } catch (err) {
+            highTempQrInitialized = false;
+        }
+    }
+
+    function drawHighTempChartBranding() {
+        const chartEl = document.getElementById('temperatureChart');
+        const layer = document.getElementById('temperatureChartBrandingLayer');
+        if (!chartEl || !layer) return;
+
+        const cssWidth = Math.max(1, chartEl.clientWidth || 0);
+        const cssHeight = Math.max(1, chartEl.clientHeight || 0);
+        if (!cssWidth || !cssHeight) return;
+
+        const dpr = window.devicePixelRatio || 1;
+        layer.width = Math.floor(cssWidth * dpr);
+        layer.height = Math.floor(cssHeight * dpr);
+        layer.style.width = cssWidth + 'px';
+        layer.style.height = cssHeight + 'px';
+
+        const ctx = layer.getContext('2d');
+        if (!ctx) return;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, cssWidth, cssHeight);
+
+        const minDim = Math.min(cssWidth, cssHeight);
+        const fontSize = Math.max(16, Math.min(52, minDim * 0.26));
+
+        ctx.save();
+        ctx.globalAlpha = 0.08;
+        ctx.fillStyle = '#000';
+        ctx.font = `bold ${fontSize}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('TRANSVOLT', cssWidth / 2, cssHeight / 2);
+        ctx.restore();
+
+        if (highTempQrCanvas) {
+            const qrSize = Math.max(36, Math.min(120, minDim * 0.10));
+            const pad = 8;
+            const qrX = Math.max(0, cssWidth - qrSize - pad);
+            const qrY = Math.max(0, cssHeight - qrSize - pad);
+
+            ctx.save();
+            ctx.globalAlpha = 0.9;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+            ctx.strokeStyle = '#333333';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+            ctx.restore();
+
+            ctx.save();
+            ctx.globalAlpha = 1.0;
+            try {
+                ctx.drawImage(highTempQrCanvas, qrX, qrY, qrSize, qrSize);
+            } catch (err) {
+                // no-op
+            }
+            ctx.restore();
+        }
+    }
+
+    async function renderHighTempChartBranding() {
+        await ensureHighTempQrImage();
+        drawHighTempChartBranding();
+    }
+
+    function isHighTempDarkTheme() {
+        const body = document.body;
+        const root = document.documentElement;
+
+        const bodyClassDark = !!(body && body.classList.contains('theme-dark'));
+        const rootClassDark = !!(root && root.classList.contains('theme-dark'));
+        const bodyDataDark = !!(body && body.getAttribute('data-theme') === 'dark');
+        const rootDataDark = !!(root && root.getAttribute('data-theme') === 'dark');
+
+        return bodyClassDark || rootClassDark || bodyDataDark || rootDataDark;
+    }
+
+    function getHighTempPlotlyThemeLayout() {
+        const dark = isHighTempDarkTheme();
+        return {
+            paper_bgcolor: dark ? '#0f172a' : 'white',
+            plot_bgcolor: dark ? '#111827' : 'rgba(249, 250, 251, 0.5)',
+            fontColor: dark ? '#cbd5e1' : '#374151',
+            axisTickColor: dark ? '#cbd5e1' : '#374151',
+            axisTitleColor: dark ? '#94a3b8' : '#4b5563',
+            axisGridColor: dark ? '#334155' : '#e2e8f0',
+            titleColor: dark ? '#e2e8f0' : '#1f2937'
+        };
+    }
+
+    function applyHighTempChartTheme() {
+    const chartContainer = highTempGraphDiv || document.getElementById('temperatureChart');
+    if (!chartContainer || typeof Plotly === 'undefined') return;
+
+    if (!chartContainer.data || !chartContainer.layout) return;
+
+    const themed = getHighTempPlotlyThemeLayout();
+    const oldLayout = chartContainer.layout;
+
+    try {
+        const updatedLayout = {
+            ...oldLayout,
+
+            paper_bgcolor: themed.paper_bgcolor,
+            plot_bgcolor: themed.plot_bgcolor,
+
+            font: {
+                ...oldLayout.font,
+                color: themed.fontColor
+            },
+
+            title: {
+                ...oldLayout.title,
+                font: {
+                    ...oldLayout.title?.font,
+                    color: themed.titleColor
+                }
+            },
+
+            xaxis: {
+                ...oldLayout.xaxis,
+                tickfont: {
+                    ...oldLayout.xaxis?.tickfont,
+                    color: themed.axisTickColor
+                },
+                title: {
+                    ...oldLayout.xaxis?.title,
+                    font: {
+                        ...oldLayout.xaxis?.title?.font,
+                        color: themed.axisTitleColor
+                    }
+                },
+                gridcolor: themed.axisGridColor,
+                zerolinecolor: themed.axisGridColor
+            },
+
+            yaxis: {
+                ...oldLayout.yaxis,
+                tickfont: {
+                    ...oldLayout.yaxis?.tickfont,
+                    color: themed.axisTickColor
+                },
+                title: {
+                    ...oldLayout.yaxis?.title,
+                    font: {
+                        ...oldLayout.yaxis?.title?.font,
+                        color: themed.axisTitleColor
+                    }
+                },
+                gridcolor: themed.axisGridColor,
+                zerolinecolor: themed.axisGridColor
+            }
+        };
+
+        // 🔥 IMPORTANT: use react instead of relayout
+        Plotly.react(
+            chartContainer,
+            chartContainer.data,
+            updatedLayout,
+            { responsive: true, displayModeBar: false }
+        ).then(() => {
+            drawHighTempChartBranding();
+        });
+
+    } catch (err) {
+        console.error('Theme apply error:', err);
+    }
+}
+
+    function observeHighTempThemeChanges() {
+        if (typeof MutationObserver === 'undefined') return;
+
+        let scheduled = false;
+        const scheduleThemeApply = () => {
+            if (scheduled) return;
+            scheduled = true;
+            requestAnimationFrame(() => {
+                scheduled = false;
+                  applyHighTempChartTheme();
+            });
+        };
+
+        const observer = new MutationObserver((mutations) => {
+            for (const mutation of mutations) {
+                if (mutation.type !== 'attributes') continue;
+                if (mutation.attributeName === 'class' || mutation.attributeName === 'data-theme') {
+                   scheduleThemeApply();
+                    break;
+                }
+            }
+        });
+
+        if (document.body) {
+            observer.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+        }
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+        window.addEventListener('app-theme-changed', scheduleThemeApply);
+    }
+
+    function bindHighTempChartEvents() {
+        const chartContainer = document.getElementById('temperatureChart');
+        if (!chartContainer || typeof chartContainer.on !== 'function') return;
+
+        chartContainer.on('plotly_afterplot', drawHighTempChartBranding);
+        chartContainer.on('plotly_relayout', drawHighTempChartBranding);
+    }
+
     if (window.lucide) {
         lucide.createIcons();
     }
@@ -653,6 +1040,7 @@
         showLoading();
         const records = {{ records_json|safe }};
         const vehicleSearch = '{{ filter_params.vehicle_search|escapejs }}';
+        const isDarkTheme = isHighTempDarkTheme();
         
         if (records && records.length > 0) {
             // Check if we're filtering a single vehicle
@@ -686,23 +1074,33 @@
                     title: '',
                     xaxis: {
                         title: 'Date',
-                        tickfont: { size: 9 },
+                        tickfont: { size: 9, color: isDarkTheme ? '#cbd5e1' : '#374151' },
+                        titlefont: { color: isDarkTheme ? '#94a3b8' : '#4b5563' },
                         tickangle: -45
                     },
                     yaxis: {
                         title: 'Temperature (°C)',
-                        tickfont: { size: 11 }
+                        tickfont: { size: 11, color: isDarkTheme ? '#cbd5e1' : '#374151' },
+                        titlefont: { color: isDarkTheme ? '#94a3b8' : '#4b5563' },
+                        gridcolor: isDarkTheme ? '#334155' : '#e2e8f0',
+                        zerolinecolor: isDarkTheme ? '#334155' : '#e2e8f0'
                     },
                     barmode: 'group',
-                    plot_bgcolor: 'rgba(249, 250, 251, 0.5)',
-                    paper_bgcolor: 'white',
+                    plot_bgcolor: isDarkTheme ? 'rgba(15, 23, 42, 0.7)' : 'rgba(249, 250, 251, 0.5)',
+                    paper_bgcolor: isDarkTheme ? '#0f172a' : 'white',
                     margin: { l: 60, r: 40, t: 50, b: 100 },
                     hovermode: 'closest',
-                    font: { family: 'system-ui, -apple-system, sans-serif', size: 11 }
+                    font: { family: 'system-ui, -apple-system, sans-serif', size: 11, color: isDarkTheme ? '#cbd5e1' : '#374151' }
                 };
                 
                 Plotly.newPlot('temperatureChart', [trace1, trace2], layout, {responsive: true, displayModeBar: false})
-                    .then(() => hideLoading())
+                    .then((graphDiv) => {
+                        highTempGraphDiv = graphDiv;
+                        renderHighTempChartBranding();
+                        bindHighTempChartEvents();
+                        applyHighTempChartTheme();
+                        hideLoading();
+                    })
                     .catch(() => hideLoading());
             } else {
                 // Multiple vehicles view - show overview chart
@@ -755,27 +1153,28 @@
                 const layout = {
                     title: {
                         text: 'Maximum Temperature by Vehicle',
-                        font: { size: 14, color: '#1f2937' }
+                        font: { size: 14, color: isDarkTheme ? '#e2e8f0' : '#1f2937' }
                     },
                     xaxis: {
                         title: 'Vehicle Registration',
-                        tickfont: { size: 10 },
+                        tickfont: { size: 10, color: isDarkTheme ? '#cbd5e1' : '#374151' },
                         tickangle: -45,
-                        title_font: { size: 12, color: '#4b5563' }
+                        title_font: { size: 12, color: isDarkTheme ? '#94a3b8' : '#4b5563' }
                     },
                     yaxis: {
                         title: 'Temperature (°C)',
-                        tickfont: { size: 11 },
-                        title_font: { size: 12, color: '#4b5563' },
+                        tickfont: { size: 11, color: isDarkTheme ? '#cbd5e1' : '#374151' },
+                        title_font: { size: 12, color: isDarkTheme ? '#94a3b8' : '#4b5563' },
                         zeroline: true,
                         zerolinewidth: 1,
-                        zerolinecolor: '#e2e8f0'
+                        zerolinecolor: isDarkTheme ? '#334155' : '#e2e8f0',
+                        gridcolor: isDarkTheme ? '#334155' : '#e2e8f0'
                     },
-                    plot_bgcolor: 'rgba(249, 250, 251, 0.5)',
-                    paper_bgcolor: 'white',
+                    plot_bgcolor: isDarkTheme ? 'rgba(15, 23, 42, 0.7)' : 'rgba(249, 250, 251, 0.5)',
+                    paper_bgcolor: isDarkTheme ? '#0f172a' : 'white',
                     margin: { l: 60, r: 40, t: 50, b: 150 },
                     hovermode: 'closest',
-                    font: { family: 'system-ui, -apple-system, sans-serif', size: 11 }
+                    font: { family: 'system-ui, -apple-system, sans-serif', size: 11, color: isDarkTheme ? '#cbd5e1' : '#374151' }
                 };
 
                 const config = {
@@ -783,34 +1182,44 @@
                     displayModeBar: false
                 };
 
-                Plotly.newPlot('temperatureChart', [trace], layout, config);
+                Plotly.newPlot('temperatureChart', [trace], layout, config).then((graphDiv) => {
+                    highTempGraphDiv = graphDiv;
+                    renderHighTempChartBranding();
+                    bindHighTempChartEvents();
+                    applyHighTempChartTheme();
+                });
 
                 // Add click event to chart bars
                 const chartContainer = document.getElementById('temperatureChart');
-                chartContainer.on('plotly_click', function(data) {
-                    const vehicleName = data.points[0].x;
-                    
-                    // Update the vehicle search input
-                    const vehicleInput = document.querySelector('input[name="vehicle_search"]');
-                    if (vehicleInput) {
-                        vehicleInput.value = vehicleName;
-                    }
-                    
-                    // Filter the table to show only this vehicle by triggering the search
-                    const params = new URLSearchParams(window.location.search);
-                    params.set('vehicle_search', vehicleName);
-                    params.set('page', '1'); // Reset to first page
-                    
-                    // Navigate to filtered view
-                    showLoading();
-                    window.location.href = '?' + params.toString();
-                });
+                if (chartContainer && typeof chartContainer.on === 'function') {
+                    chartContainer.on('plotly_click', function(data) {
+                        const vehicleName = data.points[0].x;
+                        
+                        // Update the vehicle search input
+                        const vehicleInput = document.querySelector('input[name="vehicle_search"]');
+                        if (vehicleInput) {
+                            vehicleInput.value = vehicleName;
+                        }
+                        
+                        // Filter the table to show only this vehicle by triggering the search
+                        const params = new URLSearchParams(window.location.search);
+                        params.set('vehicle_search', vehicleName);
+                        params.set('page', '1'); // Reset to first page
+                        
+                        // Navigate to filtered view
+                        showLoading();
+                        window.location.href = '?' + params.toString();
+                    });
+                }
 
                 hideLoading();
             }
         } else {
             hideLoading();
         }
+
+        window.addEventListener('resize', drawHighTempChartBranding);
+        observeHighTempThemeChanges();
     });
 </script>
 

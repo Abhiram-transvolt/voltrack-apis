@@ -133,4 +133,7 @@ urlpatterns = [
         admin_delete_feedback,
         name="admin_delete_feedback",
     ),
+    # ML Models - Executive Summary
+    path("access-denied/", views.access_denied, name="access_denied"),
+    path("set-theme/", views.set_theme, name="set_theme"),
 ]

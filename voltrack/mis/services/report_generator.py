@@ -79,6 +79,7 @@ class ReportGenerator:
         
         ("Dhar Reach Date & Time", "dhar_reach_time"),
         ("Trip Closed KM", "trip_closed_km"),
+        ("Total Distance (KM)", "total_distance_km"),
         ("All Station Total Charging Hours", "all_station_total_charging_hours"),
         ("Vehicle Total Trip Time", "vehicle_total_trip_time"),
         ("Total KWH", "total_kwh"),
@@ -168,6 +169,19 @@ class ReportGenerator:
             logger.warning("No trips to generate report")
             trips = []
         
+        # Sort trips by log_date ascending before numbering
+        def _sort_key(t):
+            d = t.get('log_date')
+            if isinstance(d, str):
+                try:
+                    from datetime import datetime as _dt
+                    return _dt.strptime(d, "%Y-%m-%d").date()
+                except Exception:
+                    pass
+            return d or date.min
+
+        trips = sorted(trips, key=_sort_key)
+
         # Prepare data rows
         rows = []
         for idx, trip in enumerate(trips, start=1):
@@ -185,12 +199,15 @@ class ReportGenerator:
                         pass
                 
                 # Format values
+                from decimal import Decimal
                 if value is None:
                     row[field_name] = ""
                 elif isinstance(value, datetime):
                     row[field_name] = value.strftime("%Y-%m-%d %H:%M:%S")
                 elif isinstance(value, date):
                     row[field_name] = value.strftime("%Y-%m-%d")
+                elif isinstance(value, Decimal):
+                    row[field_name] = float(value)
                 else:
                     row[field_name] = value
             

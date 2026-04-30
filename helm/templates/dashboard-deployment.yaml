@@ -2,7 +2,6 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: voltrack-dashboard
-  namespace: {{ .Values.namespace }}
 spec:
   replicas: {{ .Values.replicaCount.dashboard }}
   selector:
@@ -15,22 +14,65 @@ spec:
     spec:
       imagePullSecrets:
 {{ toYaml .Values.imagePullSecrets | indent 8 }}
+
       containers:
         - name: dashboard
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+
+          command: ["/bin/sh"]
+          args:
+            - "-c"
+            - |
+              echo "Running collectstatic..." && \
+              python manage.py collectstatic --noinput && \
+              echo "Starting gunicorn..." && \
+              exec gunicorn voltrack.wsgi:application \
+                --bind 0.0.0.0:8003 \
+                --workers {{ .Values.gunicorn.workers }} \
+                --threads {{ .Values.gunicorn.threads }} \
+                --timeout 120 \
+                --max-requests 500 \
+                --max-requests-jitter 50
+
           ports:
             - containerPort: {{ .Values.service.port }}
+
           envFrom:
             - secretRef:
                 name: voltrack-env
+
           volumeMounts:
-            - name: voltrack-dashboard-media-volume
+            - name: media-volume
               mountPath: /app/voltrack/media
+
+            - name: static-volume
+              mountPath: /app/voltrack/staticfiles
+
           resources:
 {{ toYaml .Values.resources.dashboard | indent 12 }}
+
+          livenessProbe:
+            httpGet:
+              path: /login/
+              port: {{ .Values.service.port }}
+            initialDelaySeconds: 30
+            periodSeconds: 10
+
+          readinessProbe:
+            httpGet:
+              path: /login/
+              port: {{ .Values.service.port }}
+            initialDelaySeconds: 15
+            periodSeconds: 5
+
       volumes:
-        - name: voltrack-dashboard-media-volume
+        - name: media-volume
           hostPath:
-            path: /srv/apps/voltrack-dashboard/voltrack/media
-            type: Directory
+            path: /srv/apps/voltrack-dashboard/{{ .Release.Name }}/media
+            type: DirectoryOrCreate
+
+        - name: static-volume
+          hostPath:
+            path: /srv/apps/voltrack-dashboard/{{ .Release.Name }}/static
+            type: DirectoryOrCreate

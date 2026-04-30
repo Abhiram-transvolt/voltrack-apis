@@ -26,22 +26,18 @@
                     </a>
                 </li>
                 {% endif %}
-                <!-- IPLT LiveTracker -->
-                <li>
-                    <!-- Removed duplicate IPLT LiveTracker and moved IPLT TIME BOX below the main IPLT Livetracker -->
-
-                <!-- Battery (Page Codes: 201-205) -->
+                <!-- Battery (Page Codes: 201, 202, 204, 205, 206, 207, 302, 304, 406) -->
                 {% if selected_project in user_project_codes %}
-                {% if '201' in user_page_codes or '202' in user_page_codes or '203' in user_page_codes or '204' in user_page_codes or '205' in user_page_codes %}
+                {% if '201' in user_page_codes or '202' in user_page_codes or '204' in user_page_codes or '205' in user_page_codes or '206' in user_page_codes or '207' in user_page_codes or '302' in user_page_codes or '304' in user_page_codes or '406' in user_page_codes %}
                 <li>
-                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'battery' in request.path or 'fleet-high-temperature' in request.path or 'min-max-voltage' in request.path %}text-gray-700{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="battery-menu">
+                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'battery' in request.path and 'fleet-mileage' not in request.path or 'fleet-high-temperature' in request.path or 'min-max-voltage' in request.path or 'soc-jumps-drops' in request.path %}text-gray-700{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="battery-menu">
                         <div class="flex items-center">
                             <i data-lucide="battery" class="w-4 h-4 mr-3"></i>
                             <span class="truncate">Battery</span>
                         </div>
-                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'battery' in request.path or 'fleet-high-temperature' in request.path or 'min-max-voltage' in request.path %}rotate-90{% endif %}"></i>
+                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'battery' in request.path and 'fleet-mileage' not in request.path or 'fleet-high-temperature' in request.path or 'min-max-voltage' in request.path or 'soc-jumps-drops' in request.path %}rotate-90{% endif %}"></i>
                     </button>
-                    <ul id="battery-menu" class="{% if 'battery' in request.path or 'fleet-high-temperature' in request.path or 'min-max-voltage' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
+                    <ul id="battery-menu" class="{% if 'battery' in request.path and 'fleet-mileage' not in request.path or 'fleet-high-temperature' in request.path or 'min-max-voltage' in request.path or 'soc-jumps-drops' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
                         <!-- Battery Health Overview (Page Code: 201) -->
                         {% if '201' in user_page_codes %}
                         <li><a href="{% url 'battery:health_overview' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'health-overview' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="activity" class="w-3.5 h-3.5 mr-2"></i><span>Health Overview</span></a></li>
@@ -53,16 +49,24 @@
                         <li><a href="{% url 'battery:energy_consumption' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'energy-consumption' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="zap" class="w-3.5 h-3.5 mr-2"></i><span>Energy Consumption</span>{% if show_energy_consumption_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}</a></li>
                         {% endif %}
                         
-                        <!-- Battery Fleet Mileage (Page Code: 203) -->
-                        {% if '203' in user_page_codes %}
-                        {% is_new '2026-02-25' as show_fleet_mileage_badge %}
-                        <li><a href="{% url 'battery:fleet_mileage' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'fleet-mileage' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="map" class="w-3.5 h-3.5 mr-2"></i><span>Fleet Mileage</span>{% if show_fleet_mileage_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}</a></li>
-                        {% endif %}
                         
+
+                        <!-- SOC Jumps & Drops Report (Page Code: 406) -->
+                        {% if '406' in user_page_codes %}
+                        <li><a href="{% url 'reports:soc_jumps_drops_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'soc-jumps-drops' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="zap-off" class="w-3.5 h-3.5 mr-2"></i><span>SOC Jumps & Drops</span></a></li>
+                        {% endif %}
+
                         <!-- Fleet High Temperature (Page Code: 302) -->
                         {% if '302' in user_page_codes %}
                         <li><a href="{% url 'vehicle:vehicle_fleet_high_temperature' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'fleet-high-temperature' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="thermometer" class="w-3.5 h-3.5 mr-2"></i><span>Fleet High Temperature</span></a></li>
                         {% endif %}
+                        
+
+                        <!-- Temperature & SOC vs Time (Page Code: 206) -->
+                        {% if '206' in user_page_codes %}
+                        <li><a href="{% url 'battery:temp_vs_soc' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'temp-vs-soc' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="thermometer" class="w-3.5 h-3.5 mr-2"></i><span>Temperature & SOC vs Time</span></a></li>
+                        {% endif %}
+                        
                         
                         <!-- SoC Jumps & Drops (Page Code: 303) -->
                         <!-- {% if '303' in user_page_codes %}
@@ -73,7 +77,13 @@
                         <!-- Min Max Voltage (Page Code: 304) -->
                         {% if '304' in user_page_codes %}
                         {% is_new '2026-02-25' as show_min_max_voltage_badge %}
-                        <li><a href="{% url 'vehicle:vehicle_min_max_voltage' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'min-max-voltage' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="battery" class="w-3.5 h-3.5 mr-2"></i><span>Min Max Voltage</span></a></li>
+                        <li><a href="{% url 'vehicle:vehicle_min_max_voltage' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'min-max-voltage' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="battery" class="w-3.5 h-3.5 mr-2"></i><span>Voltage Range Report</span></a></li>
+                        {% endif %}
+                        
+                        <!-- Battery Intervention Logs (Page Code: 207) -->
+                        {% if '207' in user_page_codes %}
+                        {% is_new '2026-04-30' as show_battery_intervention_badge %}
+                        <li><a href="{% url 'vehicle:battery_intervention_logs' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'battery-intervention-logs' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="list" class="w-3.5 h-3.5 mr-2"></i><span>Battery Intervention Logs</span>{% if show_battery_intervention_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}</a></li>
                         {% endif %}
                         
                         <!-- Admin Only Battery Pages -->
@@ -96,27 +106,24 @@
                 {% endif %}
                 {% endif %}
 
-                <!-- Vehicles (Page Codes: 301-304) -->
+                <!-- Vehicles (Page Code: 203) -->
                 {% if selected_project in user_project_codes %}
-                {% if '301' in user_page_codes or '302' in user_page_codes or '303' in user_page_codes or '304' in user_page_codes %}
+                {% if '203' in user_page_codes %}
                 <li>
-                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'vehicle' in request.path and 'fleet-high-temperature' not in request.path and 'min-max-voltage' not in request.path or 'temp-vs-soc' in request.path %}text-gray-700{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="vehicles-menu">
+                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'fleet-mileage' in request.path %}text-gray-700{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="vehicles-menu">
                         <div class="flex items-center">
                             <i data-lucide="truck" class="w-4 h-4 mr-3"></i>
                             <span class="truncate">Vehicles</span>
                         </div>
-                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'vehicle' in request.path and 'fleet-high-temperature' not in request.path and 'min-max-voltage' not in request.path or 'temp-vs-soc' in request.path %}rotate-90{% endif %}"></i>
+                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'fleet-mileage' in request.path %}rotate-90{% endif %}"></i>
                     </button>
-                    <ul id="vehicles-menu" class="{% if 'vehicle' in request.path and 'fleet-high-temperature' not in request.path and 'min-max-voltage' not in request.path or 'temp-vs-soc' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
-                        <!-- Vehicle Alerts (Page Code: 301) -->
-                        {% if '301' in user_page_codes %}
-                        <li><a href="{% url 'vehicle:vehicle_alerts' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'alerts' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="bell" class="w-3.5 h-3.5 mr-2"></i><span>Alerts</span></a></li>
+                    <ul id="vehicles-menu" class="{% if 'fleet-mileage' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
+                        <!-- Battery Fleet Mileage (Page Code: 203) -->
+                        {% if '203' in user_page_codes %}
+                        {% is_new '2026-02-25' as show_fleet_mileage_badge %}
+                        <li><a href="{% url 'battery:fleet_mileage' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'fleet-mileage' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="map" class="w-3.5 h-3.5 mr-2"></i><span>Fleet Mileage</span>{% if show_fleet_mileage_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}</a></li>
                         {% endif %}
                         
-                        <!-- Temperature & SOC vs Time (Page Code: 206) -->
-                        {% if '206' in user_page_codes %}
-                        <li><a href="{% url 'battery:temp_vs_soc' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'temp-vs-soc' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="thermometer" class="w-3.5 h-3.5 mr-2"></i><span>Temperature & SOC vs Time</span></a></li>
-                        {% endif %}
                     </ul>
                 </li>
                 {% endif %}
@@ -126,14 +133,14 @@
                 {% if selected_project in user_project_codes %}
                 {% if '401' in user_page_codes or '402' in user_page_codes or '403' in user_page_codes or '404' in user_page_codes or '405' in user_page_codes or '406' in user_page_codes or '407' in user_page_codes or '408' in user_page_codes or '409' in user_page_codes %}
                 <li>
-                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'reports' in request.path or 'active_drivers_report' in request.resolver_match.url_name or 'active_vehicles_report' in request.resolver_match.url_name or 'timebox_delay_reasons_report' in request.resolver_match.url_name %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="reports-menu">
+                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'reports' in request.path and 'soc-jumps-drops' not in request.path or 'active_drivers_report' in request.resolver_match.url_name or 'active_vehicles_report' in request.resolver_match.url_name or 'timebox_delay_reasons_report' in request.resolver_match.url_name %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="reports-menu">
                         <div class="flex items-center">
                             <i data-lucide="file-chart-column-increasing" class="w-4 h-4 mr-3"></i>
                             <span class="truncate">Reports</span>
                         </div>
                         <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon"></i>
                     </button>
-                    <ul id="reports-menu" class="{% if 'reports' in request.path or 'active_drivers_report' in request.resolver_match.url_name or 'active_vehicles_report' in request.resolver_match.url_name or 'timebox_delay_reasons_report' in request.resolver_match.url_name %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu max-h-96 overflow-y-auto">
+                    <ul id="reports-menu" class="{% if 'reports' in request.path and 'soc-jumps-drops' not in request.path or 'active_drivers_report' in request.resolver_match.url_name or 'active_vehicles_report' in request.resolver_match.url_name or 'timebox_delay_reasons_report' in request.resolver_match.url_name %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu max-h-96 overflow-y-auto">
                         <!-- Active Drivers Report (Page Code: 401) -->
                         {% if '401' in user_page_codes and show_iplt_links %}
                         {% is_new '2026-01-16' as show_active_drivers_badge %}
@@ -164,10 +171,7 @@
                         <li><a href="{% url 'reports:low_soc_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'low-soc' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="battery" class="w-3.5 h-3.5 mr-2"></i><span>Low SoC Report</span>{% if show_low_soc_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}</a></li>
                         {% endif %}
 
-                        <!-- SOC Jumps & Drops Report (Page Code: 406) -->
-                        {% if '406' in user_page_codes %}
-                        <li><a href="{% url 'reports:soc_jumps_drops_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'soc-jumps-drops' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="zap-off" class="w-3.5 h-3.5 mr-2"></i><span>SOC Jumps & Drops</span></a></li>
-                        {% endif %}
+                        
 
                         <!-- Temperature Differential Report (Page Code: 407) -->
                         {% if '407' in user_page_codes %}
@@ -188,18 +192,31 @@
                 {% endif %}
                 {% endif %}
 
-                <!-- Alarms (Page Codes: 1101-1102) -->
+                <!-- Notifications (Page Codes: 301, 307, 1101-1103) -->
                 {% if selected_project in user_project_codes %}
-                {% if '1101' in user_page_codes or '1102' in user_page_codes %}
+                {% if '301' in user_page_codes or '307' in user_page_codes or '1101' in user_page_codes or '1102' in user_page_codes or '1103' in user_page_codes %}
                 <li>
-                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'alarms' in request.path %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="alarms-menu">
+                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'alarms' in request.path or 'all-alerts' in request.path or 'alerts' in request.path and 'all-alerts' not in request.path %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="alarms-menu">
                         <div class="flex items-center">
                             <i data-lucide="alert-circle" class="w-4 h-4 mr-3"></i>
-                            <span class="truncate">Alarms</span>
+                            <span class="truncate">Notifications</span>
                         </div>
-                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'alarms' in request.path %}rotate-90{% endif %}"></i>
+                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'alarms' in request.path or 'all-alerts' in request.path or 'alerts' in request.path and 'all-alerts' not in request.path %}rotate-90{% endif %}"></i>
                     </button>
-                    <ul id="alarms-menu" class="{% if 'alarms' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
+                    <ul id="alarms-menu" class="{% if 'alarms' in request.path or 'all-alerts' in request.path or 'alerts' in request.path and 'all-alerts' not in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
+                        <!-- Vehicle Alerts (Page Code: 301) -->
+                        {% if '301' in user_page_codes %}
+                        <li><a href="{% url 'vehicle:vehicle_alerts' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'alerts' in request.path and 'all-alerts' not in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="bell" class="w-3.5 h-3.5 mr-2"></i><span>Alerts</span></a></li>
+                        {% endif %}
+
+                        {% if '307' in user_page_codes %}
+                        <li><a href="{% url 'vehicle:vehicle_all_alerts' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'all-alerts' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="list" class="w-3.5 h-3.5 mr-2"></i><span>All Notifications</span></a></li>
+                        {% endif %}
+
+                        {% if '301' in user_page_codes or '307' in user_page_codes %}
+                        <li class="my-1 border-t border-gray-200"></li>
+                        {% endif %}
+
                         <!-- Low SOC Alarms (Page Code: 1101) -->
                         {% if '1101' in user_page_codes %}
                         <li><a href="{% url 'alarms:low_soc_alarms' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'low-soc-alarms' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="battery" class="w-3.5 h-3.5 mr-2"></i><span>Low SOC Alarms</span></a></li>
@@ -351,6 +368,53 @@
 <div id="sidebar-overlay" class="fixed inset-0 bg-black bg-opacity-50 z-30 lg:hidden hidden"></div>
 <!-- Collapse styles: when sidebar has .sidebar-collapsed on desktop show icons-only -->
 <style>
+/* Dark theme sidebar states */
+body.theme-dark #sidebar {
+    background-color: #111827;
+    border-color: #334155;
+}
+
+body.theme-dark #sidebar .border-gray-200 {
+    border-color: #334155 !important;
+}
+
+body.theme-dark #sidebar .text-gray-700,
+body.theme-dark #sidebar .text-gray-600,
+body.theme-dark #sidebar .text-gray-500 {
+    color: #cbd5e1 !important;
+}
+
+body.theme-dark #sidebar .hover\:bg-blue-50:hover,
+body.theme-dark #sidebar .hover\:bg-gray-100:hover,
+body.theme-dark #sidebar .hover\:bg-teal-50:hover {
+    background-color: #1e293b !important;
+}
+
+body.theme-dark #sidebar .hover\:text-blue-700:hover,
+body.theme-dark #sidebar .hover\:text-blue-600:hover,
+body.theme-dark #sidebar .hover\:text-teal-700:hover {
+    color: #93c5fd !important;
+}
+
+body.theme-dark #sidebar .bg-blue-50,
+body.theme-dark #sidebar .bg-blue-100 {
+    background-color: #1e293b !important;
+}
+
+body.theme-dark #sidebar .text-blue-700 {
+    color: #93c5fd !important;
+}
+
+body.theme-dark #sidebar .menu-toggle:focus,
+body.theme-dark #sidebar a:focus,
+body.theme-dark #sidebar button:focus {
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.5);
+}
+
+body.theme-dark #sidebar-overlay {
+    background-color: rgba(2, 6, 23, 0.72);
+}
+
 @media (min-width: 1024px) {
     /* shrink sidebar width when collapsed */
     #sidebar.sidebar-collapsed {
@@ -392,6 +456,41 @@
 }
 
 /* Slim scrollbar styling */
+#sidebar nav::-webkit-scrollbar {
+    width: 6px;
+}
+
+#sidebar nav::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+#sidebar nav::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 3px;
+}
+
+#sidebar nav::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+}
+
+body.theme-dark #sidebar nav::-webkit-scrollbar-thumb {
+    background: #475569;
+}
+
+body.theme-dark #sidebar nav::-webkit-scrollbar-thumb:hover {
+    background: #64748b;
+}
+
+#sidebar nav {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+}
+
+body.theme-dark #sidebar nav {
+    scrollbar-color: #475569 transparent;
+}
+
+/* Reports submenu slim scrollbar styling */
 #reports-menu::-webkit-scrollbar {
     width: 6px;
 }
@@ -409,10 +508,22 @@
     background: #94a3b8;
 }
 
+body.theme-dark #reports-menu::-webkit-scrollbar-thumb {
+    background: #475569;
+}
+
+body.theme-dark #reports-menu::-webkit-scrollbar-thumb:hover {
+    background: #64748b;
+}
+
 /* Firefox scrollbar */
 #reports-menu {
     scrollbar-width: thin;
     scrollbar-color: #cbd5e1 transparent;
+}
+
+body.theme-dark #reports-menu {
+    scrollbar-color: #475569 transparent;
 }
 </style>
 

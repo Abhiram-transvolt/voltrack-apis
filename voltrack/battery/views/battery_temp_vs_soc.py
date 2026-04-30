@@ -58,14 +58,12 @@ _BMS_RAW_EKA_COLS = _COMMON_TIME_COLS + [
     "soh_c_battery",          "soh_b_battery",          "soh_a_battery",
 ]
 
-# /bms  — intangles/MBMT, intangles/UMT, intangles/VECV
-# FIX: added c_cell_temperature_highest/lowest so all 3 packs are fetched
 _BMS_INTANGLES_COLS = _COMMON_TIME_COLS + [
     "soc",
     "a_battery_pack_soc",     "b_battery_pack_soc",
     "a_cell_temperature_highest", "a_cell_temperature_lowest",
     "b_cell_temperature_highest", "b_cell_temperature_lowest",
-    "c_cell_temperature_highest", "c_cell_temperature_lowest",  # <-- added pack c
+    "c_cell_temperature_highest", "c_cell_temperature_lowest", 
     "a_battery_pack_voltage", "b_battery_pack_voltage",
     "a_battery_pack_current", "b_battery_pack_current",
     "hves1_voltage_level",    "hves1_current",
@@ -92,19 +90,18 @@ VENDOR_FIELD_MAP = {
         "soh":          ["soh_c_battery", "soh_b_battery", "soh_a_battery"],
     },
     "intangles": {
-        # FIX: include ALL pack fields so max_val always finds the true hottest cell
         "temp_highest": [
             "temperature_highest",
             "hves1_highest_cell_temperature",
             "a_cell_temperature_highest",
             "b_cell_temperature_highest",
-            "c_cell_temperature_highest",   # <-- was missing
+            "c_cell_temperature_highest",   
         ],
         "temp_lowest": [
             "temperature_lowest",
             "a_cell_temperature_lowest",
             "b_cell_temperature_lowest",
-            "c_cell_temperature_lowest",    # <-- was missing
+            "c_cell_temperature_lowest",   
         ],
         "soc": [
             "soc",
@@ -248,6 +245,68 @@ def is_complete(fields):
     return fields["temp_highest"] is not None or fields["temp_lowest"] is not None
 
 
+# ── Pack-level field mapping ────────────────────────────────────────────────────
+# Per-pack temp & SOC field names, keyed by vendor.
+# Values are plain column names in the raw API response.
+
+PACK_FIELD_MAP = {
+    "eka": {
+        "packs": ["A", "B", "C"],
+        "temp": {
+            "A": "a_cell_temperature_highest",
+            "B": "b_cell_temperature_highest",
+            "C": "c_cell_temperature_highest",
+        },
+        "soc": {
+            "A": "a_battery_pack_soc",
+            "B": "b_battery_pack_soc",
+            "C": "c_battery_pack_soc",
+        },
+        "voltage": {
+            "A": "a_battery_pack_voltage",
+            "B": "b_battery_pack_voltage",
+            "C": "c_battery_pack_voltage",
+        },
+        "current": {
+            "A": "a_battery_pack_current",
+            "B": "b_battery_pack_current",
+            "C": "c_battery_pack_current",
+        },
+    },
+    "intangles": {
+        "packs": ["A", "B", "C"],
+        "temp": {
+            "A": "a_cell_temperature_highest",
+            "B": "b_cell_temperature_highest",
+            "C": "c_cell_temperature_highest",
+        },
+        "soc": {
+            "A": "a_battery_pack_soc",
+            "B": "b_battery_pack_soc",
+            # Pack C SOC not available for intangles
+        },
+        "voltage": {
+            "A": "a_battery_pack_voltage",
+            "B": "b_battery_pack_voltage",
+        },
+        "current": {
+            "A": "a_battery_pack_current",
+            "B": "b_battery_pack_current",
+        },
+    },
+}
+
+
+def _safe_float(val):
+    """Convert a value to float, returning None on failure."""
+    if val is None:
+        return None
+    try:
+        return float(val)
+    except (ValueError, TypeError):
+        return None
+
+
 def temp_color_class(t):
     if t is None:   return "gray"
     if t >= 40:     return "red"
@@ -278,7 +337,7 @@ def _fetch(url, timeout=30):
     return r.json()
 
 
-def fetch_bms_raw_parsed(vendor, spv, reg, date, columns=None):
+def fetch_bms_raw_parsed(vendor, spv, reg, date, columns=None, cursor=None):
     params = (
         f"registration_number={reg}"
         f"&vendor={vendor}"
@@ -288,12 +347,14 @@ def fetch_bms_raw_parsed(vendor, spv, reg, date, columns=None):
     )
     if columns:
         params += f"&columns={','.join(columns)}"
+    if cursor:
+        params += f"&cursor={cursor}"
     base = settings.VOLTRACK_API_BASE_URL.rstrip("/")
     url = f"{base}/raw-parsed/bms-raw-parsed?{params}"
     return _fetch(url)
 
 
-def fetch_bms(vendor, spv, reg, date, columns=None):
+def fetch_bms(vendor, spv, reg, date, columns=None, cursor=None):
     start_date = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
     params = (
         f"registration_number={reg}"
@@ -304,8 +365,10 @@ def fetch_bms(vendor, spv, reg, date, columns=None):
     )
     if columns:
         params += f"&columns={','.join(columns)}"
+    if cursor:
+        params += f"&cursor={cursor}"
     base = settings.VOLTRACK_API_BASE_URL.rstrip("/")
-    url = f"{base}/bms?{params}"
+    url = f"{base}/bms/updated?{params}"
     return _fetch(url)
 
 
@@ -327,9 +390,131 @@ def _empty_ctx(vendor, reg, spv, date):
         "chart_temp_low":          json.dumps([]),
         "chart_voltage":           json.dumps([]),
         "chart_current":           json.dumps([]),
+        # Pack-level arrays
+        "pack_temp_a":             json.dumps([]),
+        "pack_temp_b":             json.dumps([]),
+        "pack_temp_c":             json.dumps([]),
+        "pack_soc_a":              json.dumps([]),
+        "pack_soc_b":              json.dumps([]),
+        "pack_soc_c":              json.dumps([]),
+        "pack_volt_a":             json.dumps([]),
+        "pack_volt_b":             json.dumps([]),
+        "pack_volt_c":             json.dumps([]),
+        "pack_curr_a":             json.dumps([]),
+        "pack_curr_b":             json.dumps([]),
+        "pack_curr_c":             json.dumps([]),
+        "has_pack_data":           json.dumps(False),
         "overheat_intervals":      [],
         "total_overheat_duration": "--",
         "api_used":                "",
+        # Pagination
+        "has_more":                json.dumps(False),
+        "next_cursor":             json.dumps(None),
+    }
+
+
+# ── Records → chart series helper (reused by both views) ──────────────────────
+
+def _records_to_chart_series(records, vendor):
+    """
+    Given a sorted list of records, return a dict with chart arrays.
+    Also returns first_fields/first_record for summary stats,
+    and per-pack arrays for pack-wise charts.
+    """
+    chart_timestamps = []
+    chart_soc        = []
+    chart_temp_high  = []
+    chart_temp_low   = []
+    chart_voltage    = []
+    chart_current    = []
+
+    # Pack-level arrays
+    pack_temp_a = []
+    pack_temp_b = []
+    pack_temp_c = []
+    pack_soc_a  = []
+    pack_soc_b  = []
+    pack_soc_c  = []
+    pack_volt_a = []
+    pack_volt_b = []
+    pack_volt_c = []
+    pack_curr_a = []
+    pack_curr_b = []
+    pack_curr_c = []
+
+    pfmap = PACK_FIELD_MAP.get(vendor, PACK_FIELD_MAP.get("intangles", {}))
+    temp_cols = pfmap.get("temp", {})
+    soc_cols  = pfmap.get("soc", {})
+    volt_cols = pfmap.get("voltage", {})
+    curr_cols = pfmap.get("current", {})
+
+    first_fields = None
+    first_record = None
+
+    for rec in records:
+        fields = extract_fields(rec, vendor)
+
+        if first_fields is None and is_complete(fields):
+            first_fields = fields
+            first_record = rec
+
+        label = ist_chart_label(rec)
+        if label is None:
+            continue
+
+        chart_timestamps.append(label)
+        chart_soc.append(fields["soc"])
+        chart_temp_high.append(fields["temp_highest"])
+        chart_temp_low.append(fields["temp_lowest"])
+        chart_voltage.append(fields["voltage"])
+        chart_current.append(fields["current"])
+
+        # Extract pack-level values
+        pack_temp_a.append(_safe_float(rec.get(temp_cols.get("A"))))
+        pack_temp_b.append(_safe_float(rec.get(temp_cols.get("B"))))
+        pack_temp_c.append(_safe_float(rec.get(temp_cols.get("C"))))
+        pack_soc_a.append(_safe_float(rec.get(soc_cols.get("A"))))
+        pack_soc_b.append(_safe_float(rec.get(soc_cols.get("B"))))
+        pack_soc_c.append(_safe_float(rec.get(soc_cols.get("C"))))
+        pack_volt_a.append(_safe_float(rec.get(volt_cols.get("A"))))
+        pack_volt_b.append(_safe_float(rec.get(volt_cols.get("B"))))
+        pack_volt_c.append(_safe_float(rec.get(volt_cols.get("C"))))
+        pack_curr_a.append(_safe_float(rec.get(curr_cols.get("A"))))
+        pack_curr_b.append(_safe_float(rec.get(curr_cols.get("B"))))
+        pack_curr_c.append(_safe_float(rec.get(curr_cols.get("C"))))
+
+    # Determine whether any pack data actually exists
+    has_pack_data = (
+        any(v is not None for v in pack_temp_a) or
+        any(v is not None for v in pack_temp_b) or
+        any(v is not None for v in pack_temp_c) or
+        any(v is not None for v in pack_volt_a) or
+        any(v is not None for v in pack_volt_b) or
+        any(v is not None for v in pack_volt_c)
+    )
+
+    return {
+        "chart_timestamps": chart_timestamps,
+        "chart_soc":        chart_soc,
+        "chart_temp_high":  chart_temp_high,
+        "chart_temp_low":   chart_temp_low,
+        "chart_voltage":    chart_voltage,
+        "chart_current":    chart_current,
+        "pack_temp_a":      pack_temp_a,
+        "pack_temp_b":      pack_temp_b,
+        "pack_temp_c":      pack_temp_c,
+        "pack_soc_a":       pack_soc_a,
+        "pack_soc_b":       pack_soc_b,
+        "pack_soc_c":       pack_soc_c,
+        "pack_volt_a":      pack_volt_a,
+        "pack_volt_b":      pack_volt_b,
+        "pack_volt_c":      pack_volt_c,
+        "pack_curr_a":      pack_curr_a,
+        "pack_curr_b":      pack_curr_b,
+        "pack_curr_c":      pack_curr_c,
+        "has_pack_data":    has_pack_data,
+        "first_fields":     first_fields,
+        "first_record":     first_record,
     }
 
 
@@ -366,190 +551,9 @@ def battery_temp_vs_soc(request):
         ctx["error"] = "No vendor configured for the current project. Please switch projects."
         return render(request, "battery/battery_temp_vs_soc.html", ctx)
 
-    try:
-        # ── 1. Decide which API to call ────────────────────────────
-        api_key = _which_api(spv)
-        cols    = _columns_for(api_key, vendor)
-        ctx["api_used"] = api_key
-
-        print(f"DEBUG: API key={api_key}, vendor={vendor}, columns={cols[:5]}...")
-
-        # ── 2. Fetch data ──────────────────────────────────────────
-        if api_key == "bms_raw_parsed":
-            print(f"DEBUG: Calling fetch_bms_raw_parsed({vendor}, {spv}, {reg}, {date})")
-            raw = fetch_bms_raw_parsed(vendor, spv, reg, date, columns=cols)
-        else:
-            print(f"DEBUG: Calling fetch_bms({vendor}, {spv}, {reg}, {date})")
-            raw = fetch_bms(vendor, spv, reg, date, columns=cols)
-
-        records = raw.get("data", [])
-        print(f"DEBUG: Got {len(records)} records from API")
-
-        if not records:
-            ctx["error"] = (
-                f"No battery data found for vehicle {reg} on {date}. "
-                "Please verify the vehicle number and date."
-            )
-            print(f"DEBUG: No records, returning with error")
-            return render(request, "battery/battery_temp_vs_soc.html", ctx)
-
-        # ── 3. Sort ascending by IST timestamp ─────────────────────
-        records = sorted(
-            records,
-            key=lambda r: get_ist_dt(r) or datetime.min.replace(tzinfo=IST)
-        )
-
-        # ── 4. Build chart series ──────────────────────────────────
-        chart_timestamps = []
-        chart_soc        = []
-        chart_temp_high  = []
-        chart_temp_low   = []
-        chart_voltage    = []
-        chart_current    = []
-
-        first_fields = None
-        first_record = None
-
-        for i, rec in enumerate(records):
-            fields = extract_fields(rec, vendor)
-
-            if first_fields is None and is_complete(fields):
-                first_fields = fields
-                first_record = rec
-
-            label = ist_chart_label(rec)
-            if label is None:
-                continue
-
-            chart_timestamps.append(label)
-            chart_soc.append(fields["soc"])
-            chart_temp_high.append(fields["temp_highest"])
-            chart_temp_low.append(fields["temp_lowest"])
-            chart_voltage.append(fields["voltage"])
-            chart_current.append(fields["current"])
-
-        print(f"DEBUG: Built {len(chart_timestamps)} chart points")
-
-        if not chart_timestamps:
-            ctx["error"] = "Records exist but none have a parseable timestamp."
-            print(f"DEBUG: No chart timestamps, returning with error")
-            return render(request, "battery/battery_temp_vs_soc.html", ctx)
-
-        # ── 5. Overheat spans (temp > 40 °C) ──────────────────────
-        overheat_intervals = []
-        total_oh_sec       = 0
-        oh_start           = None
-        oh_max             = None
-
-        for i, t in enumerate(chart_temp_high):
-            if t is not None and t > 40:
-                if oh_start is None:
-                    oh_start = i
-                    oh_max   = t
-                else:
-                    oh_max = max(oh_max, t)
-            else:
-                if oh_start is not None:
-                    span = (i - oh_start) * 60
-                    total_oh_sec += span
-                    overheat_intervals.append({
-                        "start":    chart_timestamps[oh_start],
-                        "end":      chart_timestamps[i - 1],
-                        "max_temp": round(oh_max, 1),
-                        "duration": _format_duration(span),
-                    })
-                    oh_start = oh_max = None
-
-        if oh_start is not None:
-            span = (len(chart_temp_high) - oh_start) * 60
-            total_oh_sec += span
-            overheat_intervals.append({
-                "start":    chart_timestamps[oh_start],
-                "end":      chart_timestamps[-1],
-                "max_temp": round(oh_max, 1),
-                "duration": _format_duration(span),
-            })
-
-        # ── 6. Summary stats ───────────────────────────────────────
-        valid_temps = [t for t in chart_temp_high if t is not None]
-        valid_soc   = [s for s in chart_soc       if s is not None]
-
-        print(f"DEBUG: valid_temps count={len(valid_temps)}, valid_soc count={len(valid_soc)}")
-
-        stats = None
-        if first_fields is None:
-            for rec in records:
-                fields = extract_fields(rec, vendor)
-                if fields["temp_highest"] is not None or fields["temp_lowest"] is not None:
-                    first_fields = fields
-                    first_record = rec
-                    break
-
-        if first_fields:
-            t_snap = first_fields["temp_highest"] or first_fields["temp_lowest"]
-            stats = {
-                "registration_number": reg,
-                "spv":            spv,
-                "vendor":         vendor,
-                "event_datetime": ist_display(first_record) if first_record else "-",
-                "date":           date,
-                "soc":            first_fields["soc"],
-                "temp_highest":   first_fields["temp_highest"],
-                "temp_lowest":    first_fields["temp_lowest"],
-                "voltage":        first_fields["voltage"],
-                "current":        first_fields["current"],
-                "soh":            first_fields["soh"],
-                "temp_label":     temp_label_str(t_snap),
-                "temp_class":     temp_color_class(t_snap),
-                "max_temp_seen":  max(valid_temps) if valid_temps else None,
-                "min_temp_seen":  min(valid_temps) if valid_temps else None,
-                "avg_soc":        round(sum(valid_soc) / len(valid_soc), 1) if valid_soc else None,
-                "total_points":   len(chart_timestamps),
-                "total_records":  raw.get("count", len(records)),
-            }
-            print(f"DEBUG: Built stats: temp_highest={stats['temp_highest']}, soc={stats['soc']}")
-        else:
-            print(f"DEBUG: first_fields is None, no stats built")
-
-        ctx.update({
-            "vehicle":                 stats,
-            "stats":                   stats,
-            "chart_timestamps":        json.dumps(chart_timestamps),
-            "chart_soc":               json.dumps(chart_soc),
-            "chart_temp_high":         json.dumps(chart_temp_high),
-            "chart_temp_low":          json.dumps(chart_temp_low),
-            "chart_voltage":           json.dumps(chart_voltage),
-            "chart_current":           json.dumps(chart_current),
-            "overheat_intervals":      overheat_intervals,
-            "total_overheat_duration": _format_duration(total_oh_sec),
-        })
-
-        print(f"DEBUG: Final stats={stats is not None}, chart_points={len(chart_timestamps)}")
-
-    except requests.exceptions.ConnectionError as e:
-        ctx["error"] = "Could not connect to the API server. Check API_BASE_URL."
-        print(f"DEBUG: ConnectionError: {e}")
-    except requests.exceptions.Timeout as e:
-        ctx["error"] = "API request timed out (>30s). Please try again or contact support."
-        print(f"DEBUG: Timeout: {e}")
-    except requests.exceptions.HTTPError as e:
-        resp = e.response
-        code = resp.status_code if resp is not None else "unknown"
-        body = resp.text[:300] if resp is not None else ""
-        print(f"DEBUG: HTTPError {code}: {body}")
-        messages = {
-            401: "Auth failed (401) — check API token.",
-            403: "Forbidden (403) — token may have expired.",
-            404: f"Vehicle '{reg}' not found (404).",
-            422: f"Invalid request (422): {body}",
-        }
-        ctx["error"] = messages.get(code, f"API returned HTTP {code}: {body}")
-    except Exception as e:
-        ctx["error"] = f"Unexpected error: {str(e)[:200]}"
-        print(f"DEBUG: Exception: {type(e).__name__}: {e}")
-        import traceback
-        traceback.print_exc()
-
+    # Fast path — render the page shell immediately.
+    # All chart data is fetched client-side via the JSON API endpoint.
+    ctx["lazy_load"] = True
     template = "battery/battery_temp_vs_soc_embed.html" if is_embed else "battery/battery_temp_vs_soc.html"
     return render(request, template, ctx)
 
@@ -557,7 +561,11 @@ def battery_temp_vs_soc(request):
 @login_required
 def battery_temp_vs_soc_api(request):
     """
-    JSON API endpoint for battery data - used by AJAX requests from modals.
+    JSON API endpoint for battery data - used by AJAX requests from modals
+    AND by the lazy-pagination JS to fetch subsequent pages.
+
+    Accepts an optional `cursor` GET param to fetch the next page.
+    Returns chart-ready series arrays + pagination info.
     """
     selected_project = request.session.get("selected_project", "ULTRATECH")
 
@@ -568,9 +576,10 @@ def battery_temp_vs_soc_api(request):
     vendor_list = VENDOR_SPV_LIST.get(selected_project, [])
     vendor = vendor_list[0].lower() if vendor_list else ""
 
-    reg  = request.GET.get("registration_number", "").strip().upper()
-    spv  = selected_project
-    date = request.GET.get("date", "").strip()
+    reg    = request.GET.get("registration_number", "").strip().upper()
+    spv    = selected_project
+    date   = request.GET.get("date", "").strip()
+    cursor = request.GET.get("cursor", "").strip() or None   # <── new
 
     if not reg or not date:
         return JsonResponse({"error": "Missing registration_number or date"}, status=400)
@@ -583,63 +592,99 @@ def battery_temp_vs_soc_api(request):
         cols = _columns_for(api_key, vendor)
 
         if api_key == "bms_raw_parsed":
-            raw = fetch_bms_raw_parsed(vendor, spv, reg, date, columns=cols)
+            raw = fetch_bms_raw_parsed(vendor, spv, reg, date, columns=cols, cursor=cursor)
         else:
-            raw = fetch_bms(vendor, spv, reg, date, columns=cols)
+            raw = fetch_bms(vendor, spv, reg, date, columns=cols, cursor=cursor)
 
         records = raw.get("data", [])
+        pagination  = raw.get("pagination", {})
+        has_more    = pagination.get("has_more", False)
+        next_cursor = pagination.get("next_cursor", None)
 
         if not records:
-            return JsonResponse({"error": f"No data found for {reg} on {date}"}, status=404)
+            # A later page returning empty is fine — just signal done
+            return JsonResponse({
+                "success":    True,
+                "stats":      None,
+                "has_more":   False,
+                "next_cursor": None,
+                "chart_timestamps": [],
+                "chart_soc":        [],
+                "chart_temp_high":  [],
+                "chart_temp_low":   [],
+                "chart_voltage":    [],
+                "chart_current":    [],
+                "pack_temp_a":      [],
+                "pack_temp_b":      [],
+                "pack_temp_c":      [],
+                "pack_soc_a":       [],
+                "pack_soc_b":       [],
+                "pack_soc_c":       [],
+                "pack_volt_a":      [],
+                "pack_volt_b":      [],
+                "pack_volt_c":      [],
+                "pack_curr_a":      [],
+                "pack_curr_b":      [],
+                "pack_curr_c":      [],
+                "has_pack_data":    False,
+            })
 
+        # Sort ascending by IST timestamp
         records = sorted(
             records,
             key=lambda r: get_ist_dt(r) or datetime.min.replace(tzinfo=IST)
         )
 
-        chart_timestamps = []
-        chart_soc = []
-        chart_temp_high = []
-        chart_voltage = []
-        chart_current = []
-
-        for rec in records:
-            fields = extract_fields(rec, vendor)
-            label = ist_chart_label(rec)
-            if label is None:
-                continue
-
-            chart_timestamps.append(label)
-            chart_soc.append(fields["soc"])
-            chart_temp_high.append(fields["temp_highest"])
-            chart_voltage.append(fields["voltage"])
-            chart_current.append(fields["current"])
+        series = _records_to_chart_series(records, vendor)
+        chart_timestamps = series["chart_timestamps"]
+        chart_soc        = series["chart_soc"]
+        chart_temp_high  = series["chart_temp_high"]
+        chart_temp_low   = series["chart_temp_low"]
+        chart_voltage    = series["chart_voltage"]
+        chart_current    = series["chart_current"]
 
         if not chart_timestamps:
             return JsonResponse({"error": "No valid timestamps in data"}, status=404)
 
         valid_temps = [t for t in chart_temp_high if t is not None]
-        valid_soc = [s for s in chart_soc if s is not None]
+        valid_soc   = [s for s in chart_soc       if s is not None]
 
         stats = {
             "registration_number": reg,
-            "date": date,
-            "spv": spv,
-            "vendor": vendor,
-            "max_temp": max(valid_temps) if valid_temps else None,
-            "min_temp": min(valid_temps) if valid_temps else None,
-            "avg_soc": round(sum(valid_soc) / len(valid_soc), 1) if valid_soc else None,
+            "date":         date,
+            "spv":          spv,
+            "vendor":       vendor,
+            "max_temp":     max(valid_temps) if valid_temps else None,
+            "min_temp":     min(valid_temps) if valid_temps else None,
+            "avg_soc":      round(sum(valid_soc) / len(valid_soc), 1) if valid_soc else None,
             "total_points": len(chart_timestamps),
+            "soh":          series["first_fields"]["soh"] if series.get("first_fields") else None,
         }
 
         return JsonResponse({
-            "success": True,
-            "stats": stats,
+            "success":          True,
+            "stats":            stats,
+            "has_more":         has_more,
+            "next_cursor":      next_cursor,
             "chart_timestamps": chart_timestamps,
-            "chart_soc": chart_soc,
-            "chart_temp_high": chart_temp_high,
-            "chart_voltage": chart_voltage,
-            "chart_current": chart_current,
+            "chart_soc":        chart_soc,
+            "chart_temp_high":  chart_temp_high,
+            "chart_temp_low":   chart_temp_low,
+            "chart_voltage":    chart_voltage,
+            "chart_current":    chart_current,
+            "pack_temp_a":      series["pack_temp_a"],
+            "pack_temp_b":      series["pack_temp_b"],
+            "pack_temp_c":      series["pack_temp_c"],
+            "pack_soc_a":       series["pack_soc_a"],
+            "pack_soc_b":       series["pack_soc_b"],
+            "pack_soc_c":       series["pack_soc_c"],
+            "pack_volt_a":      series["pack_volt_a"],
+            "pack_volt_b":      series["pack_volt_b"],
+            "pack_volt_c":      series["pack_volt_c"],
+            "pack_curr_a":      series["pack_curr_a"],
+            "pack_curr_b":      series["pack_curr_b"],
+            "pack_curr_c":      series["pack_curr_c"],
+            "has_pack_data":    series["has_pack_data"],
         })
 
     except requests.exceptions.RequestException as e:

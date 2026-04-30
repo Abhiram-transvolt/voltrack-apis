@@ -10,7 +10,8 @@ import random
 import string
 from ..services.microsoftAuth import microsoft_auth_service
 from email_service.services.emailservice import cns_email_service
-
+from ..forms import LoginCaptchaForm
+from .utils import session_login
 
 @never_cache
 @csrf_protect
@@ -19,9 +20,15 @@ def login_view(request):
     if request.user.is_authenticated:
         return redirect("dashboard:dashboard") 
 
+    captcha_form = LoginCaptchaForm(request.POST or None)
+
     if request.method == "POST":
         username = request.POST.get("username")
         password = request.POST.get("password")
+
+        if not captcha_form.is_valid():
+            messages.error(request, "Captcha validation failed. Please try again.")
+            return render(request, "dashboard/auth/login.html", {"captcha_form": captcha_form})
 
         if username and password:
             user = authenticate(request, username=username, password=password)
@@ -35,7 +42,7 @@ def login_view(request):
                     profile.msal_connected = False
                     profile.save()
 
-                login(request, user)
+                session_login(request, user)
                 messages.success(
                     request, f"Welcome back, {user.first_name or user.username}!"
                 )
@@ -49,10 +56,11 @@ def login_view(request):
                 messages.error(
                     request, "Invalid username or password. Please try again."
                 )
+                captcha_form = LoginCaptchaForm()
         else:
             messages.error(request, "Please enter both username and password.")
 
-    return render(request, "dashboard/auth/login.html")
+    return render(request, "dashboard/auth/login.html", {"captcha_form": captcha_form})
 
 
 @login_required
@@ -60,6 +68,7 @@ def logout_view(request):
     """Handle user logout"""
     user_name = request.user.first_name or request.user.username
     logout(request)
+    cache.delete(f"user_session:{request.user.id}")
     messages.success(request, "You have been successfully logged out.")
     return redirect("dashboard:login")
 
@@ -126,6 +135,9 @@ def generate_otp():
     """Generate a 6-digit OTP"""
     return "".join(random.choices(string.digits, k=6))
 
+def access_denied(request):
+    """Render Access Denied page"""
+    return render(request, "dashboard/auth/access_denied_page.html")
 
 @never_cache
 @csrf_protect

@@ -5,6 +5,102 @@
 
 {% block content %}
 
+<style>
+    body.theme-dark h1,
+    body.theme-dark h2,
+    body.theme-dark h3,
+    body.theme-dark .text-gray-900,
+    body.theme-dark .text-gray-800,
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-600,
+    body.theme-dark .text-gray-500,
+    body.theme-dark .text-gray-400 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .border,
+    body.theme-dark .border-b,
+    body.theme-dark .divide-y > :not([hidden]) ~ :not([hidden]) {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark input[type="text"],
+    body.theme-dark input[type="date"] {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark input[type="text"]::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark #prevStartDateBtn,
+    body.theme-dark #nextEndDateBtn,
+    body.theme-dark .date-range-btn {
+        background-color: #1e293b !important;
+        color: #cbd5e1 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark #prevStartDateBtn:hover,
+    body.theme-dark #nextEndDateBtn:hover,
+    body.theme-dark .date-range-btn:hover,
+    body.theme-dark .hover\:bg-gray-50:hover,
+    body.theme-dark .hover\:bg-gray-100:hover,
+    body.theme-dark .hover\:bg-gray-200:hover {
+        background-color: #334155 !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark .date-range-btn.bg-blue-600,
+    body.theme-dark .date-range-btn.text-white {
+        background-color: #2563eb !important;
+        color: #ffffff !important;
+    }
+
+    body.theme-dark thead.bg-gray-50,
+    body.theme-dark thead.bg-gray-50 th {
+        background-color: #111827 !important;
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark tbody tr:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark tr.bg-blue-50 {
+        background-color: rgba(37, 99, 235, 0.15) !important;
+    }
+
+    body.theme-dark tr.bg-orange-50 {
+        background-color: rgba(249, 115, 22, 0.12) !important;
+    }
+
+    body.theme-dark .border-blue-500,
+    body.theme-dark .border-orange-400 {
+        border-color: #60a5fa !important;
+    }
+
+    body.theme-dark #loadingOverlay > div {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark #tableSearchMileage {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark #tableSearchMileage::placeholder {
+        color: #94a3b8 !important;
+    }
+</style>
+
 <!-- Loading Overlay -->
 <div id="loadingOverlay" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden items-center justify-center backdrop-blur-sm">
     <div class="bg-white rounded-xl shadow-2xl p-8 flex flex-col items-center gap-4">
@@ -272,10 +368,178 @@
 
 <!-- Chart.js Library -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
 <!-- Vehicle Registration Number Suggester -->
 <script src="{% static 'js/vehicle-suggester.js' %}"></script>
 
 <script>
+const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
+const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
+
+function isDarkThemePage() {
+    return document.body.classList.contains('theme-dark');
+}
+
+function getChartTheme() {
+    const dark = isDarkThemePage();
+    return {
+        axisText: dark ? '#cbd5e1' : '#374151',
+        gridColor: dark ? 'rgba(148,163,184,0.22)' : 'rgba(0,0,0,0.08)',
+        legendText: dark ? '#e2e8f0' : '#374151',
+        tooltipBg: dark ? '#0b1220' : '#111827',
+        tooltipText: '#f8fafc',
+        watermarkColor: dark ? '#e2e8f0' : '#000000',
+        watermarkAlpha: dark ? 0.05 : 0.08,
+    };
+}
+
+// Wait for QRCode library to load
+function waitForQRCode(maxWait = 5000) {
+    return new Promise((resolve) => {
+        const start = Date.now();
+        const checkInterval = setInterval(() => {
+            if (typeof QRCode !== 'undefined' && typeof QRCode.toCanvas === 'function') {
+                clearInterval(checkInterval);
+                resolve(true);
+            } else if (Date.now() - start > maxWait) {
+                clearInterval(checkInterval);
+                resolve(false);
+            }
+        }, 50);
+    });
+}
+
+function generateQRImage(payload) {
+    return new Promise((resolve, reject) => {
+        let attempts = 0;
+        const maxAttempts = 30; // 30 * 200ms = 6 seconds
+
+        const tryGenerate = () => {
+            if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
+                attempts++;
+                if (attempts >= maxAttempts) {
+                    reject(new Error('QRCode library not available'));
+                    return;
+                }
+                setTimeout(tryGenerate, 200);
+                return;
+            }
+
+            const canvasEl = document.createElement('canvas');
+            QRCode.toCanvas(
+                canvasEl,
+                payload,
+                {
+                    errorCorrectionLevel: 'M',
+                    margin: 1,
+                    width: 256,
+                    color: { dark: '#000000', light: '#FFFFFF' }
+                },
+                function(err) {
+                    if (err) {
+                        reject(err);
+                    } else {
+                        resolve(canvasEl);
+                    }
+                }
+            );
+        };
+
+        tryGenerate();
+    });
+}
+
+function createWatermarkPlugin(config = {}) {
+    const wm = {
+        text: 'TRANSVOLT',
+        alpha: 0.9,
+        scale: 0.30,
+        minFontSize: 22,
+        maxFontSize: 72,
+        color: '#000',
+        fontWeight: 'bold',
+        fontFamily: 'sans-serif',
+        showQr: true,
+        qrScale: 0.10,
+        qrMinSize: 40,
+        qrMaxSize: 150,
+        qrPadding: 8,
+        qrBgAlpha: 0.9,
+        qrUserName: chartQrUserName,
+        qrEmail: chartQrEmail,
+        id: 'transvolt-watermark',
+        ...config
+    };
+
+    let qrCanvas = null;
+    let qrInitialized = false;
+
+    async function ensureQrImage() {
+        if (!wm.showQr || qrCanvas || qrInitialized) return;
+        qrInitialized = true;
+
+        const qrPayload = `Name: ${wm.qrUserName || 'user'}\nEmail: ${wm.qrEmail || ''}`;
+
+        try {
+            qrCanvas = await generateQRImage(qrPayload);
+        } catch (err) {
+            qrInitialized = false;
+        }
+    }
+
+    return {
+        id: wm.id,
+        afterDraw(chart) {
+            const { ctx, chartArea: ca } = chart;
+            if (!ca) return;
+
+            ensureQrImage();
+
+            const chartWidth = ca.right - ca.left;
+            const chartHeight = ca.bottom - ca.top;
+            const minDimension = Math.min(chartWidth, chartHeight);
+            const fontSize = Math.max(wm.minFontSize, Math.min(wm.maxFontSize, minDimension * wm.scale));
+
+            ctx.save();
+            ctx.globalAlpha = wm.alpha;
+            ctx.font = `${wm.fontWeight} ${fontSize}px ${wm.fontFamily}`;
+            ctx.fillStyle = wm.color;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            const centerX = ca.left + (ca.right - ca.left) / 2;
+            const centerY = ca.top + (ca.bottom - ca.top) / 2;
+            ctx.fillText(wm.text, centerX, centerY);
+
+            if (wm.showQr && qrCanvas) {
+                const qrSize = Math.max(wm.qrMinSize, Math.min(wm.qrMaxSize, minDimension * wm.qrScale));
+                const qrX = ca.right - qrSize - wm.qrPadding;
+                const qrY = ca.bottom - qrSize - wm.qrPadding;
+
+                ctx.save();
+                ctx.globalAlpha = wm.qrBgAlpha;
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
+                ctx.strokeStyle = '#333333';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
+                ctx.restore();
+
+                ctx.save();
+                ctx.globalAlpha = 1.0;
+                try {
+                    ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+                } catch (err) {
+                    // no-op
+                }
+                ctx.restore();
+            }
+
+            ctx.restore();
+        }
+    };
+}
+
 // KPI number formatting (adds commas, no django-humanize dependency)
 function formatKpiNumbers() {
     document.querySelectorAll('[data-kpi-number]').forEach((el) => {
@@ -671,6 +935,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const chartType = '{{ chart_type|default:"single_vendor" }}';
         
         if (labels && labels.length > 0) {
+            const chartTheme = getChartTheme();
             let chartConfig = {
                 type: 'bar',
                 data: {
@@ -685,8 +950,15 @@ document.addEventListener('DOMContentLoaded', function() {
                             beginAtZero: true,
                             title: {
                                 display: true,
-                                text: 'Distance (km)'
-                            }
+                                text: 'Distance (km)',
+                                color: chartTheme.axisText
+                            },
+                            ticks: { color: chartTheme.axisText },
+                            grid: { color: chartTheme.gridColor }
+                        },
+                        x: {
+                            ticks: { color: chartTheme.axisText },
+                            grid: { color: chartTheme.gridColor }
                         }
                     },
                     plugins: {
@@ -695,10 +967,14 @@ document.addEventListener('DOMContentLoaded', function() {
                             labels: {
                                 filter: (item) => item.text && item.text.startsWith('Median'),
                                 boxWidth: 30,
-                                font: { size: 12 }
+                                font: { size: 12 },
+                                color: chartTheme.legendText,
                             }
                         },
                         tooltip: {
+                            backgroundColor: chartTheme.tooltipBg,
+                            titleColor: chartTheme.tooltipText,
+                            bodyColor: chartTheme.tooltipText,
                             callbacks: {
                                 label: function(context) {
                                     return context.parsed.y.toFixed(2) + ' km';
@@ -730,7 +1006,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // For line chart sort oldest→newest so time flows left→right
             let displayLabels = [...labels];
             let displayData = [...data];
-            let displayColors = colors.length > 0 ? [...colors] : Array(data.length).fill('rgba(59, 130, 246, 0.8)');
+            let displayColors = colors.length > 0 ? [...colors] : Array(data.length).fill('rgba(59, 130, 246, 0.7)');
             if (isLineChart && displayLabels.length > 1) {
                 const combined = displayLabels.map((l, i) => ({ label: l, value: displayData[i], color: displayColors[i] }));
                 combined.sort((a, b) => a.label.localeCompare(b.label));
@@ -751,17 +1027,12 @@ document.addEventListener('DOMContentLoaded', function() {
             const medianValue = calcMedian(includedData.length > 0 ? includedData : displayData);
 
             const primaryDataset = isLineChart ? {
-                type: 'line',
                 label: 'Daily Distance (km)',
                 data: displayData,
-                borderColor: 'rgba(59, 130, 246, 1)',
-                backgroundColor: 'rgba(59, 130, 246, 0.08)',
-                borderWidth: 2,
-                pointRadius: 5,
-                pointBackgroundColor: displayColors,
-                pointBorderColor: displayColors.map(c => c.replace('0.8', '1')),
-                tension: 0.3,
-                fill: true,
+                backgroundColor: displayColors,
+                borderColor: displayColors.map(c => c.replace('0.8', '1')),
+                borderWidth: 1,
+                borderRadius: 4,
                 order: 1
             } : {
                 label: 'Distance (km)',
@@ -791,7 +1062,19 @@ document.addEventListener('DOMContentLoaded', function() {
                 });
             }
 
-            new Chart(chartCanvas, chartConfig);
+            new Chart(chartCanvas, {
+                ...chartConfig,
+                plugins: [
+                    createWatermarkPlugin({
+                        id: 'watermark-mileage',
+                        scale: 0.30,
+                        minFontSize: 22,
+                        maxFontSize: 64,
+                        alpha: chartTheme.watermarkAlpha,
+                        color: chartTheme.watermarkColor,
+                    })
+                ]
+            });
         }
     }
 });

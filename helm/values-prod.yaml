@@ -1,0 +1,31 @@
+envFile: "../voltrack/.env.prod"
+
+image:
+  tag: latest
+
+replicaCount:
+  dashboard: 2
+
+service:
+  type: NodePort
+  port: 8003
+  nodePort: 30013
+
+ingress:
+  enabled: false
+
+resources:
+  dashboard:
+    requests:
+      cpu: "400m"
+      memory: "1Gi"
+    limits:
+      cpu: "800m"
+      memory: "2Gi"
+
+gunicorn:
+  workers: 2
+  threads: 2
+
+# ingress:
+#   host: voltrack.transvolt.org
