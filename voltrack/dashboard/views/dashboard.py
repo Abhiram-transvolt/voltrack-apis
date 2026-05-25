@@ -8,12 +8,13 @@ from ..services.dashboard_cache_service import refresh_dashboard_cache
 
 logger = logging.getLogger(__name__)
 
-PROJECTS = ["ULTRATECH", "MBMT", "UMT", "NAGPUR"]
+PROJECTS = ["ULTRATECH", "MBMT", "UMT", "NAGPUR", "VECV", "STAR_CEMENT"]
 
 
 @login_required
 def dashboard(request):
     context = cache.get("dashboard:kpis")
+    
 
     # LocMem cache is process-local; data warmed via management command may not
     # exist in the running web worker process. Warm on-demand in this process.

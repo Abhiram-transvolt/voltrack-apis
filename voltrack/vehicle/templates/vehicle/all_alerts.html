@@ -427,6 +427,157 @@ body.theme-dark .sort-icon {
     <div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 text-sm mb-2">{{ high_temp_data.error }}</div>
     {% endif %}
 
+    <!-- ═══ High-Temp Frequency Summary ════════════════════════════════════ -->
+    <div class="bg-gradient-to-br from-orange-50 to-red-50 border border-orange-200 rounded-xl p-5 space-y-4">
+
+        <!-- Header + date range picker -->
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h3 class="text-sm font-bold text-orange-800 uppercase tracking-wide">High-Temp Event Frequency</h3>
+                <p class="text-xs text-orange-500 mt-0.5">Top vehicles by event count — per depot</p>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+                <label class="text-xs font-medium text-orange-700">From</label>
+                <input type="date" id="ht30StartPicker" value="{{ ht_30day_start }}"
+                       class="px-2 py-1.5 border border-orange-200 rounded-lg text-xs bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                <label class="text-xs font-medium text-orange-700">To</label>
+                <input type="date" id="ht30EndPicker" value="{{ ht_30day_end }}"
+                       class="px-2 py-1.5 border border-orange-200 rounded-lg text-xs bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                <button onclick="applyHt30DateRange()"
+                        class="px-3 py-1.5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
+                    Apply
+                </button>
+            </div>
+        </div>
+
+        {% if ht_30day_success %}
+        <!-- JSON data islands — read by JS below, not parsed as JS by the IDE -->
+        <script type="application/json" id="ht30SpvTotalsData">{{ ht_30day_spv_totals_json|safe }}</script>
+        <script type="application/json" id="ht30PerSpvData">{{ ht_30day_per_spv_json|safe }}</script>
+
+        <!-- Depot-wise totals summary chart -->
+        <div class="chart-card" id="ht30SpvTotalsCard">
+            <button class="expand-btn" onclick="expandChart('ht30SpvTotalsCard')" title="Expand">⛶</button>
+            <h4>Total Events by Depot</h4>
+            <div style="height:220px;"><canvas id="ht30SpvTotalsChart"></canvas></div>
+        </div>
+
+        <!-- Per-depot top vehicles charts -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="ht30PerSpvGrid"></div>
+
+        {% else %}
+        <div class="text-center py-6 text-orange-400 text-sm">No data available for the selected date range.</div>
+        {% endif %}
+    </div>
+
+    <script>
+    function applyHt30DateRange() {
+        const s = document.getElementById('ht30StartPicker').value;
+        const e = document.getElementById('ht30EndPicker').value;
+        if (!s || !e) return;
+        const u = new URL(window.location.href);
+        u.searchParams.set('ht_30day_start', s);
+        u.searchParams.set('ht_30day_end', e);
+        document.getElementById('loadingOverlay').classList.remove('hidden');
+        window.location.href = u.toString();
+    }
+
+    (function(){
+        const _ht30TotalsEl = document.getElementById('ht30SpvTotalsData');
+        if (!_ht30TotalsEl) return;
+        const spvTotals = JSON.parse(_ht30TotalsEl.textContent);
+        const perSpv    = JSON.parse(document.getElementById('ht30PerSpvData').textContent);
+
+        const DEPOT_COLORS = ['#ef4444','#f97316','#eab308','#22c55e','#3b82f6','#8b5cf6','#ec4899','#06b6d4','#14b8a6'];
+        const sortedSpvs = Object.entries(spvTotals).sort((a,b) => b[1]-a[1]);
+        const spvColorMap = {};
+        sortedSpvs.forEach(([spv], i) => { spvColorMap[spv] = DEPOT_COLORS[i % DEPOT_COLORS.length]; });
+
+        // ── Depot totals chart ───────────────────────────────────────────────
+        const totalsLabels = sortedSpvs.map(([s]) => s);
+        const totalsValues = sortedSpvs.map(([, v]) => v);
+        const totalsColors = totalsLabels.map(s => spvColorMap[s]);
+        new Chart(document.getElementById('ht30SpvTotalsChart'), {
+            type: 'bar',
+            data: { labels: totalsLabels, datasets: [{ data: totalsValues, backgroundColor: totalsColors, borderRadius: 5, maxBarThickness: 52 }] },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: { label: ctx => ` ${ctx.raw.toLocaleString()} events` } }
+                },
+                scales: {
+                    x: { grid: { display: false }, ticks: { font: { size: 11 } } },
+                    y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } }, title: { display: true, text: 'Total events' }, grid: { color: '#f3f4f6' } }
+                }
+            }
+        });
+
+        // ── Per-depot top vehicles charts ────────────────────────────────────
+        const grid = document.getElementById('ht30PerSpvGrid');
+        const allSpvs = Object.keys(perSpv).sort((a, b) => (spvTotals[b]||0) - (spvTotals[a]||0));
+
+        allSpvs.forEach(spv => {
+            const vehicles = perSpv[spv];
+            if (!vehicles || !vehicles.length) return;
+            const n = vehicles.length;
+            const depotColor = spvColorMap[spv] || '#ef4444';
+            const maxCount = vehicles[0].high_temp_event_count || 1;
+            const PAD = 100;
+            const barW = Math.max(20, Math.min(42, Math.floor(780 / Math.max(n, 1))));
+            const chartW = Math.max(n * (barW + 12) + PAD, 500);
+
+            const safeId = 'ht30_' + spv.replace(/[^a-zA-Z0-9]/g, '_');
+            const card = document.createElement('div');
+            card.className = 'chart-card'; card.id = safeId + '_card';
+            card.dataset.allVehicles = JSON.stringify(vehicles);
+            card.dataset.depotColor = depotColor;
+            card.dataset.spvName = spv;
+            card.innerHTML = `
+                <button class="expand-btn" onclick="expandChart('${safeId}_card')" title="Expand">⛶</button>
+                <h4 style="color:${depotColor}aa">${spv}
+                    <span class="font-normal normal-case text-gray-400">— ${(spvTotals[spv]||0).toLocaleString()} events &middot; ${n} vehicles</span>
+                </h4>
+                <div class="per-depot-chart-scroll">
+                    <div class="per-depot-chart-inner" style="width:${chartW}px;height:280px;">
+                        <canvas id="${safeId}"></canvas>
+                    </div>
+                </div>`;
+            grid.appendChild(card);
+
+            requestAnimationFrame(() => {
+                const cv = document.getElementById(safeId); if (!cv) return;
+                const labels = vehicles.map(v => v.registration_number);
+                const values = vehicles.map(v => v.high_temp_event_count);
+                // gradient: lighter → full depot color as frequency increases
+                const colors = values.map(v => {
+                    const t = v / maxCount;
+                    return depotColor + Math.round(80 + t * 175).toString(16).padStart(2,'0');
+                });
+                // For fewer bars, reduce spacing; for more bars, increase spacing
+                const categoryPct = n <= 5 ? 0.5 : (n <= 10 ? 0.65 : 0.8);
+                const barPct = n <= 5 ? 0.4 : (n <= 10 ? 0.65 : 0.9);
+                new Chart(cv, {
+                    type: 'bar',
+                    data: { labels, datasets: [{ data: values, backgroundColor: colors, borderRadius: 4, maxBarThickness: 40, categoryPercentage: categoryPct, barPercentage: barPct }] },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: { callbacks: { label: ctx => ` ${ctx.raw} high-temp events` } }
+                        },
+                        scales: {
+                            x: { grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 50, minRotation: 25, autoSkip: false } },
+                            y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } }, title: { display: true, text: 'Event count', font: { size: 9 } }, grid: { color: '#f3f4f6' } }
+                        }
+                    }
+                });
+            });
+        });
+    })();
+    </script>
+    <!-- ════════════════════════════════════════════════════════════════════════ -->
+
     <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
         <div class="bg-orange-50 border border-orange-200 rounded-lg p-4 shadow-sm">
             <p class="text-xs text-orange-600 font-medium uppercase tracking-wide">All Depots</p>
@@ -442,15 +593,33 @@ body.theme-dark .sort-icon {
         {% endfor %}
     </div>
 
+    <!-- Single-day per-depot max temp charts section -->
+    <div class="space-y-4">
+        <!-- Date picker for single-day charts -->
+        <div class="flex flex-wrap items-center justify-between gap-3 p-4 bg-red-50 border border-red-200 rounded-lg">
+            <div>
+                <h3 class="text-sm font-semibold text-gray-700">Max Temperature by Vehicle — Per Depot</h3>
+                <p class="text-xs text-gray-500 mt-0.5">Single-day view</p>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+                <label class="text-xs font-medium text-gray-600">Date:</label>
+                <input type="date" id="htSpvDatePicker" value="{{ selected_date }}" max="{{ selected_date }}"
+                       class="px-2 py-1.5 border border-gray-300 rounded-lg text-xs bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-red-400">
+                <button onclick="applyHtSpvDateFilter()"
+                        class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
+                    Apply
+                </button>
+            </div>
+        </div>
+
+        <!-- Per-depot max temp charts grid -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="htSpvChartsContainer"></div>
+    </div>
+
     <div class="chart-card" id="htFreqCard">
         <button class="expand-btn" onclick="expandChart('htFreqCard')" title="Expand chart">⛶</button>
         <h4>Alert Frequency by Depot — All SPVs</h4>
         <div style="height:260px;"><canvas id="htFreqChart"></canvas></div>
-    </div>
-
-    <div>
-        <h3 class="text-sm font-semibold text-gray-700 mb-3">Max Temperature by Vehicle — Per Depot</h3>
-        <div class="space-y-4" id="htSpvChartsContainer"></div>
     </div>
 
     <script>
@@ -491,25 +660,43 @@ body.theme-dark .sort-icon {
         const container = document.getElementById('htSpvChartsContainer');
         const PAD=120;
         Object.keys(bySpv).sort().forEach(spv => {
-            const data = bySpv[spv].sort((a,b)=>b.value-a.value);
-            const n=data.length;
+            const allData = bySpv[spv].sort((a,b)=>b.value-a.value);
+            const displayData = allData.slice(0, Math.max(10, Math.floor(1200 / 50))); // Show reasonable number in card
+            const n = displayData.length;
+            const totalVehicles = allData.length;
             const barW = Math.max(18, Math.min(34, Math.floor(900 / Math.max(n, 1))));
             const chartW=Math.max(n*(barW+14)+PAD,620);
-            const colors = data.map(d => {
+            const colors = displayData.map(d => {
                 const t=Math.min(Math.max((d.value-40)/15,0),1);
                 return `rgb(${Math.round(251-t*(251-185))},${Math.round(146-t*(146-28))},${Math.round(60-t*(60-28))})`;
             });
             const safeId = 'htSpv_'+spv.replace(/[^a-zA-Z0-9]/g,'_');
             const card=document.createElement('div'); card.className='chart-card'; card.id=safeId+'_card';
-            card.innerHTML=`<button class="expand-btn" onclick="expandChart('${safeId}_card')" title="Expand">⛶</button><h4>${spv} — ${n} vehicle${n!==1?'s':''}</h4><div class="per-depot-chart-scroll"><div class="per-depot-chart-inner" style="width:${chartW}px;height:300px;"><canvas id="${safeId}"></canvas></div></div>`;
+            card.dataset.allData = JSON.stringify(allData);
+            card.dataset.spvName = spv;
+            card.innerHTML=`<button class="expand-btn" onclick="expandChart('${safeId}_card')" title="Expand">⛶</button><h4>${spv} — ${totalVehicles} vehicle${totalVehicles!==1?'s':''}</h4><div class="per-depot-chart-scroll"><div class="per-depot-chart-inner" style="width:${chartW}px;height:300px;"><canvas id="${safeId}"></canvas></div></div>`;
             container.appendChild(card);
             requestAnimationFrame(()=>{
                 const cv=document.getElementById(safeId); if(!cv) return;
-                new Chart(cv,{ type:'bar', data:{ labels:data.map(d=>d.vehicle), datasets:[{ data:data.map(d=>d.value), backgroundColor:colors, borderRadius:3, maxBarThickness:42, categoryPercentage:0.8, barPercentage:0.9 }] },
+                // For fewer bars, reduce spacing; for more bars, increase spacing
+                const categoryPct = n <= 5 ? 0.5 : (n <= 10 ? 0.65 : 0.8);
+                const barPct = n <= 5 ? 0.4 : (n <= 10 ? 0.65 : 0.9);
+                new Chart(cv,{ type:'bar', data:{ labels:displayData.map(d=>d.vehicle), datasets:[{ data:displayData.map(d=>d.value), backgroundColor:colors, borderRadius:3, maxBarThickness:42, categoryPercentage:categoryPct, barPercentage:barPct }] },
                     options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ x:{grid:{display:false},ticks:{font:{size:10},maxRotation:50,minRotation:25,autoSkip:false}}, y:{min:35,title:{display:true,text:'°C',font:{size:10}},grid:{color:'#f3f4f6'},ticks:{font:{size:10}}} } } });
             });
         });
     })();
+    </script>
+
+    <script>
+    function applyHtSpvDateFilter() {
+        const d = document.getElementById('htSpvDatePicker').value;
+        if (!d) return;
+        const u = new URL(window.location.href);
+        u.searchParams.set('selected_date', d);
+        document.getElementById('loadingOverlay').classList.remove('hidden');
+        window.location.href = u.toString();
+    }
     </script>
 
     <div class="bg-white rounded-lg border shadow-sm">
@@ -589,9 +776,27 @@ body.theme-dark .sort-icon {
         <div style="height:260px;"><canvas id="socFreqChart"></canvas></div>
     </div>
 
-    <div>
-        <h3 class="text-sm font-semibold text-gray-700 mb-3">Min SOC by Vehicle — Per Depot</h3>
-        <div class="space-y-4" id="socSpvChartsContainer"></div>
+    <!-- Single-day per-depot min SOC charts section -->
+    <div class="space-y-4">
+        <!-- Date picker for single-day charts -->
+        <div class="flex flex-wrap items-center justify-between gap-3 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+            <div>
+                <h3 class="text-sm font-semibold text-gray-700">Min SOC by Vehicle — Per Depot</h3>
+                <p class="text-xs text-gray-500 mt-0.5">Single-day view</p>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+                <label class="text-xs font-medium text-gray-600">Date:</label>
+                <input type="date" id="socSpvDatePicker" value="{{ selected_date }}" max="{{ selected_date }}"
+                       class="px-2 py-1.5 border border-gray-300 rounded-lg text-xs bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+                <button onclick="applySocSpvDateFilter()"
+                        class="px-3 py-1.5 bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
+                    Apply
+                </button>
+            </div>
+        </div>
+
+        <!-- Per-depot min SOC charts grid -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="socSpvChartsContainer"></div>
     </div>
 
     <script>
@@ -629,24 +834,43 @@ body.theme-dark .sort-icon {
         const container=document.getElementById('socSpvChartsContainer');
         const PAD=120;
         Object.keys(bySpv).sort().forEach(spv=>{
-            const data=bySpv[spv].sort((a,b)=>a.value-b.value), n=data.length;
+            const allData=bySpv[spv].sort((a,b)=>a.value-b.value);
+            const displayData = allData.slice(0, Math.max(10, Math.floor(1200 / 50)));
+            const n=displayData.length;
+            const totalVehicles = allData.length;
             const barW = Math.max(18, Math.min(34, Math.floor(900 / Math.max(n, 1))));
             const chartW=Math.max(n*(barW+14)+PAD,620);
-            const colors=data.map(d=>{
+            const colors=displayData.map(d=>{
                 const t=Math.max(0,Math.min(1,d.value/20));
                 return `rgb(${Math.round(251-t*(251-180))},${Math.round(191-t*(191-83))},${Math.round(36-t*(36-9))})`;
             });
             const safeId='socSpv_'+spv.replace(/[^a-zA-Z0-9]/g,'_');
             const card=document.createElement('div'); card.className='chart-card'; card.id=safeId+'_card';
-            card.innerHTML=`<button class="expand-btn" onclick="expandChart('${safeId}_card')" title="Expand">⛶</button><h4>${spv} — ${n} event${n!==1?'s':''}</h4><div class="per-depot-chart-scroll"><div class="per-depot-chart-inner" style="width:${chartW}px;height:300px;"><canvas id="${safeId}"></canvas></div></div>`;
+            card.dataset.allData = JSON.stringify(allData);
+            card.dataset.spvName = spv;
+            card.innerHTML=`<button class="expand-btn" onclick="expandChart('${safeId}_card')" title="Expand">⛶</button><h4>${spv} — ${totalVehicles} vehicle${totalVehicles!==1?'s':''}</h4><div class="per-depot-chart-scroll"><div class="per-depot-chart-inner" style="width:${chartW}px;height:300px;"><canvas id="${safeId}"></canvas></div></div>`;
             container.appendChild(card);
             requestAnimationFrame(()=>{
                 const cv=document.getElementById(safeId); if(!cv) return;
-                new Chart(cv,{type:'bar',data:{labels:data.map(d=>d.vehicle),datasets:[{data:data.map(d=>d.value),backgroundColor:colors,borderRadius:3,maxBarThickness:42,categoryPercentage:0.8,barPercentage:0.9}]},
+                // For fewer bars, reduce spacing; for more bars, increase spacing
+                const categoryPct = n <= 5 ? 0.5 : (n <= 10 ? 0.65 : 0.8);
+                const barPct = n <= 5 ? 0.4 : (n <= 10 ? 0.65 : 0.9);
+                new Chart(cv,{type:'bar',data:{labels:displayData.map(d=>d.vehicle),datasets:[{data:displayData.map(d=>d.value),backgroundColor:colors,borderRadius:3,maxBarThickness:42,categoryPercentage:categoryPct,barPercentage:barPct}]},
                     options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{font:{size:10},maxRotation:50,minRotation:25,autoSkip:false}},y:{min:0,max:25,title:{display:true,text:'SOC %',font:{size:10}},grid:{color:'#f3f4f6'},ticks:{font:{size:10}}}}}});
             });
         });
     })();
+    </script>
+
+    <script>
+    function applySocSpvDateFilter() {
+        const d = document.getElementById('socSpvDatePicker').value;
+        if (!d) return;
+        const u = new URL(window.location.href);
+        u.searchParams.set('selected_date', d);
+        document.getElementById('loadingOverlay').classList.remove('hidden');
+        window.location.href = u.toString();
+    }
     </script>
 
     <div class="bg-white rounded-lg border shadow-sm">
@@ -669,8 +893,6 @@ body.theme-dark .sort-icon {
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('lowSocTable',6)">End Time <span class="sort-icon">⇅</span></th>
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('lowSocTable',7)">Lowest SOC Time <span class="sort-icon">⇅</span></th>
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('lowSocTable',8)">Duration <span class="sort-icon">⇅</span></th>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Readings</th>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Charging</th>
                 </tr></thead>
                 <tbody class="divide-y" id="lowSocTbody">
                     {% if low_soc_data.success and low_soc_data.results %}
@@ -685,16 +907,10 @@ body.theme-dark .sort-icon {
                             <td class="px-4 py-3 text-gray-600 whitespace-nowrap font-mono text-xs">{% if r.end_time %}{{ r.end_time|slice:"11:19" }}{% else %}--{% endif %}</td>
                             <td class="px-4 py-3 text-gray-600 whitespace-nowrap font-mono text-xs">{% if r.lowest_soc_time %}{{ r.lowest_soc_time|slice:"11:19" }}{% else %}--{% endif %}</td>
                             <td class="px-4 py-3 text-gray-600 font-mono">{{ r.duration|default:"--" }}</td>
-                            <td class="px-4 py-3 text-gray-600">{{ r.readings_count|default:"--" }}</td>
-                            <td class="px-4 py-3 text-gray-600">
-                                {% if not r.charging_status %}<span class="text-gray-400">--</span>
-                                {% elif r.charging_status == "0.0" or r.charging_status == "0" %}<span class="px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 text-xs">Idle</span>
-                                {% else %}<span class="px-2 py-0.5 rounded-full bg-green-100 text-green-700 text-xs">{{ r.charging_status }}</span>{% endif %}
-                            </td>
                         </tr>
                         {% endfor %}
                     {% else %}
-                    <tr><td colspan="11" class="px-6 py-8 text-center text-gray-500">{% if not low_soc_data.success %}<div class="text-red-500">Error loading data: {{ low_soc_data.error }}</div>{% else %}No low SOC events found for this date.{% endif %}</td></tr>
+                    <tr><td colspan="9" class="px-6 py-8 text-center text-gray-500">{% if not low_soc_data.success %}<div class="text-red-500">Error loading data: {{ low_soc_data.error }}</div>{% else %}No low SOC events found for this date.{% endif %}</td></tr>
                     {% endif %}
                 </tbody>
             </table>
@@ -727,10 +943,27 @@ body.theme-dark .sort-icon {
         <div style="height:260px;"><canvas id="jdFreqChart"></canvas></div>
     </div>
 
-    <div>
-        <h3 class="text-sm font-semibold text-gray-700 mb-1">SOC Jump/Drop — Bubble Chart per Depot</h3>
-        <p class="text-xs text-gray-400 mb-3">X = event frequency for that vehicle &nbsp;|&nbsp; Y = magnitude (% SOC Δ) &nbsp;|&nbsp; Bubble radius = magnitude &nbsp;|&nbsp; Background heatmap = frequency intensity</p>
-        <div class="space-y-4" id="jdSpvChartsContainer"></div>
+    <!-- Single-day per-depot SOC jump/drop charts section -->
+    <div class="space-y-4">
+        <!-- Date picker for single-day charts -->
+        <div class="flex flex-wrap items-center justify-between gap-3 p-4 bg-purple-50 border border-purple-200 rounded-lg">
+            <div>
+                <h3 class="text-sm font-semibold text-gray-700">SOC Jump/Drop — Bubble Chart per Depot</h3>
+                <p class="text-xs text-gray-500 mt-0.5">X = event frequency &nbsp;|&nbsp; Y = magnitude (% SOC Δ) &nbsp;|&nbsp; Single-day view</p>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+                <label class="text-xs font-medium text-gray-600">Date:</label>
+                <input type="date" id="jdSpvDatePicker" value="{{ selected_date }}" max="{{ selected_date }}"
+                       class="px-2 py-1.5 border border-gray-300 rounded-lg text-xs bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-purple-400">
+                <button onclick="applyJdSpvDateFilter()"
+                        class="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
+                    Apply
+                </button>
+            </div>
+        </div>
+
+        <!-- Per-depot SOC jump/drop charts grid -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="jdSpvChartsContainer"></div>
     </div>
 
     <script>
@@ -821,6 +1054,17 @@ body.theme-dark .sort-icon {
     })();
     </script>
 
+    <script>
+    function applyJdSpvDateFilter() {
+        const d = document.getElementById('jdSpvDatePicker').value;
+        if (!d) return;
+        const u = new URL(window.location.href);
+        u.searchParams.set('selected_date', d);
+        document.getElementById('loadingOverlay').classList.remove('hidden');
+        window.location.href = u.toString();
+    }
+    </script>
+
     <div class="bg-white rounded-lg border shadow-sm">
         <div class="p-5 border-b border-gray-200 flex flex-wrap justify-between items-center gap-3">
             <h2 class="text-base font-semibold">SOC Jumps & Drops</h2>
@@ -886,11 +1130,27 @@ function expandChart(cardId) {
     const body=document.getElementById('chartModalBody');
     body.innerHTML='';
 
-    // Determine if the chart uses a fixed-width inner div (scrollable bar charts)
-    const innerDiv=origCanvas.closest('div[style*="width"]');
-    const fixedW=innerDiv ? parseInt(innerDiv.style.width)||0 : 0;
+    // Check if this is a per-SPV chart with all data
+    const allVehiclesJson = card.dataset.allVehicles;
+    const allDataJson = card.dataset.allData;
+    const isPerSpvChart = !!allVehiclesJson || !!allDataJson;
+    
+    // For per-SPV charts, show ALL vehicles with full width
     const modalH=Math.round(window.innerHeight*0.65);
-    const modalW=fixedW>0 ? Math.max(fixedW, document.getElementById('chartModalInner').offsetWidth-48) : '100%';
+    let modalW='100%';
+    
+    if (isPerSpvChart) {
+        const vehicles = allVehiclesJson ? JSON.parse(allVehiclesJson) : JSON.parse(allDataJson);
+        const barW = 35;
+        const PAD = 120;
+        const chartW = vehicles.length * (barW + 12) + PAD;
+        modalW = chartW;
+    } else {
+        // For other charts, determine width from original fixed-width div
+        const innerDiv=origCanvas.closest('div[style*="width"]');
+        const fixedW=innerDiv ? parseInt(innerDiv.style.width)||0 : 0;
+        modalW=fixedW>0 ? Math.max(fixedW, document.getElementById('chartModalInner').offsetWidth-48) : '100%';
+    }
 
     const wrapper=document.createElement('div');
     wrapper.style.cssText=`width:100%;height:${modalH}px;overflow-x:auto;`;
@@ -901,15 +1161,81 @@ function expandChart(cardId) {
     newCanvas.style.cssText='width:100%;height:100%;';
     inner.appendChild(newCanvas); wrapper.appendChild(inner); body.appendChild(wrapper);
 
-    // Re-draw with same config
+    // Re-draw with same config or expanded data for per-SPV charts
     try {
         const cfg=origChart.config;
-        new Chart(newCanvas,{
-            type:cfg.type,
-            plugins: cfg.plugins || [],
-            data: JSON.parse(JSON.stringify(cfg.data)),
-            options:{ ...JSON.parse(JSON.stringify(cfg.options||{})), responsive:true, maintainAspectRatio:false, animation:false }
-        });
+        if (isPerSpvChart) {
+            // Recreate chart with ALL vehicles, not just what fits visually
+            const vehicles = allVehiclesJson ? JSON.parse(allVehiclesJson) : JSON.parse(allDataJson);
+            
+            // Handle both 30-day and single-day format
+            const labels = allVehiclesJson 
+                ? vehicles.map(v => v.registration_number) 
+                : vehicles.map(v => v.vehicle);
+            const values = allVehiclesJson
+                ? vehicles.map(v => v.high_temp_event_count)
+                : vehicles.map(v => v.value);
+            
+            // Get depot color if available
+            const depotColor = card.dataset.depotColor || '#ef4444';
+            const maxCount = Math.max(...values, 1);
+            
+            // Create colors - use different styling for 30-day vs single-day
+            let colors;
+            if (allVehiclesJson) {
+                // 30-day style: gradient from light to full color
+                colors = values.map(v => {
+                    const t = v / maxCount;
+                    return depotColor + Math.round(80 + t * 175).toString(16).padStart(2,'0');
+                });
+            } else {
+                // Single-day style: temperature-based colors
+                colors = values.map(d => {
+                    const t=Math.min(Math.max((d-40)/15,0),1);
+                    return `rgb(${Math.round(251-t*(251-185))},${Math.round(146-t*(146-28))},${Math.round(60-t*(60-28))})`;
+                });
+            }
+            
+            new Chart(newCanvas, {
+                type: 'bar',
+                data: { 
+                    labels, 
+                    datasets: [{ 
+                        data: values, 
+                        backgroundColor: colors, 
+                        borderRadius: 4, 
+                        maxBarThickness: 40, 
+                        categoryPercentage: 0.8, 
+                        barPercentage: 0.9 
+                    }] 
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { callbacks: { label: ctx => allVehiclesJson ? ` ${ctx.raw} high-temp events` : ` ${ctx.raw}°C` } }
+                    },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 50, minRotation: 25, autoSkip: false } },
+                        y: { 
+                            beginAtZero: allVehiclesJson, 
+                            min: allDataJson ? 35 : undefined,
+                            ticks: { precision: 0, font: { size: 10 } }, 
+                            title: { display: true, text: allVehiclesJson ? 'Event count' : '°C', font: { size: 9 } }, 
+                            grid: { color: '#f3f4f6' } 
+                        }
+                    }
+                }
+            });
+        } else {
+            // For other charts, use original config
+            new Chart(newCanvas,{
+                type:cfg.type,
+                plugins: cfg.plugins || [],
+                data: JSON.parse(JSON.stringify(cfg.data)),
+                options:{ ...JSON.parse(JSON.stringify(cfg.options||{})), responsive:true, maintainAspectRatio:false, animation:false }
+            });
+        }
     } catch(e) { console.warn('Modal chart error', e); }
 
     document.getElementById('chartModal').classList.add('open');

@@ -409,7 +409,7 @@
             </div>
         </div>
 
-        <!-- Fleet Health Trend (60 Days) - Loaded via AJAX -->
+        <!-- Fleet Health Trend - Loaded via AJAX -->
         <div class="bg-white p-3 rounded-lg shadow-sm border border-gray-200">
             <div class="flex items-center justify-between mb-4">
                 <h2 class="text-lg font-semibold text-gray-900">Fleet Health Trend (Last 60 Days)</h2>
@@ -595,15 +595,15 @@
                     </tr>
                 </thead>
                 <tbody id="batteryTableBody" class="bg-white divide-y divide-gray-200">
-                    {% if battery_data %}
-                        {% for vehicle in battery_data %}
+                    {% if table_data %}
+                        {% for vehicle in table_data %}
                         <tr class="hover:bg-gray-50 vehicle-row" 
                             data-status="{{ vehicle.status_class }}" 
-                            data-registration="{{ vehicle.registration_number|lower }}" 
+                            data-registration="{{ vehicle.registration_number_sort }}" 
                             data-vendor="{{ vehicle.vendor|lower }}" 
-                            data-spv="{{ vehicle.spv|lower }}"
-                            data-soh="{{ vehicle.soh }}"
-                            data-date="{{ vehicle.snapshot_datetime }}">
+                            data-spv="{{ vehicle.spv_sort }}"
+                            data-soh="{{ vehicle.soh_value|default:'' }}"
+                            data-date="{{ vehicle.snapshot_datetime_sort }}">
                             <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
                                 <span class="registration-link" data-vehicle="{{ vehicle.registration_number }}">
                                     {{ vehicle.registration_number }}
@@ -613,18 +613,18 @@
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                 <div class="flex items-center gap-2">
                                     <div class="w-24 bg-gray-200 rounded-full h-2">
-                                        <div class="health-bar-{{ vehicle.status_color }} h-2 rounded-full" style="width: {{ vehicle.soh }}%"></div>
+                                        <div class="health-bar-{{ vehicle.status_color }} h-2 rounded-full" style="width: {{ vehicle.soh_value|default:0 }}%"></div>
                                     </div>
-                                    <span class="font-semibold">{{ vehicle.soh }}%</span>
+                                    <span class="font-semibold">{{ vehicle.soh_display }}{% if vehicle.soh_display != 'NA' %}%{% endif %}</span>
                                 </div>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
                                 <span class="px-2 py1 text-xs font-semibold rounded-full status-badge-{{ vehicle.status_class }}">
-                                    {{ vehicle.health_status|title }}
+                                    {% if vehicle.health_status == 'NA' %}NA{% else %}{{ vehicle.health_status|title }}{% endif %}
                                 </span>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                {% if vehicle.odometer %}{{ vehicle.odometer }}{% else %}N/A{% endif %}
+                                {{ vehicle.odometer_display }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{{ vehicle.snapshot_datetime }}</td>
                         </tr>
@@ -975,7 +975,9 @@
         }
         {% endif %}
 
-        // ── Chart 2: Fleet Health Trend (60 Days) – loaded via AJAX ─────────
+        const historyWindowLabel = '{{ history_window_label|escapejs }}';
+
+        // ── Chart 2: Fleet Health Trend – loaded via AJAX ─────────
         (function loadFleetTrend60d() {
             const loader = document.getElementById('trendChartLoader');
             const wrap   = document.getElementById('trendChartWrap');
@@ -1667,15 +1669,32 @@
 
             rows.sort((a, b) => {
                 let aVal, bVal;
+                const isMissing = (value) => value === null || value === undefined || value === '' || Number.isNaN(value);
                 switch(column) {
                     case 'registration': aVal = a.dataset.registration; bVal = b.dataset.registration; break;
                     case 'spv':          aVal = a.dataset.spv;           bVal = b.dataset.spv;          break;
-                    case 'soh':          aVal = parseFloat(a.dataset.soh); bVal = parseFloat(b.dataset.soh); break;
+                    case 'soh': {
+                        const aNum = parseFloat(a.dataset.soh);
+                        const bNum = parseFloat(b.dataset.soh);
+                        aVal = isMissing(aNum) ? Number.POSITIVE_INFINITY : aNum;
+                        bVal = isMissing(bNum) ? Number.POSITIVE_INFINITY : bNum;
+                        break;
+                    }
                     case 'status': {
                         const o = { critical: 0, warning: 1, healthy: 2 };
-                        aVal = o[a.dataset.status]; bVal = o[b.dataset.status]; break;
+                        const aRank = o[a.dataset.status];
+                        const bRank = o[b.dataset.status];
+                        aVal = isMissing(aRank) ? Number.POSITIVE_INFINITY : aRank;
+                        bVal = isMissing(bRank) ? Number.POSITIVE_INFINITY : bRank;
+                        break;
                     }
-                    case 'date': aVal = new Date(a.dataset.date).getTime(); bVal = new Date(b.dataset.date).getTime(); break;
+                    case 'date': {
+                        const aTime = new Date(a.dataset.date).getTime();
+                        const bTime = new Date(b.dataset.date).getTime();
+                        aVal = isMissing(aTime) ? Number.POSITIVE_INFINITY : aTime;
+                        bVal = isMissing(bTime) ? Number.POSITIVE_INFINITY : bTime;
+                        break;
+                    }
                 }
                 if (aVal < bVal) return currentSort.direction === 'asc' ? -1 :  1;
                 if (aVal > bVal) return currentSort.direction === 'asc' ?  1 : -1;

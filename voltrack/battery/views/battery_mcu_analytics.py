@@ -1,0 +1,145 @@
+import requests
+from datetime import datetime
+
+from django.contrib.auth.decorators import login_required
+from django.http import JsonResponse
+from django.shortcuts import render
+
+from dashboard.vendor_spv_list import VENDOR_SPV_LIST
+from battery.views.battery_temp_vs_soc import (
+    IST,
+    _empty_ctx,
+    _safe_float,
+    fetch_mcu_raw_parsed,
+    get_ist_dt,
+    ist_chart_label,
+)
+@login_required
+def battery_mcu_analytics(request):
+    selected_project = request.session.get("selected_project", "ULTRATECH")
+
+    spv_override = request.GET.get("spv", "").strip().upper()
+    if spv_override:
+        selected_project = spv_override
+
+    is_embed = request.GET.get("embed", "").lower() in ("1", "true", "yes")
+
+    vendor_list = VENDOR_SPV_LIST.get(selected_project, [])
+    vendor = vendor_list[0].lower() if vendor_list else ""
+
+    reg = request.GET.get("registration_number", "").strip().upper()
+    spv = selected_project
+    date = request.GET.get("date", "").strip()
+
+    ctx = _empty_ctx(vendor, reg, spv, date)
+    ctx["is_embed"] = is_embed
+
+    if not reg or not date:
+        return render(request, "battery/battery_mcu_analytics.html", ctx)
+
+    if not vendor:
+        ctx["error"] = "No vendor configured for the current project. Please switch projects."
+        return render(request, "battery/battery_mcu_analytics.html", ctx)
+
+    # The MCU page loads charts lazily through its API endpoint.
+    ctx["lazy_load"] = True
+    return render(request, "battery/battery_mcu_analytics.html", ctx)
+
+
+@login_required
+def battery_mcu_analytics_api(request):
+    selected_project = request.session.get("selected_project", "ULTRATECH")
+
+    spv_override = request.GET.get("spv", "").strip().upper()
+    if spv_override:
+        selected_project = spv_override
+
+    vendor_list = VENDOR_SPV_LIST.get(selected_project, [])
+    vendor = vendor_list[0].lower() if vendor_list else ""
+
+    reg = request.GET.get("registration_number", "").strip().upper()
+    spv = selected_project
+    date = request.GET.get("date", "").strip()
+    cursor = request.GET.get("cursor", "").strip() or None
+
+    if not reg or not date:
+        return JsonResponse({"error": "Missing registration_number or date"}, status=400)
+
+    if not vendor:
+        return JsonResponse({"error": "No vendor configured for this project"}, status=400)
+
+    try:
+        mcu_raw = fetch_mcu_raw_parsed(
+            vendor,
+            spv,
+            reg,
+            date,
+            columns=[
+                "registration_number",
+                "gps_time",
+                "event_datetime",
+                "vendor",
+                "spv",
+                "motor_temperature",
+                "motor_power",
+                "motor_torque",
+            ],
+            cursor=cursor,
+        )
+
+        mcu_records = mcu_raw.get("data", [])
+        mcu_records = sorted(
+            mcu_records,
+            key=lambda r: get_ist_dt(r) or datetime.min.replace(tzinfo=IST),
+        )
+
+        chart_timestamps = []
+        chart_motor_temperature = []
+        chart_motor_power = []
+        chart_motor_torque = []
+
+        for rec in mcu_records:
+            label = ist_chart_label(rec)
+            if label is None:
+                continue
+            chart_timestamps.append(label)
+            chart_motor_temperature.append(_safe_float(rec.get("motor_temperature")))
+            chart_motor_power.append(_safe_float(rec.get("motor_power")))
+            chart_motor_torque.append(_safe_float(rec.get("motor_torque")))
+
+        valid_temp = [v for v in chart_motor_temperature if v is not None]
+        valid_power = [v for v in chart_motor_power if v is not None]
+        valid_torque = [v for v in chart_motor_torque if v is not None]
+
+        pagination = mcu_raw.get("pagination", {})
+        has_more = pagination.get("has_more", False)
+        next_cursor = pagination.get("next_cursor", None)
+
+        stats = {
+            "registration_number": reg,
+            "date": date,
+            "spv": spv,
+            "vendor": vendor,
+            "total_points": len(chart_timestamps),
+            "max_temp": max(valid_temp) if valid_temp else None,
+            "max_power": max(valid_power) if valid_power else None,
+            "max_torque": max(valid_torque) if valid_torque else None,
+        }
+
+        return JsonResponse(
+            {
+                "success": True,
+                "stats": stats,
+                "has_more": has_more,
+                "next_cursor": next_cursor,
+                "chart_timestamps": chart_timestamps,
+                "chart_motor_temperature": chart_motor_temperature,
+                "chart_motor_power": chart_motor_power,
+                "chart_motor_torque": chart_motor_torque,
+            }
+        )
+
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"error": f"MCU API error: {str(e)[:200]}"}, status=500)
+    except Exception as e:
+        return JsonResponse({"error": f"Unexpected MCU error: {str(e)[:200]}"}, status=500)

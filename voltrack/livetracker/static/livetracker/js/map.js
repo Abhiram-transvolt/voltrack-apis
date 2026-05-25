@@ -865,9 +865,9 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
     // Determine battery color based on SOC (subtle colors)
     const soc = latest.soc ?? 0;
     let batteryColor = '#059669'; // Subtle green
-    if (soc < 30) {
+    if (soc > 0 && soc < 30) {
       batteryColor = '#dc2626'; // Subtle red
-    } else if (soc < 60) {
+    } else if (soc > 0 && soc < 60) {
       batteryColor = '#d97706'; // Subtle amber
     }
     
@@ -896,7 +896,7 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
           Battery
         </div>
         <div style="font-size: 16px; font-weight: 700; color: ${batteryColor}; line-height: 1;">
-          ${latest.soc ?? 'N/A'}<span style="font-size: 10px; font-weight: 500; color: #6b7280;">%</span>
+          ${(latest.soc != null && latest.soc > 0) ? latest.soc + '<span style="font-size: 10px; font-weight: 500; color: #6b7280;">%</span>' : 'N/A'}
         </div>
       </div>
       <div style="width: 1px; background: #e5e7eb; margin: 2px 0;"></div>
@@ -1095,7 +1095,7 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
       }
 
       const soc = latest.soc ?? 0;
-      if (soc < 30) {
+      if (soc > 0 && soc < 30) {
         counts.lowsoc++;
       }
     });
@@ -1171,15 +1171,15 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
     const metrics = {
       Charging: {
         primary: { icon: 'zap', color: 'text-green-700', text: 'Charging' },
-        secondary: { icon: 'battery-charging', color: 'text-green-600', text: `${soc}%` }
+        secondary: { icon: 'battery-charging', color: 'text-green-600', text: soc > 0 ? `${soc}%` : 'N/A' }
       },
       Moving: {
         primary: { icon: 'gauge', color: 'text-blue-700', text: `${speed} km/h` },
-        secondary: { icon: 'battery', color: 'text-yellow-600', text: `${soc}%` }
+        secondary: { icon: 'battery', color: 'text-yellow-600', text: soc > 0 ? `${soc}%` : 'N/A' }
       },
       Stopped: {
         primary: { icon: 'octagon', color: 'text-red-700', text: 'Stopped' },
-        secondary: { icon: 'battery', color: 'text-slate-500', text: `${soc}%` }
+        secondary: { icon: 'battery', color: 'text-slate-500', text: soc > 0 ? `${soc}%` : 'N/A' }
       }
     };
 

@@ -19,6 +19,7 @@ from .views.administration.feedback_view import (
     admin_feedback_list,
     admin_update_feedback_status,
     admin_delete_feedback,
+    admin_update_feedback_assignee,
 )
 from .views.administration.manage_group_access import (
     manage_group_access,
@@ -127,6 +128,11 @@ urlpatterns = [
         "administration/feedback/<int:feedback_id>/update-status/",
         admin_update_feedback_status,
         name="admin_update_feedback_status",
+    ),
+    path(
+        "administration/feedback/<int:feedback_id>/update-assignee/",
+        admin_update_feedback_assignee,
+        name="admin_update_feedback_assignee",
     ),
     path(
         "administration/feedback/<int:feedback_id>/delete/",

@@ -13,7 +13,7 @@ from ..services.dashboard_kpi_services import (
 
 logger = logging.getLogger(__name__)
 
-projects = ['ULTRATECH', 'MBMT', 'UMT', 'NAGPUR']
+projects = ['ULTRATECH', 'MBMT', 'UMT', 'NAGPUR', 'VECV', 'STAR_CEMENT']
 
 
 # Live cache key timeout: 5 hours (18000s) — longer than the 4-hour refresh
@@ -37,8 +37,15 @@ def refresh_dashboard_cache():
             for spv in projects
             for vendor in VENDOR_SPV_LIST.get(spv, [])
         ]
+        active_vehicle_data = fetch_active_vehicle_kpi() or {}
+        raw_active_counts = active_vehicle_data.get("total_vehicles", {})
 
-        active_vehicle_counts = {p: 0 for p in projects}
+        # Normalize keys: project name -> lowercase with underscore (matches API response keys)
+        active_vehicle_counts = {
+            p: raw_active_counts.get(p.lower(), 0)
+            for p in projects
+        }
+
         soh_sum   = {p: 0.0 for p in projects}
         soh_count = {p: 0   for p in projects}
         eff_sum   = {p: 0.0 for p in projects}
@@ -47,7 +54,6 @@ def refresh_dashboard_cache():
         with ThreadPoolExecutor(max_workers=min(len(jobs), 15) or 1) as executor:
             future_map = {}
             for spv, vendor in jobs:
-                future_map[executor.submit(fetch_active_vehicle_kpi, spv=spv, vendor=vendor)]  = ("active", spv)
                 future_map[executor.submit(fetch_average_soh_kpi,    spv=spv, vendor=vendor)]  = ("soh",    spv)
                 future_map[executor.submit(fetch_avg_efficiency_kpi, spv=spv, vendor=vendor)]  = ("eff",    spv)
 
@@ -60,9 +66,7 @@ def refresh_dashboard_cache():
                     continue
 
                 try:
-                    if typ == "active":
-                        active_vehicle_counts[spv] += int(result.get("total_vehicles", 0) or 0)
-                    elif typ == "soh":
+                    if typ == "soh":
                         avg = float(result.get("average_soh", 0) or 0)
                         cnt = int(result.get("count", 0) or 0)
                         if cnt > 0:
@@ -104,10 +108,7 @@ def refresh_dashboard_cache():
             "last_updated":             datetime.now().isoformat(),
         }
 
-        # ── Atomic promotion ───────────────────────────────────────────────────
-        # Only replace the live key now that the new payload is fully ready.
-        # The old value (if any) is overwritten here and nowhere else, so it
-        # stays alive for readers while this function was running.
+        # Atomic promotion
         cache.set(_CACHE_KEY, new_data, timeout=_CACHE_TTL)
         logger.info(
             f"[DashboardCache] Cache refreshed successfully. "
@@ -116,4 +117,4 @@ def refresh_dashboard_cache():
 
     except Exception as e:
         logger.error(f"[DashboardCache] Refresh failed — existing cache preserved. Error: {e}")
-        raise
+        raise

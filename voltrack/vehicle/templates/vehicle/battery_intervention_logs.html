@@ -3,27 +3,69 @@
 
 {% block title %}Battery Intervention Logs - Voltrack{% endblock %}
 
+<!-- Lucide Icons -->
+<script src="https://cdn.jsdelivr.net/npm/lucide@latest"></script>
+
 {% block content %}
 <style>
+    /* Thin scrollbar for modal content */
+    .overflow-y-auto {
+        scrollbar-width: thin;
+        /* Firefox */
+        scrollbar-color: #9ca3af transparent;
+        /* thumb + track */
+    }
+
+    /* Chrome, Edge, Safari */
+    .overflow-y-auto::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    .overflow-y-auto::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    .overflow-y-auto::-webkit-scrollbar-thumb {
+        background-color: #9ca3af;
+        /* gray-400 */
+        border-radius: 6px;
+    }
+
+    .overflow-y-auto::-webkit-scrollbar-thumb:hover {
+        background-color: #6b7280;
+        /* gray-500 */
+    }
+
     body.theme-dark .space-y-6,
     body.theme-dark .space-y-6 h1,
     body.theme-dark .space-y-6 h2,
-    body.theme-dark .space-y-6 h3 { color: #f8fafc !important; }
+    body.theme-dark .space-y-6 h3 {
+        color: #f8fafc !important;
+    }
 
     body.theme-dark .space-y-6 .text-gray-900,
     body.theme-dark .space-y-6 .text-gray-800,
     body.theme-dark .space-y-6 .text-gray-700,
     body.theme-dark .space-y-6 .text-gray-600,
-    body.theme-dark .space-y-6 .text-gray-500 { color: #cbd5e1 !important; }
+    body.theme-dark .space-y-6 .text-gray-500 {
+        color: #cbd5e1 !important;
+    }
 
-    body.theme-dark .space-y-6 .bg-white { background-color: #0f172a !important; }
-    body.theme-dark .space-y-6 .bg-gray-50 { background-color: #111827 !important; }
+    body.theme-dark .space-y-6 .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .space-y-6 .bg-gray-50 {
+        background-color: #111827 !important;
+    }
 
     body.theme-dark .space-y-6 .border,
     body.theme-dark .space-y-6 .border-b,
     body.theme-dark .space-y-6 .border-gray-100,
     body.theme-dark .space-y-6 .border-gray-200,
-    body.theme-dark .space-y-6 .border-gray-300 { border-color: #334155 !important; }
+    body.theme-dark .space-y-6 .border-gray-300 {
+        border-color: #334155 !important;
+    }
 
     body.theme-dark #filterForm input,
     body.theme-dark #filterForm select,
@@ -32,18 +74,38 @@
         color: #e2e8f0 !important;
         border-color: #334155 !important;
     }
-    body.theme-dark #tableSearch::placeholder { color: #94a3b8 !important; }
-    body.theme-dark #filterForm label { color: #cbd5e1 !important; }
-    body.theme-dark #filterForm button[type="submit"] { background-color: #2563eb !important; }
-    body.theme-dark #filterForm button[type="submit"]:hover { background-color: #1d4ed8 !important; }
-    body.theme-dark #filterForm a { background-color: #374151 !important; color: #e2e8f0 !important; }
-    body.theme-dark #filterForm a:hover { background-color: #4b5563 !important; }
+
+    body.theme-dark #tableSearch::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark #filterForm label {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark #filterForm button[type="submit"] {
+        background-color: #2563eb !important;
+    }
+
+    body.theme-dark #filterForm button[type="submit"]:hover {
+        background-color: #1d4ed8 !important;
+    }
+
+    body.theme-dark #filterForm a {
+        background-color: #374151 !important;
+        color: #e2e8f0 !important;
+    }
+
+    body.theme-dark #filterForm a:hover {
+        background-color: #4b5563 !important;
+    }
 
     /* Date range selector dark mode */
     body.theme-dark #dateRangePanel {
         background-color: #0f172a !important;
         border-color: #334155 !important;
     }
+
     body.theme-dark #prevStartDateBtn,
     body.theme-dark #nextEndDateBtn,
     body.theme-dark #resetRangeBtn {
@@ -51,12 +113,14 @@
         color: #cbd5e1 !important;
         border-color: #334155 !important;
     }
+
     body.theme-dark #prevStartDateBtn:hover,
     body.theme-dark #nextEndDateBtn:hover,
     body.theme-dark #resetRangeBtn:hover {
         background-color: #334155 !important;
         color: #f1f5f9 !important;
     }
+
     body.theme-dark #prevStartDateBtn:disabled,
     body.theme-dark #nextEndDateBtn:disabled {
         background-color: #0f172a !important;
@@ -64,41 +128,56 @@
         border-color: #1f2937 !important;
         opacity: 1;
     }
+
     body.theme-dark #rangeFromDate,
     body.theme-dark #rangeToDate {
         background-color: #111827 !important;
         color: #e2e8f0 !important;
         border-color: #334155 !important;
     }
+
     body.theme-dark .date-range-btn {
         background-color: #1f2937 !important;
         color: #cbd5e1 !important;
         border-color: #334155 !important;
     }
+
     body.theme-dark .date-range-btn:hover {
         background-color: #334155 !important;
         color: #e2e8f0 !important;
     }
+
     body.theme-dark .date-range-btn.bg-blue-600 {
         background-color: #2563eb !important;
         color: #ffffff !important;
     }
+
     body.theme-dark .date-range-btn.border-l {
         border-left-color: #334155 !important;
     }
-    body.theme-dark #loadingOverlay > div {
+
+    body.theme-dark #loadingOverlay>div {
         background-color: #0f172a !important;
     }
-    body.theme-dark #loadingOverlay p { color: #e2e8f0 !important; }
-    body.theme-dark #loadingOverlay .text-gray-500 { color: #94a3b8 !important; }
+
+    body.theme-dark #loadingOverlay p {
+        color: #e2e8f0 !important;
+    }
+
+    body.theme-dark #loadingOverlay .text-gray-500 {
+        color: #94a3b8 !important;
+    }
+
     body.theme-dark #resetAllFilters {
         background-color: #1c1917 !important;
         color: #fca5a5 !important;
         border-color: #7f1d1d !important;
     }
+
     body.theme-dark #resetAllFilters:hover {
         background-color: #292524 !important;
     }
+
     body.theme-dark #dataTable thead,
     body.theme-dark #dataTable thead tr,
     body.theme-dark #dataTable thead th {
@@ -106,6 +185,7 @@
         color: #e2e8f0 !important;
         border-color: #334155 !important;
     }
+
     body.theme-dark #dataTable tbody,
     body.theme-dark #dataTable tbody tr,
     body.theme-dark #dataTable tbody td {
@@ -113,54 +193,97 @@
         color: #e2e8f0 !important;
         border-color: #1e293b !important;
     }
-    body.theme-dark tr.hover\:bg-gray-50:hover { background-color: #1e293b !important; }
-    body.theme-dark .sort-icon.text-gray-400 { color: #94a3b8 !important; }
 
-    body.theme-dark .bg-red-100.text-red-800 { background-color: #7f1d1d !important; color: #fee2e2 !important; }
-    body.theme-dark .bg-yellow-100.text-yellow-800 { background-color: #78350f !important; color: #fef3c7 !important; }
-    body.theme-dark .bg-orange-100.text-orange-800 { background-color: #7c2d12 !important; color: #fed7aa !important; }
-    body.theme-dark .bg-green-100.text-green-800 { background-color: #14532d !important; color: #dcfce7 !important; }
-    body.theme-dark .bg-blue-100.text-blue-800 { background-color: #1e3a5f !important; color: #bfdbfe !important; }
-    body.theme-dark .bg-gray-100.text-gray-600 { background-color: #1f2937 !important; color: #cbd5e1 !important; }
-    body.theme-dark .bg-purple-100.text-purple-800 { background-color: #3b0764 !important; color: #e9d5ff !important; }
+    body.theme-dark tr.hover\:bg-gray-50:hover {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark .sort-icon.text-gray-400 {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .bg-red-100.text-red-800 {
+        background-color: #7f1d1d !important;
+        color: #fee2e2 !important;
+    }
+
+    body.theme-dark .bg-yellow-100.text-yellow-800 {
+        background-color: #78350f !important;
+        color: #fef3c7 !important;
+    }
+
+    body.theme-dark .bg-orange-100.text-orange-800 {
+        background-color: #7c2d12 !important;
+        color: #fed7aa !important;
+    }
+
+    body.theme-dark .bg-green-100.text-green-800 {
+        background-color: #14532d !important;
+        color: #dcfce7 !important;
+    }
+
+    body.theme-dark .bg-blue-100.text-blue-800 {
+        background-color: #1e3a5f !important;
+        color: #bfdbfe !important;
+    }
+
+    body.theme-dark .bg-gray-100.text-gray-600 {
+        background-color: #1f2937 !important;
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark .bg-purple-100.text-purple-800 {
+        background-color: #3b0764 !important;
+        color: #e9d5ff !important;
+    }
 
     /* Modal dark mode */
     body.theme-dark #logModal {
         background-color: rgba(0, 0, 0, 0.75) !important;
     }
+
     body.theme-dark #logModal .bg-white {
         background-color: #0f172a !important;
         color: #e2e8f0 !important;
     }
+
     body.theme-dark #logModal h3 {
         color: #f1f5f9 !important;
     }
+
     body.theme-dark #logModal h2 {
         color: #f1f5f9 !important;
     }
+
     body.theme-dark #logModal .text-white {
         color: #f1f5f9 !important;
     }
+
     body.theme-dark #logModal .text-gray-500,
     body.theme-dark #logModal .text-gray-600 {
         color: #94a3b8 !important;
     }
+
     body.theme-dark #logModal .text-gray-900,
     body.theme-dark #logModal .text-gray-700 {
         color: #e2e8f0 !important;
     }
+
     body.theme-dark #logModal .bg-gray-50 {
         background-color: #1e293b !important;
         border-color: #334155 !important;
     }
+
     body.theme-dark #logModal .border-b {
         border-color: #334155 !important;
     }
+
     body.theme-dark #logModal p {
         color: #cbd5e1 !important;
     }
-    body.theme-dark #logModal .space-y-4 > div,
-    body.theme-dark #logModal .space-y-6 > div {
+
+    body.theme-dark #logModal .space-y-4>div,
+    body.theme-dark #logModal .space-y-6>div {
         color: #cbd5e1 !important;
     }
 
@@ -169,6 +292,7 @@
         word-break: break-word;
         white-space: normal;
     }
+
     body.theme-dark td.max-w-xs.text-gray-600 {
         color: #cbd5e1 !important;
     }
@@ -178,16 +302,20 @@
         scrollbar-width: thin;
         scrollbar-color: #cbd5e1 #f3f4f6;
     }
+
     #logModal .flex-1::-webkit-scrollbar {
         width: 8px;
     }
+
     #logModal .flex-1::-webkit-scrollbar-track {
         background: #f3f4f6;
     }
+
     #logModal .flex-1::-webkit-scrollbar-thumb {
         background: #d1d5db;
         border-radius: 4px;
     }
+
     #logModal .flex-1::-webkit-scrollbar-thumb:hover {
         background: #9ca3af;
     }
@@ -195,13 +323,144 @@
     body.theme-dark #logModal .flex-1 {
         scrollbar-color: #475569 #1e293b;
     }
+
     body.theme-dark #logModal .flex-1::-webkit-scrollbar-track {
         background: #1e293b;
     }
+
     body.theme-dark #logModal .flex-1::-webkit-scrollbar-thumb {
         background: #475569;
     }
+
     body.theme-dark #logModal .flex-1::-webkit-scrollbar-thumb:hover {
+        background: #64748b;
+    }
+
+    /* ── Create / Edit / Delete modal dark mode ─────────────────────────── */
+    body.theme-dark #createLogModal,
+    body.theme-dark #editLogModal,
+    body.theme-dark #deleteLogModal {
+        background-color: rgba(0, 0, 0, 0.75) !important;
+    }
+
+    /* Modal card */
+    body.theme-dark #createLogModal .bg-white,
+    body.theme-dark #editLogModal .bg-white,
+    body.theme-dark #deleteLogModal .bg-white {
+        background-color: #0f172a !important;
+        color: #e2e8f0 !important;
+    }
+
+    /* Modal footer (has explicit bg-white for stacking) */
+    body.theme-dark #createLogModal .border-t,
+    body.theme-dark #editLogModal .border-t,
+    body.theme-dark #deleteLogModal .border-t {
+        background-color: #0f172a !important;
+        border-color: #334155 !important;
+    }
+
+    /* Labels */
+    body.theme-dark #createLogModal label,
+    body.theme-dark #editLogModal label {
+        color: #cbd5e1 !important;
+    }
+
+    /* Text & headings */
+    body.theme-dark #createLogModal h2,
+    body.theme-dark #editLogModal h2,
+    body.theme-dark #deleteLogModal h2 {
+        color: #f1f5f9 !important;
+    }
+
+    body.theme-dark #createLogModal p,
+    body.theme-dark #editLogModal p,
+    body.theme-dark #deleteLogModal p {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark #deleteLogModal .font-semibold {
+        color: #f1f5f9 !important;
+    }
+
+    /* All form inputs, selects, textareas inside form modals */
+    body.theme-dark #createLogModal input:not([type="hidden"]),
+    body.theme-dark #createLogModal select,
+    body.theme-dark #createLogModal textarea,
+    body.theme-dark #editLogModal input:not([type="hidden"]),
+    body.theme-dark #editLogModal select,
+    body.theme-dark #editLogModal textarea {
+        background-color: #1e293b !important;
+        color: #e2e8f0 !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark #createLogModal input::placeholder,
+    body.theme-dark #editLogModal input::placeholder,
+    body.theme-dark #createLogModal textarea::placeholder,
+    body.theme-dark #editLogModal textarea::placeholder {
+        color: #64748b !important;
+    }
+
+    body.theme-dark #createLogModal select option,
+    body.theme-dark #editLogModal select option {
+        background-color: #1e293b !important;
+        color: #e2e8f0 !important;
+    }
+
+    /* Read-only "Reported By" display pill */
+    body.theme-dark #createLogModal .bg-gray-50,
+    body.theme-dark #editLogModal .bg-gray-50 {
+        background-color: #1e293b !important;
+        border-color: #334155 !important;
+        color: #94a3b8 !important;
+    }
+
+    /* Section separators */
+    body.theme-dark #createLogModal .border-gray-200,
+    body.theme-dark #editLogModal .border-gray-200 {
+        border-color: #334155 !important;
+    }
+
+    /* Cancel button */
+    body.theme-dark #createLogModal .bg-gray-100,
+    body.theme-dark #editLogModal .bg-gray-100,
+    body.theme-dark #deleteLogModal .bg-gray-100 {
+        background-color: #1e293b !important;
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark #createLogModal .bg-gray-100:hover,
+    body.theme-dark #editLogModal .bg-gray-100:hover,
+    body.theme-dark #deleteLogModal .bg-gray-100:hover {
+        background-color: #334155 !important;
+    }
+
+    /* Error banner */
+    body.theme-dark #createLogModal .bg-red-50,
+    body.theme-dark #editLogModal .bg-red-50 {
+        background-color: #450a0a !important;
+        border-color: #991b1b !important;
+        color: #fca5a5 !important;
+    }
+
+    /* Scrollbar inside form modals */
+    body.theme-dark #createLogModal .overflow-y-auto,
+    body.theme-dark #editLogModal .overflow-y-auto {
+        scrollbar-color: #475569 #1e293b;
+    }
+
+    body.theme-dark #createLogModal .overflow-y-auto::-webkit-scrollbar-track,
+    body.theme-dark #editLogModal .overflow-y-auto::-webkit-scrollbar-track {
+        background: #1e293b;
+    }
+
+    body.theme-dark #createLogModal .overflow-y-auto::-webkit-scrollbar-thumb,
+    body.theme-dark #editLogModal .overflow-y-auto::-webkit-scrollbar-thumb {
+        background: #475569;
+    }
+
+    body.theme-dark #createLogModal .overflow-y-auto::-webkit-scrollbar-thumb:hover,
+    body.theme-dark #editLogModal .overflow-y-auto::-webkit-scrollbar-thumb:hover {
         background: #64748b;
     }
 </style>
@@ -235,10 +494,10 @@
         <div class="flex flex-wrap items-end gap-2">
             <div class="flex items-end gap-2">
                 <button type="button" id="prevStartDateBtn"
-                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1.5 py-1.5 rounded transition"
-                        title="Previous day">
+                    class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1.5 py-1.5 rounded transition"
+                    title="Previous day">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
                     </svg>
                 </button>
                 <div>
@@ -255,10 +514,10 @@
                         class="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
                 </div>
                 <button type="button" id="nextEndDateBtn"
-                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1.5 py-1.5 rounded transition"
-                        title="Next day">
+                    class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1.5 py-1.5 rounded transition"
+                    title="Next day">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
                     </svg>
                 </button>
             </div>
@@ -266,38 +525,27 @@
             <div>
                 <label class="block text-xs font-medium text-gray-700 mb-1">Quick Range</label>
                 <div class="inline-flex rounded border border-gray-200 overflow-hidden">
-                    <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 hover:text-blue-600 text-gray-700 text-sm px-3 py-1 transition-colors" data-range="7d">7D</button>
-                    <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 hover:text-blue-600 text-gray-700 text-sm px-3 py-1 transition-colors border-l border-gray-200" data-range="14d">14D</button>
-                    <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 hover:text-blue-600 text-gray-700 text-sm px-3 py-1 transition-colors border-l border-gray-200" data-range="1m">1M</button>
+                    <button type="button"
+                        class="date-range-btn bg-gray-100 hover:bg-gray-200 hover:text-blue-600 text-gray-700 text-sm px-3 py-1 transition-colors"
+                        data-range="7d">7D</button>
+                    <button type="button"
+                        class="date-range-btn bg-gray-100 hover:bg-gray-200 hover:text-blue-600 text-gray-700 text-sm px-3 py-1 transition-colors border-l border-gray-200"
+                        data-range="14d">14D</button>
+                    <button type="button"
+                        class="date-range-btn bg-gray-100 hover:bg-gray-200 hover:text-blue-600 text-gray-700 text-sm px-3 py-1 transition-colors border-l border-gray-200"
+                        data-range="1m">1M</button>
                 </div>
             </div>
 
             <button type="button" id="resetRangeBtn"
-                    class="bg-gray-200 hover:bg-gray-300 hover:text-gray-900 text-gray-700 px-3 py-1.5 rounded transition-colors text-sm">
+                class="bg-gray-200 hover:bg-gray-300 hover:text-gray-900 text-gray-700 px-3 py-1.5 rounded transition-colors text-sm">
                 Reset
             </button>
         </div>
-        
+
     </div>
 
-    <!-- Summary Cards -->
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div class="bg-white p-3 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500 mb-1">Total Logs</p>
-            <p class="text-3xl font-bold text-gray-800 text-right">{{ total }}</p>
-        </div>
-        
-        <div class="bg-white p-3 rounded-lg border shadow-sm">
-            <p class="text-sm text-gray-500 mb-1">Critical</p>
-            <p class="text-3xl font-bold text-red-600 text-right">
-                {% with crit=0 %}
-                    {% for log in logs %}{% if log.severity == 'critical' %}{% with crit=crit|add:1 %}{% endwith %}{% endif %}{% endfor %}
-                {% endwith %}
-                {{ logs|dictsort:"severity"|length }}
-            </p>
-        </div>
-        
-    </div>
+   
 
     <!-- Table Card -->
     <div class="bg-white rounded-lg border shadow-sm overflow-hidden">
@@ -305,18 +553,37 @@
             <div class="flex justify-between items-center mb-3">
                 <h2 class="font-semibold text-gray-700">
                     Intervention Records
-                    <span class="text-sm font-normal text-gray-500 ml-2">(<span id="tableCount">{{ total }}</span> records)</span>
+                    <span class="text-sm font-normal text-gray-500 ml-2">(<span id="tableCount">{{ total }}</span>
+                        records)</span>
                 </h2>
+                <div class="flex items-center gap-2">
+                    
+                    <button type="button" id="openCreateModal"
+                        class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium px-3 py-1.5 rounded-md transition inline-flex items-center gap-1.5">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14" />
+                        </svg>
+                        New Log
+                    </button>
+                    <a href="{% url 'vehicle:battery_intervention_logs_download_csv' %}" id="downloadCsvBtn"
+                        class="bg-green-600 hover:bg-green-700 text-white text-xs font-medium px-3 py-1.5 rounded-md transition inline-flex items-center gap-1.5">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                    </svg>
+                        
+                    </a>
+                </div>
             </div>
             <form method="GET" id="filterForm" class="flex items-end gap-3">
                 <!-- Search Input (Left) -->
                 <div class="relative flex-1">
-                    <input type="text" name="search" id="tableSearch"
-       value="{{ request.GET.search }}"
-       placeholder="Search issue ID, vehicle, depot..."
-       class="w-full border border-gray-300 rounded-md px-3 py-2 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    <input type="text" name="search" id="tableSearch" value="{{ search }}"
+                        placeholder="Search issue ID, vehicle, depot..."
+                        class="w-full border border-gray-300 rounded-md px-3 py-2 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none"
+                        stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                     </svg>
                 </div>
 
@@ -324,7 +591,8 @@
                 <div class="flex flex-wrap gap-2 items-end">
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">Status</label>
-                        <select name="status" class="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
+                        <select name="status"
+                            class="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
                             <option value="">All</option>
                             {% for val, label in status_choices %}
                             <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ label }}</option>
@@ -334,7 +602,8 @@
 
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">Severity</label>
-                        <select name="severity" class="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
+                        <select name="severity"
+                            class="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
                             <option value="">All</option>
                             {% for val, label in severity_choices %}
                             <option value="{{ val }}" {% if severity_filter == val %}selected{% endif %}>{{ label }}</option>
@@ -344,7 +613,8 @@
 
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">Alarm Type</label>
-                        <select name="alarm_type" class="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
+                        <select name="alarm_type"
+                            class="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
                             <option value="">All</option>
                             {% for val, label in alarm_choices %}
                             <option value="{{ val }}" {% if alarm_filter == val %}selected{% endif %}>{{ label }}</option>
@@ -356,10 +626,11 @@
                     <input type="hidden" name="date_to" id="filterDateTo" value="{{ date_to }}">
 
                     <a href="?" id="resetAllFilters"
-                       class="bg-red-50 hover:bg-red-100 text-red-600 text-sm px-3 py-1.5 rounded border border-red-200 transition flex items-center gap-1"
-                       title="Reset all filters">
+                        class="bg-red-50 hover:bg-red-100 text-red-600 text-sm px-3 py-1.5 rounded border border-red-200 transition flex items-center gap-1"
+                        title="Reset all filters">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                         </svg>
                         Reset All
                     </a>
@@ -369,104 +640,194 @@
 
         {% if logs %}
         <div class="px-4 py-2 bg-gray-50 border-b">
-            <p class="text-xs text-gray-600">Showing <span id="visibleRowCount">{{ total }}</span> of <span id="totalRowCount">{{ total }}</span> records</p>
+            <p class="text-xs text-gray-600">Showing <span id="visibleRowCount">{{ page_obj.object_list|length }}</span>
+                of <span id="totalRowCount">{{ total }}</span> records</p>
         </div>
 
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200 text-sm" id="dataTable">
                 <thead class="bg-gray-50">
                     <tr>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(0)">
-                            <div class="flex items-center gap-1">Issue ID <span class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-12">
+                            No.
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(1)">
-                            <div class="flex items-center gap-1">Reported Date <span class="sort-icon text-gray-400">⇅</span></div>
+                       
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(1)">
+                            <div class="flex items-center gap-1">Reported Date <span
+                                    class="sort-icon text-gray-400">⇅</span></div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(2)">
-                            <div class="flex items-center gap-1">Vehicle <span class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(2)">
+                            <div class="flex items-center gap-1">Vehicle <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(3)">
-                            <div class="flex items-center gap-1">Alarm Type <span class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(3)">
+                            <div class="flex items-center gap-1">Depot <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(4)">
-                            <div class="flex items-center gap-1">Issue <span class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(4)">
+                            <div class="flex items-center gap-1">Project Depot <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(5)">
-                            <div class="flex items-center gap-1">Severity <span class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(5)">
+                            <div class="flex items-center gap-1">Alarm Type <span
+                                    class="sort-icon text-gray-400">⇅</span></div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(6)">
-                            <div class="flex items-center gap-1">Status <span class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(6)">
+                            <div class="flex items-center gap-1">Issue <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(7)">
-                            <div class="flex items-center gap-1">Reported By <span class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(7)">
+                            <div class="flex items-center gap-1">Severity <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
+                        </th>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(8)">
+                            <div class="flex items-center gap-1">Status <span class="sort-icon text-gray-400">⇅</span>
+                            </div>
+                        </th>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(9)">
+                            <div class="flex items-center gap-1">Reported By <span
+                                    class="sort-icon text-gray-400">⇅</span></div>
+                        </th>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider">
+                            Actions
                         </th>
                     </tr>
                 </thead>
                 <tbody class="bg-white divide-y divide-gray-100">
                     {% for log in logs %}
-                    <tr class="hover:bg-blue-50/50 hover:shadow-sm relative transition-all duration-200 cursor-pointer group" onclick="openLogModal(this)">
-                        <td class="px-3 py-2 whitespace-nowrap font-mono font-semibold text-gray-800 group-hover:text-blue-700 transition-colors" data-issue-id="{{ log.issue_id }}">{{ log.issue_id }}</td>
-                        <td class="px-3 py-2 whitespace-nowrap text-gray-600" data-date="{{ log.issue_reported_date }}">{{ log.issue_reported_date }}</td>
+                    <tr class="hover:bg-blue-50/50 hover:shadow-sm relative transition-all duration-200 cursor-pointer group"
+                        onclick="openLogModal(this)">
+                        <td class="px-3 py-2 whitespace-nowrap font-semibold text-gray-800 text-center">{{ forloop.counter }}</td>
+                        
+                        <td class="px-3 py-2 whitespace-nowrap text-gray-600"
+                            data-date="{{ log.issue_reported_date|date:'Y-m-d' }}">{{ log.issue_reported_date }}</td>
                         <td class="px-3 py-2 whitespace-nowrap font-medium text-gray-900">{{ log.vehicle_number }}</td>
+                        <td class="px-3 py-2 whitespace-nowrap text-gray-600">{{ log.depot }}</td>
+                        <td class="px-3 py-2 whitespace-nowrap text-gray-600">{{ log.project_depot|default:"—" }}</td>
                         <td class="px-3 py-2 whitespace-nowrap text-gray-600">{{ log.get_alarm_type_display }}</td>
                         <td class="px-3 py-2 max-w-xs text-gray-600" title="{{ log.issue }}">
                             <span class="line-clamp-2">{{ log.issue|default:"—" }}</span>
                         </td>
                         <td class="px-3 py-2 whitespace-nowrap">
                             {% if log.severity == 'critical' %}
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">Critical</span>
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">Critical</span>
                             {% elif log.severity == 'high' %}
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-800">High</span>
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-800">High</span>
                             {% elif log.severity == 'medium' %}
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Medium</span>
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Medium</span>
                             {% elif log.severity == 'low' %}
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Low</span>
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Low</span>
                             {% else %}
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">{{ log.severity }}</span>
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">{{
+                                log.severity }}</span>
                             {% endif %}
                         </td>
                         <td class="px-3 py-2 whitespace-nowrap">
                             {% if log.status == 'open' %}
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">Open</span>
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">Open</span>
                             {% elif log.status == 'in_progress' %}
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">In Progress</span>
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">In Progress</span>
+                            {% elif log.status == 'under_review' %}
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Under Review</span>
                             {% elif log.status == 'resolved' %}
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Resolved</span>
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Resolved</span>
                             {% elif log.status == 'closed' %}
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">Closed</span>
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">Closed</span>
                             {% endif %}
                         </td>
                         <td class="px-3 py-2 whitespace-nowrap text-gray-600">
                             {% if log.reported_by %}
-                                {{ log.reported_by.get_full_name|default:log.reported_by.username }}
+                            {{ log.reported_by.get_full_name|default:log.reported_by.username }}
                             {% else %}—{% endif %}
                         </td>
+                        <td class="px-3 py-2 whitespace-nowrap">
+                            <div class="flex items-center gap-2">
+                                <button type="button" title="Edit" class="text-blue-600 hover:text-blue-900 transition"
+                                    data-edit-url="{% url 'vehicle:battery_intervention_log_update' log.id %}"
+                                    onclick="openEditModal(event, this)">
+                                    <i data-lucide="pencil" class="w-4 h-4"></i>
+                                </button>
+                                {% if request.user.is_staff or request.user.is_superuser %}
+                                <button type="button" title="Delete" class="text-red-600 hover:text-red-900 transition"
+                                    data-delete-url="{% url 'vehicle:battery_intervention_log_delete' log.id %}"
+                                    data-issue-id="{{ log.issue_id }}" onclick="openDeleteModal(event, this)">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                                {% endif %}
+                            </div>
+                        </td>
                         <!-- Hidden data for modal -->
-                        <td style="display:none;" 
-                            data-severity="{{ log.severity }}" 
-                            data-status="{{ log.status }}" 
-                            data-depot="{{ log.depot }}" 
-                            data-downtime="{{ log.downtime_hours|default:'' }}" 
+                        <td style="display:none;" data-severity="{{ log.severity }}" data-status="{{ log.status }}"
+                            data-depot="{{ log.project_depot|default:'' }}" data-downtime="{{ log.downtime_hours|default:'' }}"
                             data-alarm-type="{{ log.get_alarm_type_display }}"
+                            data-alarm-type-value="{{ log.alarm_type }}"
                             data-vehicle-model="{{ log.vehicle_model|default:'' }}"
-                            data-issue-resolved-date="{{ log.issue_resolved_date|default:'' }}"
-                            data-cause="{{ log.cause|default:'' }}"
+                            data-vehicle-model-value="{{ log.vehicle_model|default:'' }}"
+                            data-issue-resolved-date="{{ log.issue_resolved_date|date:'Y-m-d' }}"
+                            data-issue="{{ log.issue|default:''|escape }}" data-cause="{{ log.cause|default:'' }}"
                             data-solution="{{ log.solution|default:'' }}"
                             data-observation="{{ log.observation|default:'' }}"
                             data-preventive="{{ log.preventive_measures|default:'' }}"
+                            data-reported-by-id="{{ log.reported_by_id|default:'' }}"
                             data-resolved-by="{{ log.resolved_by|default:'' }}"
-                            data-remarks="{{ log.remarks|default:'' }}"></td>
+                            data-remarks="{{ log.remarks|default:'' }}"
+                            data-rca-category="{{ log.rca_category|default:'' }}"
+                            data-effectiveness-check="{{ log.effectiveness_check|default:'pending' }}"
+                            data-log-id="{{ log.id }}"
+                            data-attachments-url="{% url 'vehicle:battery_intervention_log_attachments' log.id %}"></td>
                     </tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
 
+        {% if page_obj.paginator.num_pages > 1 %}
+        <div class="px-4 py-3 border-t bg-white flex items-center justify-between text-sm">
+            <div class="text-gray-500">
+                Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}
+            </div>
+            <div class="flex items-center gap-2">
+                {% if page_obj.has_previous %}
+                <a class="px-3 py-1.5 border rounded hover:bg-gray-50"
+                    href="?{% if query_string %}{{ query_string }}&{% endif %}page={{ page_obj.previous_page_number }}">Prev</a>
+                {% else %}
+                <span class="px-3 py-1.5 border rounded text-gray-400 cursor-not-allowed">Prev</span>
+                {% endif %}
+
+                {% if page_obj.has_next %}
+                <a class="px-3 py-1.5 border rounded hover:bg-gray-50"
+                    href="?{% if query_string %}{{ query_string }}&{% endif %}page={{ page_obj.next_page_number }}">Next</a>
+                {% else %}
+                <span class="px-3 py-1.5 border rounded text-gray-400 cursor-not-allowed">Next</span>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+
         {% else %}
         <div class="py-16 text-center text-gray-400">
             <svg class="w-12 h-12 mx-auto mb-3 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
-                    d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
             <p class="text-sm">No intervention logs found for the selected filters.</p>
         </div>
@@ -477,21 +838,22 @@
 
 <!-- Modal for full details -->
 <div id="logModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-    <div class="bg-white rounded-lg shadow-2xl max-w-4xl w-full max-h-[95vh] overflow-hidden flex flex-col">
+    <div class="bg-white rounded-lg shadow-2xl max-w-4xl w-full max-h-[95vh] overflow-hidden flex flex-col min-h-0">
         <!-- Modal Header -->
-        <div class="sticky top-0 bg-gradient-to-r from-blue-600 to-blue-700 px-6 py-4 flex justify-between items-center flex-shrink-0">
+        <div
+            class="sticky top-0 bg-gradient-to-r from-blue-600 to-blue-700 px-6 py-4 flex justify-between items-center flex-shrink-0">
             <h2 class="text-lg font-bold text-white">Intervention Log Details</h2>
             <button onclick="closeLogModal()" class="text-white hover:bg-blue-800 rounded-full p-1.5 transition">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
                 </svg>
             </button>
         </div>
 
         <!-- Modal Content -->
-        <div class="overflow-y-auto flex-1">
+        <div class="overflow-y-auto flex-1 min-h-0">
             <div class="px-6 py-5 space-y-6">
-                
+
                 <!-- Section 1: Basic Information -->
                 <div class="border-b pb-5">
                     <h3 class="font-semibold text-gray-900 text-sm uppercase tracking-wide mb-3">Basic Information</h3>
@@ -509,11 +871,13 @@
                             <div id="modalSeverity">—</div>
                         </div>
                         <div>
-                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Vehicle Number</p>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Vehicle Number
+                            </p>
                             <p class="text-base font-semibold text-gray-900" id="modalVehicle">—</p>
                         </div>
                         <div>
-                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Vehicle Model</p>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Vehicle Model
+                            </p>
                             <p class="text-base font-semibold text-gray-900" id="modalVehicleModel">—</p>
                         </div>
                         <div>
@@ -528,15 +892,18 @@
                     <h3 class="font-semibold text-gray-900 text-sm uppercase tracking-wide mb-3">Timeline</h3>
                     <div class="grid grid-cols-2 md:grid-cols-4 gap-5">
                         <div>
-                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Reported Date</p>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Reported Date
+                            </p>
                             <p class="text-base font-semibold text-gray-900" id="modalReportedDate">—</p>
                         </div>
                         <div>
-                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Resolved Date</p>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Resolved Date
+                            </p>
                             <p class="text-base font-semibold text-gray-900" id="modalResolvedDate">—</p>
                         </div>
                         <div>
-                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Downtime (hours)</p>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Downtime (hours)
+                            </p>
                             <p class="text-base font-semibold text-gray-900" id="modalDowntime">—</p>
                         </div>
                         <div>
@@ -548,7 +915,7 @@
 
                 <!-- Section 3: Issue Description -->
                 <div class="border-b pb-5">
-                    <h3 class="font-semibold text-gray-900 text-sm uppercase tracking-wide mb-3">Issue Description</h3>
+                    <h3 class="font-semibold text-gray-900 text-sm uppercase tracking-wide mb-3">RCA Description</h3>
                     <div class="space-y-4">
                         <div>
                             <p class="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">Issue</p>
@@ -582,7 +949,8 @@
                             </div>
                         </div>
                         <div>
-                            <p class="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">Preventive Measures</p>
+                            <p class="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">Preventive
+                                Measures</p>
                             <div class="bg-gray-50 rounded-md p-3 border border-gray-200">
                                 <p class="text-sm text-gray-700 whitespace-pre-wrap" id="modalPreventive">—</p>
                             </div>
@@ -597,7 +965,7 @@
                 </div>
 
                 <!-- Section 5: Resolution -->
-                <div>
+                <div class="border-b pb-5">
                     <h3 class="font-semibold text-gray-900 text-sm uppercase tracking-wide mb-3">Resolution</h3>
                     <div class="grid grid-cols-2 gap-5">
                         <div>
@@ -610,69 +978,682 @@
                         </div>
                     </div>
                 </div>
+
+                <!-- Section 6: Attachments -->
+                <div>
+                    <h3 class="font-semibold text-gray-900 text-sm uppercase tracking-wide mb-3">Attachments</h3>
+                    <div id="modalAttachments" class="space-y-2">
+                        <p class="text-sm text-gray-500">No attachments</p>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
 </div>
 
+<!-- Create Log Modal -->
+<div id="createLogModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-lg shadow-2xl max-w-4xl w-full max-h-[95vh] overflow-hidden flex flex-col min-h-0">
+        <div
+            class="sticky top-0 bg-gradient-to-r from-blue-600 to-blue-700 px-4 py-4 flex justify-between items-center flex-shrink-0">
+            <h2 class="text-lg font-bold text-white">Create Intervention Log</h2>
+            <button type="button" onclick="closeCreateModal()"
+                class="text-white hover:bg-blue-800 rounded-full p-1.5 transition">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+        <form method="POST" action="{% url 'vehicle:battery_intervention_log_create' %}" id="createLogForm"
+            enctype="multipart/form-data" class="flex flex-col flex-1 min-h-0">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <div class="overflow-y-auto flex-1 min-h-0">
+                <div class="px-6 py-5 space-y-6">
+                    {% if create_form.non_field_errors %}
+                    <div class="bg-red-50 border border-red-200 text-red-700 text-sm rounded p-3">
+                        {{ create_form.non_field_errors }}
+                    </div>
+                    {% endif %}
+
+                    <!-- I. IDENTIFICATION & CLASSIFICATION -->
+                    <div>
+                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">I. IDENTIFICATION & CLASSIFICATION</h3>
+                        <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Reported Date</label>
+                                {{ create_form.issue_reported_date }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Vehicle Number</label>
+                                {{ create_form.vehicle_number }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Depot</label>
+                                {{ create_form.project_depot }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Vehicle Model</label>
+                                {{ create_form.vehicle_model }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Alarm Type</label>
+                                {{ create_form.alarm_type }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Severity</label>
+                                {{ create_form.severity }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Status</label>
+                                {{ create_form.status }}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- II. ROOT CAUSE ANALYSIS (RCA) -->
+                    <div>
+                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">II. ROOT CAUSE ANALYSIS (RCA)</h3>
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Description of Non-Conformity (Issue)</label>
+                                {{ create_form.issue }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Investigation Findings (Root Cause)</label>
+                                {{ create_form.cause }}
+                            </div>
+                            <div class="grid grid-cols-2 gap-5">
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">RCA Category</label>
+                                    {{ create_form.rca_category }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Remarks</label>
+                                    {{ create_form.remarks }}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- III. CORRECTIVE & PREVENTIVE ACTIONS -->
+                    <div>
+                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">III. CORRECTIVE & PREVENTIVE ACTIONS</h3>
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Immediate Correction (Solution)</label>
+                                {{ create_form.solution }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Resolved By</label>
+                                {{ create_form.resolved_by }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Preventive Measures (to prevent recurrence)</label>
+                                {{ create_form.preventive_measures }}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- IV. VERIFICATION & CLOSURE -->
+                    <div>
+                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">IV. VERIFICATION & CLOSURE</h3>
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Observations</label>
+                                {{ create_form.observation }}
+                            </div>
+                            <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Actual Downtime (Hrs)</label>
+                                    {{ create_form.downtime_hours }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Resolved Date</label>
+                                    {{ create_form.issue_resolved_date }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Effectiveness Check</label>
+                                    {{ create_form.effectiveness_check }}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- V. ATTACHMENTS -->
+                    <div>
+                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">V. ATTACHMENTS</h3>
+                        <div class="space-y-3">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-2">Upload Supporting Documents</label>
+                                <input type="file" id="attachmentFile" name="attachmentFile" multiple
+                                    class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                                    accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.txt"
+                                    title="Supported: PDF, DOC, DOCX, XLS, XLSX, JPG, PNG, TXT">
+                                <p class="text-xs text-gray-500 mt-1">Max 5MB per file. Select multiple files at once. Supported: PDF, images, documents</p>
+                            </div>
+                            <div id="attachmentsList" class="mt-3 space-y-2 max-h-40 overflow-y-auto"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="border-t px-6 py-4 flex justify-end gap-2 flex-shrink-0 bg-white">
+                <button type="button" onclick="closeCreateModal()"
+                    class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm">Cancel</button>
+                <button type="submit" id="createSubmitBtn"
+                    class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm flex items-center gap-2">
+                    <span id="createBtnText">Create</span>
+                    <svg id="createSpinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+                    </svg>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Edit Log Modal -->
+<div id="editLogModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
+    data-edit-action="{% if edit_log_id %}{% url 'vehicle:battery_intervention_log_update' edit_log_id %}{% endif %}">
+    <div class="bg-white rounded-lg shadow-2xl max-w-4xl w-full max-h-[95vh] overflow-hidden flex flex-col min-h-0">
+        <div
+            class="sticky top-0 bg-gradient-to-r from-blue-600 to-blue-700 px-6 py-4 flex justify-between items-center flex-shrink-0">
+            <div class="flex items-center gap-3">
+                <h2 class="text-lg font-bold text-white">Edit Intervention Log</h2>
+                <span class="text-white/80 text-sm">ID: <span id="editIssueId">{{ edit_issue_id|default:"—"
+                        }}</span></span>
+            </div>
+            <button type="button" onclick="closeEditModal()"
+                class="text-white hover:bg-blue-800 rounded-full p-1.5 transition">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+        <form method="POST" action="" id="editLogForm" enctype="multipart/form-data" class="flex flex-col flex-1 min-h-0">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <div class="overflow-y-auto flex-1 min-h-0">
+                <div class="px-6 py-5 space-y-6">
+                    {% if edit_form.non_field_errors %}
+                    <div class="bg-red-50 border border-red-200 text-red-700 text-sm rounded p-3">
+                        {{ edit_form.non_field_errors }}
+                    </div>
+                    {% endif %}
+
+                    <!-- I. IDENTIFICATION & CLASSIFICATION -->
+                    <div>
+                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">I. IDENTIFICATION & CLASSIFICATION</h3>
+                        <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Reported Date</label>
+                                {{ edit_form.issue_reported_date }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Vehicle Number</label>
+                                {{ edit_form.vehicle_number }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Depot</label>
+                                {{ edit_form.project_depot }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Vehicle Model</label>
+                                {{ edit_form.vehicle_model }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Alarm Type</label>
+                                {{ edit_form.alarm_type }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Severity</label>
+                                {{ edit_form.severity }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Status</label>
+                                {{ edit_form.status }}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- II. ROOT CAUSE ANALYSIS (RCA) -->
+                    <div>
+                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">II. ROOT CAUSE ANALYSIS (RCA)</h3>
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Description of Non-Conformity (Issue)</label>
+                                {{ edit_form.issue }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Investigation Findings (Root Cause)</label>
+                                {{ edit_form.cause }}
+                            </div>
+                            <div class="grid grid-cols-2 gap-5">
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">RCA Category</label>
+                                    {{ edit_form.rca_category }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Remarks</label>
+                                    {{ edit_form.remarks }}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- III. CORRECTIVE & PREVENTIVE ACTIONS -->
+                    <div>
+                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">III. CORRECTIVE & PREVENTIVE ACTIONS</h3>
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Immediate Correction (Solution)</label>
+                                {{ edit_form.solution }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Resolved By</label>
+                                {{ edit_form.resolved_by }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Preventive Measures (to prevent recurrence)</label>
+                                {{ edit_form.preventive_measures }}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- IV. VERIFICATION & CLOSURE -->
+                    <div>
+                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">IV. VERIFICATION & CLOSURE</h3>
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Observations</label>
+                                {{ edit_form.observation }}
+                            </div>
+                            <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Actual Downtime (Hrs)</label>
+                                    {{ edit_form.downtime_hours }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Resolved Date</label>
+                                    {{ edit_form.issue_resolved_date }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Effectiveness Check</label>
+                                    {{ edit_form.effectiveness_check }}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- V. ATTACHMENTS -->
+                    <div>
+                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">V. ATTACHMENTS</h3>
+                        <div class="space-y-3 mb-4">
+                            <div id="existingAttachments" class="space-y-2">
+                                <p class="text-xs text-gray-500">No attachments yet</p>
+                            </div>
+                        </div>
+                        <div class="space-y-3 border-t pt-3">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-2">Add New Attachments</label>
+                                <input type="file" id="editAttachmentFile" name="attachmentFile" multiple
+                                    class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                                    accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.txt"
+                                    title="Supported: PDF, DOC, DOCX, XLS, XLSX, JPG, PNG, TXT">
+                                <p class="text-xs text-gray-500 mt-1">Max 5MB per file. Select multiple files at once. Supported: PDF, images, documents</p>
+                            </div>
+                            <div id="editAttachmentsList" class="mt-3 space-y-2 max-h-40 overflow-y-auto"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="border-t px-6 py-4 flex justify-end gap-2 flex-shrink-0 bg-white">
+                <button type="button" onclick="closeEditModal()"
+                    class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm">Cancel</button>
+                <button type="submit" id="editSubmitBtn"
+                    class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm flex items-center gap-2">
+                    <span id="editBtnText">Save Changes</span>
+                    <svg id="editSpinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+                    </svg>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Delete Confirmation Modal -->
+<div id="deleteLogModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-lg shadow-2xl max-w-md w-full overflow-hidden flex flex-col">
+        <div class="bg-red-600 px-6 py-4 flex justify-between items-center">
+            <h2 class="text-lg font-bold text-white">Delete Log</h2>
+            <button type="button" onclick="closeDeleteModal()"
+                class="text-white hover:bg-red-700 rounded-full p-1.5 transition">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+        <form method="POST" action="" id="deleteLogForm">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <div class="px-6 py-5">
+                <p class="text-sm text-gray-700">Are you sure you want to delete log <span class="font-semibold"
+                        id="deleteIssueId">—</span>?</p>
+                <p class="text-xs text-gray-500 mt-2">This action cannot be undone.</p>
+            </div>
+            <div class="border-t px-6 py-4 flex justify-end gap-2 flex-shrink-0 bg-white">
+                <button type="button" onclick="closeDeleteModal()"
+                    class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm">Cancel</button>
+                <button type="submit" id="deleteSubmitBtn"
+                    class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded text-sm flex items-center gap-2">
+                    <span id="deleteBtnText">Delete</span>
+                    <svg id="deleteSpinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+                    </svg>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Toast notification -->
+<div id="toastNotif" class="fixed bottom-5 right-5 z-[100] hidden transition-all duration-300">
+    <div id="toastInner" class="flex items-center gap-3 px-4 py-3 rounded-lg shadow-lg text-sm font-medium text-white">
+        <span id="toastIcon"></span>
+        <span id="toastMsg"></span>
+    </div>
+</div>
+<!-- Vehicle Registration Number Suggester -->
+<script src="{% static 'js/vehicle-suggester.js' %}"></script>
 <script>
+
+    // ── Toast helper ─────────────────────────────────────────────────────────
+    function showToast(msg, type = 'success') {
+        const toast = document.getElementById('toastNotif');
+        const inner = document.getElementById('toastInner');
+        const icon = document.getElementById('toastIcon');
+        document.getElementById('toastMsg').textContent = msg;
+        inner.className = 'flex items-center gap-3 px-4 py-3 rounded-lg shadow-lg text-sm font-medium text-white ' +
+            (type === 'success' ? 'bg-green-600' : 'bg-red-600');
+        icon.innerHTML = type === 'success'
+            ? '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>'
+            : '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>';
+        toast.classList.remove('hidden');
+        clearTimeout(toast._t);
+        toast._t = setTimeout(() => toast.classList.add('hidden'), 3500);
+    }
+
+    // ── AJAX submit helper ───────────────────────────────────────────────────
+    async function ajaxSubmit({ form, url, btnText, spinner, onSuccess }) {
+        const btn = form.querySelector('[type="submit"]');
+        if (btn) btn.disabled = true;
+        if (btnText) btnText.textContent = btnText._loading || 'Saving…';
+        if (spinner) spinner.classList.remove('hidden');
+
+        try {
+            const data = new FormData(form);
+            // Log form data for debugging
+         
+            
+            
+            const resp = await fetch(url, {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                body: data,
+            });
+            const json = await resp.json();
+            
+            
+            if (json.success) {
+                if (typeof onSuccess === 'function') onSuccess(json);
+            } else {
+                const msgs = Object.values(json.errors || {})
+                    .flat()
+                    .map(err => `${err}`)
+                    .join('; ');
+                console.error('Form errors:', json.errors);
+                showToast(msgs || 'An error occurred. Check console for details.', 'error');
+            }
+        } catch (err) {
+            console.error('Network error:', err);
+            showToast('Network error. Please try again.', 'error');
+        } finally {
+            if (btn) btn.disabled = false;
+            if (btnText) btnText.textContent = btnText._orig || 'Submit';
+            if (spinner) spinner.classList.add('hidden');
+        }
+    }
+
+    // ── Fetch and display attachments ──────────────────────────────────────
+    async function fetchAndDisplayAttachments(logId, containerId) {
+        try {
+            const response = await fetch(`./${logId}/attachments/`, {
+                credentials: 'include',
+                headers: {
+                    'Accept': 'application/json',
+                }
+            });
+            const data = await response.json();
+            const container = document.getElementById(containerId);
+            
+            if (data.success && data.attachments.length > 0) {
+                const attachmentHtml = data.attachments.map(att => `
+                    <div class="flex items-center justify-between p-3 bg-blue-50 border border-blue-200 rounded">
+                        <div class="flex-1">
+                            <p class="font-medium text-blue-900 text-sm">${att.filename}</p>
+                            <p class="text-xs text-gray-600">
+                                Uploaded: ${new Date(att.uploaded_at).toLocaleString()} by ${att.uploaded_by}
+                            </p>
+                        </div>
+                        <a href="${att.url}" download class="ml-3 text-blue-600 hover:text-blue-900 transition">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                            </svg>
+                        </a>
+                    </div>
+                `).join('');
+                container.innerHTML = attachmentHtml;
+            } else {
+                container.innerHTML = '<p class="text-sm text-gray-500">No attachments</p>';
+            }
+        } catch (err) {
+            console.error('Error fetching attachments:', err);
+            document.getElementById(containerId).innerHTML = '<p class="text-sm text-gray-500">No attachments</p>';
+        }
+    }
+
     // ── Modal functions ──────────────────────────────────────────────────────
     function openLogModal(row) {
-        const cells = row.cells;
-        const hiddenCell = cells[8]; // Hidden data cell
-        
-        // Extract all data
-        const issueId = cells[0].textContent.trim();
-        const reportedDate = cells[1].textContent.trim();
-        const vehicle = cells[2].textContent.trim();
-        const alarmType = hiddenCell.dataset.alarmType || cells[3].textContent.trim();
-        const issue = cells[4].textContent.trim();
-        const severity = hiddenCell.dataset.severity || 'unknown';
-        const status = hiddenCell.dataset.status || 'unknown';
-        const reportedBy = cells[7].textContent.trim();
-        const depot = hiddenCell.dataset.depot || '—';
-        const downtime = hiddenCell.dataset.downtime || '—';
-        const vehicleModel = hiddenCell.dataset.vehicleModel || '—';
-        const issueResolvedDate = hiddenCell.dataset.issueResolvedDate || '—';
-        const cause = hiddenCell.dataset.cause || '—';
-        const solution = hiddenCell.dataset.solution || '—';
-        const observation = hiddenCell.dataset.observation || '—';
-        const preventive = hiddenCell.dataset.preventive || '—';
-        const resolvedBy = hiddenCell.dataset.resolvedBy || '—';
-        const remarks = hiddenCell.dataset.remarks || '—';
+        const hiddenCell = row.cells[row.cells.length - 1]; // Last cell with hidden data
+        const logId = hiddenCell.dataset.logId;
 
-        // Populate modal fields
-        document.getElementById('modalIssueId').textContent = issueId;
-        document.getElementById('modalReportedDate').textContent = reportedDate;
-        document.getElementById('modalResolvedDate').textContent = issueResolvedDate === '—' ? '—' : issueResolvedDate;
-        document.getElementById('modalVehicle').textContent = vehicle;
-        document.getElementById('modalVehicleModel').textContent = vehicleModel === '—' ? '—' : vehicleModel;
-        document.getElementById('modalDepot').textContent = depot;
-        document.getElementById('modalAlarmType').textContent = alarmType;
-        document.getElementById('modalIssue').textContent = issue === '—' ? 'No description available' : issue;
-        document.getElementById('modalCause').textContent = cause === '—' ? 'Not specified' : cause;
-        document.getElementById('modalSolution').textContent = solution === '—' ? 'Not specified' : solution;
-        document.getElementById('modalObservation').textContent = observation === '—' ? 'Not specified' : observation;
-        document.getElementById('modalPreventive').textContent = preventive === '—' ? 'Not specified' : preventive;
-        document.getElementById('modalReportedBy').textContent = reportedBy;
-        document.getElementById('modalResolvedBy').textContent = resolvedBy === '—' ? 'Not specified' : resolvedBy;
-        document.getElementById('modalDowntime').textContent = downtime === '—' ? 'Not recorded' : downtime;
-        document.getElementById('modalRemarks').textContent = remarks === '—' ? 'No remarks' : remarks;
+        if (!logId) {
+            alert('Error: Could not find log ID');
+            return;
+        }
 
-        // Severity badge
-        const severityBadge = getSeverityBadge(severity);
-        document.getElementById('modalSeverity').innerHTML = severityBadge;
+        // Fetch full log details from API
+        fetch(`./${logId}/details/`, {
+            credentials: 'include',
+            headers: {
+                'Accept': 'application/json',
+            }
+        })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success && data.log) {
+                    const log = data.log;
 
-        // Status badge
-        const statusBadge = getStatusBadge(status);
-        document.getElementById('modalStatus').innerHTML = statusBadge;
+                    // Populate modal fields
+                    document.getElementById('modalIssueId').textContent = log.issue_id;
+                    document.getElementById('modalReportedDate').textContent = log.issue_reported_date;
+                    document.getElementById('modalResolvedDate').textContent = log.issue_resolved_date;
+                    document.getElementById('modalVehicle').textContent = log.vehicle_number;
+                    document.getElementById('modalVehicleModel').textContent = log.vehicle_model;
+                    document.getElementById('modalDepot').textContent = log.depot;
+                    document.getElementById('modalAlarmType').textContent = log.alarm_type;
+                    document.getElementById('modalIssue').textContent = log.issue;
+                    document.getElementById('modalCause').textContent = log.cause;
+                    document.getElementById('modalSolution').textContent = log.solution;
+                    document.getElementById('modalObservation').textContent = log.observation;
+                    document.getElementById('modalPreventive').textContent = log.preventive_measures;
+                    document.getElementById('modalReportedBy').textContent = log.reported_by;
+                    document.getElementById('modalResolvedBy').textContent = log.resolved_by;
+                    document.getElementById('modalDowntime').textContent = log.downtime_hours;
+                    document.getElementById('modalRemarks').textContent = log.remarks;
 
-        // Show modal
-        document.getElementById('logModal').classList.remove('hidden');
+                    // Severity badge
+                    const severityBadge = getSeverityBadge(log.severity_value);
+                    document.getElementById('modalSeverity').innerHTML = severityBadge;
+
+                    // Status badge
+                    const statusBadge = getStatusBadge(log.status_value);
+                    document.getElementById('modalStatus').innerHTML = statusBadge;
+
+                    // Fetch and display attachments
+                    fetchAndDisplayAttachments(logId, 'modalAttachments');
+
+                    // Show modal
+                    document.getElementById('logModal').classList.remove('hidden');
+                } else {
+                    alert('Error loading log details');
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                alert('Error loading log details');
+            });
     }
 
     function closeLogModal() {
         document.getElementById('logModal').classList.add('hidden');
+    }
+
+    function openCreateModal() {
+        document.getElementById('createLogModal').classList.remove('hidden');
+    }
+
+    function closeCreateModal() {
+        document.getElementById('createLogModal').classList.add('hidden');
+    }
+
+    // Helper to safely set form field value with logging
+    function setFieldValue(fieldId, value) {
+        const field = document.getElementById(fieldId);
+        if (field) {
+            field.value = value || '';
+            
+        } else {
+            console.warn(`✗ Form field not found: ${fieldId}`);
+        }
+    }
+
+    function openEditModal(event, button) {
+        event.stopPropagation();
+        const row = button.closest('tr');
+        if (!row) return;
+
+        const cells = row.cells;
+        const hiddenCell = cells[9];
+        const logId = hiddenCell.dataset.logId;
+        const issueId = cells[0].textContent.trim();
+        const reportedDate = cells[1].dataset.date || cells[1].textContent.trim();
+        const vehicleNumber = cells[2].textContent.trim();
+        const alarmType = hiddenCell.dataset.alarmTypeValue || hiddenCell.dataset.alarmType || cells[3].textContent.trim();
+        const issue = hiddenCell.dataset.issue || cells[4].textContent.trim();
+        const severity = hiddenCell.dataset.severity || '';
+        const status = hiddenCell.dataset.status || '';
+        const depot = hiddenCell.dataset.depot || '';
+        const downtime = hiddenCell.dataset.downtime || '';
+        const vehicleModel = hiddenCell.dataset.vehicleModelValue || hiddenCell.dataset.vehicleModel || '';
+        const issueResolvedDate = hiddenCell.dataset.issueResolvedDate || '';
+        const cause = hiddenCell.dataset.cause || '';
+        const solution = hiddenCell.dataset.solution || '';
+        const observation = hiddenCell.dataset.observation || '';
+        const preventive = hiddenCell.dataset.preventive || '';
+        const reportedById = hiddenCell.dataset.reportedById || '';
+        const reportedByName = cells[7].textContent.trim();
+        const resolvedBy = hiddenCell.dataset.resolvedBy || '';
+        const remarks = hiddenCell.dataset.remarks || '';
+        const rcaCategory = hiddenCell.dataset.rcaCategory || '';
+        const effectivenessCheck = hiddenCell.dataset.effectivenessCheck || 'pending';
+
+        const editIssueIdEl = document.getElementById('editIssueId');
+        if (editIssueIdEl) editIssueIdEl.textContent = issueId;
+        
+        const editForm = document.getElementById('editLogForm');
+        if (editForm) editForm.action = button.dataset.editUrl || '';
+
+        
+
+        // Set all form fields safely with null checks
+        setFieldValue('id_edit-issue_reported_date', reportedDate);
+        setFieldValue('id_edit-issue_resolved_date', issueResolvedDate);
+        setFieldValue('id_edit-vehicle_number', vehicleNumber);
+        setFieldValue('id_edit-vehicle_model', vehicleModel);
+        setFieldValue('id_edit-project_depot', depot);
+        setFieldValue('id_edit-alarm_type', alarmType);
+        setFieldValue('id_edit-severity', severity);
+        setFieldValue('id_edit-status', status);
+        setFieldValue('id_edit-issue', issue);
+        setFieldValue('id_edit-cause', cause);
+        setFieldValue('id_edit-solution', solution);
+        setFieldValue('id_edit-observation', observation);
+        setFieldValue('id_edit-preventive_measures', preventive);
+        setFieldValue('id_edit-downtime_hours', downtime);
+        setFieldValue('id_edit-resolved_by', resolvedBy);
+        setFieldValue('id_edit-remarks', remarks);
+        setFieldValue('id_edit-rca_category', rcaCategory);
+        setFieldValue('id_edit-effectiveness_check', effectivenessCheck);
+        
+        const editReportedBy = document.getElementById('editReportedBy');
+        if (editReportedBy) editReportedBy.textContent = reportedByName || '—';
+
+        // Fetch and display existing attachments
+        if (logId) {
+            fetchAndDisplayAttachments(logId, 'existingAttachments');
+        } else {
+            document.getElementById('existingAttachments').innerHTML = '<p class="text-xs text-gray-500">No attachments</p>';
+        }
+        
+        // Clear the file input for new attachments
+        const editAttachmentFileInput = document.getElementById('editAttachmentFile');
+        if (editAttachmentFileInput) {
+            editAttachmentFileInput.value = '';
+            document.getElementById('editAttachmentsList').innerHTML = '<p class="text-xs text-gray-500">No new files selected</p>';
+        }
+
+        const editModal = document.getElementById('editLogModal');
+        if (editModal) editModal.classList.remove('hidden');
+    }
+
+    function openEditModalFromState() {
+        const modal = document.getElementById('editLogModal');
+        const editForm = document.getElementById('editLogForm');
+        if (modal?.dataset.editAction) {
+            editForm.action = modal.dataset.editAction;
+        }
+        modal.classList.remove('hidden');
+    }
+
+    function closeEditModal() {
+        document.getElementById('editLogModal').classList.add('hidden');
+    }
+
+    function openDeleteModal(event, button) {
+        event.stopPropagation();
+        const deleteForm = document.getElementById('deleteLogForm');
+        deleteForm.action = button.dataset.deleteUrl || '';
+        document.getElementById('deleteIssueId').textContent = button.dataset.issueId || '—';
+        document.getElementById('deleteLogModal').classList.remove('hidden');
+    }
+
+    function closeDeleteModal() {
+        document.getElementById('deleteLogModal').classList.add('hidden');
     }
 
     function getSeverityBadge(severity) {
@@ -689,6 +1670,7 @@
         const badges = {
             'open': '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">Open</span>',
             'in_progress': '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">In Progress</span>',
+            'under_review': '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Under Review</span>',
             'resolved': '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Resolved</span>',
             'closed': '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">Closed</span>'
         };
@@ -696,8 +1678,17 @@
     }
 
     // Close modal on backdrop click
-    document.getElementById('logModal')?.addEventListener('click', function(e) {
+    document.getElementById('logModal')?.addEventListener('click', function (e) {
         if (e.target === this) closeLogModal();
+    });
+    document.getElementById('createLogModal')?.addEventListener('click', function (e) {
+        if (e.target === this) closeCreateModal();
+    });
+    document.getElementById('editLogModal')?.addEventListener('click', function (e) {
+        if (e.target === this) closeEditModal();
+    });
+    document.getElementById('deleteLogModal')?.addEventListener('click', function (e) {
+        if (e.target === this) closeDeleteModal();
     });
 
     // ── Loading overlay ──────────────────────────────────────────────────────
@@ -710,6 +1701,133 @@
     const filterFormEl = document.getElementById('filterForm');
     if (filterFormEl) {
         filterFormEl.addEventListener('submit', showLoading);
+    }
+
+    // ── File upload handlers ─────────────────────────────────────────────────
+    function updateFileList(files, container, mode) {
+        container.innerHTML = '';
+        if (files.length === 0) {
+            container.innerHTML = '<p class="text-xs text-gray-500">No files selected</p>';
+            return;
+        }
+        files.forEach((file, idx) => {
+            const fileItem = document.createElement('div');
+            fileItem.className = 'flex items-center justify-between p-2 bg-blue-50 border border-blue-200 rounded text-xs';
+            fileItem.innerHTML = `
+                <span class="flex-1 truncate"><strong>${file.name}</strong> (${(file.size / 1024).toFixed(1)} KB)</span>
+                <button type="button" onclick="this.parentElement.remove()" class="ml-2 text-red-600 hover:text-red-800">✕</button>
+            `;
+            container.appendChild(fileItem);
+        });
+    }
+
+    // ── AJAX create ──────────────────────────────────────────────────────────
+    const createFormEl = document.getElementById('createLogForm');
+    if (createFormEl) {
+        const createBtnText = document.getElementById('createBtnText');
+        const createSpinner = document.getElementById('createSpinner');
+        if (createBtnText) createBtnText._orig = 'Create';
+
+        // Handle multiple file uploads for create modal
+        const attachmentFileInput = document.getElementById('attachmentFile');
+        const attachmentsListDiv = document.getElementById('attachmentsList');
+        let selectedFilesCreate = [];
+
+        if (attachmentFileInput) {
+            attachmentFileInput.addEventListener('change', function (e) {
+                selectedFilesCreate = Array.from(this.files);
+                updateFileList(selectedFilesCreate, attachmentsListDiv, 'create');
+            });
+        }
+
+        createFormEl.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const url = this.action;
+            await ajaxSubmit({
+                form: this,
+                url,
+                btnText: createBtnText,
+                spinner: createSpinner,
+                onSuccess: () => {
+                    closeCreateModal();
+                    showToast('Log created successfully.', 'success');
+                    setTimeout(() => {
+                        showLoading();
+                        location.reload();
+                    }, 500);
+                },
+            });
+        });
+    }
+
+    // ── AJAX edit ────────────────────────────────────────────────────────────
+    const editFormEl = document.getElementById('editLogForm');
+    if (editFormEl) {
+        const editBtnText = document.getElementById('editBtnText');
+        const editSpinner = document.getElementById('editSpinner');
+        if (editBtnText) editBtnText._orig = 'Save Changes';
+
+        // Handle multiple file uploads for edit modal
+        const editAttachmentFileInput = document.getElementById('editAttachmentFile');
+        const editAttachmentsListDiv = document.getElementById('editAttachmentsList');
+        let selectedFilesEdit = [];
+
+        if (editAttachmentFileInput) {
+            editAttachmentFileInput.addEventListener('change', function (e) {
+                selectedFilesEdit = Array.from(this.files);
+                updateFileList(selectedFilesEdit, editAttachmentsListDiv, 'edit');
+            });
+        }
+
+        editFormEl.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const url = this.action;
+            await ajaxSubmit({
+                form: this,
+                url,
+                btnText: editBtnText,
+                spinner: editSpinner,
+                onSuccess: () => {
+                    closeEditModal();
+                    showToast('Log updated successfully.', 'success');
+                    setTimeout(() => {
+                        showLoading();
+                        location.reload();
+                    }, 500);
+                },
+            });
+        });
+    }
+
+    // ── AJAX delete ──────────────────────────────────────────────────────────
+    const deleteFormEl = document.getElementById('deleteLogForm');
+    if (deleteFormEl) {
+        const deleteBtnText = document.getElementById('deleteBtnText');
+        const deleteSpinner = document.getElementById('deleteSpinner');
+        if (deleteBtnText) { deleteBtnText._orig = 'Delete'; deleteBtnText._loading = 'Deleting…'; }
+        deleteFormEl.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const url = this.action;
+            await ajaxSubmit({
+                form: this,
+                url,
+                btnText: deleteBtnText,
+                spinner: deleteSpinner,
+                onSuccess: () => {
+                    closeDeleteModal();
+                    showToast('Log deleted.', 'success');
+                    setTimeout(() => {
+                        showLoading();
+                        location.reload();
+                    }, 500);
+                },
+            });
+        });
+    }
+
+    const openCreateBtn = document.getElementById('openCreateModal');
+    if (openCreateBtn) {
+        openCreateBtn.addEventListener('click', openCreateModal);
     }
 
     // Show loading on Reset All click
@@ -731,9 +1849,7 @@
                 if (match) visible++;
             });
             const vc = document.getElementById('visibleRowCount');
-            const vc2 = document.getElementById('visibleCount');
             if (vc) vc.textContent = visible;
-            if (vc2) vc2.textContent = visible;
         });
     }
 
@@ -766,6 +1882,9 @@
 
     // ── Date range selector ──────────────────────────────────────────────────
     document.addEventListener('DOMContentLoaded', function () {
+        // Initialize lucide icons
+        lucide.createIcons();
+        
         const rangeFromDate = document.getElementById('rangeFromDate');
         const rangeToDate = document.getElementById('rangeToDate');
         const prevStartDateBtn = document.getElementById('prevStartDateBtn');
@@ -992,6 +2111,17 @@
                     }
                 });
             });
+        }
+    });
+
+    document.addEventListener('DOMContentLoaded', function () {
+        const shouldShowCreate = {{ show_create_modal|yesno:"true,false" }};
+        if (shouldShowCreate) {
+            openCreateModal();
+        }
+        const shouldShowEdit = {{ show_edit_modal|yesno:"true,false" }};
+        if (shouldShowEdit) {
+            openEditModalFromState();
         }
     });
 </script>

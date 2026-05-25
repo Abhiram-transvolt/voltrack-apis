@@ -111,3 +111,7 @@ voltrack/dashboard/artifacts/telemetry.db
 voltrack-dev/
 voltrack-uat/
 voltrack-prod/
+
+dev-voltrack/
+uat-voltrack/
+prod-voltrack/

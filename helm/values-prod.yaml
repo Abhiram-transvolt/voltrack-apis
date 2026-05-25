@@ -1,4 +1,4 @@
-envFile: "../voltrack/.env.prod"
+envFile: "env/.env.prod"
 
 image:
   tag: latest
@@ -7,12 +7,13 @@ replicaCount:
   dashboard: 2
 
 service:
-  type: NodePort
+  type: ClusterIP
   port: 8003
-  nodePort: 30013
 
 ingress:
-  enabled: false
+  enabled: true
+  host: voltrack.transvolt.org
+  tlsSecret: voltrack-tls
 
 resources:
   dashboard:
@@ -26,6 +27,3 @@ resources:
 gunicorn:
   workers: 2
   threads: 2
-
-# ingress:
-#   host: voltrack.transvolt.org

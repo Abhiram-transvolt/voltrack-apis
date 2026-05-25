@@ -9,6 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.conf import settings
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 from django.http import JsonResponse
+from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
 
 logger = logging.getLogger(__name__)
 
@@ -372,6 +373,24 @@ def fetch_bms(vendor, spv, reg, date, columns=None, cursor=None):
     return _fetch(url)
 
 
+def fetch_mcu_raw_parsed(vendor, spv, reg, date, columns=None, cursor=None):
+    start_date = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
+    params = (
+        f"registration_number={reg}"
+        f"&vendor={vendor}"
+        f"&spv={spv}"
+        f"&start_date={start_date}"
+        f"&end_date={date}"
+    )
+    if columns:
+        params += f"&columns={','.join(columns)}"
+    if cursor:
+        params += f"&cursor={cursor}"
+    base = settings.VOLTRACK_API_BASE_URL.rstrip("/")
+    url = f"{base}/raw-parsed/mcu-raw-parsed?{params}"
+    return _fetch(url)
+
+
 # ── Empty context helper ───────────────────────────────────────────────────────
 
 def _empty_ctx(vendor, reg, spv, date):
@@ -518,6 +537,64 @@ def _records_to_chart_series(records, vendor):
     }
 
 
+# ── Intervention logs helper ─────────────────────────────────────────────────
+
+def fetch_intervention_logs_for_vehicle(registration_number, start_date, end_date):
+    """
+    Fetch battery intervention logs for a vehicle within a date range.
+    Returns a list of dicts with date, issue_id, issue, and severity for chart overlay.
+    """
+    try:
+        logs = BatteryInterventionLog.objects.filter(
+            vehicle_number=registration_number,
+            issue_reported_date__gte=start_date,
+            issue_reported_date__lte=end_date
+        ).values(
+            'issue_id',
+            'issue_reported_date',
+            'issue_resolved_date',
+            'issue',
+            'severity',
+            'alarm_type',
+            'status',
+            'cause',
+            'solution',
+            'observation',
+            'preventive_measures',
+            'depot',
+            'project_depot',
+            'vehicle_model',
+            'resolved_by',
+            'downtime_hours',
+            'remarks',
+        ).order_by('issue_reported_date')
+        
+        intervention_data = []
+        for log in logs:
+            intervention_data.append({
+                'date': log['issue_reported_date'].isoformat(),
+                'resolved_date': log['issue_resolved_date'].isoformat() if log.get('issue_resolved_date') else None,
+                'issue_id': log['issue_id'],
+                'issue': log['issue'] or 'No description',
+                'severity': log['severity'],
+                'alarm_type': log['alarm_type'],
+                'status': log.get('status'),
+                'cause': log.get('cause') or '',
+                'solution': log.get('solution') or '',
+                'observation': log.get('observation') or '',
+                'preventive_measures': log.get('preventive_measures') or '',
+                'depot': log.get('depot') or '',
+                'project_depot': log.get('project_depot') or '',
+                'vehicle_model': log.get('vehicle_model') or '',
+                'resolved_by': log.get('resolved_by') or '',
+                'downtime_hours': log.get('downtime_hours'),
+                'remarks': log.get('remarks') or '',
+            })
+        return intervention_data
+    except Exception as e:
+        logger.warning(f"Failed to fetch intervention logs: {str(e)}")
+        return []
+
 # ── View ───────────────────────────────────────────────────────────────────────
 
 @login_required
@@ -596,6 +673,35 @@ def battery_temp_vs_soc_api(request):
         else:
             raw = fetch_bms(vendor, spv, reg, date, columns=cols, cursor=cursor)
 
+        # ── MCU data — motor temperature, motor power, motor torque ────
+        mcu_timestamps    = []
+        motor_temperature = []
+        motor_power       = []
+        motor_torque      = []
+        try:
+            mcu_raw = fetch_mcu_raw_parsed(vendor, spv, reg, date, columns=[
+                "registration_number", "gps_time", "event_datetime", "vendor", "spv",
+                "motor_temperature", "motor_power", "motor_torque",
+            ], cursor=cursor)
+            mcu_records = mcu_raw.get("data", [])
+            mcu_records = sorted(
+                mcu_records,
+                key=lambda r: get_ist_dt(r) or datetime.min.replace(tzinfo=IST)
+            )
+            for rec in mcu_records:
+                label = ist_chart_label(rec)
+                if label is None:
+                    continue
+                mcu_timestamps.append(label)
+                motor_temperature.append(_safe_float(rec.get("motor_temperature")))
+                motor_power.append(_safe_float(rec.get("motor_power")))
+                motor_torque.append(_safe_float(rec.get("motor_torque")))
+        except requests.exceptions.RequestException:
+            mcu_timestamps    = []
+            motor_temperature = []
+            motor_power       = []
+            motor_torque      = []
+
         records = raw.get("data", [])
         pagination  = raw.get("pagination", {})
         has_more    = pagination.get("has_more", False)
@@ -627,6 +733,10 @@ def battery_temp_vs_soc_api(request):
                 "pack_curr_b":      [],
                 "pack_curr_c":      [],
                 "has_pack_data":    False,
+                "chart_motor_timestamps":   [],
+                "chart_motor_temperature":  [],
+                "chart_motor_power":        [],
+                "chart_motor_torque":       [],
             })
 
         # Sort ascending by IST timestamp
@@ -661,33 +771,46 @@ def battery_temp_vs_soc_api(request):
             "soh":          series["first_fields"]["soh"] if series.get("first_fields") else None,
         }
 
+        # Fetch intervention logs for past 30 days
+        selected_date = datetime.strptime(date, "%Y-%m-%d").date()
+        start_date = selected_date - timedelta(days=30)
+        end_date = selected_date
+        intervention_logs = fetch_intervention_logs_for_vehicle(reg, start_date, end_date)
+
         return JsonResponse({
-            "success":          True,
-            "stats":            stats,
-            "has_more":         has_more,
-            "next_cursor":      next_cursor,
-            "chart_timestamps": chart_timestamps,
-            "chart_soc":        chart_soc,
-            "chart_temp_high":  chart_temp_high,
-            "chart_temp_low":   chart_temp_low,
-            "chart_voltage":    chart_voltage,
-            "chart_current":    chart_current,
-            "pack_temp_a":      series["pack_temp_a"],
-            "pack_temp_b":      series["pack_temp_b"],
-            "pack_temp_c":      series["pack_temp_c"],
-            "pack_soc_a":       series["pack_soc_a"],
-            "pack_soc_b":       series["pack_soc_b"],
-            "pack_soc_c":       series["pack_soc_c"],
-            "pack_volt_a":      series["pack_volt_a"],
-            "pack_volt_b":      series["pack_volt_b"],
-            "pack_volt_c":      series["pack_volt_c"],
-            "pack_curr_a":      series["pack_curr_a"],
-            "pack_curr_b":      series["pack_curr_b"],
-            "pack_curr_c":      series["pack_curr_c"],
-            "has_pack_data":    series["has_pack_data"],
+            "success":            True,
+            "stats":              stats,
+            "has_more":           has_more,
+            "next_cursor":        next_cursor,
+            "chart_timestamps":   chart_timestamps,
+            "chart_soc":          chart_soc,
+            "chart_temp_high":    chart_temp_high,
+            "chart_temp_low":     chart_temp_low,
+            "chart_voltage":      chart_voltage,
+            "chart_current":      chart_current,
+            "chart_motor_timestamps":  mcu_timestamps,
+            "chart_motor_temperature": motor_temperature,
+            "chart_motor_power":       motor_power,
+            "chart_motor_torque":      motor_torque,
+            "pack_temp_a":        series["pack_temp_a"],
+            "pack_temp_b":        series["pack_temp_b"],
+            "pack_temp_c":        series["pack_temp_c"],
+            "pack_soc_a":         series["pack_soc_a"],
+            "pack_soc_b":         series["pack_soc_b"],
+            "pack_soc_c":         series["pack_soc_c"],
+            "pack_volt_a":        series["pack_volt_a"],
+            "pack_volt_b":        series["pack_volt_b"],
+            "pack_volt_c":        series["pack_volt_c"],
+            "pack_curr_a":        series["pack_curr_a"],
+            "pack_curr_b":        series["pack_curr_b"],
+            "pack_curr_c":        series["pack_curr_c"],
+            "has_pack_data":      series["has_pack_data"],
+            "intervention_logs":  intervention_logs,
         })
 
     except requests.exceptions.RequestException as e:
         return JsonResponse({"error": f"API error: {str(e)[:200]}"}, status=500)
     except Exception as e:
         return JsonResponse({"error": f"Unexpected error: {str(e)[:200]}"}, status=500)
+
+

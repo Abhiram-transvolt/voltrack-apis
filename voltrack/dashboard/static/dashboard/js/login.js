@@ -21,15 +21,26 @@
         if (toggleLoginFormBtn && loginFormContainer) {
           toggleLoginFormBtn.addEventListener("click", function () {
             const isHidden = loginFormContainer.classList.contains("hidden");
-            
+            const wrapper = document.getElementById("formContentWrapper");
+
             if (isHidden) {
               loginFormContainer.classList.remove("hidden");
               chevronIcon.style.transform = "rotate(180deg)";
+              // shift content to top when form is open
+              if (wrapper) {
+                wrapper.classList.remove("justify-center");
+                wrapper.classList.add("justify-start");
+              }
             } else {
               loginFormContainer.classList.add("hidden");
               chevronIcon.style.transform = "rotate(0deg)";
+              // re-center content when form is collapsed
+              if (wrapper) {
+                wrapper.classList.remove("justify-start");
+                wrapper.classList.add("justify-center");
+              }
             }
-            
+
             // Reinitialize Lucide icons for the newly shown form
             lucide.createIcons();
           });

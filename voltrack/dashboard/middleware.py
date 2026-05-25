@@ -1,13 +1,20 @@
 import time
+from urllib import request
 from django.utils.deprecation import MiddlewareMixin
 from dashboard.models.user_action_log import UserActionLog
 from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import render
 from django.core.cache import cache
+from datetime import timedelta
 from django.contrib.auth import logout
 from django.utils import timezone
 from .project_routing import strip_project_prefix
 from .utils import get_location
+from django.http import JsonResponse
+from django.shortcuts import redirect
+from django.contrib import messages
+from django.contrib.messages.storage.cookie import CookieStorage
+from email_service.services.user_security_alert_service import UserSecurityAlertService
 
 from .project_routing import (
     build_project_prefixed_path,
@@ -18,6 +25,8 @@ from .project_routing import (
     strip_project_prefix,
 )
 
+import logging
+logger = logging.getLogger(__name__)
 
 class ProjectURLMiddleware(MiddlewareMixin):
     """
@@ -59,10 +68,6 @@ class ProjectURLMiddleware(MiddlewareMixin):
         return response
 
 class UserActionLoggerMiddleware(MiddlewareMixin):
-    """
-    Middleware to log all authenticated user actions.
-    Captures request details, timing, and response status.
-    """
 
     EXCLUDED_PREFIXES = (
         '/static/', '/media/', '/favicon.ico', '/admin/jsi18n/'
@@ -82,77 +87,287 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
         '/api/auth/', '/api/user/',
     )
 
-
-
+    # -------------------- REQUEST --------------------
     def process_request(self, request):
-        """
-        Called before the view. Store the start time.
-        """
         request._action_log_start_time = time.time()
         return None
 
+    # -------------------- RESPONSE --------------------
     def process_response(self, request, response):
 
         if not self._should_log(request, response):
             return response
 
-        duration_ms = int((time.time() - request._action_log_start_time) * 1000)
+        try:
+            duration_ms = int((time.time() - request._action_log_start_time) * 1000)
 
-        session_id = request.session.session_key or ''
+            session_id = request.session.session_key or ''
 
-        session_start = request.session.get('session_start_time')
-        if session_start:
-            session_duration = int(time.time() - session_start)
-        else:
-            request.session['session_start_time'] = time.time()
-            session_duration = 0
+            session_start = request.session.get('session_start_time')
+            if session_start:
+                session_duration = int(time.time() - session_start)
+            else:
+                request.session['session_start_time'] = time.time()
+                session_duration = 0
 
-        role = self._get_user_role(request.user)
-        ip_address = self._get_client_ip(request)
-        location_data = get_location(ip_address)
+            role = self._get_user_role(request.user)
+            ip_address = self._get_client_ip(request) or "0.0.0.0"
 
+            location_data = self._safe_get_location(ip_address)
+            location = self._format_location(location_data)
+
+            now = timezone.now()
+
+            section, action = self._extract_section_and_action(request)
+
+            # -------------------- RISK SIGNALS --------------------
+            unusual_ip = bool(self._is_unusual_ip(request.user.id, ip_address))
+            unusual_time = bool(self._is_unusual_time(request.user.id, now))
+            long_gap = self._is_long_gap(request.user)
+            outside_india = self._is_outside_india(location_data)
+            odd_hour = self._is_odd_hour(now)
+            unusual_behavior = self._is_unusual_behavior(request.user.id, section)
+
+            # -------------------- RISK SCORE --------------------
+            risk_score = self._calculate_risk(
+                unusual_ip,
+                unusual_time,
+                long_gap,
+                outside_india,
+                odd_hour,
+                unusual_behavior
+            )
+
+            # -------------------- ACTIONS --------------------
+            if risk_score >= 80:
+                return self._handle_high_risk(request, response, ip_address, risk_score, location)
+
+            elif risk_score >= 60:
+                request.session['step_up_auth'] = True
+
+            elif risk_score >= 40:
+                request.session['monitor'] = True
+
+            # -------------------- LOG --------------------
+            try:
+                UserActionLog.objects.create(
+                    user=request.user,
+                    role=role,
+                    ip_address=ip_address,
+                    user_agent=request.META.get('HTTP_USER_AGENT', '')[:2000],
+                    session_id=session_id,
+                    section=section,
+                    action=action,
+                    path=request.path,
+                    method=request.method,
+                    response_status=response.status_code,
+                    duration_ms=duration_ms,
+                    session_duration=session_duration,
+                    is_unusual_ip=unusual_ip,
+                    is_unusual_time=unusual_time,
+                    risk_score=risk_score,
+                    location=location,
+                )
+            except Exception as e:
+                print("Logging failed:", e)
+
+        except Exception as e:
+            print("Middleware error:", e)
+
+        return response
+
+    # -------------------- HIGH RISK HANDLER --------------------
+    def _handle_high_risk(self, request, response, ip_address, risk_score, location):
+
+        # Avoid infinite loop
+        if request.path.startswith("/login"):
+            return response
+
+        # Notify security team (throttled)
+        try:
+            cache_key = f"user_security_alert:{request.user.id}"
+            if not cache.get(cache_key):
+                cache.set(cache_key, True, timeout=900)
+                UserSecurityAlertService().send_unusual_activity_alert(
+                    request.user,
+                    ip_address,
+                    risk_score,
+                    location,
+                )
+        except Exception as e:
+            print("Security alert email failed:", e)
+
+        # Kill session
+        request.session.flush()
+
+        # API vs Web handling
+        if request.path.startswith("/api/"):
+            return JsonResponse({"error": "Suspicious activity detected"}, status=403)
+
+        # Add toast message via cookie storage after session flush
+        try:
+            storage = CookieStorage(request)
+            storage.add(messages.ERROR, "Unusual behaviour detected. You have been logged out.")
+            storage.update(response)
+        except Exception as e:
+            print("Toast message failed:", e)
+
+        return response
+
+    # -------------------- HELPERS --------------------
+
+    def _safe_get_location(self, ip):
+        try:
+            return get_location(ip)
+        except:
+            return None
+
+    def _format_location(self, location_data):
         if location_data:
-            location = ", ".join(filter(None, [
+            return ", ".join(filter(None, [
                 location_data.get("city"),
                 location_data.get("country"),
             ]))
-        else:
-            location = "Unknown"
+        return "Unknown"
 
+    def _get_client_ip(self, request):
+        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+        if x_forwarded_for:
+            return x_forwarded_for.split(',')[0].strip()
+        return request.META.get('REMOTE_ADDR')
 
-        now = timezone.now()
+    def _get_user_role(self, user):
+        if user.is_superuser:
+            return 'superuser'
+        elif user.is_staff:
+            return 'staff'
+        elif hasattr(user, 'groups') and user.groups.exists():
+            return user.groups.first().name
+        return 'user'
 
-        unusual_ip = self._is_unusual_ip(request.user.id, ip_address)
-        unusual_time = self._is_unusual_time(request.user.id, now)
-        risk_score = self._calculate_risk(unusual_ip, unusual_time)
+    def _extract_section_and_action(self, request):
+        path = request.path.strip('/')
+        parts = path.split('/')
+        section = parts[0] if parts else 'root'
 
-        section, action = self._extract_section_and_action(request)
+        action_map = {
+            "GET": f"View {section}",
+            "POST": f"Create/Update in {section}",
+            "PUT": f"Update {section}",
+            "PATCH": f"Update {section}",
+            "DELETE": f"Delete from {section}",
+        }
 
-        try:
-            UserActionLog.objects.create(
-                user=request.user,
-                role=role,
-                ip_address=ip_address,
-                user_agent=request.META.get('HTTP_USER_AGENT', '')[:2000],
-                session_id=session_id,
-                section=section,
-                action=action,
-                path=request.path,
-                method=request.method,
-                response_status=response.status_code,
-                duration_ms=duration_ms,
-                session_duration=session_duration,
-                is_unusual_ip=unusual_ip,
-                is_unusual_time=unusual_time,
-                risk_score=risk_score,
-                location=location,
-            )
-        except Exception as e:
-            if request.user.is_superuser:
-                print(f"[UserActionLogger] Error logging action: {e}")
+        return section[:100], action_map.get(request.method, f"{request.method} {section}")[:255]
 
-        return response
-    
+    # -------------------- RISK SIGNALS --------------------
+
+    def _is_unusual_ip(self, user_id, ip):
+        if not ip:
+            return False
+
+        key = f"user_ips:{user_id}"
+        known_ips = cache.get(key, set()) or set()
+
+        if ip in known_ips:
+            return False
+
+        if len(known_ips) < 3:
+            known_ips.add(ip)
+            cache.set(key, known_ips, timeout=86400)
+            return False
+
+        return True
+
+    def _is_unusual_time(self, user_id, now):
+        key = f"user_time:{user_id}"
+        buckets = cache.get(key, {}) or {}
+
+        bucket = self._get_time_bucket(now.hour)
+        buckets[bucket] = buckets.get(bucket, 0) + 1
+
+        total = sum(buckets.values())
+        cache.set(key, buckets, timeout=7 * 24 * 3600)
+
+        if total < 10:
+            return False
+
+        return (buckets[bucket] / total) < 0.1
+
+    def _get_time_bucket(self, hour):
+        if 6 <= hour < 12:
+            return "morning"
+        elif 12 <= hour < 18:
+            return "afternoon"
+        elif 18 <= hour < 24:
+            return "evening"
+        return "night"
+
+    def _is_long_gap(self, user):
+        if not user.last_login:
+            return False
+        return (timezone.now() - user.last_login) > timedelta(days=10)
+
+    def _is_outside_india(self, location_data):
+        if not location_data:
+            return False
+        return "india" not in location_data.get("country", "").lower()
+
+    def _is_odd_hour(self, now):
+        return now.hour < 6 or now.hour > 23
+
+    def _is_unusual_behavior(self, user_id, section):
+        key = f"user_behavior:{user_id}"
+        data = cache.get(key, {}) or {}
+
+        data[section] = data.get(section, 0) + 1
+        total = sum(data.values())
+
+        cache.set(key, data, timeout=7 * 24 * 3600)
+
+        if total < 20:
+            return False
+
+        return (data[section] / total) < 0.05
+
+    # -------------------- RISK ENGINE --------------------
+
+    def _calculate_risk(
+        self,
+        unusual_ip,
+        unusual_time,
+        long_gap,
+        outside_india,
+        odd_hour,
+        unusual_behavior
+    ):
+        score = 0
+
+        if unusual_ip:
+            score += 40
+        if outside_india:
+            score += 40
+        if unusual_time:
+            score += 25
+        if long_gap:
+            score += 20
+        if unusual_behavior:
+            score += 25
+        if odd_hour:
+            score += 10
+
+        # combos
+        if unusual_ip and outside_india:
+            score += 20
+        if unusual_ip and unusual_time:
+            score += 10
+        if long_gap and outside_india:
+            score += 15
+
+        return min(score, 100)
+
+    # -------------------- FILTER --------------------
+
     def _should_log(self, request, response):
 
         if not hasattr(request, '_action_log_start_time'):
@@ -171,145 +386,13 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
         ):
             return False
 
-        # Skip most APIs except important ones
         if path.startswith('/api/') and not path.startswith(self.IMPORTANT_API_PREFIXES):
             return False
 
-        # Allow only HTML/JSON
         content_type = response.get("Content-Type", "")
-        if "text/html" not in content_type and "application/json" not in content_type:
-            return False
-
-        return True
-
-    def _get_client_ip(self, request):
-        """
-        Extract the client IP address from the request.
-        Handles proxies and load balancers.
-        """
-        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-        if x_forwarded_for:
-            ip = x_forwarded_for.split(',')[0].strip()
-        else:
-            ip = request.META.get('REMOTE_ADDR')
-        return ip
-
-    def _get_user_role(self, user):
-        """
-        Extract user role. Adjust this based on your user model.
-        Examples:
-        - If using groups: user.groups.first().name
-        - If using custom profile: user.profile.role
-        - If using is_staff/is_superuser: check flags
-        """
-        if user.is_superuser:
-            return 'superuser'
-        elif user.is_staff:
-            return 'staff'
-        elif hasattr(user, 'groups') and user.groups.exists():
-            return user.groups.first().name
-        else:
-            return 'user'
-
-    def _extract_section_and_action(self, request):
-        """
-        Extract section and action from the request.
-        You can customize this logic based on your URL structure.
-        """
-        path = strip_project_prefix(request.path).strip('/')
-        path_parts = path.split('/')
-
-        # Try to extract section from the first part of the path
-        section = path_parts[0] if path_parts else 'root'
-        
-        # Create a readable action description
-        if request.method == 'GET':
-            action = f"View {section}"
-        elif request.method == 'POST':
-            action = f"Create/Update in {section}"
-        elif request.method == 'PUT' or request.method == 'PATCH':
-            action = f"Update {section}"
-        elif request.method == 'DELETE':
-            action = f"Delete from {section}"
-        else:
-            action = f"{request.method} {section}"
-
-        # Limit lengths
-        section = section[:100]
-        action = action[:255]
-
-        return section, action
+        return "text/html" in content_type or "application/json" in content_type
     
-    def _is_unusual_ip(self, user_id, ip):
-        key = f"user_ips:{user_id}"
-        known_ips = cache.get(key, set())
-
-        if ip in known_ips:
-            return False
-
-        # learning phase
-        if len(known_ips) < 5:
-            known_ips.add(ip)
-            cache.set(key, known_ips, timeout=86400)
-            return False
-
-        return True
-
-
-    def _get_time_bucket(self, hour):
-        if 6 <= hour < 12:
-            return "morning"
-        elif 12 <= hour < 18:
-            return "afternoon"
-        elif 18 <= hour < 24:
-            return "evening"
-        else:
-            return "night"   
-
-    def _is_unusual_time(self, user_id, now):
-        key = f"user_time_buckets:{user_id}"
-        buckets = cache.get(key, {})
-
-        current_bucket = self._get_time_bucket(now.hour)
-
-        buckets[current_bucket] = buckets.get(current_bucket, 0) + 1
-        total = sum(buckets.values())
-
-        cache.set(key, buckets, timeout=7 * 24 * 3600)
-
-        # --- Learning phase ---
-        if total < 10:
-            return False
-
-        freq = buckets[current_bucket] / total
-
-        # --- Adaptive threshold ---
-        if total < 20:
-            threshold = 0.15 
-        elif total < 50:
-            threshold = 0.10
-        elif total < 100:
-            threshold = 0.07
-        else:
-            threshold = 0.05   
-
-        return freq < threshold
-
-
-    def _calculate_risk(self, unusual_ip, unusual_time):
-        score = 0
-
-        if unusual_ip:
-            score += 50
-        if unusual_time:
-            score += 30
-
-        if unusual_ip and unusual_time:
-            score += 20 
-
-        return score
-
-
+    
 class ProjectRBACMiddleware(MiddlewareMixin):
     """
     Middleware to enforce RBAC (Role-Based Access Control) for projects.
@@ -402,11 +485,37 @@ class SingleSessionMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        if request.user.is_authenticated:
-            cache_key = f"user_session:{request.user.id}"
-            active_session = cache.get(cache_key)
 
-            if active_session != request.session.session_key:
+        # 🔥 Only run if user is authenticated
+        if request.user.is_authenticated:
+
+            cache_key = f"user_session:{request.user.id}"
+
+            active_session = None
+            redis_ok = True
+
+            # 🔥 SAFE REDIS ACCESS
+            try:
+                active_session = cache.get(cache_key)
+            except Exception as e:
+                redis_ok = False
+                logger.error(f"Redis unavailable in SingleSessionMiddleware: {e}")
+
+            current_session = request.session.session_key
+
+            logger.debug(
+                f"[SingleSession] user={request.user.id} "
+                f"current={current_session} active={active_session} redis_ok={redis_ok}"
+            )
+
+            # 🔥 ONLY enforce if:
+            # 1. Redis is working
+            # 2. active session exists
+            # 3. session mismatch
+            if redis_ok and active_session and active_session != current_session:
+                logger.warning(
+                    f"Session mismatch detected → logging out user {request.user.id}"
+                )
                 logout(request)
 
         return self.get_response(request)

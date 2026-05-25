@@ -146,10 +146,12 @@
   <div class="hidden md:flex mb-3 items-stretch gap-4">
     <div class="w-10"></div>
     <div class="flex-1">
-      <div class="grid grid-cols-4 gap-4">
+      <div class="grid {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}grid-cols-4{% else %}grid-cols-3{% endif %} gap-4">
         <div class="text-sm font-bold text-slate-500 uppercase tracking-wider pl-4">Total Count</div>
         <div class="text-sm font-bold text-slate-500 uppercase tracking-wider pl-4">Avg SOH</div>
+        {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}
         <div class="text-sm font-bold text-slate-500 uppercase tracking-wider pl-4">Avg Efficiency</div>
+        {% endif %}
         <div class="text-sm font-bold text-slate-500 uppercase tracking-wider pl-4">Avg/Max Temp</div>
       </div>
     </div>
@@ -165,7 +167,7 @@
       <h2 class="md:hidden text-2xl font-bold text-gray-800 mb-3 border-l-4 border-blue-500 pl-3">
         Ultratech
       </h2>
-      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div class="grid grid-cols-1 {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
 
         <!-- Total Count -->
         <div class="bg-white rounded-lg shadow border p-4">
@@ -197,6 +199,7 @@
           </p>
         </a>
 
+        {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}
         <!-- Average Energy Efficiency -->
         <a href="/ultratech{% url 'battery:energy_consumption' %}"
           class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
@@ -216,6 +219,7 @@
             Energy consumption rate
           </p>
         </a>
+        {% endif %}
 
         <!-- Average Fleet Temperature -->
         <a href="/ultratech{% url 'vehicle:vehicle_fleet_high_temperature' %}"
@@ -272,7 +276,7 @@
       <h2 class="md:hidden text-2xl font-bold text-gray-800 mb-3 border-l-4 border-orange-500 pl-3">
         MBMT
       </h2>
-      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div class="grid grid-cols-1 {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
 
         <!-- Total Count -->
         <div class="bg-white rounded-lg shadow border p-4">
@@ -305,6 +309,7 @@
 
         </a>
 
+        {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}
         <!-- Average Energy Efficiency -->
         <a href="/mbmt{% url 'battery:energy_consumption' %}"
           class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
@@ -324,6 +329,7 @@
             Energy consumption rate
           </p>
         </a>
+        {% endif %}
 
         <!-- Average Fleet Temperature -->
         <a href="/mbmt{% url 'vehicle:vehicle_fleet_high_temperature' %}"
@@ -383,7 +389,7 @@
       <h2 class="md:hidden text-xl font-bold text-gray-800 mb-3 border-l-4 border-teal-500 pl-3">
         UMT
       </h2>
-      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div class="grid grid-cols-1 {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
 
         <!-- Total Count -->
         <div class="bg-white rounded-lg shadow border p-4">
@@ -415,7 +421,7 @@
           </p>
 
         </a>
-
+        {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}        {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}
         <!-- Average Energy Efficiency -->
         <a href="/umt{% url 'battery:energy_consumption' %}"
           class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
@@ -434,7 +440,7 @@
           <p class="text-xs text-gray-500 text-right">
             Energy consumption rate
           </p>
-        </a>
+        </a>        {% endif %}        {% endif %}
 
         <!-- Average Fleet Temperature -->
         <a href="/umt{% url 'vehicle:vehicle_fleet_high_temperature' %}"
@@ -493,13 +499,13 @@
       <h2 class="md:hidden text-xl font-bold text-gray-800 mb-3 border-l-4 border-indigo-500 pl-3">
         Nagpur
       </h2>
-      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div class="grid grid-cols-1 {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
 
         <!-- Total Count -->
         <div class="bg-white rounded-lg shadow border p-4">
           <div class="text-right text-blue-600 mb-1 mt-1">
-            <span class="text-4xl font-bold">{{ active_vehicle_counts.NAGPUR|default:"130" }}</span><span
-              class="text-2xl font-normal text-gray-400">/201</span>
+            <span class="text-4xl font-bold">{{ active_vehicle_counts.NAGPUR|default:"201" }}</span><span
+              class="text-2xl font-normal text-gray-400">/250</span>
           </div>
           <p class="text-xs text-gray-500 text-right">
             Active / Total vehicles
@@ -525,6 +531,7 @@
           </p>
         </a>
 
+        {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}
         <!-- Average Energy Efficiency -->
         <a href="/nagpur{% url 'battery:energy_consumption' %}"
           class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
@@ -544,6 +551,7 @@
             Energy consumption rate
           </p>
         </a>
+        {% endif %}
 
         <!-- Average Fleet Temperature -->
         <a href="/nagpur{% url 'vehicle:vehicle_fleet_high_temperature' %}"
@@ -590,6 +598,216 @@
       </div>
     </div>
   </div>
+
+  <!-- ================= VECV PROJECT ================= -->
+  <div class="mb-6 flex items-stretch gap-4">
+    <div class="hidden md:flex w-10 rounded-lg bg-violet-50 border border-violet-200 items-center justify-center p-1">
+      <span class="text-sm font-bold tracking-[0.14em] text-violet-700"
+        style="writing-mode: vertical-rl; transform: rotate(180deg);">VECV</span>
+    </div>
+    <div class="flex-1">
+      <h2 class="md:hidden text-2xl font-bold text-gray-800 mb-3 border-l-4 border-violet-500 pl-3">
+        VECV
+      </h2>
+      <div class="grid grid-cols-1 {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
+
+        <!-- Total Count -->
+        <div class="bg-white rounded-lg shadow border p-4">
+          <div class="text-right text-blue-600 mb-1 mt-1">
+            <span class="text-4xl font-bold">{{ active_vehicle_counts.VECV|default:"0" }}</span><span
+              class="text-2xl font-normal text-gray-400">/65</span>
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Active / Total vehicles
+          </p>
+        </div>
+
+        <!-- Average SOH -->
+        <a href="/vecv{% url 'battery:health_overview' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          <div class="text-3xl font-bold text-green-600 mb-1 text-right">
+    {{ average_soh_values.VECV|default:"95.1"|floatformat:-1 }}%
+</div>
+          <p class="text-xs text-gray-500 text-right">
+            Average battery health
+          </p>
+        </a>
+
+        {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}
+        <!-- Average Energy Efficiency -->
+        <a href="/vecv{% url 'battery:energy_consumption' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          <div class="text-3xl font-bold text-purple-600 mb-1 text-right">
+            {{ average_efficiency_values.VECV|default:"—"|floatformat:-2 }}
+            {% if average_efficiency_values.VECV %}<span class="text-base font-medium">kWh/km</span>{% endif %}
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Energy consumption rate
+          </p>
+        </a>
+        {% endif %}
+
+        <!-- Average Fleet Temperature -->
+        <a href="/vecv{% url 'vehicle:vehicle_fleet_high_temperature' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          <div class="text-[25px] font-bold mb-1 text-right">
+            <!-- AVG -->
+            <span class="
+        {% if project_temperatures.VECV.avg > 50 %}text-red-700
+        {% elif project_temperatures.VECV.avg > 40 %}text-red-600
+        {% elif project_temperatures.VECV.avg > 35 %}text-amber-500
+        {% else %}text-blue-500
+        {% endif %}
+    ">
+              {{ project_temperatures.VECV.avg|default_if_none:"—"|floatformat:1 }}
+            </span>
+            <span class="text-gray-400 mx-1">|</span>
+            <!-- MAX -->
+            <span class="
+        {% if project_temperatures.VECV.max > 50 %}text-red-700
+        {% elif project_temperatures.VECV.max > 40 and project_temperatures.VECV.max <= 50 %}text-red-600
+        {% elif project_temperatures.VECV.max > 35 and project_temperatures.VECV.max <= 40 %}text-amber-500
+        {% else %}text-blue-500
+        {% endif %}
+    ">
+              {{ project_temperatures.VECV.max|default_if_none:"—"|floatformat:1 }}
+            </span>
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Average / Max fleet temperature
+          </p>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= STAR CEMENT PROJECT ================= -->
+  {% comment %} <div class="mb-6 flex items-stretch gap-4">
+    <div class="hidden md:flex w-10 rounded-lg bg-rose-50 border border-rose-200 items-center justify-center p-1">
+      <span class="text-sm font-bold tracking-[0.14em] text-rose-700"
+        style="writing-mode: vertical-rl; transform: rotate(180deg);">STAR</span>
+    </div>
+    <div class="flex-1">
+      <h2 class="md:hidden text-2xl font-bold text-gray-800 mb-3 border-l-4 border-rose-500 pl-3">
+        Star Cement
+      </h2>
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+
+        <!-- Total Count -->
+        <div class="bg-white rounded-lg shadow border p-4">
+          <div class="text-right text-blue-600 mb-1 mt-1">
+            <span class="text-4xl font-bold">{{ active_vehicle_counts.STAR_CEMENT|default:"0" }}</span><span
+              class="text-2xl font-normal text-gray-400">/5</span>
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Active / Total vehicles
+          </p>
+        </div>
+
+        <!-- Average SOH -->
+        <a href="/star-cement{% url 'battery:health_overview' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          <div class="text-3xl font-bold text-green-600 mb-1 text-right">
+            {{ average_soh_values.STAR_CEMENT|default:"—"|floatformat:-1 }}{% if average_soh_values.STAR_CEMENT %}%{% endif %}
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Average battery health
+          </p>
+        </a>
+
+        <!-- Average Energy Efficiency -->
+        <a href="/star-cement{% url 'battery:energy_consumption' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          <div class="text-3xl font-bold text-purple-600 mb-1 text-right">
+            {{ average_efficiency_values.STAR_CEMENT|default:"—"|floatformat:-2 }}
+            {% if average_efficiency_values.STAR_CEMENT %}<span class="text-base font-medium">kWh/km</span>{% endif %}
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Energy consumption rate
+          </p>
+        </a>
+
+        <!-- Average Fleet Temperature -->
+        <a href="/star-cement{% url 'vehicle:vehicle_fleet_high_temperature' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          <div class="text-[25px] font-bold mb-1 text-right">
+            <!-- AVG -->
+            <span class="
+        {% if project_temperatures.STAR_CEMENT.avg > 50 %}text-red-700
+        {% elif project_temperatures.STAR_CEMENT.avg > 40 %}text-red-600
+        {% elif project_temperatures.STAR_CEMENT.avg > 35 %}text-amber-500
+        {% else %}text-blue-500
+        {% endif %}
+    ">
+              {{ project_temperatures.STAR_CEMENT.avg|default_if_none:"—"|floatformat:1 }}
+            </span>
+            <span class="text-gray-400 mx-1">|</span>
+            <!-- MAX -->
+            <span class="
+        {% if project_temperatures.STAR_CEMENT.max > 50 %}text-red-700
+        {% elif project_temperatures.STAR_CEMENT.max > 40 and project_temperatures.STAR_CEMENT.max <= 50 %}text-red-600
+        {% elif project_temperatures.STAR_CEMENT.max > 35 and project_temperatures.STAR_CEMENT.max <= 40 %}text-amber-500
+        {% else %}text-blue-500
+        {% endif %}
+    ">
+              {{ project_temperatures.STAR_CEMENT.max|default_if_none:"—"|floatformat:1 }}
+            </span>
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Average / Max fleet temperature
+          </p>
+        </a>
+      </div>
+    </div>
+  </div> {% endcomment %}
 
   <!-- Footer -->
 

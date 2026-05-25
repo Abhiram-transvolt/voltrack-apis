@@ -11,7 +11,7 @@ from .project_routing import (
 
 PROJECT_RENDER_GROUPS = {
     "show_iplt_links": {"ULTRATECH"},
-    "show_globaltracker_links": {"MBMT", "UMT", "NAGPUR"},
+    "show_globaltracker_links": {"MBMT", "UMT", "NAGPUR", "STAR_CEMENT", "VECV"},
 }
 
 
@@ -199,16 +199,16 @@ def rbac_context(request):
         }
         
         # Print RBAC context for debugging
-        # print("\n" + "="*80)
-        # print("RBAC CONTEXT")
-        # print("="*80)
-        # print(f"User: {request.user.username}")
-        # print(f"User Group: {user_group.name}")
-        # print(f"Selected Project: {selected_project_code}")
-        # print(f"User Projects: {list(user_projects.values_list('name', flat=True))}")
-        # print(f"User Page Codes: {user_page_codes}")
-        # print(f"Selected Project Page Codes: {selected_project_page_codes}")
-        # print("="*80 + "\n")
+        print("\n" + "="*80)
+        print("RBAC CONTEXT")
+        print("="*80)
+        print(f"User: {request.user.username}")
+        print(f"User Group: {user_group.name}")
+        print(f"Selected Project: {selected_project_code}")
+        print(f"User Projects: {list(user_projects.values_list('name', flat=True))}")
+        print(f"User Page Codes: {user_page_codes}")
+        print(f"Selected Project Page Codes: {selected_project_page_codes}")
+        print("="*80 + "\n")
         
         return rbac_context_data
         

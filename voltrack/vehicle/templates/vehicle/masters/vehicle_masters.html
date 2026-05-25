@@ -1,0 +1,365 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}Vehicle Master{% endblock %}
+
+{% block breadcrumb_block %}
+<nav class="text-sm text-gray-500 mb-4" aria-label="Breadcrumb">
+  <ol class="flex items-center gap-1.5">
+    <li><a href="{% url 'dashboard:dashboard' %}" class="hover:text-blue-600 transition-colors">Dashboard</a></li>
+    <li class="text-gray-400">/</li>
+    <li class="text-gray-700 font-medium">Masters</li>
+    <li class="text-gray-400">/</li>
+    <li class="text-blue-700 font-semibold">Vehicle Master</li>
+  </ol>
+</nav>
+{% endblock %}
+
+{% block content %}
+<style>
+  /* ── Dark mode overrides ── */
+  body.theme-dark .vm-page { background: #0b1220; }
+  body.theme-dark .vm-card { background: #0f172a !important; border-color: #334155 !important; }
+  body.theme-dark .vm-header-text { color: #e2e8f0 !important; }
+  body.theme-dark .vm-sub-text  { color: #94a3b8 !important; }
+  body.theme-dark .vm-search    { background: #1e293b !important; border-color: #475569 !important; color: #e2e8f0 !important; }
+  body.theme-dark .vm-search::placeholder { color: #64748b !important; }
+  body.theme-dark .vm-table thead { background: #1e293b !important; }
+  body.theme-dark .vm-table thead th { color: #94a3b8 !important; border-color: #334155 !important; }
+  body.theme-dark .vm-table tbody tr { border-color: #1e293b !important; }
+  body.theme-dark .vm-table tbody tr:hover { background: #1e293b !important; }
+  body.theme-dark .vm-table td { color: #cbd5e1 !important; }
+  body.theme-dark .vm-badge { background: #1e3a5f !important; color: #93c5fd !important; }
+  body.theme-dark .vm-empty { color: #94a3b8 !important; }
+  body.theme-dark .vm-stat-card { background: #0f172a !important; border-color: #334155 !important; }
+  body.theme-dark .vm-stat-label { color: #64748b !important; }
+  body.theme-dark .vm-stat-value { color: #e2e8f0 !important; }
+
+  /* ── Pagination ── */
+  body.theme-dark .vm-pagination-footer { background: #1e293b !important; border-color: #334155 !important; }
+  body.theme-dark .vm-pagination-info { color: #94a3b8 !important; }
+  body.theme-dark .vm-pagination-btn { background: #0f172a !important; border-color: #475569 !important; color: #cbd5e1 !important; }
+  body.theme-dark .vm-pagination-btn:hover { background: #1e293b !important; }
+  body.theme-dark .vm-pagination-btn:disabled { background: #0b1220 !important; border-color: #334155 !important; color: #475569 !important; }
+  body.theme-dark .vm-pagination-page-info { color: #cbd5e1 !important; }
+  body.theme-dark .vm-pagination-page-num { color: #60a5fa !important; }
+ 
+  /* ── Search & Buttons ── */
+  body.theme-dark .vm-search-btn { background: #2563eb !important; }
+  body.theme-dark .vm-search-btn:hover { background: #1d4ed8 !important; }
+  
+  /* ── Empty State ── */
+  body.theme-dark .vm-empty-btn { background: #2563eb !important; }
+  body.theme-dark .vm-empty-btn:hover { background: #1d4ed8 !important; }
+
+  /* ── Table ── */
+  .vm-table { border-collapse: separate; border-spacing: 0; }
+  .vm-table thead th:first-child { border-radius: 8px 0 0 0; }
+  .vm-table thead th:last-child  { border-radius: 0 8px 0 0; }
+  .vm-table tbody tr { transition: background 150ms ease; }
+  .vm-reg-number {
+    font-family: 'JetBrains Mono', 'Courier New', monospace;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  body.theme-dark .vm-table thead tr {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+}
+
+body.theme-dark .vm-table thead th {
+  color: #cbd5e1 !important;
+}
+
+body.theme-dark .vm-table code {
+  background: #1e293b !important;
+  color: #cbd5e1 !important;
+  border: 1px solid #334155 !important;
+}
+
+  /* ── Search clear btn ── */
+  #clear-search:hover { color: #ef4444; }
+
+  /* ── Row fade-in ── */
+  @keyframes fadeRow { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .vm-table tbody tr { animation: fadeRow 200ms ease both; }
+  {% for i in "123456789" %}
+  .vm-table tbody tr:nth-child({{ forloop.counter }}) { animation-delay: {{ forloop.counter0 }}0ms; }
+  {% endfor %}
+</style>
+
+<div class="vm-page min-h-screen bg-gray-100 p-4 md:p-6">
+
+  <!-- ── Page Header ── -->
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
+    <div>
+      <h1 class="text-2xl font-bold text-gray-900 vm-header-text flex items-center gap-2">
+        <i data-lucide="truck" class="w-6 h-6 text-blue-600"></i>
+        Vehicle Master
+      </h1>
+      <p class="text-sm text-gray-500 vm-sub-text mt-0.5">
+        All registered vehicles across projects
+      </p>
+    </div>
+
+    <!-- Stats pills -->
+    <div class="flex gap-3 flex-wrap">
+      <div class="vm-stat-card bg-white border border-gray-200 rounded-xl px-4 py-2 text-center shadow-sm">
+        <p class="text-xs text-gray-500 vm-stat-label uppercase tracking-wide">Total</p>
+        <p class="text-xl font-bold text-blue-600 vm-stat-value">{{ total_count }}</p>
+      </div>
+      {% if search %}
+      <div class="vm-stat-card bg-white border border-gray-200 rounded-xl px-4 py-2 text-center shadow-sm">
+        <p class="text-xs text-gray-500 vm-stat-label uppercase tracking-wide">Matching</p>
+        <p class="text-xl font-bold text-green-600 vm-stat-value">{{ vehicles|length }}</p>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- ── Search + Filter Bar ── -->
+  <form method="get" class="flex items-center gap-2 mb-3">
+
+  <div class="relative w-full max-w-md">
+    <i
+      data-lucide="search"
+      class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none">
+    </i>
+
+    <input
+      type="text"
+      name="q"
+      id="vm-search"
+      value="{{ search }}"
+      placeholder="Search vehicles..."
+      autocomplete="off"
+      class="vm-search w-full h-10 pl-9 {% if search %}pr-9{% else %}pr-3{% endif %}
+             text-sm rounded-md border border-gray-300 bg-white
+             focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+    >
+
+    {% if search %}
+    <a
+      href="?"
+      id="clear-search"
+      class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-red-500 transition-colors"
+    >
+      <i data-lucide="x" class="w-4 h-4"></i>
+    </a>
+    {% endif %}
+  </div>
+
+  <button
+    type="submit"
+    class="h-10 px-3 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 transition-colors vm-search-btn"
+  >
+    Search
+  </button>
+
+</form>
+
+  <!-- ── Table Card ── -->
+  <div class="vm-card bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+    {% if vehicles %}
+    <div class="overflow-x-auto">
+      <table class="vm-table w-full text-sm">
+        <thead>
+          <tr class="bg-gray-50 border-b border-gray-200">
+            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">#</th>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">Reg. Number</th>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">Project</th>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">Depot</th>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">Type</th>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">Model</th>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">Battery</th>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">MAC ID</th>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">Updated At</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for vehicle in vehicles %}
+          <tr class="hover:bg-blue-50 transition-colors group">
+            <td class="px-4 py-3 text-gray-400 text-xs">{{ forloop.counter }}</td>
+
+            <!-- Registration Number -->
+            <td class="px-4 py-3">
+              <span class="vm-reg-number text-blue-700 text-sm">{{ vehicle.registration_number }}</span>
+              {% if vehicle.chassis_number %}
+              <div class="text-xs text-gray-400 mt-0.5">Chassis: {{ vehicle.chassis_number }}</div>
+              {% endif %}
+            </td>
+
+            <!-- Project / Company -->
+            <td class="px-4 py-3">
+              {% if vehicle.project_name %}
+              <span class="vm-badge inline-block bg-blue-50 text-blue-700 text-xs font-medium px-2 py-0.5 rounded-full">
+                {{ vehicle.project_name }}
+              </span>
+              {% endif %}
+              {% if vehicle.company_name %}
+              <div class="text-xs text-gray-400 mt-1">{{ vehicle.company_name }}</div>
+              {% endif %}
+              {% if vehicle.location %}
+              <div class="text-xs text-gray-400">{{ vehicle.location }}</div>
+              {% endif %}
+            </td>
+
+            <!-- Depot -->
+            <td class="px-4 py-3 text-gray-600">
+              {{ vehicle.depot|default:"—" }}
+            </td>
+
+            <!-- Vehicle Type / Category / Seats -->
+            <td class="px-4 py-3">
+              <span class="text-gray-700">{{ vehicle.vehicle_type|default:"—" }}</span>
+              {% if vehicle.vehicle_category %}
+              <div class="text-xs text-gray-400 capitalize">{{ vehicle.vehicle_category }}</div>
+              {% endif %}
+              {% if vehicle.seating_capacity %}
+              <div class="text-xs text-gray-400">{{ vehicle.seating_capacity }} seats</div>
+              {% endif %}
+            </td>
+
+            <!-- Model -->
+            <td class="px-4 py-3 text-gray-600 text-xs">
+              {% if vehicle.model %}
+                {{ vehicle.model.vendor.vendor_name }} — {{ vehicle.model.model_number }}
+                <div class="text-gray-400 capitalize">{{ vehicle.model.category }}</div>
+              {% else %}—{% endif %}
+            </td>
+
+            <!-- Battery -->
+            <td class="px-4 py-3">
+              <span class="text-gray-700 text-xs">{{ vehicle.battery_type|default:"—" }}</span>
+              {% if vehicle.battery_capacity %}
+              <div class="text-xs text-gray-400">{{ vehicle.battery_capacity }}</div>
+              {% endif %}
+            </td>
+
+            <!-- MAC ID -->
+            <td class="px-4 py-3">
+              {% if vehicle.mac_id %}
+              <code class="text-xs bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded">{{ vehicle.mac_id }}</code>
+              {% else %}<span class="text-gray-400">—</span>{% endif %}
+            </td>
+
+            <!-- Updated At -->
+            <td class="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">
+              {{ vehicle.updated_date|date:"d M Y" }}
+              <div class="text-gray-400">{{ vehicle.updated_date|time:"H:i" }}</div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Table footer with pagination -->
+    <div class="px-4 py-4 border-t border-gray-100 bg-gray-50 vm-pagination-footer">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <!-- Info -->
+        <p class="text-xs text-gray-500 vm-sub-text vm-pagination-info">
+          Showing <span class="font-semibold">{{ page_obj.start_index }}-{{ page_obj.end_index }}</span> of 
+          <span class="font-semibold">{{ total_count }}</span>
+          vehicle{{ total_count|pluralize }}
+          {% if search %}<span class="text-gray-400">(filtered from {{ total_count }})</span>{% endif %}
+        </p>
+        
+        <!-- Pagination Controls -->
+        {% if page_obj.has_other_pages %}
+        <div class="flex items-center gap-2">
+          <!-- Previous -->
+          {% if page_obj.has_previous %}
+          <a href="?page=1{% if search %}&q={{ search|urlencode }}{% endif %}" 
+             class="px-2.5 py-1.5 text-xs font-medium text-gray-600 bg-white border border-gray-300 rounded hover:bg-gray-100 transition-colors vm-pagination-btn"
+             title="First page">
+            <i data-lucide="chevrons-left" class="w-4 h-4"></i>
+          </a>
+          <a href="?page={{ page_obj.previous_page_number }}{% if search %}&q={{ search|urlencode }}{% endif %}" 
+             class="px-2.5 py-1.5 text-xs font-medium text-gray-600 bg-white border border-gray-300 rounded hover:bg-gray-100 transition-colors vm-pagination-btn"
+             title="Previous page">
+            <i data-lucide="chevron-left" class="w-4 h-4"></i>
+          </a>
+          {% else %}
+          <button disabled class="px-2.5 py-1.5 text-xs text-gray-300 bg-gray-100 border border-gray-200 rounded cursor-not-allowed vm-pagination-btn">
+            <i data-lucide="chevrons-left" class="w-4 h-4"></i>
+          </button>
+          <button disabled class="px-2.5 py-1.5 text-xs text-gray-300 bg-gray-100 border border-gray-200 rounded cursor-not-allowed vm-pagination-btn">
+            <i data-lucide="chevron-left" class="w-4 h-4"></i>
+          </button>
+          {% endif %}
+
+          <!-- Page info -->
+          <span class="text-xs text-gray-600 font-medium px-2 vm-pagination-page-info">
+            Page <span class="text-blue-600 vm-pagination-page-num">{{ page_obj.number }}</span> of <span class="text-blue-600 vm-pagination-page-num">{{ page_obj.paginator.num_pages }}</span>
+          </span>
+
+          <!-- Next -->
+          {% if page_obj.has_next %}
+          <a href="?page={{ page_obj.next_page_number }}{% if search %}&q={{ search|urlencode }}{% endif %}" 
+             class="px-2.5 py-1.5 text-xs font-medium text-gray-600 bg-white border border-gray-300 rounded hover:bg-gray-100 transition-colors vm-pagination-btn"
+             title="Next page">
+            <i data-lucide="chevron-right" class="w-4 h-4"></i>
+          </a>
+          <a href="?page={{ page_obj.paginator.num_pages }}{% if search %}&q={{ search|urlencode }}{% endif %}" 
+             class="px-2.5 py-1.5 text-xs font-medium text-gray-600 bg-white border border-gray-300 rounded hover:bg-gray-100 transition-colors vm-pagination-btn"
+             title="Last page">
+            <i data-lucide="chevrons-right" class="w-4 h-4"></i>
+          </a>
+          {% else %}
+          <button disabled class="px-2.5 py-1.5 text-xs text-gray-300 bg-gray-100 border border-gray-200 rounded cursor-not-allowed vm-pagination-btn">
+            <i data-lucide="chevron-right" class="w-4 h-4"></i>
+          </button>
+          <button disabled class="px-2.5 py-1.5 text-xs text-gray-300 bg-gray-100 border border-gray-200 rounded cursor-not-allowed vm-pagination-btn">
+            <i data-lucide="chevrons-right" class="w-4 h-4"></i>
+          </button>
+          {% endif %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    {% else %}
+    <!-- Empty state -->
+    <div class="py-20 text-center vm-empty">
+      <i data-lucide="truck" class="w-12 h-12 mx-auto text-gray-300 mb-4"></i>
+      {% if search %}
+      <p class="text-gray-500 font-medium">No vehicles found for "{{ search }}"</p>
+      <p class="text-gray-400 text-sm mt-1">Try a different search term</p>
+      <a href="?" class="mt-4 inline-flex items-center gap-2 px-4 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors vm-empty-btn">
+        <i data-lucide="x" class="w-4 h-4"></i> Clear search
+      </a>
+      {% else %}
+      <p class="text-gray-500 font-medium">No vehicles in the database yet</p>
+      <p class="text-gray-400 text-sm mt-1">Vehicles will appear here once added</p>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+</div>
+
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    lucide.createIcons();
+
+    // Live search on Enter / debounced input
+    const input = document.getElementById("vm-search");
+    if (input) {
+      let timer;
+      input.addEventListener("input", function () {
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          input.closest("form").submit();
+        }, 500);
+      });
+      input.focus();
+      // Move cursor to end
+      const val = input.value;
+      input.value = "";
+      input.value = val;
+    }
+  });
+</script>
+{% endblock %}

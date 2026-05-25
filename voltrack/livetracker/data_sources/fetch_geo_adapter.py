@@ -9,6 +9,10 @@ import json
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Tuple
 from collections import defaultdict
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +28,7 @@ class FetchGeoAdapter:
     - Direct integration with timebox journey detection
     """
 
-    BASE_URL = 'https://twins.transvolt.org/fetch_geo'
+    BASE_URL = os.getenv('TWINS_API_URL')
     BATCH_WINDOW_HOURS = 1  # Split into 1-hour windows to avoid server chunking issues
     TIMEOUT_SECONDS = 120
 

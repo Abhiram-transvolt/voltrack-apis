@@ -19,11 +19,8 @@ resources:
       memory: "1Gi"
 
 service:
-  type: NodePort
+  type: ClusterIP
   port: 8003
-  nodePort: 30000
-
-envFile: "../voltrack/.env.prod"
 
 gunicorn:
   workers: 2

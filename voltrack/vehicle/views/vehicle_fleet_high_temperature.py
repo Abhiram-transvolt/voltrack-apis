@@ -12,6 +12,7 @@ from django.contrib.auth.decorators import login_required
 from django.conf import settings
 
 from vehicle.vendor_spv_list import SPV_VENDOR_MAP
+from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
 
 HIGH_TEMP_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/high-temperature"
 
@@ -79,6 +80,62 @@ def temp_severity(temp):
     if temp >= 35:
         return "warning"
     return "normal"
+
+
+def fetch_intervention_logs_for_vehicle(registration_number, start_date, end_date):
+    """
+    Fetch battery intervention logs for a vehicle within a date range.
+    Returns full issue details for history chart hover/click modal.
+    """
+    try:
+        logs = BatteryInterventionLog.objects.filter(
+            vehicle_number=registration_number,
+            issue_reported_date__gte=start_date,
+            issue_reported_date__lte=end_date
+        ).values(
+            'issue_id',
+            'issue_reported_date',
+            'issue_resolved_date',
+            'issue',
+            'severity',
+            'alarm_type',
+            'status',
+            'cause',
+            'solution',
+            'observation',
+            'preventive_measures',
+            'depot',
+            'project_depot',
+            'vehicle_model',
+            'resolved_by',
+            'downtime_hours',
+            'remarks',
+        ).order_by('issue_reported_date')
+
+        intervention_data = []
+        for log in logs:
+            intervention_data.append({
+                'date': log['issue_reported_date'].isoformat(),
+                'resolved_date': log['issue_resolved_date'].isoformat() if log.get('issue_resolved_date') else None,
+                'issue_id': log['issue_id'],
+                'issue': log['issue'] or 'No description',
+                'severity': log['severity'],
+                'alarm_type': log['alarm_type'],
+                'status': log.get('status'),
+                'cause': log.get('cause') or '',
+                'solution': log.get('solution') or '',
+                'observation': log.get('observation') or '',
+                'preventive_measures': log.get('preventive_measures') or '',
+                'depot': log.get('depot') or '',
+                'project_depot': log.get('project_depot') or '',
+                'vehicle_model': log.get('vehicle_model') or '',
+                'resolved_by': log.get('resolved_by') or '',
+                'downtime_hours': log.get('downtime_hours'),
+                'remarks': log.get('remarks') or '',
+            })
+        return intervention_data
+    except Exception:
+        return []
 
 
 @login_required
@@ -310,12 +367,15 @@ def vehicle_temp_history_api(request):
         dates = [h["date"] for h in history]
         temps = [h["max_temp"] for h in history]
 
+        intervention_logs = fetch_intervention_logs_for_vehicle(reg, start_date, end_date)
+
         return JsonResponse({
             "success": True,
             "registration_number": reg,
             "dates": dates,
             "max_temps": temps,
             "total_days": len(dates),
+            "intervention_logs": intervention_logs,
         })
 
     except requests.exceptions.RequestException as e:

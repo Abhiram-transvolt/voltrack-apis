@@ -30,12 +30,12 @@ spec:
         - name: static-volume
           hostPath:
             path: /srv/apps/voltrack-dashboard/{{ .Release.Name }}/static
-            type: Directory
+            type: DirectoryOrCreate
 
         - name: media-volume
           hostPath:
             path: /srv/apps/voltrack-dashboard/{{ .Release.Name }}/media
-            type: Directory
+            type: DirectoryOrCreate
 
         - name: nginx-config
           configMap:

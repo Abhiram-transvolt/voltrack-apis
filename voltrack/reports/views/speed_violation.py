@@ -12,7 +12,7 @@ from django.contrib.auth.decorators import login_required
 from django.conf import settings
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 
-SPEED_VIOLATION_API_URL = f"{settings.PROCESSED_API_BASE_URL}/speed-violation-summary"
+SPEED_VIOLATION_API_URL = "https://voltrack-apis.transvolt.org/api/v1/analytics/speed-violations"
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -136,9 +136,9 @@ def speed_violation_report(request):
     mapped_vendors = VENDOR_SPV_LIST.get(selected_project, [])
     vendor = (mapped_vendors[0] if mapped_vendors else "").strip().lower()
     
-    # Set default date range: Feb 1 to today
+    # Set default date range: Last 3 months
     today = datetime.now().date()
-    default_start_date = datetime(today.year, 2, 1).date()
+    default_start_date = today - timedelta(days=90)
     
     start_date = request.GET.get("start_date", "").strip() or default_start_date.strftime("%Y-%m-%d")
     end_date = request.GET.get("end_date", "").strip() or today.strftime("%Y-%m-%d")

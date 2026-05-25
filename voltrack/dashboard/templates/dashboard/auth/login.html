@@ -14,12 +14,13 @@
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
   </head>
-  <body class="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+  <body class="h-screen bg-gray-50 flex items-center justify-center p-4 overflow-hidden">
     <!-- Mobile Header with logo and branding (visible only on mobile) -->
     
 
-    <div class="flex w-full max-w-5xl mx-auto bg-white rounded-2xl shadow-2xl overflow-hidden mt-16 lg:mt-0" style="min-height: 700px; max-height: 92vh;">
-      <div class="hidden lg:flex lg:w-3/5 relative rounded-l-2xl overflow-hidden">
+    <div class="flex w-full max-w-5xl mx-auto bg-white rounded-2xl shadow-2xl overflow-hidden" style="height: 90vh; min-height: 520px; max-height: 820px;">
+      <!-- Left Image Panel - fixed to card height, never resizes -->
+      <div class="hidden lg:block lg:w-3/5 relative flex-shrink-0 rounded-l-2xl overflow-hidden">
         <!-- Background Image -->
         <img src="{% static 'dashboard/assets/images/login-bg-cover.jpg' %}" alt="Background Image" class="absolute inset-0 w-full h-full object-cover">
 
@@ -37,10 +38,12 @@
         </div>
       </div>
 
-      <!-- Right Section - Form -->
-      <div class="w-full lg:w-2/5 flex flex-col relative bg-white rounded-r-2xl lg:rounded-r-2xl overflow-y-auto">
-        <!-- Form Content Container -->
-        <div class="flex flex-col justify-start lg:justify-center min-h-full px-6 lg:px-8 py-6 max-w-sm mx-auto w-full">
+      <!-- Right Section - Form (scrolls internally when form expands) -->
+      <div class="w-full lg:w-2/5 flex flex-col bg-white rounded-r-2xl overflow-y-auto">
+
+        <!-- Centering wrapper: vertically centered when form is collapsed -->
+        <div id="formContentWrapper" class="flex-1 flex flex-col justify-center px-6 lg:px-8 py-6 max-w-sm mx-auto w-full transition-all duration-300">
+
           <!-- Header Section -->
           <div class="text-center mb-5">
             <img src="https://transvolt.in/Images/Logo/black.svg" alt="Transvolt Logo" class="h-5 mb-1 w-auto mx-auto">
@@ -49,28 +52,7 @@
             </h1>
             <p class="text-gray-500 text-sm">Sign in to your account</p>
           </div>
-          <!-- Welcome Section -->
-          <!-- Display Login Messages -->
-          {% if messages %}
-          <div class="space-y-1 mb-2">
-            {% for message in messages %}
-            <div
-              class="{% if message.tags == 'error' %}bg-red-50 border border-red-200 text-red-700{% elif message.tags == 'success' %}bg-green-50 border border-green-200 text-green-700{% else %}bg-blue-50 border border-blue-200 text-blue-700{% endif %} px-4 py-3 rounded-lg text-sm flex items-center"
-            >
-              {% if message.tags == 'error' %}
-                <i data-lucide="alert-circle" class="w-4 h-4 mr-2 flex-shrink-0"></i>
-              {% elif message.tags == 'success' %}
-                <i data-lucide="check-circle" class="w-4 h-4 mr-2 flex-shrink-0"></i>
-              {% else %}
-                <i data-lucide="info" class="w-4 h-4 mr-2 flex-shrink-0"></i>
-              {% endif %}
-              {{ message }}
-            </div>
-            {% endfor %}
-          </div>
-          {% endif %}
-
-         
+          <!-- Login Messages rendered as floating toasts (no layout shift) -->
 
           <!-- Microsoft Sign-in Button -->
           <a href="{% url 'dashboard:ms_login' %}" class="w-full flex items-center justify-center bg-gray-100 border border-gray-200 py-2.5 rounded-lg hover:bg-gray-200 transition-colors duration-200 text-sm font-medium text-gray-700 no-underline">
@@ -78,7 +60,7 @@
             Sign in with Transvolt Account
           </a>
 
-           <!-- Divider -->
+          <!-- Divider -->
           <div class="flex items-center my-3">
             <div class="flex-grow border-t border-gray-300"></div>
             <span class="px-3 text-xs text-gray-500 bg-white">or</span>
@@ -86,13 +68,13 @@
           </div>
 
           <!-- Collapsible Login Form Toggle Button -->
-          <button 
+          <button
             type="button"
             id="toggleLoginForm"
             class="w-full flex items-center justify-center bg-white border border-gray-300 py-2.5 rounded-lg hover:bg-gray-50 transition-colors duration-200 text-sm font-medium text-gray-600"
           >
             <i data-lucide="chevron-down" id="chevronIcon" class="w-4 h-4 mr-2 transition-transform duration-200"></i>
-            <span>Sign in with Username & Password</span>
+            <span>Sign in with Username &amp; Password</span>
           </button>
 
           <!-- Collapsible Form Container -->
@@ -100,24 +82,58 @@
             {% include 'dashboard/auth/login_form.html' %}
           </div>
 
-          
-      
-          <!-- Footer -->
-          <div class="mt-4 text-center space-y-2">
-            <p class="text-sm text-gray-500">
-              By continuing, you agree to our
-                <a href="{% url 'dashboard:tos' %}" class="text-blue-600 hover:underline">Terms of Service</a>
-                and
-                <a href="{% url 'dashboard:privacy' %}" class="text-blue-600 hover:underline">Privacy Policy</a>
-            </p>
-            
-            <p class="text-xs text-gray-400">
-              © 2025 Voltrack. All Rights Reserved.
-            </p>
-          </div>
         </div>
+        <!-- /formContentWrapper -->
+
+        <!-- Footer - outside centering wrapper, always at bottom -->
+        <div class="px-6 pb-5 text-center space-y-1 flex-shrink-0">
+          <p class="text-xs text-gray-500">
+            By continuing, you agree to our
+            <a href="{% url 'dashboard:tos' %}" class="text-blue-600 hover:underline">Terms of Service</a>
+            and
+            <a href="{% url 'dashboard:privacy' %}" class="text-blue-600 hover:underline">Privacy Policy</a>
+          </p>
+          <p class="text-xs text-gray-400">&copy; 2025 Voltrack. All Rights Reserved.</p>
+        </div>
+
       </div>
     </div>
+
+    <!-- Floating Toast Container (fixed, no layout shift) -->
+    {% if messages %}
+    <div id="toastContainer" style="position:fixed;top:1.25rem;right:1.25rem;z-index:9999;display:flex;flex-direction:column;gap:0.5rem;max-width:22rem;">
+      {% for message in messages %}
+      <div class="toast-item" style="
+        display:flex;align-items:center;gap:0.5rem;
+        padding:0.75rem 1rem;border-radius:0.625rem;font-size:0.875rem;
+        box-shadow:0 4px 12px rgba(0,0,0,0.12);
+        opacity:1;transform:translateX(0);
+        transition:opacity 0.4s ease,transform 0.4s ease;
+        {% if message.tags == 'error' %}background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;
+        {% elif message.tags == 'success' %}background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d;
+        {% else %}background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;{% endif %}
+      ">
+        {% if message.tags == 'error' %}<i data-lucide="alert-circle" style="width:1rem;height:1rem;flex-shrink:0;"></i>
+        {% elif message.tags == 'success' %}<i data-lucide="check-circle" style="width:1rem;height:1rem;flex-shrink:0;"></i>
+        {% else %}<i data-lucide="info" style="width:1rem;height:1rem;flex-shrink:0;"></i>{% endif %}
+        <span>{{ message }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    <script>
+      document.addEventListener('DOMContentLoaded', function () {
+        lucide.createIcons();
+        var toasts = document.querySelectorAll('.toast-item');
+        toasts.forEach(function (toast) {
+          setTimeout(function () {
+            toast.style.opacity = '0';
+            toast.style.transform = 'translateX(2rem)';
+            setTimeout(function () { toast.remove(); }, 420);
+          }, 4000);
+        });
+      });
+    </script>
+    {% endif %}
 
     <script src="{% static 'dashboard/js/login.js' %}"></script>
     <script>

@@ -34,6 +34,10 @@ def set_project(request):
             {"success": False, "error": "Project name is required"}, status=400
         )
 
+    # Allow for small casing/format differences (e.g. Starcement vs STAR_CEMENT)
+    from ..project_routing import normalize_project_code
+    project = normalize_project_code(project) or project
+
     if project not in VENDOR_SPV_LIST:
         return JsonResponse(
             {"success": False, "error": f"Invalid project: {project}"}, status=400

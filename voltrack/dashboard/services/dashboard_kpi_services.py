@@ -214,15 +214,42 @@ def fetch_fleet_average_temperature(
 
 def fetch_active_vehicle_kpi(**params):
     api_response = fetch_twins_api(
-        endpoint="latest_points",
+        endpoint="latest_count",
         params=params
     )
 
     if not api_response:
         return None
-    
+
+    vendors = api_response.get("vendors", {})
+
+    # Initialize all required keys
+    result = {
+        "mbmt": 0,
+        "umt": 0,
+        "vecv": 0,
+        "ultratech": 0,
+        "star_cement": 0,
+        "nagpur": 0
+    }
+
+    # --- intangles ---
+    intangles = vendors.get("intangles", {}).get("spv_breakdown", {})
+    result["mbmt"] = intangles.get("mbmt", 0)
+    result["umt"] = intangles.get("umt", 0)
+    result["vecv"] = intangles.get("vecv", 0)
+    result["ultratech"] = intangles.get("ultratech", 0)
+
+    # --- eka ---
+    eka = vendors.get("eka", {}).get("spv_breakdown", {})
+    result["nagpur"] = eka.get("nagpur", 0)
+
+    # --- propel ---
+    propel = vendors.get("propel", {}).get("spv_breakdown", {})
+    result["star_cement"] = propel.get("star_cement", 0)
+
     return {
-        "total_vehicles": api_response.get("total_vehicles", 0)
+        "total_vehicles": result
     }
 
 def fetch_average_soh_kpi(**params):

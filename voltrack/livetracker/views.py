@@ -351,7 +351,7 @@ def vehicle_analytics_api(request, registration_number):
                                 'speed': speed,
                                 'gps_speed': speed,
                                 'soc': soc if soc > 0 else None,  # Only include valid SOC > 0
-                                'odometer': float(point.get('odometer', 0)) if point.get('odometer') else None,
+                                'odometer': float(point.get('vcu_odometer') or point.get('odometer') or 0) or None,
                                 'altitude': float(point.get('altitude', 0)) if point.get('altitude') else None,
                                 'satellites': point.get('satellites'),
                                 'accuracy_level': point.get('accuracy_level'),
@@ -359,8 +359,9 @@ def vehicle_analytics_api(request, registration_number):
                                 'account_name': point.get('account_name'),
                                 'spv': point.get('spv'),
                                 'vendor': point.get('vendor'),
-                                # Set vehicle_status based on speed heuristic if not provided
-                                'vehicle_status': point.get('vehicle_status', 'moving' if speed > 1 else 'stopped'),
+                                # Pass TWINS vehicle_status as-is; None when not provided
+                                # fetch_points never includes vehicle_status — analytics derives state from speed+SOC
+                                'vehicle_status': None,
                                 'raw': point
                             }
                             vehicle_data.append(mapped_point)
@@ -2326,136 +2327,149 @@ def submit_feedback(request):
 
 
 
+def _fetch_report_points(registration_number: str, date: str = None) -> list:
+    """
+    Fetch points for report generation.
+    - With date: historical Telemetry API
+    - Without date (live): TWINS fetch_points API (same source as analytics)
+    Returns a list of points in chronological order.
+    """
+    import pytz as _pytz
+    _ist = _pytz.timezone('Asia/Kolkata')
+
+    if date:
+        from livetracker.data_sources import DataSourceManager
+        result = DataSourceManager.fetch_historical_data(
+            registration_number=registration_number,
+            start_date=date,
+            end_date=date
+        )
+        return result.get('points', []) if isinstance(result, dict) else []
+
+    # Live: use TWINS fetch_points (full 24h data)
+    try:
+        twins_url = settings.TWINS_API_URL
+        twins_token = settings.TWINS_API_TOKEN
+        if not (twins_url and twins_token):
+            return []
+        _vendor = getattr(settings, 'TWINS_VENDOR', 'intangles')
+        _spv = getattr(settings, 'TWINS_SPV', 'ultratech')
+        api_url = f"{twins_url}fetch_points?spv={_spv}&vendor={_vendor}&page_size=5000&registration_number={registration_number}"
+        resp = requests.get(api_url, headers={'Authorization': f'Bearer {twins_token}'}, timeout=60)
+        resp.raise_for_status()
+        vehicles = resp.json().get('vehicles', {})
+        raw_points = vehicles.get(registration_number, [])
+        points = []
+        for point in raw_points:
+            lat = float(point.get('latitude', 0)) if point.get('latitude') else None
+            lng = float(point.get('longitude', 0)) if point.get('longitude') else None
+            if not (lat and lng):
+                continue
+            speed = float(point.get('speed', 0)) if point.get('speed') is not None else 0
+            raw_gps = point.get('gps_time')
+            if isinstance(raw_gps, int):
+                gps_time_iso = datetime.fromtimestamp(raw_gps, tz=_ist).strftime('%Y-%m-%dT%H:%M:%S')
+            else:
+                gps_time_iso = raw_gps
+            last_connected = gps_time_iso or point.get('event_datetime')
+            soc_raw = point.get('soc')
+            soc = int(soc_raw) if soc_raw is not None and int(soc_raw) > 0 else None
+            points.append({
+                'registration_number': registration_number,
+                'latitude': lat,
+                'longitude': lng,
+                'gps_location': f"{lat},{lng}",
+                'gps_time': gps_time_iso,
+                'last_connected': last_connected,
+                'speed': speed,
+                'gps_speed': speed,
+                'soc': soc,
+                'vehicle_status': point.get('vehicle_status'),
+            })
+        return points
+    except Exception as e:
+        logger.error(f"TWINS fetch_points failed for {registration_number}: {e}")
+        return []
+
 
 @login_required
 @require_http_methods(["GET"])
 def download_charging_report(request, registration_number):
     """
     Download CSV report of charging sessions for a vehicle (optionally for a date).
-
-    Detection logic (vehicle_status-based, accurate method):
-    - Detects charging sessions using vehicle_status field (primary indicator of charging state)
-    - Groups consecutive telemetry points where vehicle_status contains 'charging' (case-insensitive)
-    - Merges sessions with gaps < 5 minutes
-    - Calculates SOC gain where available
-    - Supports both live and historical data (date parameter optional)
-    
-    This approach is more reliable than SOC-trend analysis as it uses the vehicle's
-    actual reported status rather than derived indicators.
+    Live data uses TWINS fetch_points; historical uses Telemetry API.
+    Detection: speed == 0 AND SOC increasing (mirrors SOC chart logic).
     """
-    import logging
-    from livetracker.data_sources import DataSourceManager, detect_charging_sessions
-    from datetime import datetime
-    
-    logger = logging.getLogger("livetracker.charging_report")
-    date = request.GET.get("date")
-    
-    try:
-        # Fetch historical data from Telemetry API (if date provided) or latest data
-        logger.info(f"Fetching charging data for {registration_number} on {date if date else 'today'}")
-        
-        if date:
-            result = DataSourceManager.fetch_historical_data(
-                registration_number=registration_number,
-                start_date=date,
-                end_date=date
-            )
-        else:
-            result = DataSourceManager.fetch_single_vehicle(registration_number)
-        
-        points = result.get('points', []) if isinstance(result, dict) else []
-        logger.info(f"Fetched {len(points)} telemetry points for {registration_number}")
+    from livetracker.data_sources import detect_charging_sessions
+    import csv, io
 
-        # Detect charging sessions using improved vehicle_status-based method
+    _logger = logging.getLogger("livetracker.charging_report")
+    date = request.GET.get("date")
+
+    try:
+        points = _fetch_report_points(registration_number, date)
+        _logger.info(f"Fetched {len(points)} points for charging report ({registration_number}, date={date})")
+
         charging_sessions = detect_charging_sessions(points)
-        
-        # Generate CSV with session details
-        import csv
-        import io
+
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow(['Start Time', 'End Time', 'Duration (minutes)', 'Start SOC (%)', 'End SOC (%)', 'SOC Gain (%)'])
-        
         for session in charging_sessions:
             writer.writerow([
                 session.get('start_time', ''),
                 session.get('end_time', ''),
                 round(session.get('duration', 0), 2),
-                round(session.get('start_soc', 0), 2),
-                round(session.get('end_soc', 0), 2),
-                round(session.get('soc_gain', 0), 2)
+                round(session.get('start_soc') or 0, 2),
+                round(session.get('end_soc') or 0, 2),
+                round(session.get('soc_gain') or 0, 2),
             ])
-        
-        csv_data = output.getvalue()
-        response = HttpResponse(csv_data, content_type='text/csv')
-        response['Content-Disposition'] = f'attachment; filename="charging_report_{registration_number}_{date or "latest"}.csv"'
-        logger.info(f"Generated charging report with {len(charging_sessions)} sessions")
+
+        response = HttpResponse(output.getvalue(), content_type='text/csv')
+        response['Content-Disposition'] = f'attachment; filename="charging_report_{registration_number}_{date or "live"}.csv"'
+        _logger.info(f"Generated charging report with {len(charging_sessions)} sessions")
         return response
-        
+
     except Exception as e:
         logger.error(f"Error generating charging report: {str(e)}", exc_info=True)
         return HttpResponse(f"Error generating report: {str(e)}", status=500)
+
 
 @login_required
 @require_http_methods(["GET"])
 def download_stoppage_report(request, registration_number):
     """
-        Download CSV report of stoppage sessions for a vehicle (optionally for a date).
-
-        New detection logic (time-sorted, speed-driven):
-        - Sort points by timestamp (ascending)
-        - Start when speed is exactly 0 (allowing noise),
-            continue while speed <= 5 km/h
-        - End when speed > 5 km/h
+    Download CSV report of stoppage sessions for a vehicle (optionally for a date).
+    Live data uses TWINS fetch_points; historical uses Telemetry API.
+    Detection: speed == 0 AND SOC not increasing (mirrors SOC chart logic).
     """
-    import logging
-    from livetracker.data_sources import DataSourceManager, detect_stoppage_sessions
-    from datetime import datetime
-    
-    logger = logging.getLogger("livetracker.stoppage_report")
-    date = request.GET.get("date")
-    
-    try:
-        # Fetch historical data from Telemetry API
-        logger.info(f"Fetching stoppage data for {registration_number} on {date}")
-        
-        if date:
-            result = DataSourceManager.fetch_historical_data(
-                registration_number=registration_number,
-                start_date=date,
-                end_date=date
-            )
-        else:
-            result = DataSourceManager.fetch_single_vehicle(registration_number)
-        
-        points = result.get('points', []) if isinstance(result, dict) else []
-        logger.info(f"Fetched {len(points)} telemetry points for {registration_number}")
+    from livetracker.data_sources import detect_stoppage_sessions
+    import csv, io
 
-        # Use middleware utility for detection
+    _logger = logging.getLogger("livetracker.stoppage_report")
+    date = request.GET.get("date")
+
+    try:
+        points = _fetch_report_points(registration_number, date)
+        _logger.info(f"Fetched {len(points)} points for stoppage report ({registration_number}, date={date})")
+
         stoppage_sessions = detect_stoppage_sessions(points)
 
-        # Generate CSV
-        import csv
-        import io
         output = io.StringIO()
         writer = csv.writer(output)
-        writer.writerow(['Start Time', 'End Time', 'Duration (minutes)', 'Min Speed (km/h)', 'Max Speed (km/h)'])
-
+        writer.writerow(['Start Time', 'End Time', 'Duration (minutes)'])
         for session in stoppage_sessions:
             writer.writerow([
                 session.get('start_time', ''),
                 session.get('end_time', ''),
                 round(session.get('duration', 0), 2),
-                round(session.get('min_speed', 0), 2),
-                round(session.get('max_speed', 0), 2),
             ])
-        
-        csv_data = output.getvalue()
-        response = HttpResponse(csv_data, content_type='text/csv')
-        response['Content-Disposition'] = f'attachment; filename="stoppage_report_{registration_number}.csv"'
-        logger.info(f"Generated stoppage report with {len(stoppage_sessions)} sessions")
+
+        response = HttpResponse(output.getvalue(), content_type='text/csv')
+        response['Content-Disposition'] = f'attachment; filename="stoppage_report_{registration_number}_{date or "live"}.csv"'
+        _logger.info(f"Generated stoppage report with {len(stoppage_sessions)} sessions")
         return response
-        
+
     except Exception as e:
         logger.error(f"Error generating stoppage report: {str(e)}", exc_info=True)
         return HttpResponse(f"Error generating report: {str(e)}", status=500)

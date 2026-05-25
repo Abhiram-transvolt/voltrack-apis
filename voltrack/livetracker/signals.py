@@ -9,7 +9,7 @@ from django.db.models.signals import post_save
 from django.dispatch import receiver
 from livetracker.models.livetracker_feedback import Feedback
 from email_service.services.emailservice import cns_email_service
-from email_service.services.jira_service import create_jira_issue
+from email_service.services.jira_service import create_feedback_jira_issue
 
 logger = logging.getLogger(__name__)
 
@@ -61,18 +61,35 @@ def send_feedback_email_async(feedback_instance):
             logger.error(f"Failed to send feedback notification for #{feedback_instance.id}: {result.get('error')}")
 
         summary, description_text = _build_feedback_jira_payload(feedback_instance)
-        jira_response = create_jira_issue(
+        attachment_path = None
+        if feedback_instance.screenshot:
+            try:
+                attachment_path = feedback_instance.screenshot.path
+            except (ValueError, OSError) as exc:
+                logger.warning(
+                    "Screenshot path unavailable for feedback #%s: %s",
+                    feedback_instance.id,
+                    exc,
+                )
+        jira_response = create_feedback_jira_issue(
+            feedback_id=feedback_instance.id,
             project_key='BFI',
             summary=summary,
             description_text=description_text,
             issue_type='Task',
+            attachment_path=attachment_path,
         )
-        jira_key = jira_response.get("key")
-        if jira_key:
-            logger.info(f"Jira issue created for feedback #{feedback_instance.id}: {jira_key}")
+        
+        # Handle the new response format
+        if jira_response.get('success'):
+            logger.info(
+                f"✅ JIRA issue created and saved for feedback #{feedback_instance.id}: "
+                f"{jira_response.get('issue_key')}"
+            )
         else:
+            error_msg = jira_response.get('error', 'Unknown error')
             logger.error(
-                f"Jira issue creation may have failed for feedback #{feedback_instance.id}: {jira_response}"
+                f"❌ JIRA issue creation failed for feedback #{feedback_instance.id}: {error_msg}"
             )
             
     except Exception as e:

@@ -1,39 +1,57 @@
 apiVersion: apps/v1
 kind: Deployment
+
 metadata:
-  name: voltrack-dashboard
+  name: {{ .Release.Name }}-dashboard
+
 spec:
   replicas: {{ .Values.replicaCount.dashboard }}
+
   selector:
     matchLabels:
-      app: voltrack-dashboard
+      app: {{ .Release.Name }}-dashboard
+
   template:
+
     metadata:
       labels:
-        app: voltrack-dashboard
+        app: {{ .Release.Name }}-dashboard
+
     spec:
+
       imagePullSecrets:
 {{ toYaml .Values.imagePullSecrets | indent 8 }}
 
       containers:
+
         - name: dashboard
+
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
 
           command: ["/bin/sh"]
+
           args:
             - "-c"
             - |
-              echo "Running collectstatic..." && \
-              python manage.py collectstatic --noinput && \
-              echo "Starting gunicorn..." && \
+              echo "======================================"
+              echo "🚀 Starting Voltrack Dashboard"
+              echo "======================================"
+
+              echo "📦 Running collectstatic..."
+              python manage.py collectstatic --noinput
+
+              echo "🌐 Starting gunicorn..."
+
               exec gunicorn voltrack.wsgi:application \
                 --bind 0.0.0.0:8003 \
                 --workers {{ .Values.gunicorn.workers }} \
                 --threads {{ .Values.gunicorn.threads }} \
                 --timeout 120 \
                 --max-requests 500 \
-                --max-requests-jitter 50
+                --max-requests-jitter 50 \
+                --access-logfile - \
+                --error-logfile -
 
           ports:
             - containerPort: {{ .Values.service.port }}
@@ -43,6 +61,7 @@ spec:
                 name: voltrack-env
 
           volumeMounts:
+
             - name: media-volume
               mountPath: /app/voltrack/media
 
@@ -56,17 +75,22 @@ spec:
             httpGet:
               path: /login/
               port: {{ .Values.service.port }}
-            initialDelaySeconds: 30
+            initialDelaySeconds: 60
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 10
 
           readinessProbe:
             httpGet:
               path: /login/
               port: {{ .Values.service.port }}
-            initialDelaySeconds: 15
+            initialDelaySeconds: 60
             periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 10
 
       volumes:
+
         - name: media-volume
           hostPath:
             path: /srv/apps/voltrack-dashboard/{{ .Release.Name }}/media

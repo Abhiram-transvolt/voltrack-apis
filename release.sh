@@ -5,7 +5,7 @@ set -euo pipefail
 # INPUT VALIDATION
 ########################################
 if [ -z "${1:-}" ] || [ -z "${2:-}" ]; then
-  echo "Usage: ./release.sh <env> vX.Y.Z"
+  echo "Usage: ./release.sh <dev|uat|prod> <version>"
   exit 1
 fi
 
@@ -20,88 +20,121 @@ ECR_ACCOUNT="654654496534"
 ECR_REPO="voltrack-dashboard"
 
 CHART_PATH="./helm"
-RELEASE_NAME="voltrack-$ENV"
+
 SECRET_NAME="voltrack-env"
+TLS_SECRET_NAME="voltrack-tls"
 
 ########################################
-# ENV CONFIG
+# ENVIRONMENT CONFIG
 ########################################
 if [ "$ENV" == "dev" ]; then
-  NAMESPACE="voltrack-dev"
+
+  NAMESPACE="dev-voltrack"
+  RELEASE_NAME="dev-voltrack"
   VALUES_FILE="helm/values-dev.yaml"
+  DOMAIN="dev-voltrack.transvolt.org"
+  ROLLOUT_TIMEOUT="300s"
+
 elif [ "$ENV" == "uat" ]; then
-  NAMESPACE="voltrack-uat"
+
+  NAMESPACE="uat-voltrack"
+  RELEASE_NAME="uat-voltrack"
   VALUES_FILE="helm/values-uat.yaml"
+  DOMAIN="uat-voltrack.transvolt.org"
+  ROLLOUT_TIMEOUT="600s"
+
 elif [ "$ENV" == "prod" ]; then
-  NAMESPACE="voltrack-prod"
+
+  NAMESPACE="prod-voltrack"
+  RELEASE_NAME="prod-voltrack"
   VALUES_FILE="helm/values-prod.yaml"
+  DOMAIN="voltrack.transvolt.org"
+  ROLLOUT_TIMEOUT="900s"
+
 else
-  echo "❌ Invalid env: $ENV"
+
+  echo "❌ Invalid environment: $ENV"
   exit 1
+
 fi
 
+########################################
+# PATHS
+########################################
 IMAGE_URI="$ECR_ACCOUNT.dkr.ecr.$ECR_REGION.amazonaws.com/$ECR_REPO:$VERSION"
-ENV_FILE="./voltrack/.env.$ENV"
 
-echo "=============================================="
-echo "🚀 Deploying $ENV → $VERSION"
-echo "Namespace: $NAMESPACE"
-echo "Release: $RELEASE_NAME"
-echo "Image: $IMAGE_URI"
-echo "=============================================="
+ENV_FILE="./helm/env/.env.$ENV"
+
+TLS_CERT="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
+TLS_KEY="/etc/letsencrypt/live/$DOMAIN/privkey.pem"
 
 ########################################
-# CREATE NAMESPACE (if not exists)
+# INFO
 ########################################
-kubectl get namespace "$NAMESPACE" >/dev/null 2>&1 || \
-kubectl create namespace "$NAMESPACE"
+echo "======================================================"
+echo "🚀 Starting Deployment"
+echo "======================================================"
+echo "Environment : $ENV"
+echo "Namespace   : $NAMESPACE"
+echo "Release     : $RELEASE_NAME"
+echo "Version     : $VERSION"
+echo "Image URI   : $IMAGE_URI"
+echo "ENV File    : $ENV_FILE"
+echo "Domain      : $DOMAIN"
+echo "======================================================"
+
+########################################
+# CREATE NAMESPACE
+########################################
+if ! kubectl get namespace "$NAMESPACE" >/dev/null 2>&1; then
+
+  echo "📦 Creating namespace..."
+  kubectl create namespace "$NAMESPACE"
+
+fi
 
 ########################################
 # VALIDATE ENV FILE
 ########################################
 if [ ! -f "$ENV_FILE" ]; then
-  echo "❌ ENV file not found: $ENV_FILE"
+
+  echo "❌ ENV file missing: $ENV_FILE"
   exit 1
+
 fi
 
-if ! grep -q "CAPTCHA_SECRET_KEY" "$ENV_FILE"; then
-  echo "❌ Missing CAPTCHA_SECRET_KEY in $ENV_FILE"
+########################################
+# VALIDATE TLS FILES
+########################################
+if [ ! -f "$TLS_CERT" ]; then
+
+  echo "❌ TLS cert missing: $TLS_CERT"
   exit 1
+
+fi
+
+if [ ! -f "$TLS_KEY" ]; then
+
+  echo "❌ TLS key missing: $TLS_KEY"
+  exit 1
+
 fi
 
 ########################################
-# HANDLE SECRET OWNERSHIP (CRITICAL FIX)
+# LOGIN TO AWS ECR
 ########################################
-echo "🔍 Checking existing secret ownership..."
-
-if kubectl get secret "$SECRET_NAME" -n "$NAMESPACE" >/dev/null 2>&1; then
-  echo "⚠️ Secret exists. Checking ownership..."
-
-  MANAGED_BY=$(kubectl get secret "$SECRET_NAME" -n "$NAMESPACE" -o jsonpath='{.metadata.labels.app\.kubernetes\.io/managed-by}' 2>/dev/null || echo "")
-
-  if [ "$MANAGED_BY" != "Helm" ]; then
-    echo "⚠️ Secret is NOT managed by Helm. Deleting to avoid conflict..."
-    kubectl delete secret "$SECRET_NAME" -n "$NAMESPACE"
-  else
-    echo "✅ Secret already managed by Helm. All good."
-  fi
-else
-  echo "✅ No existing secret. Helm will create it."
-fi
-
-########################################
-# LOGIN TO ECR
-########################################
-echo "🔑 Logging into ECR..."
+echo "🔑 Logging into AWS ECR..."
 
 aws ecr get-login-password --region "$ECR_REGION" | \
-docker login --username AWS --password-stdin \
-"$ECR_ACCOUNT.dkr.ecr.$ECR_REGION.amazonaws.com"
+docker login \
+  --username AWS \
+  --password-stdin \
+  "$ECR_ACCOUNT.dkr.ecr.$ECR_REGION.amazonaws.com"
 
 ########################################
-# CHECK IF IMAGE EXISTS
+# CHECK IMAGE
 ########################################
-echo "📦 Checking if image exists in ECR..."
+echo "🔍 Checking if image exists..."
 
 EXISTS=$(aws ecr describe-images \
   --repository-name "$ECR_REPO" \
@@ -109,20 +142,29 @@ EXISTS=$(aws ecr describe-images \
   --region "$ECR_REGION" 2>/dev/null || echo "notfound")
 
 if [[ "$EXISTS" == *"imageDigest"* ]]; then
-  echo "✅ Image $VERSION already exists. Skipping build."
+
+  echo "✅ Image already exists"
+
 else
+
   echo "🏗️ Building image..."
 
   docker build -t "$ECR_REPO:$VERSION" .
 
-  docker tag "$ECR_REPO:$VERSION" "$IMAGE_URI"
+  docker tag \
+    "$ECR_REPO:$VERSION" \
+    "$IMAGE_URI"
+
+  echo "📤 Pushing image..."
+
   docker push "$IMAGE_URI"
+
 fi
 
 ########################################
-# UPDATE K8S ECR SECRET
+# UPDATE ECR SECRET
 ########################################
-echo "🔄 Updating Kubernetes ECR secret..."
+echo "🔄 Updating ECR secret..."
 
 kubectl create secret docker-registry ecr-secret \
   --docker-server="$ECR_ACCOUNT.dkr.ecr.$ECR_REGION.amazonaws.com" \
@@ -132,29 +174,167 @@ kubectl create secret docker-registry ecr-secret \
   --dry-run=client -o yaml | kubectl apply -f -
 
 ########################################
-# DEPLOY WITH HELM
+# DELETE OLD ENV SECRET
 ########################################
-echo "🚢 Deploying via Helm..."
+echo "🧹 Removing old application secret..."
+
+kubectl delete secret "$SECRET_NAME" \
+  -n "$NAMESPACE" \
+  --ignore-not-found=true || true
+
+sleep 3
+
+########################################
+# CREATE NEW ENV SECRET
+########################################
+echo "🔐 Creating application secret..."
+
+kubectl create secret generic "$SECRET_NAME" \
+  --from-env-file="$ENV_FILE" \
+  -n "$NAMESPACE"
+
+########################################
+# VERIFY ENV SECRET
+########################################
+echo "🔍 Verifying application secret..."
+
+kubectl get secret "$SECRET_NAME" -n "$NAMESPACE"
+
+echo "⏳ Waiting for Kubernetes secret propagation..."
+sleep 15
+
+########################################
+# DELETE FAILED/OLD DASHBOARD PODS
+########################################
+echo "🧹 Cleaning old dashboard pods..."
+
+kubectl delete pod \
+  -n "$NAMESPACE" \
+  -l app="$RELEASE_NAME-dashboard" \
+  --ignore-not-found=true || true
+
+sleep 10
+
+########################################
+# UPDATE TLS SECRET
+########################################
+echo "🔐 Updating TLS secret..."
+
+kubectl create secret tls "$TLS_SECRET_NAME" \
+  --cert="$TLS_CERT" \
+  --key="$TLS_KEY" \
+  -n "$NAMESPACE" \
+  --dry-run=client -o yaml | kubectl apply -f -
+
+########################################
+# VERIFY TLS SECRET
+########################################
+echo "🔍 Verifying TLS secret..."
+
+kubectl get secret "$TLS_SECRET_NAME" -n "$NAMESPACE"
+
+echo "⏳ Waiting for TLS secret propagation..."
+sleep 10
+
+########################################
+# HELM LINT
+########################################
+echo "🧪 Running Helm lint..."
+
+helm lint "$CHART_PATH" \
+  -f helm/values.yaml \
+  -f "$VALUES_FILE"
+
+########################################
+# DEPLOY
+########################################
+echo "🚢 Deploying Helm release..."
 
 helm upgrade --install "$RELEASE_NAME" "$CHART_PATH" \
   --namespace "$NAMESPACE" \
+  --create-namespace \
+  -f helm/values.yaml \
   -f "$VALUES_FILE" \
-  --set image.tag="$VERSION"
+  --set-string image.tag="$VERSION" \
+  --wait \
+  --timeout "$ROLLOUT_TIMEOUT"
 
 ########################################
-# ROLLOUT STATUS
+# DETECT DEPLOYMENT NAME
+########################################
+echo "🔍 Detecting deployment name..."
+
+DEPLOYMENT_NAME=$(kubectl get deployments -n "$NAMESPACE" \
+  --no-headers \
+  -o custom-columns=":metadata.name" | \
+  grep -v "^redis$" | \
+  grep -v "^static-server$" | \
+  head -n 1)
+
+if [ -z "$DEPLOYMENT_NAME" ]; then
+
+  echo "❌ Deployment not found"
+  kubectl get deployments -n "$NAMESPACE"
+  exit 1
+
+fi
+
+echo "✅ Deployment detected: $DEPLOYMENT_NAME"
+
+########################################
+# RESTART DEPLOYMENT
+########################################
+echo "🔄 Restarting deployment..."
+
+kubectl rollout restart deployment/"$DEPLOYMENT_NAME" \
+  -n "$NAMESPACE"
+
+sleep 10
+
+########################################
+# WAIT FOR ROLLOUT
 ########################################
 echo "⏳ Waiting for rollout..."
 
-kubectl rollout status deployment/voltrack-dashboard \
+kubectl rollout status deployment/"$DEPLOYMENT_NAME" \
   -n "$NAMESPACE" \
-  --timeout=300s
+  --timeout="$ROLLOUT_TIMEOUT"
 
 ########################################
-# DONE
+# CLEAN FAILED PODS
 ########################################
-echo "=============================================="
-echo "✅ Deployment successful: $ENV → $VERSION"
-echo "=============================================="
+echo "🧹 Cleaning failed pods..."
 
-kubectl get pods -n "$NAMESPACE"
+kubectl delete pod \
+  --field-selector=status.phase=Failed \
+  -n "$NAMESPACE" \
+  --ignore-not-found=true || true
+
+########################################
+# STATUS
+########################################
+echo ""
+echo "📦 Pods"
+kubectl get pods -n "$NAMESPACE" -o wide
+
+echo ""
+echo "🌐 Services"
+kubectl get svc -n "$NAMESPACE"
+
+echo ""
+echo "🚪 Ingress"
+kubectl get ingress -n "$NAMESPACE"
+
+########################################
+# SUCCESS
+########################################
+echo ""
+echo "======================================================"
+echo "✅ Deployment Successful"
+echo "======================================================"
+
+echo ""
+echo "🌍 Application URL"
+echo "https://$DOMAIN"
+
+echo "======================================================"

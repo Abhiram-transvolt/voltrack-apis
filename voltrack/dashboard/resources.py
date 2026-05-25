@@ -1,6 +1,8 @@
-from import_export import resources, fields
+from import_export import admin, resources, fields
 from import_export.widgets import ForeignKeyWidget, Widget
 from decimal import Decimal, InvalidOperation
+
+from .models import Depot
 from .models import ModelType, Vendor, ModelImage, ModelSpecification, Vehicle
 
 from import_export import resources, fields
@@ -125,3 +127,8 @@ class VehicleResource(resources.ModelResource):
             return parse(value).date()
         except Exception:
             raise ValueError(f"Invalid date format: {value}")
+
+
+class DepotResource(resources.ModelResource):
+    class Meta:
+        model = Depot            

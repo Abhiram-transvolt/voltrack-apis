@@ -5,7 +5,9 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-# System dependencies
+########################################
+# SYSTEM DEPENDENCIES
+########################################
 RUN apt-get update && apt-get install -y \
     gcc \
     g++ \
@@ -14,22 +16,33 @@ RUN apt-get update && apt-get install -y \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
+########################################
+# INSTALL PYTHON DEPENDENCIES
+########################################
 COPY requirements.txt .
 
 RUN pip install --upgrade pip
 RUN pip install --no-cache-dir -r requirements.txt
 
+########################################
+# COPY APPLICATION
+########################################
 COPY voltrack ./voltrack
 
 WORKDIR /app/voltrack
 
-# Collect static files
-# RUN python manage.py collectstatic --noinput
+########################################
+# CREATE STATIC/MEDIA DIRS
+########################################
+RUN mkdir -p /app/voltrack/staticfiles
+RUN mkdir -p /app/voltrack/media
 
+########################################
+# EXPOSE PORT
+########################################
 EXPOSE 8003
 
+########################################
+# START APPLICATION
+########################################
 CMD ["gunicorn", "voltrack.wsgi:application", "--bind", "0.0.0.0:8003", "--workers", "2", "--threads", "2", "--timeout", "120", "--max-requests", "500", "--max-requests-jitter", "50"]
-
-
-# Simple Backup Command
-# CMD ["gunicorn", "voltrack.wsgi:application", "--bind", "0.0.0.0:8003", "--workers", "3"]

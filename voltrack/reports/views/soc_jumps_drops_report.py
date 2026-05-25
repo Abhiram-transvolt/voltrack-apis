@@ -21,11 +21,12 @@ def soc_jumps_drops_report(request):
     selected_project = request.session.get("selected_project")
     print("selected_project in view:", selected_project)  # Debug log
 
-    # Calculate yesterday's date for defaults
+    # Calculate default dates: last 7 days
     yesterday = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
+    seven_days_ago = (datetime.now() - timedelta(days=7)).strftime('%Y-%m-%d')
     
     vehicle_search = request.GET.get('vehicle_search', '')
-    start_date = request.GET.get('start_date', yesterday)
+    start_date = request.GET.get('start_date', seven_days_ago)
     end_date = request.GET.get('end_date', yesterday)
     page = int(request.GET.get('page', 1))
     DarkTheme=request.session.get('theme') == 'dark'
@@ -64,123 +65,130 @@ def soc_jumps_drops_report(request):
     # # Fetch data if filters are provided or project exists
     # print(f"DEBUG: Checking if should fetch - vehicle_search: {bool(vehicle_search)}, selected_project: {bool(selected_project)}")
     
-    if selected_project:
-        try:
-            # Fetch all data with pagination support
-            all_api_responses = []
-            next_cursor = None
-            has_next = True
+    # Always fetch data by default
+    try:
+        # Fetch all data with pagination support
+        all_api_responses = []
+        next_cursor = None
+        has_next = True
+        
+        while has_next:
+            params = {}
             
-            while has_next:
-                params = {}
-                
-                if selected_project:
-                    params['spv'] = selected_project  # Pass spv as params from context processor
-                    # Add vendor parameter based on selected project
-                    if selected_project.upper() == 'ULTRATECH':
-                        params['vendor'] = 'intangles'
-                if vehicle_search:
-                    params['vehicle_search'] = vehicle_search
-                if start_date:
-                    params['start_date'] = start_date
-                if end_date:
-                    params['end_date'] = end_date
-                if next_cursor:
-                    params['cursor'] = next_cursor  # Pass cursor for pagination
-                
-                api_response = fetch_soc_jumps_and_drops(**params)
-                print(f"DEBUG: API response received: {api_response is not None}")
-                
-                if api_response:
-                    # Handle response - could be list or dict with 'data' and 'pagination' keys
-                    if isinstance(api_response, dict):
-                        all_api_responses.append(api_response)
-                        pagination = api_response.get('pagination', {})
-                        has_next = pagination.get('has_next', False)
-                        next_cursor = pagination.get('next_cursor', None)
-                    elif isinstance(api_response, list):
-                        all_api_responses.append(api_response)
-                        has_next = False  # No pagination info for list response
-                    else:
-                        has_next = False
-                    
-                    # If no cursor provided or has_next is False, stop fetching
-                    if not has_next or not next_cursor:
-                        has_next = False
+            if selected_project:
+                params['spv'] = selected_project  # Pass spv as params from context processor
+                # Add vendor parameter based on selected project
+                if selected_project.upper() == 'ULTRATECH':
+                    params['vendor'] = 'intangles'
+            if start_date:
+                params['start_date'] = start_date
+            if end_date:
+                params['end_date'] = end_date
+            if next_cursor:
+                params['cursor'] = next_cursor  # Pass cursor for pagination
+            
+            api_response = fetch_soc_jumps_and_drops(**params)
+            print(f"DEBUG: API response received: {api_response is not None}")
+            
+            if api_response:
+                # Handle response - could be list or dict with 'data' and 'pagination' keys
+                if isinstance(api_response, dict):
+                    all_api_responses.append(api_response)
+                    pagination = api_response.get('pagination', {})
+                    has_next = pagination.get('has_next', False)
+                    next_cursor = pagination.get('next_cursor', None)
+                elif isinstance(api_response, list):
+                    all_api_responses.append(api_response)
+                    has_next = False  # No pagination info for list response
                 else:
                     has_next = False
                 
                 print(f"DEBUG: Fetched batch. has_next={has_next}")
+            else:
+                has_next = False
+        
+        # Process all responses
+        if all_api_responses:
+            # Merge all responses
+            if isinstance(all_api_responses[0], dict):
+                merged_response = {'data': []}
+                for response in all_api_responses:
+                    if isinstance(response, dict) and 'data' in response:
+                        merged_response['data'].extend(response.get('data', []))
+            else:
+                merged_response = []
+                for response in all_api_responses:
+                    if isinstance(response, list):
+                        merged_response.extend(response)
             
-            # Process all responses
-            if all_api_responses:
-                # Merge all responses
-                if isinstance(all_api_responses[0], dict):
-                    merged_response = {'data': []}
-                    for response in all_api_responses:
-                        if isinstance(response, dict) and 'data' in response:
-                            merged_response['data'].extend(response.get('data', []))
-                else:
-                    merged_response = []
-                    for response in all_api_responses:
-                        if isinstance(response, list):
-                            merged_response.extend(response)
-                
-                # Process the merged response
-                processed_data = process_soc_data(merged_response)
-                context.update(processed_data)
-                
-                # Get all events before pagination
-                all_events = processed_data['events']
-                total_events = len(all_events)
-                context['total_events'] = total_events
-                
-                # Calculate pagination
-                total_pages = (total_events + items_per_page - 1) // items_per_page
-                context['total_pages'] = total_pages
-                
-                # Validate page number
-                if page < 1:
-                    page = 1
-                elif page > total_pages and total_pages > 0:
-                    page = total_pages
-                
-                context['page'] = page
-                
-                # Get paginated events
-                start_idx = (page - 1) * items_per_page
-                end_idx = start_idx + items_per_page
-                paginated_events = all_events[start_idx:end_idx]
-                context['events'] = paginated_events
-                
-                # Prepare chart data - count events by vehicle and event type (use all events for chart)
-                vehicle_events = defaultdict(lambda: {'jump': 0, 'drop': 0})
-                for event in all_events:
-                    reg_number = event.get('registration_number', 'Unknown')
-                    event_type = event.get('event_type', 'unknown')
-                    if event_type in vehicle_events[reg_number]:
-                        vehicle_events[reg_number][event_type] += 1
-                
-                # Sort by registration number
-                sorted_vehicles = sorted(vehicle_events.items())
-                
-                context['chart_data'] = {
+            # Filter by vehicle_search if provided
+            if vehicle_search:
+                if isinstance(merged_response, dict) and 'data' in merged_response:
+                    merged_response['data'] = [
+                        event for event in merged_response['data']
+                        if vehicle_search.lower() in event.get('registration_number', '').lower()
+                    ]
+                elif isinstance(merged_response, list):
+                    merged_response = [
+                        event for event in merged_response
+                        if vehicle_search.lower() in event.get('registration_number', '').lower()
+                    ]
+            
+            # Process the merged response
+            processed_data = process_soc_data(merged_response)
+            context.update(processed_data)
+            
+            # Get all events before pagination
+            all_events = processed_data['events']
+            total_events = len(all_events)
+            context['total_events'] = total_events
+            
+            # Calculate pagination
+            total_pages = (total_events + items_per_page - 1) // items_per_page
+            context['total_pages'] = total_pages
+            
+            # Validate page number
+            if page < 1:
+                page = 1
+            elif page > total_pages and total_pages > 0:
+                page = total_pages
+            
+            context['page'] = page
+            
+            # Get paginated events
+            start_idx = (page - 1) * items_per_page
+            end_idx = start_idx + items_per_page
+            paginated_events = all_events[start_idx:end_idx]
+            context['events'] = paginated_events
+            
+            # Prepare chart data - count events by vehicle and event type (use all events for chart)
+            vehicle_events = defaultdict(lambda: {'jump': 0, 'drop': 0})
+            for event in all_events:
+                reg_number = event.get('registration_number', 'Unknown')
+                event_type = event.get('event_type', 'unknown')
+                if event_type in vehicle_events[reg_number]:
+                    vehicle_events[reg_number][event_type] += 1
+            
+            # Sort by registration number
+            sorted_vehicles = sorted(vehicle_events.items())
+            
+            context['chart_data'] = {
+                'vehicles': [v[0] for v in sorted_vehicles],
+                'jumps': [v[1]['jump'] for v in sorted_vehicles],
+                'drops': [v[1]['drop'] for v in sorted_vehicles],
+                'json': json.dumps({
                     'vehicles': [v[0] for v in sorted_vehicles],
                     'jumps': [v[1]['jump'] for v in sorted_vehicles],
-                    'drops': [v[1]['drop'] for v in sorted_vehicles],
-                    'json': json.dumps({
-                        'vehicles': [v[0] for v in sorted_vehicles],
-                        'jumps': [v[1]['jump'] for v in sorted_vehicles],
-                        'drops': [v[1]['drop'] for v in sorted_vehicles]
-                    })
-                }
-                print(f"DEBUG: Chart data prepared with {len(sorted_vehicles)} vehicles, showing page {page} of {total_pages}")
-            else:
-                context['error'] = 'Failed to fetch SOC jumps and drops data'
-                print("DEBUG: No data fetched")
-        
-        except Exception as e:
-            logger.error(f"Error in soc_jumps_drops_report view: {str(e)}")
-            context['error'] = "An error occurred while fetching data."
+                    'drops': [v[1]['drop'] for v in sorted_vehicles]
+                })
+            }
+            print(f"DEBUG: Chart data prepared with {len(sorted_vehicles)} vehicles, showing page {page} of {total_pages}")
+        else:
+            context['error'] = 'Failed to fetch SOC jumps and drops data'
+            print("DEBUG: No data fetched")
+    
+    except Exception as e:
+        logger.error(f"Error in soc_jumps_drops_report view: {str(e)}")
+        context['error'] = "An error occurred while fetching data."
     
     return render(request, 'reports/soc_jumps_and_drops.html', context)

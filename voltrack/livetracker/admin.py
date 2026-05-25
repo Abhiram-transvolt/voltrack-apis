@@ -1,5 +1,6 @@
 from django.contrib import admin
 from django.utils.html import format_html
+from django.contrib import messages
 from .models import VehicleState, VehicleAlert
 from .models.livetracker_feedback import Feedback
 from .models.alert_record import LiveTrackerAlertAction
@@ -140,6 +141,8 @@ class FeedbackAdmin(admin.ModelAdmin):
         "feedback_type",
         "title",
         "status",
+        'jira_issue_key',
+        'jira_issue_id',
         "reported_by",
         "has_screenshot",
         "created_at",
@@ -154,6 +157,9 @@ class FeedbackAdmin(admin.ModelAdmin):
         "device",
         "reported_by",
         "screenshot_preview",
+        "jira_issue_key",
+        "jira_issue_id",
+        "jira_assignee_account_id",
     ]
     list_editable = ["status"]
     ordering = ["-created_at"]
@@ -163,6 +169,10 @@ class FeedbackAdmin(admin.ModelAdmin):
         (
             "Feedback Information",
             {"fields": ("feedback_type", "title", "description", "status")},
+        ),
+        (
+            "JIRA Tracking",
+            {"fields": ("jira_issue_key", "jira_issue_id", "jira_assignee_account_id")},
         ),
         (
             "Screenshot",
@@ -209,6 +219,56 @@ class FeedbackAdmin(admin.ModelAdmin):
         )
     
     has_screenshot.short_description = "Screenshot"
+
+    def assign_to_team(self, request, queryset):
+        """Admin action to assign selected feedback items to team members via JIRA"""
+        from email_service.services.jira_service import assign_jira_issue_and_save
+        
+        # Define team members (you can customize these account IDs)
+        TEAM_MEMBERS = {
+            '712020:2212551e-7066-4d9d-8ae5-b5e4cf5c634c': 'Default Assignee',
+            # Add more team members as needed
+            # 'account_id_2': 'Team Member Name',
+        }
+        
+        success_count = 0
+        error_count = 0
+        
+        for feedback in queryset:
+            # Skip if no JIRA issue key
+            if not feedback.jira_issue_key:
+                error_count += 1
+                continue
+            
+            # Use the default assignee for now
+            default_assignee = '712020:2212551e-7066-4d9d-8ae5-b5e4cf5c634c'
+            
+            result = assign_jira_issue_and_save(
+                feedback_id=feedback.id,
+                issue_key=feedback.jira_issue_key,
+                assignee_account_id=default_assignee
+            )
+            
+            if result.get('feedback_updated'):
+                success_count += 1
+            else:
+                error_count += 1
+        
+        if success_count > 0:
+            messages.success(
+                request,
+                f"✅ Successfully assigned {success_count} feedback item(s) to team."
+            )
+        
+        if error_count > 0:
+            messages.error(
+                request,
+                f"❌ Failed to assign {error_count} feedback item(s). Check if JIRA issue key exists."
+            )
+    
+    assign_to_team.short_description = "Assign selected feedback to team (JIRA)"
+    
+    actions = ["assign_to_team"]
 
     def has_add_permission(self, request):
         """Disable manual addition - feedbacks should come from the form"""

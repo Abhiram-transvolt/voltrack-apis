@@ -9,14 +9,13 @@ import logging
 import pandas as pd
 import numpy as np
 from .distance_utils import calculate_trip_analytics, parse_gps_location
-from livetracker.data_sources import detect_charging_sessions, detect_stoppage_sessions
 from .soc_analytics import (
     calculate_soc_analytics as calc_soc_analytics,
     get_soc_insights,
 )
 from .energy_efficiency import compute_energy_and_eff, format_efficiency_stats
 # Import the proper calculation functions
-from .distance_utils import compute_segment_distances, parse_gps_location
+from .distance_utils import compute_segment_distances, compute_filtered_segment_distances, _odometer_distance_km, parse_gps_location
 from .soc_analytics import compute_soc_discharge_from_series
 
 
@@ -60,8 +59,13 @@ def get_current_status(vehicle_data: List[Dict[str, Any]]) -> Dict[str, Any]:
             "driver_name": "Unknown",
         }
 
-    # Get the latest (most recent) data point
-    latest = vehicle_data[0]
+    # Get the latest (most recent) data point — pick by max timestamp, independent of array order
+    def _ts(p):
+        try:
+            return datetime.fromisoformat(str(p.get('last_connected') or '').replace('Z', '+00:00'))
+        except Exception:
+            return datetime.min
+    latest = max(vehicle_data, key=_ts)
 
     # Parse GPS location
     lat, lng = parse_gps_location(latest.get("gps_location", ""))
@@ -130,33 +134,36 @@ def calculate_trip_analytics_enhanced(
         # vehicle_data[0] = newest (END of trip)
         # vehicle_data[-1] = oldest (START of trip)
         try:
-           
-
             logger = logging.getLogger(__name__)
 
-            start_time_str = vehicle_data[-1].get("last_connected", "")
-            end_time_str = vehicle_data[0].get("last_connected", "")
+            # Sort to get true oldest/newest regardless of input order
+            def _parse_ts(s):
+                try:
+                    return datetime.fromisoformat(str(s).replace('Z', '+00:00'))
+                except Exception:
+                    return None
+
+            times = [
+                _parse_ts(p.get('last_connected'))
+                for p in vehicle_data
+                if p.get('last_connected')
+            ]
+            times = [t for t in times if t is not None]
+
+            if times:
+                start_time = min(times)
+                end_time = max(times)
+                duration_seconds = (end_time - start_time).total_seconds()
+                duration_minutes = max(0, int(duration_seconds / 60))
+            else:
+                duration_minutes = 0
 
             logger.info(
-                f"Duration calculation: START={start_time_str}, END={end_time_str}"
+                f"Duration calculation: START={start_time if times else 'N/A'}, END={end_time if times else 'N/A'}"
             )
-
-            start_time = datetime.fromisoformat(start_time_str.replace("Z", "+00:00"))
-            end_time = datetime.fromisoformat(end_time_str.replace("Z", "+00:00"))
-
-            duration_seconds = (end_time - start_time).total_seconds()
-            duration_minutes = int(duration_seconds / 60)
-
             logger.info(
-                f"Duration: {duration_seconds} seconds = {duration_minutes} minutes"
+                f"Duration: {duration_seconds if times else 0} seconds = {duration_minutes} minutes"
             )
-
-            # Duration should ALWAYS be positive (end > start)
-            if duration_minutes < 0:
-                logger.warning(
-                    f"⚠️ Negative duration detected: {duration_minutes} min - taking absolute value"
-                )
-                duration_minutes = abs(duration_minutes)
         except Exception as e:
             
 
@@ -188,125 +195,135 @@ def calculate_trip_analytics_enhanced(
 
 def calculate_event_summary(vehicle_data: List[Dict[str, Any]]) -> Dict[str, Any]:
     """
-    Calculate time spent in different vehicle states (moving, stopped, charging).
-    
+    Calculate time spent in different vehicle states using speed and SOC.
+
+    - Moving:   speed > 0
+    - Charging: speed == 0 AND SOC increased >= 0.5% since last point (mirrors SOC chart logic)
+    - Stopped:  speed == 0 AND not charging
+
     Args:
-        vehicle_data: List of vehicle data points (in descending order - newest first)
-    
+        vehicle_data: List of vehicle data points (newest-first order)
+
     Returns:
         Dictionary containing time in seconds for each state
     """
     if len(vehicle_data) < 2:
-        return {
-            "moving": 0,
-            "stopped": 0,
-            "charging": 0,
-            "total": 0,
-        }
-    
+        return {"moving": 0, "stopped": 0, "charging": 0, "total": 0}
+
     try:
-       
         logger = logging.getLogger(__name__)
-        
-        # Reverse to chronological order (oldest first) for proper time calculation
-        chronological_data = list(reversed(vehicle_data))
-        
-        moving_time = 0
-        stopped_time = 0
-        charging_time = 0
-        
-        # Calculate time differences between consecutive points
-        for i in range(len(chronological_data) - 1):
-            current_point = chronological_data[i]
-            next_point = chronological_data[i + 1]
-            
-            # Parse timestamps
+
+        # Sort by timestamp ascending (oldest first) — works regardless of input order
+        def _ts_key(p):
+            ts = str(p.get('last_connected') or p.get('gps_time') or '')
             try:
-                current_time_str = current_point.get("last_connected", "")
-                next_time_str = next_point.get("last_connected", "")
-                
-                if not current_time_str or not next_time_str:
+                return datetime.fromisoformat(ts.replace('Z', '+00:00'))
+            except Exception:
+                return datetime.min
+
+        chronological_data = sorted(vehicle_data, key=_ts_key)
+
+        moving_time = 0.0
+        stopped_time = 0.0
+        charging_time = 0.0
+        prev_soc: float = None
+        # State machine: 'moving' | 'charging' | 'stopped'
+        # Stays in state until a definitive exit signal — avoids false stops
+        # during dense data where SOC ticks only every few minutes.
+        state: str = 'stopped'
+        # Track how long we've been in charging with flat SOC (no gain)
+        # If flat for > 60 min cumulative → force exit to stopped
+        charging_flat_seconds = 0.0
+        CHARGING_FLAT_EXIT_SECS = 3600  # 60 minutes of flat SOC exits charging
+
+        for i in range(len(chronological_data) - 1):
+            p = chronological_data[i]
+            q = chronological_data[i + 1]
+            try:
+                t_str = p.get("last_connected", "")
+                t2_str = q.get("last_connected", "")
+                if not t_str or not t2_str:
                     continue
-                
-                current_time = datetime.fromisoformat(current_time_str.replace("Z", "+00:00"))
-                next_time = datetime.fromisoformat(next_time_str.replace("Z", "+00:00"))
-                
-                # Calculate time difference in seconds
-                time_diff = (next_time - current_time).total_seconds()
-                
-                # Skip if time difference is negative or unreasonably large (>1 hour between points)
-                if time_diff < 0 or time_diff > 3600:
+
+                t = datetime.fromisoformat(str(t_str).replace("Z", "+00:00"))
+                t2 = datetime.fromisoformat(str(t2_str).replace("Z", "+00:00"))
+                time_diff = (t2 - t).total_seconds()
+
+                if time_diff <= 0 or time_diff > 3600:
                     continue
-                
-                # Get vehicle status for this segment
-                status = current_point.get("vehicle_status", "Unknown").lower()
-                
-                # Categorize time based on status (case-insensitive check)
-                # NOTE: Do not accumulate charging/stopped here; we'll derive them from session detectors below
-                if "move" in status or "running" in status or "moving" in status:
-                    moving_time += time_diff
+
+                spd = float(p.get('speed') or p.get('gps_speed') or 0)
+                soc_raw = p.get('soc')
+                soc = float(soc_raw) if soc_raw is not None else None
+
+                # --- State transition: speed + SOC trend only ---
+                # fetch_points never includes vehicle_status, so derive purely from data.
+                if spd > 0:
+                    # Speed is the primary moving signal
+                    state = 'moving'
+                    charging_flat_seconds = 0.0
+                elif soc is not None and prev_soc is not None:
+                    soc_gain = soc - prev_soc
+                    if soc_gain >= 0.5:
+                        # SOC rising → charging; reset flat timer
+                        state = 'charging'
+                        charging_flat_seconds = 0.0
+                    elif soc_gain <= -0.5:
+                        # SOC dropping → stopped/discharging
+                        state = 'stopped'
+                        charging_flat_seconds = 0.0
+                    else:
+                        # Flat SOC + speed=0:
+                        # If already charging, stay charging but accumulate flat time.
+                        # Once flat for > 60 min with no SOC gain → charging session ended,
+                        # vehicle is just parked/idle.
+                        if state == 'charging':
+                            charging_flat_seconds += time_diff
+                            if charging_flat_seconds > CHARGING_FLAT_EXIT_SECS:
+                                state = 'stopped'
+                                charging_flat_seconds = 0.0
+                        else:
+                            state = 'stopped'
                 else:
-                    # If status is unclear, do not assign to stopped; detectors will handle stoppage
-                    pass
-                    
+                    # soc=None (sensor gap) + speed=0:
+                    # Same rule — stay charging if mid-session, else stopped.
+                    if state == 'charging':
+                        charging_flat_seconds += time_diff
+                        if charging_flat_seconds > CHARGING_FLAT_EXIT_SECS:
+                            state = 'stopped'
+                            charging_flat_seconds = 0.0
+                    else:
+                        state = 'stopped'
+
+                # Accumulate time in current state
+                if state == 'moving':
+                    moving_time += time_diff
+                elif state == 'charging':
+                    charging_time += time_diff
+                else:
+                    stopped_time += time_diff
+
+                # Only update prev_soc when we have a real reading
+                if soc is not None:
+                    prev_soc = soc
+
             except Exception as e:
-                logger.warning(f"Error calculating time segment: {e}")
+                logger.warning(f"Error in event summary segment: {e}")
                 continue
-        
-        # Derive charging duration from session detectors (in minutes → seconds)
-        try:
-            charging_sessions = detect_charging_sessions(vehicle_data)
-            print(f"🔌 DEBUG: detect_charging_sessions returned {len(charging_sessions)} sessions")
-            for i, s in enumerate(charging_sessions):
-                print(f"   Session {i}: {s}")
-            charging_time = sum([(s.get('duration') or 0) * 60 for s in charging_sessions])
-            print(f"🔌 DEBUG: Total charging_time = {charging_time}s")
-            logger.info(f"🔌 Charging sessions found: {len(charging_sessions)}, total time: {charging_time}s")
-        except Exception as e:
-            logger.error(f"Error detecting charging sessions: {e}")
-            charging_time = 0
 
-        # Derive stoppage duration from session detectors (in minutes → seconds)
-        try:
-            stoppage_sessions = detect_stoppage_sessions(vehicle_data)
-            print(f"⏹️  DEBUG: detect_stoppage_sessions returned {len(stoppage_sessions)} sessions")
-            for i, s in enumerate(stoppage_sessions):
-                print(f"   Session {i}: {s}")
-            stopped_time = sum([(s.get('duration') or 0) * 60 for s in stoppage_sessions])
-            print(f"⏹️  DEBUG: Total stopped_time = {stopped_time}s")
-            logger.info(f"⏹️  Stoppage sessions found: {len(stoppage_sessions)}, total time: {stopped_time}s")
-        except Exception as e:
-            logger.error(f"Error detecting stoppage sessions: {e}")
-            stopped_time = 0
-
-        # Debug: Show sample vehicle status values
-        try:
-            sample_statuses = [str(p.get('vehicle_status', 'N/A')).lower() for p in vehicle_data[:10]]
-            logger.info(f"📊 Sample vehicle statuses (first 10): {sample_statuses}")
-        except Exception:
-            pass
-
-        total_time = moving_time + stopped_time + charging_time
-        
-        logger.info(f"Event summary calculated: Moving={moving_time}s, Stopped={stopped_time}s, Charging={charging_time}s")
-        
+        total = moving_time + stopped_time + charging_time
+        vehicle_no = vehicle_data[0].get('vehicle_no', '?') if vehicle_data else '?'
+        logger.info(f"[EVENT][{vehicle_no}] Moving={moving_time:.0f}s, Stopped={stopped_time:.0f}s, Charging={charging_time:.0f}s")
         return {
             "moving": round(moving_time),
             "stopped": round(stopped_time),
             "charging": round(charging_time),
-            "total": round(total_time),
+            "total": round(total),
         }
-        
+
     except Exception as e:
-      
-        logger = logging.getLogger(__name__)
-        logger.error(f"Error calculating event summary: {e}")
-        return {
-            "moving": 0,
-            "stopped": 0,
-            "charging": 0,
-            "total": 0,
-        }
+        logging.getLogger(__name__).error(f"Error calculating event summary: {e}")
+        return {"moving": 0, "stopped": 0, "charging": 0, "total": 0}
 
 
 def calculate_energy_efficiency_analytics(
@@ -352,12 +369,16 @@ def calculate_energy_efficiency_analytics(
             if soc and soc > 0:  # Only include valid positive SOC values
                 soc_values.append(soc)
             
-            # Separately collect GPS points for distance calculation
-            lat, lng = parse_gps_location(point.get("gps_location", ""))
+            # Collect GPS points — prefer direct lat/lng, fall back to gps_location string
+            lat = point.get("latitude")
+            lng = point.get("longitude")
+            if not lat or not lng:
+                lat, lng = parse_gps_location(point.get("gps_location", ""))
             if lat is not None and lng is not None and lat != 0 and lng != 0:
                 gps_points.append({
-                    "lat": lat,
-                    "lng": lng,
+                    "lat": float(lat),
+                    "lng": float(lng),
+                    "speed": float(point.get("speed") or point.get("gps_speed") or 0),
                     "last_connected": point.get("last_connected"),
                 })
         
@@ -385,20 +406,24 @@ def calculate_energy_efficiency_analytics(
         logger.info(f"SOC Analysis: {len(soc_values)} points, discharge={soc_discharge}%")
         
         # ========================================
-        # STEP 3: Calculate distance from available GPS points
+        # STEP 3: Calculate distance — odometer first, filtered GPS fallback
         # ========================================
         total_distance_km = 0
-        if len(gps_points) >= 2:
-            # Create dataframe from GPS points
+        vehicle_no = vehicle_data[0].get("vehicle_no", "?") if vehicle_data else "?"
+
+        odom_dist = _odometer_distance_km(vehicle_data)
+        if odom_dist is not None:
+            total_distance_km = odom_dist
+            logger.info("[EFFICIENCY] vehicle=%s  distance=%.2f km (SOURCE: odometer)", vehicle_no, total_distance_km)
+        elif len(gps_points) >= 2:
+            # gps_points were built from reversed(vehicle_data) → already chronological (oldest first)
             gps_df = pd.DataFrame(gps_points)
-            # Reverse to chronological order (oldest first)
-            gps_df = gps_df.iloc[::-1].reset_index(drop=True)
-            # Calculate distances
-            segment_distances = compute_segment_distances(gps_df, "lat", "lng")
+            logger.info("[EFFICIENCY] vehicle=%s  GPS points for distance: %d", vehicle_no, len(gps_df))
+            segment_distances = compute_filtered_segment_distances(gps_df, "lat", "lng", "speed")
             total_distance_km = segment_distances.sum()
-            logger.info(f"Distance calculation: {len(gps_points)} GPS points, total={total_distance_km:.2f} km")
+            logger.info("[EFFICIENCY] vehicle=%s  distance=%.2f km (SOURCE: filtered GPS)", vehicle_no, total_distance_km)
         else:
-            logger.warning(f"⚠️ Insufficient GPS points for distance: {len(gps_points)}")
+            logger.warning("[EFFICIENCY] vehicle=%s  No odometer or GPS data for distance calculation", vehicle_no)
         
         # ========================================
         # STEP 4: Calculate efficiency metrics

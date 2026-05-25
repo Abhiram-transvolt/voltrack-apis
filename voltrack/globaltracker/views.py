@@ -17,6 +17,8 @@ from django.views.decorators.http import require_http_methods
 from django.conf import settings
 import requests
 import logging
+from datetime import datetime
+import pytz
 
 from .models import Geofence
 
@@ -79,11 +81,17 @@ def twins_api_proxy(request):
 
         # Map frontend project names to the vendor+spv values the TWINS API expects
         PROJECT_TO_TWINS = {
-            'UMT':      (getattr(settings, 'TWINS_UMT_VENDOR', 'intangles'),      getattr(settings, 'TWINS_UMT_SPV', 'UMT')),
-            'ULTRATECH':(getattr(settings, 'TWINS_VENDOR', 'intangles'),           getattr(settings, 'TWINS_SPV', 'ultratech')),
-            'MBMT':     (getattr(settings, 'TWINS_MBMT_VENDOR', 'intangles'),     getattr(settings, 'TWINS_MBMT_SPV', 'mbmt')),
-            'nagpur':   (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),         getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
-            'NAGPUR':   (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),         getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
+            'UMT':          (getattr(settings, 'TWINS_UMT_VENDOR', 'intangles'),          getattr(settings, 'TWINS_UMT_SPV', 'UMT')),
+            'ULTRATECH':    (getattr(settings, 'TWINS_VENDOR', 'intangles'),               getattr(settings, 'TWINS_SPV', 'ultratech')),
+            'MBMT':         (getattr(settings, 'TWINS_MBMT_VENDOR', 'intangles'),         getattr(settings, 'TWINS_MBMT_SPV', 'mbmt')),
+            'nagpur':       (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),             getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
+            'NAGPUR':       (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),             getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
+            'star_cement':   (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
+            'STAR_CEMENT':   (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
+            'starcement':    (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
+            'STARCEMENT':    (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
+            'vecv':         (getattr(settings, 'TWINS_VECV_VENDOR', 'intangles'),         getattr(settings, 'TWINS_VECV_SPV', 'vecv')),
+            'VECV':         (getattr(settings, 'TWINS_VECV_VENDOR', 'intangles'),         getattr(settings, 'TWINS_VECV_SPV', 'vecv')),
         }
         raw_spv = request.GET.get('spv', 'UMT').strip()
         raw_vendor = request.GET.get('vendor', 'intangles').strip()
@@ -107,7 +115,7 @@ def twins_api_proxy(request):
             )
 
         # Build URL with dynamic vendor/spv
-        api_url = f"{twins_url}latest_points_combined?vendor={vendor}&spv={spv}&limit={limit}"
+        api_url = f"{twins_url}latest_points?vendor={vendor}&spv={spv}&limit={limit}"
 
         logger.info(f"🔄 Proxying TWINS API request: vendor={vendor}, spv={spv}, limit={limit}")
         logger.debug(f"   TWINS API URL: {twins_url}")
@@ -146,11 +154,40 @@ def twins_api_proxy(request):
         if 'vehicles' in data:
             for reg, points in data['vehicles'].items():
                 if isinstance(points, list):
+                    filtered_points = []
                     for p in points:
+                        # Normalize coordinates
                         if 'latitude' not in p and 'lat' in p:
                             p['latitude'] = p['lat']
                         if 'longitude' not in p and 'lon' in p:
                             p['longitude'] = p['lon']
+                        
+                        # Normalize gps_time: TWINS may return it as a Unix int (seconds)
+                        _raw_gps_time = p.get('gps_time')
+                        if isinstance(_raw_gps_time, int):
+                            _ist = pytz.timezone('Asia/Kolkata')
+                            _gps_time_iso = datetime.fromtimestamp(_raw_gps_time, tz=_ist).strftime('%Y-%m-%dT%H:%M:%S')
+                        else:
+                            _gps_time_iso = _raw_gps_time  # already ISO string or None
+                        _last_connected = _gps_time_iso or p.get('event_datetime')
+                        
+                        # Filter to only essential fields for map display
+                        filtered_point = {
+                            'latitude': p.get('latitude'),
+                            'longitude': p.get('longitude'),
+                            'soc': p.get('soc'),
+                            'timestamp': p.get('timestamp'),
+                            'speed': p.get('speed'),
+                            'ignition': p.get('ignition'),
+                            'vehicle_status': p.get('vehicle_status'),
+                            'gps_time': _gps_time_iso,
+                            'last_connected': _last_connected,
+                        }
+                        # Remove None values
+                        filtered_point = {k: v for k, v in filtered_point.items() if v is not None}
+                        filtered_points.append(filtered_point)
+                    
+                    data['vehicles'][reg] = filtered_points
 
         return JsonResponse(data, safe=True)
         
@@ -207,11 +244,17 @@ def twins_24hr_route_proxy(request):
 
         # Map frontend project names to the vendor+spv values the TWINS API expects
         PROJECT_TO_TWINS = {
-            'UMT':      (getattr(settings, 'TWINS_UMT_VENDOR', 'intangles'),      getattr(settings, 'TWINS_UMT_SPV', 'UMT')),
-            'ULTRATECH':(getattr(settings, 'TWINS_VENDOR', 'intangles'),           getattr(settings, 'TWINS_SPV', 'ultratech')),
-            'MBMT':     (getattr(settings, 'TWINS_MBMT_VENDOR', 'intangles'),     getattr(settings, 'TWINS_MBMT_SPV', 'mbmt')),
-            'nagpur':   (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),         getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
-            'NAGPUR':   (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),         getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
+            'UMT':          (getattr(settings, 'TWINS_UMT_VENDOR', 'intangles'),          getattr(settings, 'TWINS_UMT_SPV', 'UMT')),
+            'ULTRATECH':    (getattr(settings, 'TWINS_VENDOR', 'intangles'),               getattr(settings, 'TWINS_SPV', 'ultratech')),
+            'MBMT':         (getattr(settings, 'TWINS_MBMT_VENDOR', 'intangles'),         getattr(settings, 'TWINS_MBMT_SPV', 'mbmt')),
+            'nagpur':       (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),             getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
+            'NAGPUR':       (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),             getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
+            'star_cement':   (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
+            'STAR_CEMENT':   (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
+            'starcement':    (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
+            'STARCEMENT':    (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
+            'vecv':         (getattr(settings, 'TWINS_VECV_VENDOR', 'intangles'),         getattr(settings, 'TWINS_VECV_SPV', 'vecv')),
+            'VECV':         (getattr(settings, 'TWINS_VECV_VENDOR', 'intangles'),         getattr(settings, 'TWINS_VECV_SPV', 'vecv')),
         }
         raw_spv = request.GET.get('spv', 'UMT').strip()
         if raw_spv in PROJECT_TO_TWINS:
@@ -285,24 +328,20 @@ def twins_24hr_route_proxy(request):
             else:
                 _gps_time_iso = _raw_gps_time  # already ISO string or None
             _last_connected = _gps_time_iso or point.get('event_datetime')
+            
+            # Filter to only essential fields needed for route playback
             mapped_point = {
-                'registration_number': point.get('registration_number', registration_number),
-                'vehicle_no': point.get('registration_number', registration_number),
                 'latitude': float(point.get('latitude', 0)) if point.get('latitude') else 0,
                 'longitude': float(point.get('longitude', 0)) if point.get('longitude') else 0,
                 'gps_time': _gps_time_iso,
-                'event_datetime': point.get('event_datetime'),
                 'last_connected': _last_connected,
-                'heading': float(point.get('head', 0)) if point.get('head') else None,
-                'gps_heading': float(point.get('head', 0)) if point.get('head') else None,
                 'speed': float(point.get('speed', 0)) if point.get('speed') is not None else 0,
-                'gps_speed': float(point.get('speed', 0)) if point.get('speed') is not None else 0,
                 'soc': int(point.get('soc', 0)) if point.get('soc') else None,
-                'odometer': float(point.get('odometer', 0)) if point.get('odometer') else None,
-                'altitude': float(point.get('altitude', 0)) if point.get('altitude') else None,
                 'vehicle_status': point.get('vehicle_status'),
-                'raw': point
+                'heading': float(point.get('head', 0)) if point.get('head') else None
             }
+            # Remove None values to reduce payload size
+            mapped_point = {k: v for k, v in mapped_point.items() if v is not None}
             mapped_points.append(mapped_point)
         
         return JsonResponse({'points': mapped_points, 'registration_number': registration_number}, safe=True)

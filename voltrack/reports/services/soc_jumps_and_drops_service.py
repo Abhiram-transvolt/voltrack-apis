@@ -1,3 +1,4 @@
+import re
 import requests
 from django.conf import settings
 import logging
@@ -82,6 +83,13 @@ def process_soc_data(api_response):
     processed_events = []
     for event in events:
         cleaned_event = {k: v for k, v in event.items() if k not in columns_to_remove}
+
+        # Remove milliseconds from ISO timestamp strings for display
+        for time_key in ('time_before', 'time_after'):
+            time_value = cleaned_event.get(time_key)
+            if isinstance(time_value, str):
+                cleaned_event[time_key] = re.sub(r'\.(\d+)(?=(?:Z|[+-]|$))', '', time_value)
+
         processed_events.append(cleaned_event)
     
     # Count event types

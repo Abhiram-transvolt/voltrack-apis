@@ -1,43 +1,53 @@
-# apiVersion: networking.k8s.io/v1
-# kind: Ingress
-# metadata:
-#   name: voltrack-ingress
-#   annotations:
-#     cert-manager.io/cluster-issuer: "letsencrypt-prod"
-#     nginx.ingress.kubernetes.io/ssl-redirect: "true"
-# spec:
-#   ingressClassName: nginx
+{{- if .Values.ingress.enabled }}
 
-#   tls:
-#     - hosts:
-#         - {{ .Values.ingress.host }}
-#       secretName: voltrack-tls
+apiVersion: networking.k8s.io/v1
+kind: Ingress
 
-#   rules:
-#     - host: {{ .Values.ingress.host }}
-#       http:
-#         paths:
+metadata:
+  name: voltrack-ingress
 
-#           - path: /static
-#             pathType: Prefix
-#             backend:
-#               service:
-#                 name: static-service
-#                 port:
-#                   number: 80
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
 
-#           - path: /media
-#             pathType: Prefix
-#             backend:
-#               service:
-#                 name: media-service
-#                 port:
-#                   number: 80
+spec:
+  ingressClassName: public
 
-#           - path: /
-#             pathType: Prefix
-#             backend:
-#               service:
-#                 name: voltrack-dashboard
-#                 port:
-#                   number: {{ .Values.service.port }}
+  tls:
+    - hosts:
+        - {{ .Values.ingress.host }}
+      secretName: {{ .Values.ingress.tlsSecret }}
+
+  rules:
+    - host: {{ .Values.ingress.host }}
+
+      http:
+        paths:
+
+          - path: /static
+            pathType: Prefix
+            backend:
+              service:
+                name: static-service
+                port:
+                  number: 80
+
+          - path: /media
+            pathType: Prefix
+            backend:
+              service:
+                name: static-service
+                port:
+                  number: 80
+
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .Release.Name }}-dashboard
+                port:
+                  number: {{ .Values.service.port }}
+
+{{- end }}

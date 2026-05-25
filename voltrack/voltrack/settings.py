@@ -36,7 +36,13 @@ if PROJECT_ENV == "dev":
 else:
     DEBUG = False  # Production Environment
 
-ALLOWED_HOSTS = ["*","https://voltrack.transvolt.org","https://uat-voltrack.transvolt.org","https://dev-voltrack.transvolt.org"]
+ALLOWED_HOSTS = [
+    "voltrack.transvolt.org",
+    "uat-voltrack.transvolt.org",
+    "dev-voltrack.transvolt.org",
+    '*'
+]
+
 CSRF_TRUSTED_ORIGINS = [
     'https://voltrack.transvolt.org',
     "https://uat-voltrack.transvolt.org",
@@ -120,7 +126,8 @@ TEMPLATES = [
 
 # Voltrack API Configuration
 VOLTRACK_VENDOR = os.environ.get("VOLTRACK_VENDOR", "intangles")
-
+SSO_SHARED_SECRET=os.getenv("SSO_SHARED_SECRET")
+MODEL_SITE_BASE_URL = os.getenv("MODEL_SITE_BASE_URL")
 
 WSGI_APPLICATION = "voltrack.wsgi.application"
 MICROSOFT_CLIENT_ID = os.getenv("MICROSOFT_CLIENT_ID")
@@ -533,13 +540,13 @@ LOGGING = {
 # Elevate app logs in development for debugging
 if DEBUG:
     LOGGING["loggers"]["livetracker"] = {
-        "handlers": ["console"],
-        "level": "INFO",
+        "handlers": ["console", "livetracker_file"],
+        "level": "DEBUG",
         "propagate": False,
     }
     LOGGING["loggers"]["livetracker.views"] = {
-        "handlers": ["console"],
-        "level": "INFO",
+        "handlers": ["console", "livetracker_file"],
+        "level": "DEBUG",
         "propagate": False,
     }
     LOGGING["loggers"]["livetracker.timebox"] = {

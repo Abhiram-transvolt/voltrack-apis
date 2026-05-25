@@ -7,17 +7,41 @@ from battery.services.voltrack_api_service import VoltrackAPIService
 from collections import defaultdict
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
-import logging
 import json
 import math
-
-logger = logging.getLogger(__name__)
 
 
 OVERVIEW_CACHE_TTL_SECONDS = 120
 
+DEFAULT_HISTORY_LOOKBACK_DAYS = 60
+STALE_HISTORY_LOOKBACK_DAYS = 365
+
 # Projects that use the new /analytics/daily-soh endpoint
 NEW_API_PROJECTS = {'ULTRATECH', 'NAGPUR'}
+# Projects that need a wider lookback because their SOH data is not updated regularly.
+STALE_API_PROJECTS = {'MBMT', 'UMT'}
+
+
+def _get_history_lookback_days(selected_project):
+    if selected_project in STALE_API_PROJECTS:
+        return STALE_HISTORY_LOOKBACK_DAYS
+    return DEFAULT_HISTORY_LOOKBACK_DAYS
+
+
+def _display_or_na(value):
+    if value is None:
+        return 'NA'
+    text = str(value).strip()
+    return text if text else 'NA'
+
+
+def _parse_float_or_none(value):
+    try:
+        if value in (None, ''):
+            return None
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _normalize_soh(raw_soh):
@@ -68,35 +92,160 @@ def _classify_status(soh, raw_status):
     return "critical", "red", "critical"
 
 
-def _fetch_new_api_data(selected_project, start_date, end_date):
+def _fetch_new_api_data(selected_project, start_date=None, end_date=None):
     """
     Fetch SOH data from the new /analytics/daily-soh endpoint with pagination.
+    If start_date/end_date are None the call will omit date filters and
+    instead iterate pagination cursors until all pages are fetched.
+
     Returns (vehicles_dict, raw_data) where vehicles_dict is keyed by
     registration_number with the latest record, and raw_data is the full list.
     """
-    soh_data = VoltrackAPIService().get_vehicle_soh_daily_new(
-        start_date=start_date.strftime('%Y-%m-%d'),
-        end_date=end_date.strftime('%Y-%m-%d'),
-        spv=selected_project,
-    )
+    raw_data = []
+    params = {
+        'spv': selected_project,
+        'limit': 2000,
+    }
 
-    raw_data = soh_data.get('data', []) if isinstance(soh_data, dict) else []
+    # Ensure API receives start_date/end_date: default to last 7 days if omitted
+    if start_date is None or end_date is None:
+        end_date = datetime.now().date()
+        start_date = end_date - timedelta(days=7)
 
+    params['start_date'] = start_date.strftime('%Y-%m-%d')
+    params['end_date'] = end_date.strftime('%Y-%m-%d')
+
+    # initial call
+    resp = VoltrackAPIService().get_vehicle_soh_daily_new(**params)
+    if isinstance(resp, dict):
+        raw_data.extend(resp.get('data', []) if isinstance(resp.get('data', []), list) else [])
+        pagination = resp.get('pagination', {}) or {}
+    else:
+        # if service returns list
+        raw_data.extend(resp if isinstance(resp, list) else [])
+        pagination = {}
+
+    # paginate using cursor when provided
+    while pagination.get('has_next') and pagination.get('next_cursor'):
+        params['cursor'] = pagination.get('next_cursor')
+        pg = VoltrackAPIService().get_vehicle_soh_daily_new(**params)
+        if isinstance(pg, dict):
+            raw_data.extend(pg.get('data', []) if isinstance(pg.get('data', []), list) else [])
+            pagination = pg.get('pagination', {}) or {}
+        else:
+            break
+
+    # Build latest-record-per-vehicle dict (pick newest dt)
     vehicles_dict = {}
     for record in raw_data:
         reg_num = record.get('registration_number')
         if not reg_num:
             continue
 
-        if reg_num not in vehicles_dict:
+        existing = vehicles_dict.get(reg_num)
+        if not existing:
             vehicles_dict[reg_num] = record
-        else:
-            existing_dt = vehicles_dict[reg_num].get('dt', '')
-            current_dt  = record.get('dt', '')
-            if current_dt > existing_dt:
-                vehicles_dict[reg_num] = record
+            continue
+
+        existing_dt = existing.get('dt') or ''
+        current_dt = record.get('dt') or ''
+        if current_dt > existing_dt:
+            vehicles_dict[reg_num] = record
 
     return vehicles_dict, raw_data
+
+
+def _get_table_vendor(selected_project):
+    vendor_map = {
+        'ULTRATECH': 'INTANGLES',
+        'NAGPUR': 'EKA',
+    }
+    configured_vendor = getattr(settings, 'VOLTRACK_VENDOR', 'INTANGLES') or 'INTANGLES'
+    return vendor_map.get(selected_project.upper(), configured_vendor).upper()
+
+
+def _fetch_all_soh_table_data(selected_project):
+    """Fetch the latest fleet SOH rows for the overview table only."""
+    spv = selected_project.lower()
+    vendor = _get_table_vendor(selected_project)
+
+    # For projects using the new API (ULTRATECH, NAGPUR) prefer the
+    # /analytics/daily-soh "all-soh" style endpoint via get_vehicle_soh_daily_new
+    # without date filters and with pagination to get complete data quickly.
+    if selected_project.upper() in NEW_API_PROJECTS:
+        raw_rows = []
+        # limit the table fetch to last 7 days for fast load
+        end_date = datetime.now().date()
+        start_date = end_date - timedelta(days=7)
+        params = {'spv': selected_project, 'limit': 2000,
+                  'start_date': start_date.strftime('%Y-%m-%d'),
+                  'end_date': end_date.strftime('%Y-%m-%d')}
+        resp = VoltrackAPIService().get_vehicle_soh_daily_new(**params)
+        if isinstance(resp, dict):
+            raw_rows.extend(resp.get('data', []) if isinstance(resp.get('data', []), list) else [])
+            pagination = resp.get('pagination', {}) or {}
+        else:
+            raw_rows.extend(resp if isinstance(resp, list) else [])
+            pagination = {}
+
+        while pagination.get('has_next') and pagination.get('next_cursor'):
+            params['cursor'] = pagination.get('next_cursor')
+            pg = VoltrackAPIService().get_vehicle_soh_daily_new(**params)
+            if isinstance(pg, dict):
+                raw_rows.extend(pg.get('data', []) if isinstance(pg.get('data', []), list) else [])
+                pagination = pg.get('pagination', {}) or {}
+            else:
+                break
+    else:
+        resp = VoltrackAPIService().get_all_vehicle_soh_latest(
+            spv=spv,
+            vendor=vendor,
+            limit=5000,
+        )
+
+        raw_rows = resp.get('data', []) if isinstance(resp, dict) else (resp if isinstance(resp, list) else [])
+
+    table_rows = []
+    for record in raw_rows:
+        reg_num = record.get('registration_number')
+        if not reg_num:
+            continue
+
+        raw_soh = record.get('soh')
+        soh_value = _normalize_soh(raw_soh)
+        status_class, status_color, health_status = _classify_status(soh_value, record.get('health_status'))
+        odometer_value = _parse_float_or_none(record.get('odometer'))
+
+        if raw_soh in (None, ''):
+            soh_display = 'NA'
+        else:
+            soh_display = f"{soh_value:.2f}".rstrip('0').rstrip('.')
+
+        table_rows.append({
+            'registration_number': _display_or_na(reg_num),
+            'registration_number_sort': str(reg_num).strip().lower(),
+            'vendor': _display_or_na(record.get('vendor')),
+            'spv': _display_or_na(record.get('spv')),
+            'spv_sort': str(record.get('spv') or '').strip().lower(),
+            'soh_value': soh_value if raw_soh not in (None, '') else None,
+            'soh_display': soh_display,
+            'health_status': _display_or_na(health_status),
+            'status_class': status_class,
+            'status_color': status_color,
+            'odometer_value': odometer_value,
+            'odometer_display': 'NA' if odometer_value is None else f"{odometer_value:,.0f}",
+            'snapshot_datetime': _display_or_na(record.get('dt')),
+            'snapshot_datetime_sort': str(record.get('dt') or '').strip(),
+        })
+
+    return sorted(
+        table_rows,
+        key=lambda item: (
+            item['soh_value'] is None,
+            item['soh_value'] if item['soh_value'] is not None else 0,
+            item['registration_number_sort'],
+        ),
+    )
 
 
 def _fetch_old_api_data(selected_project, vendor, start_date, end_date):
@@ -122,12 +271,8 @@ def _fetch_old_api_data(selected_project, vendor, start_date, end_date):
         distance_data = None
         try:
             distance_data = distance_future.result()
-            logger.info(
-                "Vehicle distance data fetched successfully for project %s",
-                selected_project,
-            )
         except Exception as e:
-            logger.warning("Could not fetch distance data: %s", e)
+            pass
 
     raw_data = soh_data.get('data', []) if isinstance(soh_data, dict) else []
 
@@ -286,8 +431,8 @@ def battery_health_overview(request):
 
     selected_project = request.session.get('selected_project', 'ULTRATECH')
 
-    # v6: bumped to bust caches that lack vehicle_soh_timeseries
-    cache_key      = f"battery_health_overview:v7:{selected_project}"
+    # v9: bumped to include the new table-only all-SOH API payload
+    cache_key      = f"battery_health_overview:v9:{selected_project}"
     cached_context = cache.get(cache_key)
     if cached_context:
         return render(request, 'battery/battery_health_overview.html', cached_context)
@@ -317,6 +462,7 @@ def battery_health_overview(request):
         'critical_count':              0,
         'avg_fleet_soh':               0,
         'battery_data':                [],
+        'table_data':                  [],
         'health_distribution':         {'healthy': 0, 'warning': 0, 'critical': 0},
         'trend_data':                  [],
         'scatter_data':                [],
@@ -324,13 +470,15 @@ def battery_health_overview(request):
         'outlier_stats':               None,
         'error_message':               None,
         'selected_project':            selected_project,
+        'history_window_days':         _get_history_lookback_days(selected_project),
     }
+    context['history_window_label'] = f"Last {context['history_window_days']} Days"
 
     try:
         vendor = getattr(settings, 'VOLTRACK_VENDOR', 'intangles')
 
         end_date   = datetime.now().date()
-        days_back  = 30 if selected_project in NEW_API_PROJECTS else 60
+        days_back  = _get_history_lookback_days(selected_project)
         start_date = end_date - timedelta(days=days_back)
 
         use_new_api = selected_project in NEW_API_PROJECTS
@@ -339,11 +487,10 @@ def battery_health_overview(request):
         #  Fetch data from the appropriate API                                #
         # ------------------------------------------------------------------ #
         if use_new_api:
-            logger.info("Using new /analytics/daily-soh API for project %s", selected_project)
-            vehicles_dict, raw_data = _fetch_new_api_data(selected_project, start_date, end_date)
+            # Use the new API without date filters and paginate via cursor
+            vehicles_dict, raw_data = _fetch_new_api_data(selected_project)
             distance_dict = {}
         else:
-            logger.info("Using legacy API for project %s", selected_project)
             vehicles_dict, raw_data, distance_dict = _fetch_old_api_data(
                 selected_project, vendor, start_date, end_date
             )
@@ -361,18 +508,6 @@ def battery_health_overview(request):
                     unique_dates.add(date_key)
             except (ValueError, TypeError):
                 pass
-
-        logger.info(
-            "SOH data fetched for project %s | date_range: %s to %s (expect ~30 days) | "
-            "raw_records=%s | unique_dates=%s | unique_vehicles=%s | date_coverage: %s",
-            selected_project,
-            start_date.strftime('%Y-%m-%d'),
-            end_date.strftime('%Y-%m-%d'),
-            len(raw_data),
-            len(unique_dates),
-            len(vehicles_dict),
-            sorted(unique_dates)[:5] if unique_dates else "NONE"  # Show first 5 dates
-        )
 
         if not vehicles_dict:
             cache.set(cache_key, context, OVERVIEW_CACHE_TTL_SECONDS)
@@ -445,6 +580,42 @@ def battery_health_overview(request):
         context['critical_count'] = critical_count
         context['battery_data']   = sorted(battery_details, key=lambda x: x['soh'])
 
+        # Only use the new all-SOH endpoint for ULTRATECH and NAGPUR
+        table_data = []
+        if use_new_api:
+            try:
+                table_data = _fetch_all_soh_table_data(selected_project)
+            except Exception:
+                table_data = []
+
+        # Fall back to battery_details for all projects (including MBMT/UMT without new endpoint)
+        if not table_data:
+            table_data = [
+                {
+                    'registration_number': _display_or_na(item.get('registration_number')),
+                    'registration_number_sort': str(item.get('registration_number') or '').strip().lower(),
+                    'vendor': _display_or_na(item.get('vendor')),
+                    'spv': _display_or_na(item.get('spv')),
+                    'spv_sort': str(item.get('spv') or '').strip().lower(),
+                    'soh_value': item.get('soh'),
+                    'soh_display': f"{item.get('soh'):.2f}".rstrip('0').rstrip('.') if item.get('soh') is not None else 'NA',
+                    'health_status': _display_or_na(item.get('health_status')),
+                    'status_class': item.get('status_class', 'critical'),
+                    'status_color': item.get('status_color', 'red'),
+                    'odometer_value': item.get('odometer'),
+                    'odometer_display': 'NA' if item.get('odometer') is None else f"{float(item.get('odometer')):,.0f}",
+                    'snapshot_datetime': _display_or_na(item.get('snapshot_datetime')),
+                    'snapshot_datetime_sort': str(item.get('snapshot_datetime') or '').strip(),
+                }
+                for item in sorted(battery_details, key=lambda x: (
+                    x['soh'] is None,
+                    x['soh'],
+                    x['registration_number'],
+                ))
+            ]
+
+        context['table_data'] = table_data
+
         scatter_plot_data_sorted  = sorted(scatter_plot_data, key=lambda x: x['soh'])
         context['scatter_data']      = scatter_plot_data_sorted
         context['scatter_data_json'] = json.dumps(scatter_plot_data_sorted)
@@ -486,7 +657,6 @@ def battery_health_overview(request):
                 if soh_value:
                     daily_soh[date_key].append(float(soh_value))
             except (ValueError, TypeError) as e:
-                logger.warning("Error parsing date for trend: %s", e)
                 continue
 
         # Build trend_data with all 30 days (filling in missing dates)
@@ -524,7 +694,6 @@ def battery_health_overview(request):
 
     except Exception as e:
         error_msg = f"Error fetching vehicle SOH data: {str(e)}"
-        logger.error(error_msg)
         context['error_message'] = error_msg
 
     cache.set(cache_key, context, OVERVIEW_CACHE_TTL_SECONDS)
@@ -537,13 +706,13 @@ def fleet_soh_trend_60d_api(request):
     """AJAX endpoint: return 60-day fleet average SOH trend as JSON."""
     selected_project = request.session.get('selected_project', 'ULTRATECH')
 
-    cache_key = f"fleet_soh_trend_60d:v1:{selected_project}"
+    cache_key = f"fleet_soh_trend_60d:v2:{selected_project}"
     cached = cache.get(cache_key)
     if cached:
         return JsonResponse(cached, safe=False)
 
     end_date = datetime.now().date()
-    start_date = end_date - timedelta(days=60)
+    start_date = end_date - timedelta(days=_get_history_lookback_days(selected_project))
     use_new_api = selected_project in NEW_API_PROJECTS
 
     try:
@@ -615,7 +784,6 @@ def fleet_soh_trend_60d_api(request):
         return JsonResponse(result, safe=False)
 
     except Exception as e:
-        logger.error("fleet_soh_trend_60d_api error: %s", e)
         return JsonResponse({'error': str(e)}, status=500)
 
 
@@ -628,13 +796,13 @@ def vehicle_soh_history_api(request):
 
     selected_project = request.session.get('selected_project', 'ULTRATECH')
 
-    cache_key = f"vehicle_soh_history:v1:{selected_project}:{reg_num}"
+    cache_key = f"vehicle_soh_history:v2:{selected_project}:{reg_num}"
     cached = cache.get(cache_key)
     if cached:
         return JsonResponse(cached, safe=False)
 
     end_date = datetime.now().date()
-    start_date = end_date - timedelta(days=60)
+    start_date = end_date - timedelta(days=_get_history_lookback_days(selected_project))
     use_new_api = selected_project in NEW_API_PROJECTS
 
     try:
@@ -707,5 +875,4 @@ def vehicle_soh_history_api(request):
         return JsonResponse(result, safe=False)
 
     except Exception as e:
-        logger.error("vehicle_soh_history_api error for %s: %s", reg_num, e)
         return JsonResponse({'error': str(e)}, status=500)

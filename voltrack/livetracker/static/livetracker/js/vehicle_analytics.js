@@ -353,12 +353,12 @@ function renderSocChart(socTimeSeries) {
   const data = reversedSeries.map(point => point.soc ?? null);
 
   // Theme colors for segments
-    const segmentColors = reversedSeries.map(point => {
-    if (point.soc < 30) return 'rgba(255,117,24,0.8)'; // Red for SOC < 30%
-    if (point.status && point.status.toLowerCase() === 'charging') return 'rgba(59, 130, 246, 0.7)'; // Green for charging
-    if (point.status && point.status.toLowerCase() === 'moving') return 'rgba(80, 200, 120, 0.7)'; // Green for moving
+  const segmentColors = reversedSeries.map(point => {
+    if (point.soc < 30) return 'rgba(255,117,24,0.8)'; // Orange for SOC < 30%
+    if (point.status && point.status.toLowerCase() === 'charging') return 'rgba(59, 130, 246, 0.7)'; // Blue for charging
+    if (point.status && point.status.toLowerCase() === 'traveling') return 'rgba(80, 200, 120, 0.7)'; // Green for traveling/moving
     if (point.status && point.status.toLowerCase() === 'stop') return 'rgb(105,105,105)'; // Gray for stopped
-    return 'rgba(80, 200, 120, 0.7)'; // Blue for discharging/other
+    return 'rgba(80, 200, 120, 0.7)'; // Green default
   });
 
   // Show message if no data
@@ -419,7 +419,7 @@ function renderSocChart(socTimeSeries) {
           enabled: true,
           callbacks: {
             label: function(context) {
-              const pt = socTimeSeries[context.dataIndex];
+              const pt = reversedSeries[context.dataIndex];
               const status = pt?.status || 'Unknown';
               return `SOC: ${context.parsed.y}% (${status})`;
             }
@@ -486,12 +486,12 @@ function renderSocChartZoom() {
   const data = reversedSeries.map(point => point.soc ?? null);
 
   // Enhanced colors for zoom view
-    const segmentColors = reversedSeries.map(point => {
-    if (point.soc < 30) return 'rgba(255,117,24,0.8)'; // Red for SOC < 30%
+  const segmentColors = reversedSeries.map(point => {
+    if (point.soc < 30) return 'rgba(255,117,24,0.8)'; // Orange for SOC < 30%
     if (point.status && point.status.toLowerCase() === 'charging') return 'rgba(59, 130, 246, 0.7)'; // Blue for charging
-    if (point.status && point.status.toLowerCase() === 'moving') return 'rgba(80, 200, 120, 0.7)'; // Green for moving
-    if (point.status && point.status.toLowerCase() === 'stop') return '	rgb(105,105,105)'; // gray for stopped
-    return 'rgba(80, 200, 120, 0.7)'; // Blue for discharging/other
+    if (point.status && point.status.toLowerCase() === 'traveling') return 'rgba(80, 200, 120, 0.7)'; // Green for traveling/moving
+    if (point.status && point.status.toLowerCase() === 'stop') return 'rgb(105,105,105)'; // gray for stopped
+    return 'rgba(80, 200, 120, 0.7)'; // Green default
   });
   // Show message if no data
   const chartContainer = canvas.parentElement;

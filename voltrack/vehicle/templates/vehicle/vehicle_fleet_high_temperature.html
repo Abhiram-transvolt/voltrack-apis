@@ -279,6 +279,26 @@
         </div>
     </div>
 
+    <!-- Intervention Details Modal -->
+    <div id="interventionModal" class="hidden fixed inset-0 z-[80]">
+        <div class="absolute inset-0 bg-black/50" id="interventionModalBackdrop"></div>
+        <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+            <div class="w-full max-w-3xl max-h-[85vh] overflow-y-auto bg-white rounded-xl shadow-2xl border border-gray-200">
+                <div class="flex items-center justify-between px-5 py-3 border-b border-gray-200 sticky top-0 bg-white">
+                    <h3 class="text-sm font-semibold text-gray-700" id="interventionModalTitle">Battery Intervention</h3>
+                    <button type="button" id="closeInterventionModal"
+                        class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+                <div id="interventionModalBody" class="px-5 py-4 space-y-4"></div>
+            </div>
+        </div>
+    </div>
+
     <!-- Header -->
     <div class="flex justify-between items-center">
         <div>
@@ -721,6 +741,8 @@
     let modalHistoryChart = null;
     let currentVehicleIndex = -1;
     let currentVisibleVehicles = [];
+    let modalInterventionLogs = [];
+    const modalWrenchMarkerImages = { light: null, dark: null };
 
     const CURRENT_SPV = "{{ spv|default:'' }}";
     const BATTERY_API_URL = window.location.pathname.replace(/\/vehicle\/.*$/, '/battery/api/temp-vs-soc/');
@@ -744,6 +766,98 @@
         const lo = q1 - 1.5 * iqr;
         const hi = q3 + 1.5 * iqr;
         return arr.map(v => (v !== null && v !== undefined && !isNaN(v) && (v < lo || v > hi)) ? null : v);
+    }
+
+    function escHtml(val) {
+        return String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function toDateKey(value) {
+        if (!value) return '';
+        const raw = String(value).trim();
+        if (!raw) return '';
+        if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+        const parsed = luxon.DateTime.fromISO(raw);
+        if (parsed.isValid) return parsed.toFormat('yyyy-LL-dd');
+        return '';
+    }
+
+    function modalLogsByDateMap() {
+        const map = new Map();
+        (modalInterventionLogs || []).forEach(log => {
+            const key = toDateKey(log.date);
+            if (!key) return;
+            if (!map.has(key)) map.set(key, []);
+            map.get(key).push(log);
+        });
+        return map;
+    }
+
+    function severityBadgeClass(sev) {
+        const s = (sev || '').toLowerCase();
+        if (s === 'critical') return 'bg-red-100 text-red-800';
+        if (s === 'high') return 'bg-orange-100 text-orange-800';
+        if (s === 'medium') return 'bg-yellow-100 text-yellow-800';
+        return 'bg-green-100 text-green-800';
+    }
+
+    function openInterventionModal(dateLabel, logs) {
+        const modal = document.getElementById('interventionModal');
+        const body = document.getElementById('interventionModalBody');
+        const title = document.getElementById('interventionModalTitle');
+        if (!modal || !body || !title) return;
+        title.textContent = `Battery Intervention — ${dateLabel}`;
+        body.innerHTML = (logs || []).map(log => `
+            <div class="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                <div class="flex flex-wrap items-center gap-2 mb-2">
+                    <span class="text-xs font-mono text-gray-600">#${escHtml(log.issue_id || '-')}</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full ${severityBadgeClass(log.severity)}">${escHtml(log.severity || 'unknown')}</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">${escHtml(log.alarm_type || 'other')}</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">${escHtml(log.status || 'open')}</span>
+                </div>
+                <div class="text-sm text-gray-700 space-y-1">
+                    <p><span class="font-medium">Issue:</span> ${escHtml(log.issue || '-')}</p>
+                    <p><span class="font-medium">Cause:</span> ${escHtml(log.cause || '-')}</p>
+                    <p><span class="font-medium">Solution:</span> ${escHtml(log.solution || '-')}</p>
+                    <p><span class="font-medium">Observation:</span> ${escHtml(log.observation || '-')}</p>
+                    <p><span class="font-medium">Preventive:</span> ${escHtml(log.preventive_measures || '-')}</p>
+                    <p><span class="font-medium">Depot:</span> ${escHtml(log.depot || '-')} | <span class="font-medium">Project Depot:</span> ${escHtml(log.project_depot || '-')}</p>
+                    <p><span class="font-medium">Vehicle Model:</span> ${escHtml(log.vehicle_model || '-')}</p>
+                    <p><span class="font-medium">Reported:</span> ${escHtml(log.date || '-')} | <span class="font-medium">Resolved:</span> ${escHtml(log.resolved_date || '-')}</p>
+                    <p><span class="font-medium">Resolved By:</span> ${escHtml(log.resolved_by || '-')} | <span class="font-medium">Downtime (h):</span> ${escHtml(log.downtime_hours ?? '-')}</p>
+                    <p><span class="font-medium">Remarks:</span> ${escHtml(log.remarks || '-')}</p>
+                </div>
+            </div>
+        `).join('');
+        modal.classList.remove('hidden');
+    }
+
+    function closeInterventionModal() {
+        document.getElementById('interventionModal')?.classList.add('hidden');
+    }
+
+    document.getElementById('closeInterventionModal')?.addEventListener('click', closeInterventionModal);
+    document.getElementById('interventionModalBackdrop')?.addEventListener('click', closeInterventionModal);
+
+    function ensureModalWrenchMarkerImage(mode, chart) {
+        if (modalWrenchMarkerImages[mode]) return;
+        try {
+            const fillColor = mode === 'dark' ? '#93c5fd' : '#2563eb';
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640"><path fill="${fillColor}" d="M541.4 162.6C549 155 561.7 156.9 565.5 166.9C572.3 184.6 576 203.9 576 224C576 312.4 504.4 384 416 384C398.5 384 381.6 381.2 365.8 376L178.9 562.9C150.8 591 105.2 591 77.1 562.9C49 534.8 49 489.2 77.1 461.1L264 274.2C258.8 258.4 256 241.6 256 224C256 135.6 327.6 64 416 64C436.1 64 455.4 67.7 473.1 74.5C483.1 78.3 484.9 91 477.4 98.6L388.7 187.3C385.7 190.3 384 194.4 384 198.6L384 240C384 248.8 391.2 256 400 256L441.4 256C445.6 256 449.7 254.3 452.7 251.3L541.4 162.6z"/></svg>`;
+            const img = new Image();
+            img.onload = () => {
+                modalWrenchMarkerImages[mode] = img;
+                if (chart) chart.draw();
+            };
+            img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        } catch (_err) {
+            // no-op fallback
+        }
     }
 
     // Modal-level master arrays for lazy pagination
@@ -1152,6 +1266,7 @@
                 document.getElementById('historyChartWrap').classList.remove('hidden');
                 document.getElementById('resetModalHistory')?.classList.remove('hidden');
                 const chartTheme = getChartTheme();
+                modalInterventionLogs = Array.isArray(data.intervention_logs) ? data.intervention_logs : [];
 
                 // Reset canvas for history chart
                 const historyCanvas = resetCanvasById('modalHistoryChart');
@@ -1164,9 +1279,40 @@
                     zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
                     pan: { enabled: true, mode: 'x' },
                 };
+                const interventionPlugin = {
+                    id: 'modalInterventionWrench',
+                    afterDatasetsDraw(chart) {
+                        const logsMap = modalLogsByDateMap();
+                        if (!logsMap.size) return;
+                        const mode = isDarkThemePage() ? 'dark' : 'light';
+                        ensureModalWrenchMarkerImage(mode, chart);
+                        const markerImage = modalWrenchMarkerImages[mode];
+                        const meta = chart.getDatasetMeta(0);
+                        const labels = chart.data.labels || [];
+                        const { ctx } = chart;
+                        ctx.save();
+                        ctx.font = '13px sans-serif';
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'bottom';
+                        labels.forEach((label, idx) => {
+                            const key = toDateKey(label);
+                            if (!key || !logsMap.has(key)) return;
+                            const bar = meta.data[idx];
+                            if (!bar) return;
+                            const markerY = bar.y - 10;
+                            if (markerImage) {
+                                ctx.drawImage(markerImage, bar.x - 7, markerY - 7, 14, 14);
+                            } else {
+                                ctx.fillText('🔧', bar.x, markerY);
+                            }
+                        });
+                        ctx.restore();
+                    }
+                };
 
                 modalHistoryChart = new Chart(historyCanvas, {
                     plugins: [
+                        interventionPlugin,
                         createWatermarkPlugin({
                             id: 'watermark-modal-history',
                             scale: 0.24,
@@ -1189,6 +1335,7 @@
                     },
                     options: {
                         responsive: true, maintainAspectRatio: false,
+                        layout: { padding: { top: 24 } },
                         interaction: { mode: 'index', intersect: false },
                         plugins: {
                             legend: { display: false },
@@ -1198,7 +1345,17 @@
                                 borderWidth: 1,
                                 titleColor: chartTheme.tooltipText,
                                 bodyColor: chartTheme.tooltipText,
-                                callbacks: { label: ctx => ctx.parsed.y !== null ? 'Max Temp: ' + ctx.parsed.y.toFixed(1) + ' \u00b0C' : null }
+                                callbacks: {
+                                    label: ctx => ctx.parsed.y !== null ? 'Max Temp: ' + ctx.parsed.y.toFixed(1) + ' \u00b0C' : null,
+                                    afterLabel: ctx => {
+                                        const key = toDateKey(ctx.label);
+                                        const logs = modalLogsByDateMap().get(key) || [];
+                                        if (!logs.length) return null;
+                                        const issueLines = logs.slice(0, 2).map(l => `Issue ${l.issue_id}: ${(l.issue || '').slice(0, 70)}`);
+                                        if (logs.length > 2) issueLines.push(`+${logs.length - 2} more intervention(s)`);
+                                        return ['🔧 Battery intervention'].concat(issueLines);
+                                    },
+                                }
                             },
                             zoom: histZoomCfg,
                             annotation: {
@@ -1216,10 +1373,19 @@
                         },
                         scales: {
                             x: { ticks: { color: chartTheme.text, maxRotation: 45, autoSkip: true, maxTicksLimit: 15, font: { size: 9 } }, grid: { color: chartTheme.grid } },
-                            y: { title: { display: true, text: 'Temperature (\u00b0C)', font: { size: 10 }, color: chartTheme.text }, ticks: { color: chartTheme.text, callback: v => v + '\u00b0C', font: { size: 9 } }, grid: { color: chartTheme.grid } }
+                            y: { grace: '14%', title: { display: true, text: 'Temperature (\u00b0C)', font: { size: 10 }, color: chartTheme.text }, ticks: { color: chartTheme.text, callback: v => v + '\u00b0C', font: { size: 9 } }, grid: { color: chartTheme.grid } }
                         }
                     }
                 });
+                modalHistoryChart.options.onClick = (_evt, elements) => {
+                    if (!elements || !elements.length) return;
+                    const idx = elements[0].index;
+                    const dateLabel = modalHistoryChart.data.labels?.[idx];
+                    const key = toDateKey(dateLabel);
+                    const logs = modalLogsByDateMap().get(key) || [];
+                    if (!logs.length) return;
+                    openInterventionModal(dateLabel, logs);
+                };
 
                 document.getElementById('resetModalHistory')?.addEventListener('click', () => { if (modalHistoryChart) modalHistoryChart.resetZoom(); });
             })

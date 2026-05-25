@@ -108,6 +108,25 @@ def _bubble_data(results: list) -> str:
     return json.dumps({"labels": labels, "bubbles": bubbles})
 
 
+def fetch_ht_vehicles_per_spv(start_date: str, end_date: str):
+    try:
+        url = f"{VOLTRACK_API_BASE_URL}/analytics/high-temperature/vehicles-per-spv"
+        response = requests.get(
+            url, headers=_get_headers(),
+            params={"start_date": start_date, "end_date": end_date},
+            timeout=20,
+        )
+        response.raise_for_status()
+        body = response.json()
+        return {
+            "success": True,
+            "data": body.get("data", {}),
+            "spv_totals": body.get("spv_totals", {}),
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e), "data": {}, "spv_totals": {}}
+
+
 def _vehicle_chart_data(results: list, value_key: str, agg="max") -> str:
     """Build a flat JSON list of {vehicle, spv, value} for a single combined chart."""
     vehicle_data = defaultdict(lambda: {"spv": "Unknown", "values": []})
@@ -144,8 +163,16 @@ def vehicle_all_alerts(request):
     low_soc_data       = {"success": False, "results": []}
     soc_jump_drop_data = {"success": False, "results": []}
 
+    ht_30day_data = {"success": False, "data": {}, "spv_totals": {}}
+
+    today_str     = date.today().strftime("%Y-%m-%d")
+    default_start = (date.today() - timedelta(days=30)).strftime("%Y-%m-%d")
+    ht_30day_start = request.GET.get("ht_30day_start", default_start)
+    ht_30day_end   = request.GET.get("ht_30day_end", today_str)
+
     if alert_type == "high_temp":
         high_temp_data = fetch_high_temp_alerts(selected_date)
+        ht_30day_data  = fetch_ht_vehicles_per_spv(ht_30day_start, ht_30day_end)
     elif alert_type == "low_soc":
         low_soc_data = fetch_low_soc_alerts(selected_date)
     elif alert_type == "soc_jump_drop":
@@ -179,6 +206,14 @@ def vehicle_all_alerts(request):
     soc_spv_counts_json = json.dumps([[s, c] for s, c in soc_spv_counts])
     jd_spv_counts_json  = json.dumps([[s, c] for s, c in jd_spv_counts])
 
+    # ── 30-day high-temp summary JSON for JS charts ───────────────────────────
+    ht_30day_spv_totals_json = json.dumps(ht_30day_data.get("spv_totals", {}))
+    # All vehicles per SPV sorted by event count descending (fully shown when expanded)
+    ht_30day_per_spv_json = json.dumps({
+        spv: sorted(vehicles, key=lambda v: v["high_temp_event_count"], reverse=True)
+        for spv, vehicles in ht_30day_data.get("data", {}).items()
+    })
+
     context = {
         "alert_type": alert_type,
         "selected_date": selected_date,
@@ -198,6 +233,12 @@ def vehicle_all_alerts(request):
         "all_spvs": ALL_SPVS,
         "ht_chart_data": ht_chart_data,
         "soc_chart_data": soc_chart_data,
+        # 30-day summary
+        "ht_30day_spv_totals_json": ht_30day_spv_totals_json,
+        "ht_30day_per_spv_json": ht_30day_per_spv_json,
+        "ht_30day_success": ht_30day_data["success"],
+        "ht_30day_start": ht_30day_start,
+        "ht_30day_end": ht_30day_end,
     }
 
     return render(request, "vehicle/all_alerts.html", context)

@@ -195,6 +195,12 @@
     }
 </style>
 
+<style>
+    /* Make canvases behave as block elements and allow JS to control exact pixel width */
+    .chart-card canvas { display: block; max-width: none; }
+    /* Ensure the preview wrappers provide consistent height for charts */
+    #violationChartWrap, #speedChartWrap { min-width: 600px; }
+</style>
 <div class="space-y-6">
 
     <!-- Header -->
@@ -941,8 +947,13 @@
             wrap.style.width = '100%';
             wrap.style.height = '300px';
         }
-        c.style.width = '100%';
-        c.style.height = '300px';
+        // compute width based on number of labels so preview shows reasonable bar sizes
+        const count = (canvasId === 'violationChart') ? (regLabels && regLabels.length) : (speedLabels && speedLabels.length);
+        const visible = Math.max(1, Math.min(PREVIEW, count || PREVIEW));
+        const maxAvailable = Math.max(600, window.innerWidth - 120);
+        const w = Math.min(Math.max(600, visible * BAR_W), maxAvailable);
+        c.width = w; c.style.width = w + 'px';
+        c.height = 300; c.style.height = '300px';
     }
 
     function setModalSize(canvasId, count) {
@@ -950,7 +961,7 @@
         if (!c) return;
         const w = Math.max(500, count * BAR_W);
         c.width  = w; c.style.width  = w + 'px';
-        c.height = 300; c.style.height = '300px';
+        c.height = 400; c.style.height = '400px';
     }
 
     function makeViolationConfig(labels, counts, isModal = false) {
@@ -966,15 +977,14 @@
             type: 'bar',
             data: {
                 labels,
-                datasets: [{
+                    datasets: [{
                     label: 'Violations',
                     data: counts,
-                    backgroundColor: 'rgba(239, 68, 68, 0.7)',
+                    backgroundColor: 'rgba(239, 68, 68, 0.85)',
                     borderColor: 'rgba(239, 68, 68, 1)',
                     borderWidth: 1,
-                    borderRadius: 4,
-                    maxBarThickness: 20,
-                    barThickness: 16,
+                    borderRadius: 6,
+                    maxBarThickness: 44,
                 }]
             },
             options: {
@@ -1022,12 +1032,11 @@
                     {
                         label: 'Max Speed (km/h)',
                         data: speeds,
-                        backgroundColor: 'rgba(239, 68, 68, 0.7)',
+                        backgroundColor: 'rgba(239, 68, 68, 0.85)',
                         borderColor: 'rgba(239, 68, 68, 1)',
                         borderWidth: 1,
-                        borderRadius: 4,
-                        maxBarThickness: 20,
-                        barThickness: 16,
+                        borderRadius: 6,
+                        maxBarThickness: 44,
                         order: 2,
                     },
                     {

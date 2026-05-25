@@ -15,6 +15,7 @@ from .models import (
     Vehicle,
     ApiAuth,
 )
+from .models.vehicleTypeMaster.depotMasterList import Depot
 from .models.rbac.group_access import GroupAccess
 from .models.rbac.page import Page
 from .models.rbac.projects import Project
@@ -26,6 +27,7 @@ from .resources import (
     ModelSpecificationResource,
     ModelImageResource,
     VehicleResource,
+    DepotResource,
 )
 
 
@@ -700,6 +702,18 @@ class ProjectAdmin(ImportExportModelAdmin):
             'fields': ('name', 'is_active'),
         }),
     )
+
+
+
+
+
+@admin.register(Depot)
+class DepotAdmin(ImportExportModelAdmin):
+    resource_class = DepotResource
+    list_display = ("name", "project", "is_active")
+    list_filter = ("project", "is_active")
+    search_fields = ("name", "project__name")
+    ordering = ("project__name", "name")
 
 
 @admin.register(GroupAccess)

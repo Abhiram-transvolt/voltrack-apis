@@ -13,14 +13,19 @@ class Feedback(models.Model):
         WORKING = "working", "Working on it"
         CLOSED = "closed", "Closed"
 
-    # What user is submitting
+    # =========================================================
+    # USER INPUT
+    # =========================================================
+
     feedback_type = models.CharField(
         max_length=20,
         choices=FeedbackType.choices
     )
 
-    # Core user inputs
-    title = models.CharField(max_length=255)
+    title = models.CharField(
+        max_length=255
+    )
+
     description = models.TextField()
 
     # Optional screenshot
@@ -30,7 +35,10 @@ class Feedback(models.Model):
         blank=True
     )
 
-    # Auto-filled fields
+    # =========================================================
+    # USER / DEVICE INFO
+    # =========================================================
+
     reported_by = models.ForeignKey(
         User,
         on_delete=models.SET_NULL,
@@ -38,11 +46,46 @@ class Feedback(models.Model):
         blank=True
     )
 
-    page_url = models.URLField(max_length=500)
+    page_url = models.URLField(
+        max_length=500
+    )
 
-    browser = models.CharField(max_length=100, blank=True)
-    os = models.CharField(max_length=100, blank=True)
-    device = models.CharField(max_length=100, blank=True)
+    browser = models.CharField(
+        max_length=100,
+        blank=True
+    )
+
+    os = models.CharField(
+        max_length=100,
+        blank=True
+    )
+
+    device = models.CharField(
+        max_length=100,
+        blank=True
+    )
+
+    # =========================================================
+    # JIRA TRACKING
+    # =========================================================
+
+    jira_issue_key = models.CharField(
+        max_length=50,
+        null=True,
+        blank=True
+    )
+
+    jira_issue_id = models.CharField(
+        max_length=50,
+        null=True,
+        blank=True
+    )
+
+    jira_assignee_account_id = models.CharField(
+        max_length=255,
+        null=True,
+        blank=True
+    )
 
     status = models.CharField(
         max_length=20,
@@ -50,11 +93,25 @@ class Feedback(models.Model):
         default=Status.OPEN
     )
 
-    created_at = models.DateTimeField(auto_now_add=True)
+    # =========================================================
+    # TIMESTAMPS
+    # =========================================================
+
+    created_at = models.DateTimeField(
+        auto_now_add=True
+    )
+
+    # =========================================================
+    # META
+    # =========================================================
 
     class Meta:
         db_table = "feedback"
         ordering = ["-created_at"]
+
+    # =========================================================
+    # STRING REPRESENTATION
+    # =========================================================
 
     def __str__(self):
         return f"{self.feedback_type.upper()} | {self.title}"

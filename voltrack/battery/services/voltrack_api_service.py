@@ -155,3 +155,55 @@ class VoltrackAPIService:
         except requests.exceptions.RequestException as e:
             logger.error("Error fetching new daily SOH data: %s", e)
             raise
+
+    def get_all_vehicle_soh_latest(
+        self,
+        spv: Optional[str] = None,
+        vendor: Optional[str] = None,
+        cursor: Optional[str] = None,
+        registration_number: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Fetch the latest SOH snapshot list from /analytics/daily-soh/all-soh.
+        """
+        endpoint = f"{self.base_url}/analytics/daily-soh/all-soh"
+
+        params = {}
+        if vendor:
+            params['vendor'] = vendor
+        if spv:
+            params['spv'] = spv
+        if cursor:
+            params['cursor'] = cursor
+        if registration_number:
+            params['registration_number'] = registration_number
+        if limit:
+            params['limit'] = limit
+
+        headers = {
+            'x-api-key': self.api_token,
+        }
+
+        try:
+            response = requests.get(endpoint, params=params, headers=headers, timeout=30)
+            response.raise_for_status()
+
+            data = response.json()
+
+            if isinstance(data, dict):
+                pagination = data.get('pagination', {}) or {}
+                while pagination.get('has_next') and pagination.get('next_cursor'):
+                    params['cursor'] = pagination.get('next_cursor')
+                    next_response = requests.get(endpoint, params=params, headers=headers, timeout=30)
+                    next_response.raise_for_status()
+                    next_data = next_response.json()
+                    data.setdefault('data', [])
+                    data['data'].extend(next_data.get('data', []) if isinstance(next_data, dict) else [])
+                    pagination = next_data.get('pagination', {}) if isinstance(next_data, dict) else {}
+
+            return data
+
+        except requests.exceptions.RequestException as e:
+            logger.error("Error fetching all SOH data: %s", e)
+            raise

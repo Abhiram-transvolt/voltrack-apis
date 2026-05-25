@@ -104,6 +104,14 @@
                             class="project-option w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2">
                             <span class="w-2 h-2 rounded-full bg-orange-500 inline-block"></span> Nagpur
                         </button>
+                        <button data-vendor="intangles" data-spv="VECV" data-label="VECV"
+                            class="project-option w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-cyan-500 inline-block"></span> VECV
+                        </button>
+                        <button data-vendor="propel" data-spv="STAR_CEMENT" data-label="STAR_CEMENT"
+                            class="project-option w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-teal-500 inline-block"></span> STAR_CEMENT
+                        </button>
                     </div>
                 </div>
             </div>
@@ -410,7 +418,16 @@ let isInitialLoad = !sessionStorage.getItem(MAP_STATE_KEY + '_loaded');
 
 // Active project (vendor + spv) - Get from Django context
 const djangoSelectedProject = '{{ selected_project|default:"UMT" }}';
-const PROJECT_VENDOR_MAP = { 'NAGPUR': 'eka', 'nagpur': 'eka' };
+const PROJECT_VENDOR_MAP = {
+  'NAGPUR': 'eka',
+  'nagpur': 'eka',
+  'VECV': 'intangles',
+  'vecv': 'intangles',
+  'STAR_CEMENT': 'propel',
+  'star_cement': 'propel',
+  'starcement': 'propel',
+  'STARCEMENT': 'propel'
+};
 const djangoVendor = PROJECT_VENDOR_MAP[djangoSelectedProject] || 'intangles';
 let activeProject = { vendor: djangoVendor, spv: djangoSelectedProject, label: djangoSelectedProject };
 window.activeProject = activeProject;

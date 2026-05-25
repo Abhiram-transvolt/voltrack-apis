@@ -332,7 +332,7 @@
                 </p>
             </div>
             <!-- Series toggles -->
-            <div class="flex flex-wrap gap-3 text-xs text-gray-600">
+            <div class="flex flex-wrap items-center gap-3 text-xs text-gray-600">
                 <label class="flex items-center gap-1 cursor-pointer">
                     <input type="checkbox" id="togSoc" checked class="accent-green-500"> SOC
                 </label>
@@ -340,11 +340,20 @@
                     <input type="checkbox" id="togTHigh" checked class="accent-red-500"> Temp High
                 </label>
                 <label class="flex items-center gap-1 cursor-pointer">
+                    <input type="checkbox" id="togMotorTemp" class="accent-orange-500"> Motor Temp
+                </label>
+                <label class="flex items-center gap-1 cursor-pointer">
                     <input type="checkbox" id="togVoltMain" class="accent-violet-300"> Voltage
                 </label>
                 <label class="flex items-center gap-1 cursor-pointer">
                     <input type="checkbox" id="togCurrMain" class="accent-amber-400"> Current
                 </label>
+                <button id="downloadMainImage" class="inline-flex items-center justify-center w-9 h-9 text-gray-500 border border-gray-200 rounded-lg hover:text-blue-600 hover:border-blue-300 transition" title="Download chart image">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v4h16v-4M12 4v12m5-5l-5 5-5-5"/></svg>
+                </button>
+                <button id="downloadMainData" class="inline-flex items-center gap-1 px-3 py-1.5 text-gray-600 bg-white border border-gray-200 rounded-lg shadow-sm hover:bg-gray-50 hover:border-blue-300 hover:text-blue-600 transition" title="Download chart data">
+                    Download data
+                </button>
             </div>
         </div>
         <div style="height:400px; position:relative;">
@@ -393,6 +402,12 @@
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7"/>
                     </svg>
                     Pack V/C
+                </button>
+                <button id="downloadVCImage" class="inline-flex items-center justify-center w-9 h-9 text-gray-500 border border-gray-200 rounded-lg hover:text-blue-600 hover:border-blue-300 transition" title="Download chart image">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v4h16v-4M12 4v12m5-5l-5 5-5-5"/></svg>
+                </button>
+                <button id="downloadVCData" class="inline-flex items-center gap-1 px-3 py-1.5 text-gray-600 bg-white border border-gray-200 rounded-lg shadow-sm hover:bg-gray-50 hover:border-blue-300 hover:text-blue-600 transition" title="Download chart data">
+                    Download data
                 </button>
             </div>
         </div>
@@ -509,6 +524,14 @@
                     &nbsp;·&nbsp; <span class="text-red-400">red dashed = 40 °C critical</span>
                 </p>
             </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs text-gray-600">
+                <button id="downloadHistoryImage" class="inline-flex items-center justify-center w-9 h-9 text-gray-500 border border-gray-200 rounded-lg hover:text-blue-600 hover:border-blue-300 transition" title="Download chart image">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v4h16v-4M12 4v12m5-5l-5 5-5-5"/></svg>
+                </button>
+                <button id="downloadHistoryData" class="inline-flex items-center gap-1 px-3 py-1.5 text-gray-600 bg-white border border-gray-200 rounded-lg shadow-sm hover:bg-gray-50 hover:border-blue-300 hover:text-blue-600 transition" title="Download chart data">
+                    Download data
+                </button>
+            </div>
         </div>
         <div id="historySpinner" class="flex items-center justify-center py-16">
             <div class="flex flex-col items-center gap-3">
@@ -527,6 +550,24 @@
             <button id="resetHistory" class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">
                 Reset zoom
             </button>
+        </div>
+    </div>
+
+    <!-- Intervention Details Modal -->
+    <div id="interventionModal" class="hidden fixed inset-0 z-50">
+        <div class="absolute inset-0 bg-black/50" id="interventionModalBackdrop"></div>
+        <div class="relative z-10 flex items-center justify-center min-h-full p-4">
+            <div class="w-full max-w-3xl max-h-[85vh] overflow-y-auto bg-white rounded-xl shadow-2xl border border-gray-200">
+                <div class="flex items-center justify-between px-5 py-3 border-b border-gray-200 sticky top-0 bg-white">
+                    <h3 class="text-sm font-semibold text-gray-700" id="interventionModalTitle">Battery Intervention</h3>
+                    <button type="button" id="closeInterventionModal" class="text-gray-400 hover:text-gray-600 p-1 rounded">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
+                <div id="interventionModalBody" class="px-5 py-4 space-y-4"></div>
+            </div>
         </div>
     </div>
 
@@ -669,6 +710,57 @@
         };
     }
 
+    let historyChart = null;
+
+    function downloadChartImage(chart, filename) {
+        if (!chart) return;
+        const link = document.createElement('a');
+        link.href = chart.toBase64Image('image/png', 1);
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    function _chartValueForCsv(entry) {
+        if (entry == null) return '';
+        if (typeof entry === 'object') {
+            if (entry.y != null) return entry.y;
+            if (entry.x != null) return entry.x;
+            return '';
+        }
+        return entry;
+    }
+
+    function downloadChartData(chart, filename) {
+        if (!chart) return;
+        const labels = chart.data.labels || [];
+        const datasets = chart.data.datasets || [];
+        const rows = [];
+        const header = ['x', ...datasets.map(ds => ds.label || 'series')];
+        rows.push(header.join(','));
+
+        for (let i = 0; i < labels.length; i++) {
+            const row = [JSON.stringify(labels[i])];
+            datasets.forEach(ds => {
+                const value = Array.isArray(ds.data) ? _chartValueForCsv(ds.data[i]) : '';
+                row.push(value);
+            });
+            rows.push(row.join(','));
+        }
+
+        const csv = rows.join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    }
+
     // ── Page-1 data from Django (already sorted) ─────────────────────
     const TS_RAW      = {{ chart_timestamps|safe }};
     const SOC_RAW     = {{ chart_soc|safe }};
@@ -693,6 +785,7 @@
     const REG  = '{{ registration_number|escapejs }}';
     const SPV  = '{{ spv|escapejs }}';
     const DATE = '{{ selected_date|escapejs }}';
+    const VENDOR = '{{ vendor|escapejs }}';
 
     // Build the API URL by deriving from the current path, same pattern as history loader
     const API_BASE = window.location.pathname.replace(/\/battery\/.*$/, '/battery/api/temp-vs-soc/');
@@ -704,6 +797,8 @@
     let masterPackSocA  = [], masterPackSocB  = [], masterPackSocC  = [];
     let masterPackVoltA = [], masterPackVoltB = [], masterPackVoltC = [];
     let masterPackCurrA = [], masterPackCurrB = [], masterPackCurrC = [];
+    let masterMotorTempTS = [], masterMotorTemp = [];
+    let masterMotorPower  = [], masterMotorTorque = [];
     let masterHasPackData = false;
 
     // ── State ─────────────────────────────────────────────────────────
@@ -714,6 +809,9 @@
     let packVCVisible = false;
     let _cachedVoltClean = null, _cachedCurrClean = null, _lastDataLen = 0;
     let _applyTimer  = null;
+    let masterInterventionLogs = [];
+    let historyChartInstance = null;
+    const wrenchMarkerImages = { light: null, dark: null };
 
     // ── Helpers ───────────────────────────────────────────────────────
     const ns = arr => arr.map(v => (v === null || v === undefined) ? null : +v);
@@ -752,6 +850,103 @@
         const hi  = q3 + 1.5 * iqr;
         return arr.map(v => (v !== null && v !== undefined && !isNaN(v) && (v < lo || v > hi)) ? null : v);
     }
+
+    function escHtml(val) {
+        return String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function toDateKey(value) {
+        if (!value) return '';
+        const raw = String(value).trim();
+        if (!raw) return '';
+        if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+        const parsed = luxon.DateTime.fromISO(raw);
+        if (parsed.isValid) return parsed.toFormat('yyyy-LL-dd');
+        const fallback = new Date(raw);
+        if (!Number.isNaN(fallback.getTime())) {
+            return fallback.toISOString().slice(0, 10);
+        }
+        return '';
+    }
+
+    function logsByDateMap() {
+        const map = new Map();
+        (masterInterventionLogs || []).forEach(log => {
+            const key = toDateKey(log.date);
+            if (!key) return;
+            if (!map.has(key)) map.set(key, []);
+            map.get(key).push(log);
+        });
+        return map;
+    }
+
+    function ensureWrenchMarkerImage(mode, chart) {
+        if (wrenchMarkerImages[mode]) return;
+        try {
+            const fillColor = mode === 'dark' ? '#93c5fd' : '#2563eb';
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640"><path fill="${fillColor}" d="M541.4 162.6C549 155 561.7 156.9 565.5 166.9C572.3 184.6 576 203.9 576 224C576 312.4 504.4 384 416 384C398.5 384 381.6 381.2 365.8 376L178.9 562.9C150.8 591 105.2 591 77.1 562.9C49 534.8 49 489.2 77.1 461.1L264 274.2C258.8 258.4 256 241.6 256 224C256 135.6 327.6 64 416 64C436.1 64 455.4 67.7 473.1 74.5C483.1 78.3 484.9 91 477.4 98.6L388.7 187.3C385.7 190.3 384 194.4 384 198.6L384 240C384 248.8 391.2 256 400 256L441.4 256C445.6 256 449.7 254.3 452.7 251.3L541.4 162.6z"/></svg>`;
+            const img = new Image();
+            img.onload = () => {
+                wrenchMarkerImages[mode] = img;
+                if (chart) chart.draw();
+            };
+            img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        } catch (_err) {
+            // Keep fallback marker when SVG rendering is unavailable.
+        }
+    }
+
+    function severityBadgeClass(sev) {
+        const s = (sev || '').toLowerCase();
+        if (s === 'critical') return 'bg-red-100 text-red-800';
+        if (s === 'high') return 'bg-orange-100 text-orange-800';
+        if (s === 'medium') return 'bg-yellow-100 text-yellow-800';
+        return 'bg-green-100 text-green-800';
+    }
+
+    function openInterventionModal(dateLabel, logs) {
+        const modal = document.getElementById('interventionModal');
+        const body = document.getElementById('interventionModalBody');
+        const title = document.getElementById('interventionModalTitle');
+        if (!modal || !body || !title) return;
+
+        title.textContent = `Battery Intervention — ${dateLabel}`;
+        body.innerHTML = (logs || []).map(log => `
+            <div class="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                <div class="flex flex-wrap items-center gap-2 mb-2">
+                    <span class="text-xs font-mono text-gray-600">#${escHtml(log.issue_id || '-')}</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full ${severityBadgeClass(log.severity)}">${escHtml(log.severity || 'unknown')}</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">${escHtml(log.alarm_type || 'other')}</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">${escHtml(log.status || 'open')}</span>
+                </div>
+                <div class="text-sm text-gray-700 space-y-1">
+                    <p><span class="font-medium">Issue:</span> ${escHtml(log.issue || '-')}</p>
+                    <p><span class="font-medium">Cause:</span> ${escHtml(log.cause || '-')}</p>
+                    <p><span class="font-medium">Solution:</span> ${escHtml(log.solution || '-')}</p>
+                    <p><span class="font-medium">Observation:</span> ${escHtml(log.observation || '-')}</p>
+                    <p><span class="font-medium">Preventive:</span> ${escHtml(log.preventive_measures || '-')}</p>
+                    <p><span class="font-medium">Depot:</span> ${escHtml(log.depot || '-')} | <span class="font-medium">Project Depot:</span> ${escHtml(log.project_depot || '-')}</p>
+                    <p><span class="font-medium">Vehicle Model:</span> ${escHtml(log.vehicle_model || '-')}</p>
+                    <p><span class="font-medium">Reported:</span> ${escHtml(log.date || '-')} | <span class="font-medium">Resolved:</span> ${escHtml(log.resolved_date || '-')}</p>
+                    <p><span class="font-medium">Resolved By:</span> ${escHtml(log.resolved_by || '-')} | <span class="font-medium">Downtime (h):</span> ${escHtml(log.downtime_hours ?? '-')}</p>
+                    <p><span class="font-medium">Remarks:</span> ${escHtml(log.remarks || '-')}</p>
+                </div>
+            </div>
+        `).join('');
+        modal.classList.remove('hidden');
+    }
+
+    function closeInterventionModal() {
+        document.getElementById('interventionModal')?.classList.add('hidden');
+    }
+
+    document.getElementById('closeInterventionModal')?.addEventListener('click', closeInterventionModal);
+    document.getElementById('interventionModalBackdrop')?.addEventListener('click', closeInterventionModal);
 
     // ── Gap detection ─────────────────────────────────────────────────
     const GAP_THRESHOLD_MS = 15 * 60 * 1000;
@@ -915,6 +1110,10 @@
 
     const CLR_VOLT = '#b39ddb';
     const CLR_CURR = '#fbbf24';
+    // ── Motor chart colors ─────────────────────────────────────────
+    const CLR_MOTOR_TEMP   = '#f97316'; // orange
+    const CLR_MOTOR_POWER  = '#0ea5e9'; // sky-500
+    const CLR_MOTOR_TORQUE = '#10b981'; // emerald-500
 
     // ── Sync zoom/pan helper ──────────────────────────────────────────
     let syncing = false;
@@ -970,6 +1169,18 @@
                     yAxisID: 'yTemp', spanGaps: true,
                     segment: {
                         borderColor: ctx => gapSegmentColor(ctx, '#ef4444'),
+                        borderDash:  ctx => gapSegmentDash(ctx),
+                    },
+                },
+                {
+                    label: 'Motor Temperature (°C)',
+                    data: [],
+                    borderColor: CLR_MOTOR_TEMP, backgroundColor: 'transparent',
+                    fill: false, tension: 0,
+                    pointRadius: 1, pointHoverRadius: 7,
+                    yAxisID: 'yTemp', spanGaps: true, hidden: true,
+                    segment: {
+                        borderColor: ctx => gapSegmentColor(ctx, CLR_MOTOR_TEMP),
                         borderDash:  ctx => gapSegmentDash(ctx),
                     },
                 },
@@ -1133,6 +1344,7 @@
         }
     });
 
+
     // ── Reset zoom ────────────────────────────────────────────────────
     function resetBothCharts() {
         mainChart.resetZoom();
@@ -1148,12 +1360,31 @@
     document.getElementById('resetMain')?.addEventListener('click', resetBothCharts);
     document.getElementById('resetVC')?.addEventListener('click', resetBothCharts);
 
+    document.getElementById('downloadMainImage')?.addEventListener('click', function () {
+        downloadChartImage(mainChart, `battery-temp-vs-soc-${REG}-${DATE}.png`);
+    });
+    document.getElementById('downloadMainData')?.addEventListener('click', function () {
+        downloadChartData(mainChart, `battery-temp-vs-soc-${REG}-${DATE}-data.csv`);
+    });
+    document.getElementById('downloadVCImage')?.addEventListener('click', function () {
+        downloadChartImage(vcChart, `battery-voltage-current-${REG}-${DATE}.png`);
+    });
+    document.getElementById('downloadVCData')?.addEventListener('click', function () {
+        downloadChartData(vcChart, `battery-voltage-current-${REG}-${DATE}-data.csv`);
+    });
+    document.getElementById('downloadHistoryImage')?.addEventListener('click', function () {
+        downloadChartImage(historyChart, `battery-history-${REG}.png`);
+    });
+    document.getElementById('downloadHistoryData')?.addEventListener('click', function () {
+        downloadChartData(historyChart, `battery-history-${REG}-data.csv`);
+    });
+
     // ── Series toggles — main chart ───────────────────────────────────
-    [['togSoc', 0], ['togTHigh', 1], ['togVoltMain', 2], ['togCurrMain', 3]].forEach(([id, idx]) => {
+    [['togSoc', 0], ['togTHigh', 1], ['togMotorTemp', 2], ['togVoltMain', 3], ['togCurrMain', 4]].forEach(([id, idx]) => {
         document.getElementById(id)?.addEventListener('change', function () {
             mainChart.data.datasets[idx].hidden = !this.checked;
-            if (idx === 2) mainChart.options.scales.yVolt.display = this.checked;
-            if (idx === 3) mainChart.options.scales.yCurr.display = this.checked;
+            if (idx === 3) mainChart.options.scales.yVolt.display = this.checked;
+            if (idx === 4) mainChart.options.scales.yCurr.display = this.checked;
             mainChart.update();
         });
     });
@@ -1287,6 +1518,61 @@
         masterPackCurrA = mPCA; masterPackCurrB = mPCB; masterPackCurrC = mPCC;
     }
 
+    /**
+     * Merge a new MCU page into masters that share a single timestamp axis.
+     * Handles three parallel value series (motor temp, power, torque) so their
+     * indices stay aligned to masterMotorTempTS after merging.
+     */
+    function mergeMcuPageIntoMaster(newTS, newTemp, newPower, newTorque) {
+        const merged = [];
+        let i = 0, j = 0;
+        while (i < masterMotorTempTS.length && j < newTS.length) {
+            const t1 = new Date(masterMotorTempTS[i]).getTime();
+            const t2 = new Date(newTS[j]).getTime();
+            if (t1 <= t2) {
+                merged.push({
+                    ts:    masterMotorTempTS[i],
+                    temp:  masterMotorTemp[i],
+                    power: masterMotorPower[i],
+                    torq:  masterMotorTorque[i],
+                });
+                i += 1;
+                if (t1 === t2) j += 1; // dedupe exact-match timestamps
+            } else {
+                merged.push({
+                    ts:    newTS[j],
+                    temp:  newTemp[j],
+                    power: newPower[j],
+                    torq:  newTorque[j],
+                });
+                j += 1;
+            }
+        }
+        while (i < masterMotorTempTS.length) {
+            merged.push({
+                ts:    masterMotorTempTS[i],
+                temp:  masterMotorTemp[i],
+                power: masterMotorPower[i],
+                torq:  masterMotorTorque[i],
+            });
+            i += 1;
+        }
+        while (j < newTS.length) {
+            merged.push({
+                ts:    newTS[j],
+                temp:  newTemp[j],
+                power: newPower[j],
+                torq:  newTorque[j],
+            });
+            j += 1;
+        }
+
+        masterMotorTempTS = merged.map(r => r.ts);
+        masterMotorTemp   = merged.map(r => r.temp);
+        masterMotorPower  = merged.map(r => r.power);
+        masterMotorTorque = merged.map(r => r.torq);
+    }
+
     // ── Apply data to charts (first load — resets to full 24h view) ───
     function applyToChartsFirstLoad() {
         LARGE = masterTS.length > 120;
@@ -1300,14 +1586,15 @@
 
         mainChart.data.datasets[0].data = toXY(masterTS, masterSOC);
         mainChart.data.datasets[1].data = toXY(masterTS, masterTH);
-        mainChart.data.datasets[2].data = toXY(masterTS, voltClean);
-        mainChart.data.datasets[3].data = toXY(masterTS, currClean);
+        mainChart.data.datasets[2].data = toXY(masterMotorTempTS, masterMotorTemp);
+        mainChart.data.datasets[3].data = toXY(masterTS, voltClean);
+        mainChart.data.datasets[4].data = toXY(masterTS, currClean);
         vcChart.data.datasets[0].data   = toXY(masterTS, voltClean);
         vcChart.data.datasets[1].data   = toXY(masterTS, currClean);
 
         // Update point radii
-        [mainChart.data.datasets[0], mainChart.data.datasets[1]].forEach(ds => ds.pointRadius = LARGE ? 1 : 4);
-        [mainChart.data.datasets[2], mainChart.data.datasets[3]].forEach(ds => ds.pointRadius = LARGE ? 0 : 2);
+        [mainChart.data.datasets[0], mainChart.data.datasets[1], mainChart.data.datasets[2]].forEach(ds => ds.pointRadius = LARGE ? 1 : 4);
+        [mainChart.data.datasets[3], mainChart.data.datasets[4]].forEach(ds => ds.pointRadius = LARGE ? 0 : 2);
         [vcChart.data.datasets[0]].forEach(ds => ds.pointRadius = LARGE ? 1 : 4);
         [vcChart.data.datasets[1]].forEach(ds => ds.pointRadius = LARGE ? 1 : 3);
 
@@ -1343,8 +1630,9 @@
 
         mainChart.data.datasets[0].data = toXY(masterTS, masterSOC);
         mainChart.data.datasets[1].data = toXY(masterTS, masterTH);
-        mainChart.data.datasets[2].data = toXY(masterTS, voltClean);
-        mainChart.data.datasets[3].data = toXY(masterTS, currClean);
+        mainChart.data.datasets[2].data = toXY(masterMotorTempTS, masterMotorTemp);
+        mainChart.data.datasets[3].data = toXY(masterTS, voltClean);
+        mainChart.data.datasets[4].data = toXY(masterTS, currClean);
         vcChart.data.datasets[0].data   = toXY(masterTS, voltClean);
         vcChart.data.datasets[1].data   = toXY(masterTS, currClean);
 
@@ -1368,6 +1656,7 @@
 
         mainChart.update('none');
         vcChart.update('none');
+        applyMotorTempChart();
 
         if (packVisible) {
             const packs = [
@@ -1404,6 +1693,40 @@
         }
     }
 
+    function applyMotorTempChartFirstLoad() {
+        if (!mainChart) return;
+        mainChart.data.datasets[2].data = toXY(masterMotorTempTS, masterMotorTemp);
+        const pr = masterMotorTempTS.length > 120 ? 1 : 4;
+        mainChart.data.datasets[2].pointRadius = pr;
+        if (masterMotorTempTS.length) {
+            const newMin = new Date(masterMotorTempTS[0]).getTime();
+            const newMax = new Date(masterMotorTempTS[masterMotorTempTS.length - 1]).getTime();
+            mainChart.options.scales.x.min = mainChart.options.scales.x.min !== undefined ? Math.min(mainChart.options.scales.x.min, newMin) : newMin;
+            mainChart.options.scales.x.max = mainChart.options.scales.x.max !== undefined ? Math.max(mainChart.options.scales.x.max, newMax) : newMax;
+        }
+        mainChart.update('none');
+    }
+
+    function applyMotorTempChart() {
+        if (!mainChart) return;
+        const xMin = mainChart.scales.x?.min;
+        const xMax = mainChart.scales.x?.max;
+        mainChart.data.datasets[2].data = toXY(masterMotorTempTS, masterMotorTemp);
+        const pr = masterMotorTempTS.length > 120 ? 1 : 4;
+        mainChart.data.datasets[2].pointRadius = pr;
+        if (masterMotorTempTS.length) {
+            const newMin = new Date(masterMotorTempTS[0]).getTime();
+            const newMax = new Date(masterMotorTempTS[masterMotorTempTS.length - 1]).getTime();
+            mainChart.options.scales.x.min = xMin !== undefined ? Math.min(xMin, newMin) : newMin;
+            mainChart.options.scales.x.max = xMax !== undefined ? Math.max(xMax, newMax) : newMax;
+        }
+        if (xMin !== undefined) {
+            mainChart.scales.x.options.min = xMin;
+            mainChart.scales.x.options.max = xMax;
+        }
+        mainChart.update('none');
+    }
+
     // ══════════════════════════════════════════════════════════════════
     // ── FULL LAZY DATA FETCH ──────────────────────────────────────────
     // ══════════════════════════════════════════════════════════════════
@@ -1430,12 +1753,15 @@
                 const {
                     chart_timestamps = [], chart_soc = [], chart_temp_high = [],
                     chart_temp_low   = [], chart_voltage = [], chart_current = [],
+                    chart_motor_timestamps = [], chart_motor_temperature = [],
+                    chart_motor_power = [], chart_motor_torque = [],
                     has_more = false, next_cursor = null,
                     pack_temp_a = [], pack_temp_b = [], pack_temp_c = [],
                     pack_soc_a  = [], pack_soc_b  = [], pack_soc_c  = [],
                     pack_volt_a = [], pack_volt_b = [], pack_volt_c = [],
                     pack_curr_a = [], pack_curr_b = [], pack_curr_c = [],
-                    has_pack_data = false, stats
+                    has_pack_data = false, stats,
+                    intervention_logs = []
                 } = data;
 
                 if (chart_timestamps.length > 0) {
@@ -1448,6 +1774,12 @@
                         pack_volt_a, pack_volt_b, pack_volt_c,
                         pack_curr_a, pack_curr_b, pack_curr_c
                     );
+                    mergeMcuPageIntoMaster(
+                        chart_motor_timestamps,
+                        chart_motor_temperature,
+                        chart_motor_power,
+                        chart_motor_torque
+                    );
                     recomputeGaps();
                     recomputeOverheat();
                     totalPts += chart_timestamps.length;
@@ -1455,9 +1787,12 @@
                     if (isFirst) {
                         isFirst = false;
                         masterHasPackData = has_pack_data;
+                        masterInterventionLogs = Array.isArray(intervention_logs) ? intervention_logs : [];
                         updateStatsCard(stats);
                         hideChartLoaders();
                         applyToChartsFirstLoad();
+                        historyChartInstance?.update('none');
+                        applyMotorTempChartFirstLoad();
                         chartsReady = true;
                     } else {
                         // Show background progress in page title
@@ -1489,6 +1824,7 @@
 
     // Kick off immediately once the page is interactive
     setTimeout(fetchAllData, 0);
+
 
     // ══════════════════════════════════════════════════════════════════
     // ── PACK CHARTS ──────────────────────────────────────────────────
@@ -1795,8 +2131,42 @@
                 t >= 40 ? 'rgba(220,38,38,0.85)' : t >= 35 ? 'rgba(217,119,6,0.85)' : 'rgba(34,197,94,0.85)'
             );
 
-            const historyChart = new Chart(document.getElementById('historyChart'), {
+            const interventionPlugin = {
+                id: 'interventionWrench',
+                afterDatasetsDraw(chart) {
+                    const logsMap = logsByDateMap();
+                    if (!logsMap.size) return;
+                    chart.$wrenchHitboxes = [];
+                    const mode = isDarkThemePage() ? 'dark' : 'light';
+                    ensureWrenchMarkerImage(mode, chart);
+                    const meta = chart.getDatasetMeta(0);
+                    const labels = chart.data.labels || [];
+                    const { ctx } = chart;
+                    const markerImage = wrenchMarkerImages[mode];
+                    ctx.save();
+                    ctx.font = '13px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'bottom';
+                    labels.forEach((label, idx) => {
+                        const key = toDateKey(label);
+                        if (!key || !logsMap.has(key)) return;
+                        const bar = meta.data[idx];
+                        if (!bar) return;
+                        const markerY = bar.y - 10;
+                        chart.$wrenchHitboxes.push({ x: bar.x, y: markerY, r: 12, index: idx });
+                        if (markerImage) {
+                            ctx.drawImage(markerImage, bar.x - 7, markerY - 7, 14, 14);
+                        } else {
+                            ctx.fillText('🔧', bar.x, markerY);
+                        }
+                    });
+                    ctx.restore();
+                }
+            };
+
+            historyChart = new Chart(document.getElementById('historyChart'), {
                 plugins: [
+                    interventionPlugin,
                     createWatermarkPlugin({ id: 'watermark-history-chart', scale: 0.24, minFontSize: 16, maxFontSize: 52, alpha: 0.08 })
                 ],
                 type: 'bar',
@@ -1813,12 +2183,50 @@
                 },
                 options: {
                     responsive: true, maintainAspectRatio: false,
+                    layout: { padding: { top: 24 } },
                     interaction: { mode: 'index', intersect: false },
+                    onClick: function(event, elements) {
+                        const clickX = event?.x ?? event?.native?.offsetX;
+                        const clickY = event?.y ?? event?.native?.offsetY;
+                        const hitboxes = Array.isArray(historyChart?.$wrenchHitboxes) ? historyChart.$wrenchHitboxes : [];
+
+                        if (clickX != null && clickY != null && hitboxes.length) {
+                            const hit = hitboxes.find(hb => {
+                                const dx = clickX - hb.x;
+                                const dy = clickY - hb.y;
+                                return (dx * dx + dy * dy) <= (hb.r * hb.r);
+                            });
+                            if (hit) {
+                                const dateLabel = data.dates[hit.index];
+                                const key = toDateKey(dateLabel);
+                                const logs = logsByDateMap().get(key) || [];
+                                if (logs.length) {
+                                    openInterventionModal(dateLabel, logs);
+                                    return;
+                                }
+                            }
+                        }
+
+                        if (elements.length > 0) {
+                            const index = elements[0].index;
+                            const clickedDate = data.dates[index];
+                            const url = window.location.pathname.replace(/\/battery\/.*$/, '/battery/temp-vs-soc/') + `?registration_number=${encodeURIComponent(REG)}&date=${encodeURIComponent(clickedDate)}&spv=${encodeURIComponent(SPV)}`;
+                            window.open(url, '_blank');
+                        }
+                    },
                     plugins: {
                         legend: { display: false },
                         tooltip: {
                             callbacks: {
                                 label: ctx => ctx.parsed.y !== null ? 'Max Temp: ' + ctx.parsed.y.toFixed(1) + ' °C' : null,
+                                afterLabel: ctx => {
+                                    const key = toDateKey(ctx.label);
+                                    const logs = logsByDateMap().get(key) || [];
+                                    if (!logs.length) return null;
+                                    const issueLines = logs.slice(0, 2).map(l => `Issue ${l.issue_id}: ${(l.issue || '').slice(0, 70)}`);
+                                    if (logs.length > 2) issueLines.push(`+${logs.length - 2} more intervention(s)`);
+                                    return ['🔧 Battery intervention'].concat(issueLines);
+                                },
                             }
                         },
                         zoom: zoomCfg,
@@ -1845,6 +2253,7 @@
                             grid: { color: 'rgba(0,0,0,0.04)' }
                         },
                         y: {
+                            grace: '14%',
                             title: { display: true, text: 'Temperature (°C)', font: { size: 10 }, color: '#999' },
                             ticks: { callback: v => v + '°C', font: { size: 9 } },
                             grid: { color: 'rgba(0,0,0,0.04)' }
@@ -1852,6 +2261,7 @@
                     }
                 }
             });
+            historyChartInstance = historyChart;
             document.getElementById('resetHistory')?.addEventListener('click', () => historyChart.resetZoom());
         })
         .catch(err => showError('Failed to load temperature history: ' + err.message));

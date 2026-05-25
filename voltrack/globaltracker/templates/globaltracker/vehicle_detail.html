@@ -327,8 +327,6 @@ async function refreshData() {
 
 // Show notification
 function showNotification(message, type = 'info') {
-    console.log(`📢 [${type.toUpperCase()}] ${message}`);
-    
     const notification = document.createElement('div');
     notification.className = `fixed top-4 right-4 z-50 p-4 rounded-lg shadow-lg max-w-sm ${
         type === 'success' ? 'bg-green-500 text-white' :
@@ -361,8 +359,6 @@ document.addEventListener('DOMContentLoaded', function() {
     
     // Load initial data
     refreshData();
-    
-    console.log('✅ Vehicle detail page initialized');
 });
 </script>
 

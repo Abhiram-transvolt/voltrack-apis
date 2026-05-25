@@ -6,3 +6,4 @@ from .vehicle_tear_sheet import *
 from .vehicle_alerts import *
 from .vehicle_all_alerts import *
 from .battery_intervention_logs import *
+from .masters.vehicle_masters import vehicle_master
