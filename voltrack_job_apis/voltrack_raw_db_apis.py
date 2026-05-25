@@ -472,7 +472,6 @@ def get_bms_data_api(
             "current",
             "charging_status_2",
             "charging_complete_2",
-            "charge_cycles",
             "a_battery_pack_soc",
             "b_battery_pack_soc",
             "c_battery_pack_soc",

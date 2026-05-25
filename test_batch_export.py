@@ -272,7 +272,7 @@ def test_telemetry_batch_export():
                         
                         # Group columns by category
                         location_cols = [c for c in df.columns if c in ['latitude', 'longitude', 'altitude', 'head', 'speed']]
-                        bms_cols = [c for c in df.columns if c in ['voltage', 'current', 'soc', 'soh', 'charge_cycles', 'charger_gun_detected_2']]
+                        bms_cols = [c for c in df.columns if c in ['voltage', 'current', 'soc', 'soh', 'charger_gun_detected_2']]
                         mcu_cols = [c for c in df.columns if c in ['total_vehicle_distance']]
                         
                         print(f"      - Location fields ({len(location_cols)}): {location_cols}")

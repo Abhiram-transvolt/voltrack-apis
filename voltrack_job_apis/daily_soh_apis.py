@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query, HTTPException, Request
+from fastapi import APIRouter, Query, HTTPException, Request, Depends
 from fastapi.responses import JSONResponse
 from typing import Optional, List, Dict, Any
 from datetime import datetime, timedelta, timezone, date
@@ -6,7 +6,10 @@ import base64
 import re
 import logging
 import time
-
+import json
+from sqlalchemy.orm import Session
+from sqlalchemy import text
+from api_auth_service import get_db
 from aws_s3_service import AthenaService
 
 router = APIRouter()
@@ -44,7 +47,14 @@ def validate_registration(reg: str) -> str:
         raise HTTPException(status_code=400, detail="Invalid registration_number")
     return reg
 
+# ---------------------------------------------------------
+# CLEAN FUNCTION
+# ---------------------------------------------------------
 
+def clean(value):
+    if isinstance(value, str) and value.strip() == "":
+        return None
+    return value
 # ---------------------------------------------------------
 # Date Utilities
 # ---------------------------------------------------------
@@ -335,3 +345,586 @@ async def fleet_health(
     except Exception as e:
         logger.error(f"{client_host} - Unexpected error: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error")
+
+# ==========================================================
+# SPV TO VENDOR MAPPING
+# ==========================================================
+# ==========================================================
+# CONFIG
+# ==========================================================
+
+DEFAULT_LIMIT = 200
+MAX_LIMIT = 2000
+
+SPV_VENDOR_MAPPING = {
+    "intangles": [
+        "ULTRATECH",
+        "UMT",
+        "MBMT",
+        "VECV"
+    ],
+
+    "eka": [
+        "NAGPUR"
+    ],
+
+    "propel": [
+        "STAR_CEMENT"
+    ]
+}
+
+
+
+
+# ==========================================================
+# HELPER FUNCTION
+# ==========================================================
+
+def get_vendor_from_spv(spv_name):
+
+    if not spv_name:
+        return None
+
+    spv_upper = spv_name.strip().upper()
+
+    for vendor_name, spv_list in SPV_VENDOR_MAPPING.items():
+
+        if spv_upper in spv_list:
+            return vendor_name
+
+    return None
+
+# ==========================================================
+# CURSOR HELPERS
+# ==========================================================
+
+def encode_all_soh_cursor(updated_date, registration_number):
+
+    payload = {
+        "updated_date": str(updated_date),
+        "registration_number": registration_number
+    }
+
+    encoded = base64.b64encode(
+        json.dumps(payload).encode()
+    ).decode()
+
+    return encoded
+
+
+def decode_all_soh_cursor(cursor: str):
+
+    try:
+
+        decoded = base64.b64decode(
+            cursor.encode()
+        ).decode()
+
+        return json.loads(decoded)
+
+    except Exception:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid cursor"
+        )
+
+
+# ==========================================================
+# LATEST SOH FOR ALL VEHICLES
+# ==========================================================
+
+@router.get("/daily-soh/all-soh")
+async def latest_soh_all_vehicles(
+    request: Request,
+
+    registration_number: Optional[str] = Query(None),
+
+    vendor: Optional[str] = Query(None),
+
+    spv: Optional[str] = Query(None),
+
+    company_name: Optional[str] = Query(None),
+
+    depot: Optional[str] = Query(None),
+
+    start_date: Optional[date] = Query(None),
+
+    end_date: Optional[date] = Query(None),
+
+    cursor: Optional[str] = Query(None),
+
+    limit: int = Query(
+        DEFAULT_LIMIT,
+        ge=1,
+        le=MAX_LIMIT
+    ),
+
+    db: Session = Depends(get_db),
+):
+
+    start_time_api = time.time()
+
+    client_host = request.client.host
+
+    try:
+
+        # ======================================================
+        # VEHICLE MASTER FILTERS
+        # ======================================================
+
+        vehicle_filters = []
+
+        vehicle_params = {}
+
+        if registration_number:
+
+            registration_number = validate_registration(
+                registration_number
+            )
+
+            vehicle_filters.append(
+                "v.registration_number = :registration_number"
+            )
+
+            vehicle_params["registration_number"] = (
+                registration_number
+            )
+
+        if spv:
+
+            vehicle_filters.append(
+                "v.project_name ILIKE :spv"
+            )
+
+            vehicle_params["spv"] = f"%{spv}%"
+
+        if company_name:
+
+            vehicle_filters.append(
+                "v.company_name ILIKE :company_name"
+            )
+
+            vehicle_params["company_name"] = (
+                f"%{company_name}%"
+            )
+
+        if depot:
+
+            vehicle_filters.append(
+                "v.depot ILIKE :depot"
+            )
+
+            vehicle_params["depot"] = f"%{depot}%"
+
+        # ======================================================
+        # CURSOR PAGINATION
+        # ======================================================
+
+        if cursor:
+
+            cursor_data = decode_all_soh_cursor(
+                cursor
+            )
+
+            vehicle_filters.append(
+                """
+                (
+                    v.updated_date < :cursor_updated_date
+
+                    OR (
+
+                        v.updated_date = :cursor_updated_date
+
+                        AND v.registration_number > :cursor_registration_number
+                    )
+                )
+                """
+            )
+
+            vehicle_params["cursor_updated_date"] = (
+                cursor_data["updated_date"]
+            )
+
+            vehicle_params["cursor_registration_number"] = (
+                cursor_data["registration_number"]
+            )
+
+        vehicle_where_clause = ""
+
+        if vehicle_filters:
+
+            vehicle_where_clause = (
+                "WHERE " + " AND ".join(vehicle_filters)
+            )
+
+        # ======================================================
+        # FETCH VEHICLES
+        # ======================================================
+
+        vehicle_query = text(f"""
+        SELECT
+            v.registration_number,
+            v.project_name,
+            v.company_name,
+            v.depot,
+            v.updated_date
+
+        FROM dashboard_vehicle v
+
+        {vehicle_where_clause}
+
+        ORDER BY
+            v.updated_date DESC,
+            v.registration_number ASC
+
+        LIMIT :limit_plus_one
+        """)
+
+        vehicle_params["limit_plus_one"] = limit + 1
+
+        logger.info(
+            f"{client_host} - Fetching vehicle master data"
+        )
+
+        vehicle_result = db.execute(
+            vehicle_query,
+            vehicle_params
+        )
+
+        vehicle_rows = vehicle_result.mappings().all()
+
+        # ======================================================
+        # PAGINATION
+        # ======================================================
+
+        has_next = len(vehicle_rows) > limit
+
+        if has_next:
+
+            next_row = vehicle_rows[limit]
+
+            next_cursor = encode_all_soh_cursor(
+                next_row["updated_date"],
+                next_row["registration_number"]
+            )
+
+            vehicle_rows = vehicle_rows[:limit]
+
+        else:
+
+            next_cursor = None
+
+        # ======================================================
+        # CREATE VEHICLE MAP
+        # ======================================================
+
+        vehicle_map = {}
+
+        registration_numbers = []
+
+        for row in vehicle_rows:
+
+            reg = row["registration_number"]
+
+            registration_numbers.append(reg)
+
+            spv_name = clean(
+                row.get("project_name")
+            )
+
+            mapped_vendor = get_vendor_from_spv(
+                spv_name
+            )
+
+            vehicle_map[reg] = {
+
+                "registration_number": reg,
+
+                "vendor": mapped_vendor,
+
+                "spv": spv_name,
+
+                "company_name": clean(
+                    row.get("company_name")
+                ),
+
+                "depot": clean(
+                    row.get("depot")
+                ),
+
+                "soh": None,
+
+                "odometer": None,
+
+                "health_status": None,
+
+                "source": None,
+
+                "dt": None,
+            }
+
+        # ======================================================
+        # NO VEHICLES
+        # ======================================================
+
+        if not registration_numbers:
+
+            return JSONResponse(
+                content={
+                    "data": [],
+                    "count": 0,
+                    "pagination": {
+                        "limit": limit,
+                        "has_next": False,
+                        "next_cursor": None
+                    },
+                    "metrics": {
+                        "execution_time_seconds": round(
+                            time.time() - start_time_api,
+                            3
+                        )
+                    }
+                }
+            )
+
+        # ======================================================
+        # REGISTRATION FILTER
+        # ======================================================
+
+        reg_list = ",".join(
+            [f"'{r}'" for r in registration_numbers]
+        )
+
+        # ======================================================
+        # DEFAULT:
+        # yesterday -> fallback latest
+        # ======================================================
+
+        if not start_date and not end_date:
+
+            soh_query = f"""
+            WITH ranked_data AS (
+
+                SELECT
+                    registration_number,
+                    soh,
+                    odometer,
+                    health_status,
+                    source,
+                    dt,
+
+                    ROW_NUMBER() OVER (
+                        PARTITION BY registration_number
+                        ORDER BY
+                            CASE
+                                WHEN dt = DATE '{yesterday_ist()}'
+                                THEN 0
+                                ELSE 1
+                            END,
+                            dt DESC
+                    ) AS rn
+
+                FROM {TABLE}
+
+                WHERE
+                    soh IS NOT NULL
+                    AND registration_number IN ({reg_list})
+            )
+
+            SELECT
+                registration_number,
+                soh,
+                odometer,
+                health_status,
+                source,
+                dt
+
+            FROM ranked_data
+
+            WHERE rn = 1
+            """
+
+        # ======================================================
+        # DATE RANGE:
+        # latest SOH inside range
+        # ======================================================
+
+        else:
+
+            date_filters = []
+
+            if start_date:
+
+                date_filters.append(
+                    f"dt >= DATE '{start_date}'"
+                )
+
+            if end_date:
+
+                date_filters.append(
+                    f"dt <= DATE '{end_date}'"
+                )
+
+            date_filter_clause = (
+                " AND ".join(date_filters)
+            )
+
+            soh_query = f"""
+            WITH ranked_data AS (
+
+                SELECT
+                    registration_number,
+                    soh,
+                    odometer,
+                    health_status,
+                    source,
+                    dt,
+
+                    ROW_NUMBER() OVER (
+                        PARTITION BY registration_number
+                        ORDER BY dt DESC
+                    ) AS rn
+
+                FROM {TABLE}
+
+                WHERE
+                    {date_filter_clause}
+                    AND soh IS NOT NULL
+                    AND registration_number IN ({reg_list})
+            )
+
+            SELECT
+                registration_number,
+                soh,
+                odometer,
+                health_status,
+                source,
+                dt
+
+            FROM ranked_data
+
+            WHERE rn = 1
+            """
+
+        # ======================================================
+        # FETCH SOH DATA
+        # ======================================================
+
+        logger.info(
+            f"{client_host} - Fetching SOH data"
+        )
+
+        soh_rows = athena.execute_query(
+            soh_query
+        )
+
+        soh_rows = [
+            convert_row_types(r)
+            for r in soh_rows
+        ]
+
+        # ======================================================
+        # MAP SOH TO VEHICLES
+        # ======================================================
+
+        for soh in soh_rows:
+
+            reg = soh["registration_number"]
+
+            if reg in vehicle_map:
+
+                vehicle_map[reg]["soh"] = (
+                    soh.get("soh")
+                )
+
+                vehicle_map[reg]["odometer"] = (
+                    soh.get("odometer")
+                )
+
+                vehicle_map[reg]["health_status"] = (
+                    soh.get("health_status")
+                )
+
+                vehicle_map[reg]["source"] = (
+                    soh.get("source")
+                )
+
+                vehicle_map[reg]["dt"] = (
+                    soh.get("dt")
+                )
+
+        # ======================================================
+        # FINAL DATA
+        # ======================================================
+
+        final_data = list(vehicle_map.values())
+
+        if vendor:
+
+            final_data = [
+
+                row for row in final_data
+
+                if row.get("vendor")
+                and row.get("vendor").lower()
+                == vendor.lower()
+            ]
+
+        duration_api = (
+            time.time() - start_time_api
+        )
+
+        logger.info(
+            f"{client_host} - Returned {len(final_data)} vehicles in {duration_api:.3f}s"
+        )
+
+        return JSONResponse(
+            content={
+
+                "data": final_data,
+
+                "count": len(final_data),
+
+                "pagination": {
+
+                    "limit": limit,
+
+                    "has_next": has_next,
+
+                    "next_cursor": next_cursor
+                },
+
+                "metrics": {
+
+                    "execution_time_seconds": round(
+                        duration_api,
+                        3
+                    )
+                }
+            }
+        )
+
+    except HTTPException as e:
+
+        logger.warning(
+            f"{client_host} - HTTP error: {e.detail}"
+        )
+
+        raise e
+
+    except Exception as e:
+
+        logger.error(
+            f"{client_host} - Unexpected error: {str(e)}",
+            exc_info=True
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Internal server error"
+        )
+
+
+
+        

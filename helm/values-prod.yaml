@@ -1,0 +1,11 @@
+environment: prod
+
+namespace: prod-voltrack-apis
+
+app:
+  port: 30017
+
+ingress:
+  enabled: true
+  host: voltrack-apis.transvolt.org
+  tlsSecret: voltrack-prod-tls

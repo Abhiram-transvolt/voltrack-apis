@@ -607,7 +607,6 @@ def batch_export_telemetry(
                 b.current,
                 b.soc,
                 b.soh,
-                b.charge_cycles,
                 b.charger_gun_detected_2,
 
                 -- MCU column
@@ -653,7 +652,6 @@ def batch_export_telemetry(
             current,
             soc,
             soh,
-            charge_cycles,
             charger_gun_detected_2,
             total_vehicle_distance
         FROM joined_data

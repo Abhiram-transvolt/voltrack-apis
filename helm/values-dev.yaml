@@ -1,0 +1,11 @@
+environment: dev
+
+namespace: dev-voltrack-apis
+
+app:
+  port: 30015
+
+ingress:
+  enabled: true
+  host: dev-voltrack-apis.transvolt.org
+  tlsSecret: voltrack-dev-tls

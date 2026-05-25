@@ -13,6 +13,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-EXPOSE 8017
+ENV PORT=8017
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8017", "--workers", "2"]
+CMD sh -c "uvicorn main:app --host 0.0.0.0 --port ${PORT} --workers 2"

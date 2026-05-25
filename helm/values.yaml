@@ -1,16 +1,29 @@
-namespace: voltrack
-
-image:
-  repository: 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-apis
-  tag: v1.11.20
-  pullPolicy: IfNotPresent
+environment: prod
+namespace: prod-voltrack-apis
 
 replicaCount: 1
 
+image:
+  repository: 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-apis
+  tag: ""
+  pullPolicy: IfNotPresent
+
 service:
-  type: NodePort
+  type: ClusterIP
   port: 80
-  nodePort: 30017
+
+app:
+  port: 80017
+
+ingress:
+  enabled: true
+  className: public
+  host: voltrack-apis.transvolt.org
+  tlsSecret: voltrack-prod-tls
+
+secrets:
+  appEnv: voltrack-api-env
+  ecr: ecr-secret
 
 resources:
   limits:

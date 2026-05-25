@@ -115,7 +115,6 @@ BMS_COLUMNS = [
     "cell_discharge_voltage",
     "cell_charge_temperature",
     "cell_discharge_temperature",
-    "charge_cycles",
     "dcdc_output_voltage"
 ]
 

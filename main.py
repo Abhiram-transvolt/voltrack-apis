@@ -16,10 +16,12 @@ from voltrack_job_apis.soc_jump_drop_apis import router as soc_jump_router
 from voltrack_job_apis.temperature_differential_apis import router as temp_diff_router
 from voltrack_job_apis.voltage_differential_apis import router as voltage_diff_router
 from voltrack_job_apis.vehicle_master_api import router as vehicle_master_router
+from voltrack_job_apis.speed_violations_summary_apis import router as speed_violations_router
+from voltrack_job_apis.motor_temperature_apis import router as motor_temperature_router
 
 app = FastAPI(
     title="Voltrack APIs",
-    version="1.5.1"
+    version="1.13.27"
 )
 
 # Add authentication middleware
@@ -45,6 +47,9 @@ app.include_router(soc_jump_router,prefix="/api/v1/analytics",tags=["SOC Anomaly
 app.include_router(temp_diff_router, prefix="/api/v1/analytics", tags=["Thermal Analytics"])
 app.include_router(voltage_diff_router, prefix="/api/v1/analytics", tags=["Voltage Analytics"])
 app.include_router(vehicle_master_router,prefix="/api/v1",tags=["Vehicle Master"])
+app.include_router(speed_violations_router,prefix="/api/v1/analytics",tags=["Speed Violations Summary"])
+app.include_router(motor_temperature_router,prefix="/api/v1/analytics",tags=["Motor Temperature Analytics"])
+
 
 @app.get("/")
 def health_check():

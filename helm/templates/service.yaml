@@ -1,13 +1,22 @@
 apiVersion: v1
 kind: Service
+
 metadata:
   name: voltrack-apis
   namespace: {{ .Values.namespace }}
+
+  labels:
+    app: voltrack-apis
+    environment: {{ .Values.environment }}
+
 spec:
-  type: {{ .Values.service.type }}
+  type: ClusterIP
+
   selector:
     app: voltrack-apis
+    environment: {{ .Values.environment }}
+
   ports:
-    - port: {{ .Values.service.port }}
-      targetPort: 8017
-      nodePort: {{ .Values.service.nodePort }}
+    - protocol: TCP
+      port: 80
+      targetPort: {{ .Values.app.port }}

@@ -1,0 +1,11 @@
+environment: uat
+
+namespace: uat-voltrack-apis
+
+app:
+  port: 30016
+
+ingress:
+  enabled: true
+  host: uat-voltrack-apis.transvolt.org
+  tlsSecret: voltrack-uat-tls

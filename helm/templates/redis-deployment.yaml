@@ -1,17 +1,23 @@
+{{- if .Values.redis.enabled }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: voltrack-redis
   namespace: {{ .Values.namespace }}
+  labels:
+    app: voltrack-redis
+    environment: {{ .Values.environment }}
 spec:
   replicas: 1
   selector:
     matchLabels:
       app: voltrack-redis
+      environment: {{ .Values.environment }}
   template:
     metadata:
       labels:
         app: voltrack-redis
+        environment: {{ .Values.environment }}
     spec:
       containers:
         - name: redis
@@ -32,9 +38,14 @@ kind: Service
 metadata:
   name: voltrack-redis
   namespace: {{ .Values.namespace }}
+  labels:
+    app: voltrack-redis
+    environment: {{ .Values.environment }}
 spec:
   selector:
     app: voltrack-redis
+    environment: {{ .Values.environment }}
   ports:
     - port: 6379
       targetPort: 6379
+{{- end }}

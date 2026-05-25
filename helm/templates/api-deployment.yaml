@@ -1,28 +1,71 @@
 apiVersion: apps/v1
 kind: Deployment
+
 metadata:
   name: voltrack-apis
   namespace: {{ .Values.namespace }}
+
+  labels:
+    app: voltrack-apis
+    environment: {{ .Values.environment }}
+
 spec:
   replicas: {{ .Values.replicaCount }}
+
   selector:
     matchLabels:
       app: voltrack-apis
+      environment: {{ .Values.environment }}
+
   template:
     metadata:
       labels:
         app: voltrack-apis
+        environment: {{ .Values.environment }}
+
     spec:
       imagePullSecrets:
-        - name: ecr-secret
+        - name: {{ .Values.secrets.ecr }}
+
       containers:
         - name: voltrack-apis
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+
           ports:
-            - containerPort: 8017
+            - containerPort: {{ .Values.app.port }}
+
           envFrom:
             - secretRef:
-                name: voltrack-api-env
+                name: {{ .Values.secrets.appEnv }}
+
+          env:
+            - name: PORT
+              value: "{{ .Values.app.port }}"
+
+            - name: REDIS_HOST
+              value: voltrack-redis
+
+            - name: REDIS_PORT
+              value: "6379"
+
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+
+          readinessProbe:
+            httpGet:
+              path: /docs
+              port: {{ .Values.app.port }}
+
+            initialDelaySeconds: 10
+            periodSeconds: 5
+
+          livenessProbe:
+            httpGet:
+              path: /docs
+              port: {{ .Values.app.port }}
+
+            initialDelaySeconds: 30
+            periodSeconds: 10

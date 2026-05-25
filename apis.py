@@ -209,7 +209,6 @@ def get_bms_and_location(
                 "current": bms_match.get("current"),
                 "soc": bms_match.get("soc"),
                 "soh": bms_match.get("soh"),
-                "charge_cycles": bms_match.get("charge_cycles"),
                 "charger_gun_detected_2": bms_match.get("charger_gun_detected_2"),
             })
         else:
@@ -218,7 +217,6 @@ def get_bms_and_location(
                 "current": None,
                 "soc": None,
                 "soh": None,
-                "charge_cycles": None,
                 "charger_gun_detected_2": None,
             })
 
