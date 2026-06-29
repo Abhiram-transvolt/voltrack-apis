@@ -1,8 +1,10 @@
-from fastapi import APIRouter, Query, HTTPException
+# pyrefly: ignore [missing-import]
+from fastapi import APIRouter, Query, HTTPException, Request
 from aws_s3_service import AthenaService
 from datetime import datetime
 from utils import ist_start_to_epoch_ms, ist_end_to_epoch_ms
 from query_columns import get_location_columns, get_bms_columns, get_mcu_columns, get_vcu_columns, get_mcu_raw_parsed_columns, get_vcu_raw_parsed_columns, get_bms_raw_parsed_columns
+from voltrack_job_apis.parameter_validator import validate_query_parameters
 import boto3
 import os
 import uuid
@@ -26,6 +28,7 @@ def get_s3_client():
 
 @router.post("/batch/location/export")
 def batch_export_location(
+    request: Request,
     vendor: str = Query(..., description="Vendor name"),
     start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
     end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
@@ -35,6 +38,17 @@ def batch_export_location(
     Export all location data for a vendor to S3 (all vehicles)
     Returns job_id to track export status
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "vendor": vendor,
+            "start_date": start_date,
+            "end_date": end_date,
+            "spv": spv,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "batch-location-export", provided_params)
+    
     # Validate required parameters
     if not vendor or not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
@@ -146,6 +160,7 @@ def batch_export_location(
 
 @router.post("/batch/bms/export")
 def batch_export_bms(
+    request: Request,
     vendor: str = Query(..., description="Vendor name"),
     start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
     end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
@@ -155,6 +170,17 @@ def batch_export_bms(
     Export all BMS data for a vendor to S3 (all vehicles)
     Returns job_id to track export status
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "vendor": vendor,
+            "start_date": start_date,
+            "end_date": end_date,
+            "spv": spv,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "batch-bms-export", provided_params)
+    
     # Validate required parameters
     if not vendor or not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
@@ -266,6 +292,7 @@ def batch_export_bms(
 
 @router.post("/batch/mcu/export")
 def batch_export_mcu(
+    request: Request,
     vendor: str = Query(..., description="Vendor name"),
     start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
     end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
@@ -275,6 +302,17 @@ def batch_export_mcu(
     Export all MCU data for a vendor to S3 (all vehicles)
     Returns job_id to track export status
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "vendor": vendor,
+            "start_date": start_date,
+            "end_date": end_date,
+            "spv": spv,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "batch-mcu-export", provided_params)
+    
     # Validate required parameters
     if not vendor or not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
@@ -386,6 +424,7 @@ def batch_export_mcu(
 
 @router.post("/batch/vcu/export")
 def batch_export_vcu(
+    request: Request,
     vendor: str = Query(..., description="Vendor name"),
     start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
     end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
@@ -395,6 +434,17 @@ def batch_export_vcu(
     Export all VCU data for a vendor to S3 (all vehicles)
     Returns job_id to track export status
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "vendor": vendor,
+            "start_date": start_date,
+            "end_date": end_date,
+            "spv": spv,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "batch-vcu-export", provided_params)
+    
     # Validate required parameters
     if not vendor or not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
@@ -506,6 +556,7 @@ def batch_export_vcu(
 
 @router.post("/batch/telemetry/export")
 def batch_export_telemetry(
+    request: Request,
     vendor: str = Query(..., description="Vendor name"),
     spv: str = Query(..., description="SPV name"),
     start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
@@ -516,6 +567,18 @@ def batch_export_telemetry(
     Export combined telemetry data (Location + BMS + MCU) to S3
     Returns job_id to track export status
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "vendor": vendor,
+            "spv": spv,
+            "start_date": start_date,
+            "end_date": end_date,
+            "registration_number": registration_number,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "batch-telemetry-export", provided_params)
+    
     # Validate required parameters
     if not vendor or not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
@@ -837,6 +900,7 @@ def get_download_links(job_id: str):
 
 @router.post("/batch/mcu_raw_parsed/export")
 def batch_export_mcu_raw_parsed(
+    request: Request,
     vendor: str = Query(..., description="Vendor name"),
     start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
     end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
@@ -846,6 +910,16 @@ def batch_export_mcu_raw_parsed(
     Export all MCU raw parsed data for a vendor to S3 (all vehicles)
     Returns job_id to track export status
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "vendor": vendor,
+            "start_date": start_date,
+            "end_date": end_date,
+            "spv": spv,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "batch-mcu-raw-parsed-export", provided_params)
     # Validate required parameters
     if not vendor or not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
@@ -957,6 +1031,7 @@ def batch_export_mcu_raw_parsed(
 
 @router.post("/batch/vcu_raw_parsed/export")
 def batch_export_vcu_raw_parsed(
+    request: Request,
     vendor: str = Query(..., description="Vendor name"),
     start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
     end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
@@ -966,6 +1041,16 @@ def batch_export_vcu_raw_parsed(
     Export all VCU raw parsed data for a vendor to S3 (all vehicles)
     Returns job_id to track export status
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "vendor": vendor,
+            "start_date": start_date,
+            "end_date": end_date,
+            "spv": spv,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "batch-vcu-raw-parsed-export", provided_params)
     # Validate required parameters
     if not vendor or not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
@@ -1077,6 +1162,7 @@ def batch_export_vcu_raw_parsed(
 
 @router.post("/batch/bms_raw_parsed/export")
 def batch_export_bms_raw_parsed(
+    request: Request,
     vendor: str = Query(..., description="Vendor name"),
     start_date: str = Query(..., description="Start date in format YYYY-MM-DD"),
     end_date: str = Query(..., description="End date in format YYYY-MM-DD"),
@@ -1086,6 +1172,16 @@ def batch_export_bms_raw_parsed(
     Export all BMS raw parsed data for a vendor to S3 (all vehicles)
     Returns job_id to track export status
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "vendor": vendor,
+            "start_date": start_date,
+            "end_date": end_date,
+            "spv": spv,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "batch-bms-raw-parsed-export", provided_params)
     # Validate required parameters
     if not vendor or not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")

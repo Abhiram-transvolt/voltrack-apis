@@ -8,6 +8,7 @@ import logging
 import time
 
 from aws_s3_service import AthenaService
+from .parameter_validator import validate_query_parameters
 
 router = APIRouter()
 athena = AthenaService()
@@ -51,6 +52,58 @@ def validate_registration(reg: str) -> str:
         raise HTTPException(status_code=400, detail="Invalid registration_number")
 
     return reg
+
+# ==========================================================
+# Vendor Mapping
+# ==========================================================
+SPV_VENDOR_MAPPING = {
+    "intangles": [
+        "ULTRATECH",
+        "UMT",
+        "MBMT",
+        "VECV"
+    ],
+    "eka": [
+        "NAGPUR"
+    ],
+    "propel": [
+        "STAR_CEMENT"
+    ]
+}
+
+# Create reverse mapping from SPV to vendor (case-insensitive)
+SPV_TO_VENDOR = {}
+for vendor, spvs in SPV_VENDOR_MAPPING.items():
+    for spv in spvs:
+        SPV_TO_VENDOR[spv.lower()] = vendor
+
+
+# ==========================================================
+# Source Default Mapping
+# ==========================================================
+SOURCE_DEFAULTS = {
+    "eka": "raw_parsed",
+    "intangles": "translated",
+    "propel": "raw_parsed"
+}
+
+def get_default_source(vendor: Optional[str], spv: Optional[str]) -> Optional[str]:
+    """Get default source based on SPV or vendor. Returns None if neither is specified.
+    SPV takes precedence over vendor if both are provided."""
+    
+    # If SPV is specified, find its vendor and use that vendor's default source
+    if spv:
+        spv_normalized = spv.lower()
+        if spv_normalized in SPV_TO_VENDOR:
+            vendor_from_spv = SPV_TO_VENDOR[spv_normalized]
+            return SOURCE_DEFAULTS.get(vendor_from_spv)
+    
+    # If vendor is specified, use vendor's default source
+    if vendor:
+        vendor_normalized = vendor.lower()
+        return SOURCE_DEFAULTS.get(vendor_normalized)
+    
+    return None
 
 # ==========================================================
 # DATE UTIL
@@ -204,6 +257,20 @@ async def get_speed_violations(
     client_host = request.client.host
 
     try:
+        # Validate query parameters
+        provided_params = {
+            k: v for k, v in {
+                "registration_number": registration_number,
+                "vendor": vendor,
+                "spv": spv,
+                "start_date": start_date,
+                "end_date": end_date,
+                "cursor": cursor,
+                "limit": limit,
+            }.items() if v is not None
+        }
+        validate_query_parameters(request, "speed-violations-summary", provided_params)
+        
         # Filters
         filters = build_filters(
             registration_number,

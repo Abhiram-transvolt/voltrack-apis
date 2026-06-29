@@ -1,11 +1,22 @@
 from .db_connection import raw_db_engine
 from utils import ist_start_to_epoch_ms, ist_end_to_epoch_ms, epoch_to_ist_datetime
 from typing import Optional, List, Dict
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Query, HTTPException, Request
 from datetime import datetime
 from sqlalchemy import text
+from .parameter_validator import validate_query_parameters
 
 router = APIRouter()
+
+
+def normalize_vendor(vendor: str) -> str:
+    """Normalize vendor name to uppercase. Accepts both lower and upper case."""
+    return vendor.lower() if vendor else vendor
+
+
+def normalize_spv(spv: Optional[str]) -> Optional[str]:
+    """Normalize SPV name to uppercase. Accepts both lower and upper case."""
+    return spv.upper() if spv else spv
 
 
 def _validate_params(
@@ -75,6 +86,10 @@ def get_raw_parsed_data(
     Returns:
         Dict with data, pagination info, and total count
     """
+    # Normalize vendor and spv to uppercase for case-insensitive matching
+    vendor = normalize_vendor(vendor)
+    spv = normalize_spv(spv)
+    
     with raw_db_engine.connect() as connection:
         # First, get total count
         count_query = f"SELECT COUNT(*) FROM {table_name} WHERE vendor = :vendor"
@@ -162,6 +177,7 @@ def get_raw_parsed_data(
 
 @router.get("/vcu-raw-parsed")
 def get_vcu_raw_parsed_data_api(
+    request: Request,
     vendor: str = Query(..., description="Vendor name (required)"),
     spv: Optional[str] = Query(None, description="SPV filter (optional)"),
     registration_number: Optional[str] = Query(None, description="Vehicle registration number (optional)"),
@@ -183,6 +199,20 @@ def get_vcu_raw_parsed_data_api(
     - **page_size**: Records per page (default: 100, max: 1000)
     - **columns** (optional): List of columns to fetch (defaults to all columns)
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "vendor": vendor,
+            "spv": spv,
+            "registration_number": registration_number,
+            "start_date": start_date,
+            "end_date": end_date,
+            "page": page,
+            "page_size": page_size,
+            "columns": columns,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "vcu-raw-parsed", provided_params)
     _validate_params(vendor, spv, registration_number, start_date, end_date)
     
     try:
@@ -204,6 +234,7 @@ def get_vcu_raw_parsed_data_api(
 
 @router.get("/bms-raw-parsed")
 def get_bms_raw_parsed_data_api(
+    request: Request,
     vendor: str = Query(..., description="Vendor name (required)"),
     spv: Optional[str] = Query(None, description="SPV filter (optional)"),
     registration_number: Optional[str] = Query(None, description="Vehicle registration number (optional)"),
@@ -225,6 +256,21 @@ def get_bms_raw_parsed_data_api(
     - **page_size**: Records per page (default: 500, max: 1000)
     - **columns** (optional): List of columns to fetch (defaults to all columns)
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "vendor": vendor,
+            "spv": spv,
+            "registration_number": registration_number,
+            "start_date": start_date,
+            "end_date": end_date,
+            "page": page,
+            "page_size": page_size,
+            "columns": columns,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "bms-raw-parsed", provided_params)
+    
     _validate_params(vendor, spv, registration_number, start_date, end_date)
     
     try:
@@ -246,6 +292,7 @@ def get_bms_raw_parsed_data_api(
 
 @router.get("/mcu-raw-parsed")
 def get_mcu_raw_parsed_data_api(
+    request: Request,
     vendor: str = Query(..., description="Vendor name (required)"),
     spv: Optional[str] = Query(None, description="SPV filter (optional)"),
     registration_number: Optional[str] = Query(None, description="Vehicle registration number (optional)"),
@@ -267,6 +314,21 @@ def get_mcu_raw_parsed_data_api(
     - **page_size**: Records per page (default: 500, max: 1000)
     - **columns** (optional): List of columns to fetch (defaults to all columns)
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "vendor": vendor,
+            "spv": spv,
+            "registration_number": registration_number,
+            "start_date": start_date,
+            "end_date": end_date,
+            "page": page,
+            "page_size": page_size,
+            "columns": columns,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "mcu-raw-parsed", provided_params)
+    
     _validate_params(vendor, spv, registration_number, start_date, end_date)
     
     try:
@@ -288,6 +350,7 @@ def get_mcu_raw_parsed_data_api(
  
 @router.get("/mcu-raw")
 def get_mcu_data_api(
+    request: Request,
     vendor: str = Query(..., description="Vendor name (required)"),
     spv: Optional[str] = Query(None, description="SPV filter (optional)"),
     registration_number: Optional[str] = Query(None, description="Vehicle registration number (optional)"),
@@ -309,6 +372,20 @@ def get_mcu_data_api(
     - **page_size**: Records per page (default: 500, max: 1000)
     - **columns** (optional): List of columns to fetch (defaults to all columns)
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "vendor": vendor,
+            "spv": spv,
+            "registration_number": registration_number,
+            "start_date": start_date,
+            "end_date": end_date,
+            "page": page,
+            "page_size": page_size,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "mcu-raw", provided_params)
+    
     _validate_params(vendor, spv, registration_number, start_date, end_date)
     
     try:
@@ -327,7 +404,6 @@ def get_mcu_data_api(
             "mcu_dc_voltage",
             "motor_temperature",
             "mcu_temperature",
-            "cell_temperature",
             "traction_motor_coolant_temperature",
             "odo_distance_from_start",
             "total_vehicle_distance",
@@ -354,6 +430,7 @@ def get_mcu_data_api(
 
 @router.get("/vcu-raw")
 def get_vcu_data_api(
+    request: Request,
     vendor: str = Query(..., description="Vendor name (required)"),
     spv: Optional[str] = Query(None, description="SPV filter (optional)"),
     registration_number: Optional[str] = Query(None, description="Vehicle registration number (optional)"),
@@ -375,6 +452,20 @@ def get_vcu_data_api(
     - **page_size**: Records per page (default: 500, max: 1000)
     - **columns** (optional): List of columns to fetch (defaults to all columns)
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "vendor": vendor,
+            "spv": spv,
+            "registration_number": registration_number,
+            "start_date": start_date,
+            "end_date": end_date,
+            "page": page,
+            "page_size": page_size,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "vcu-raw", provided_params)
+    
     _validate_params(vendor, spv, registration_number, start_date, end_date)
     
     try:
@@ -433,6 +524,7 @@ def get_vcu_data_api(
     
 @router.get("/bms-raw")
 def get_bms_data_api(
+    request: Request,
     vendor: str = Query(..., description="Vendor name (required)"),
     spv: Optional[str] = Query(None, description="SPV filter (optional)"),
     registration_number: Optional[str] = Query(None, description="Vehicle registration number (optional)"),
@@ -454,6 +546,20 @@ def get_bms_data_api(
     - **page_size**: Records per page (default: 500, max: 1000)
     - **columns** (optional): List of columns to fetch (defaults to all columns)
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "vendor": vendor,
+            "spv": spv,
+            "registration_number": registration_number,
+            "start_date": start_date,
+            "end_date": end_date,
+            "page": page,
+            "page_size": page_size,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "bms-raw", provided_params)
+    
     _validate_params(vendor, spv, registration_number, start_date, end_date)
     
     try:
@@ -564,6 +670,7 @@ def get_bms_data_api(
 
 @router.get("/location-raw")
 def get_location_data_api(
+    request: Request,
     vendor: str = Query(..., description="Vendor name (required)"),
     spv: Optional[str] = Query(None, description="SPV filter (optional)"),
     registration_number: Optional[str] = Query(None, description="Vehicle registration number (optional)"),
@@ -585,6 +692,20 @@ def get_location_data_api(
     - **page_size**: Records per page (default: 500, max: 1000)
     - **columns** (optional): List of columns to fetch (defaults to all columns)
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "vendor": vendor,
+            "spv": spv,
+            "registration_number": registration_number,
+            "start_date": start_date,
+            "end_date": end_date,
+            "page": page,
+            "page_size": page_size,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "location-raw", provided_params)
+    
     _validate_params(vendor, spv, registration_number, start_date, end_date)
     
     try:

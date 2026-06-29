@@ -11,6 +11,7 @@ from sqlalchemy import text
 from fastapi import Depends
 from api_auth_service import get_db
 from aws_s3_service import AthenaService
+from .parameter_validator import validate_query_parameters
 
 router = APIRouter()
 athena = AthenaService()
@@ -29,6 +30,12 @@ SPV_VENDOR_MAPPING = {
     "propel": ["STAR_CEMENT"]
 }
 
+# Create reverse mapping from SPV to vendor (case-insensitive)
+SPV_TO_VENDOR = {}
+for vendor, spvs in SPV_VENDOR_MAPPING.items():
+    for spv in spvs:
+        SPV_TO_VENDOR[spv.lower()] = vendor
+
 def get_valid_spv_vendor_pairs():
     pairs = []
     for vendor, spvs in SPV_VENDOR_MAPPING.items():
@@ -42,6 +49,8 @@ def build_spv_vendor_filter():
     return " OR ".join(conditions)
 
 def build_strict_date_filter(start_date, end_date):
+    today_ist = datetime.now(IST).date()
+    
     # Case 1: No dates → default yesterday
     if not start_date and not end_date:
         y = yesterday_ist()
@@ -54,14 +63,28 @@ def build_strict_date_filter(start_date, end_date):
             detail="Both start_date and end_date must be provided together"
         )
 
-    # Case 3: Invalid range
+    # Case 3: start_date is in the future
+    if start_date > today_ist:
+        raise HTTPException(
+            status_code=400,
+            detail=f"start_date cannot be in the future (today is {today_ist})"
+        )
+
+    # Case 4: end_date is in the future
+    if end_date > today_ist:
+        raise HTTPException(
+            status_code=400,
+            detail=f"end_date cannot be in the future (today is {today_ist})"
+        )
+
+    # Case 5: Invalid range
     if start_date > end_date:
         raise HTTPException(
             status_code=400,
             detail="start_date cannot be greater than end_date"
         )
 
-    # Case 4: Valid range
+    # Case 6: Valid range
     return (
         f"dt BETWEEN DATE '{start_date}' AND DATE '{end_date}'",
         start_date,
@@ -97,6 +120,48 @@ def validate_registration(reg: str) -> str:
     if not REG_NUMBER_REGEX.match(reg):
         raise HTTPException(status_code=400, detail="Invalid registration_number")
     return reg
+
+
+def validate_vendor(vendor: Optional[str]) -> Optional[str]:
+    """Normalize vendor name to uppercase. Accepts both lower and upper case."""
+    if vendor is None:
+        return None
+    return vendor.lower()
+
+
+def validate_spv(spv: Optional[str]) -> Optional[str]:
+    """Normalize SPV name to uppercase. Accepts both lower and upper case."""
+    if spv is None:
+        return None
+    return spv.upper()
+
+
+# ---------------------------------------------------------
+# Source Default Mapping
+# ---------------------------------------------------------
+SOURCE_DEFAULTS = {
+    "eka": "raw_parsed",
+    "intangles": "translated",
+    "propel": "raw_parsed"
+}
+
+def get_default_source(vendor: Optional[str], spv: Optional[str]) -> Optional[str]:
+    """Get default source based on SPV or vendor. Returns None if neither is specified.
+    SPV takes precedence over vendor if both are provided."""
+    
+    # If SPV is specified, find its vendor and use that vendor's default source
+    if spv:
+        spv_normalized = spv.lower()
+        if spv_normalized in SPV_TO_VENDOR:
+            vendor_from_spv = SPV_TO_VENDOR[spv_normalized]
+            return SOURCE_DEFAULTS.get(vendor_from_spv)
+    
+    # If vendor is specified, use vendor's default source
+    if vendor:
+        vendor_normalized = vendor.lower()
+        return SOURCE_DEFAULTS.get(vendor_normalized)
+    
+    return None
 
 
 # ---------------------------------------------------------
@@ -145,9 +210,9 @@ def build_filters(
         registration_number = validate_registration(registration_number)
         filters.append(f"registration_number = '{registration_number}'")
     if vendor:
-        filters.append(f"vendor = '{vendor}'")
+        filters.append(f"vendor = '{validate_vendor(vendor)}'")
     if spv:
-        filters.append(f"spv = '{spv}'")
+        filters.append(f"spv = '{validate_spv(spv)}'")
 
     return filters
 
@@ -178,6 +243,7 @@ async def get_discharge_sessions(
     registration_number: Optional[str] = Query(None),
     vendor: Optional[str] = Query(None),
     spv: Optional[str] = Query(None),
+    source: Optional[str] = Query(None),
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     cursor: Optional[str] = Query(None),
@@ -188,7 +254,26 @@ async def get_discharge_sessions(
     client_host = request.client.host
 
     try:
+        # Validate query parameters
+        provided_params = {
+            k: v for k, v in {
+                "registration_number": registration_number,
+                "vendor": vendor,
+                "spv": spv,
+                "start_date": start_date,
+                "end_date": end_date,
+                "cursor": cursor,
+                "limit": limit,
+            }.items() if v is not None
+        }
+        validate_query_parameters(request, "low-soc-sessions", provided_params)
+        
         filters = build_filters(registration_number, vendor, spv, start_date, end_date)
+
+        # Apply default source based on vendor if not explicitly provided
+        effective_source = source or get_default_source(vendor, spv)
+        if effective_source:
+            filters.append(f"source = '{effective_source}'")
 
         cursor_filter = ""
         if cursor:
@@ -286,6 +371,7 @@ async def fleet_summary(
     request: Request,
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
+    source: Optional[str] = Query(None),
     top_n: int = Query(3, ge=1, le=20),
     db: Session = Depends(get_db)   # ✅ ADD THIS
 ):
@@ -297,11 +383,29 @@ async def fleet_summary(
         date_filter, final_start, final_end, default_applied = \
             build_strict_date_filter(start_date, end_date)
 
+        # ✅ SOURCE FILTER - Apply defaults for each vendor if source not explicitly provided
+        source_filters = []
+        if source:
+            # Explicit source provided
+            source_filters.append(f"source = '{source}'")
+        else:
+            # Build default sources for each vendor in the mapping
+            source_conditions = []
+            for vendor, default_src in SOURCE_DEFAULTS.items():
+                spvs = SPV_VENDOR_MAPPING.get(vendor, [])
+                spv_list = ", ".join(f"'{spv}'" for spv in spvs)
+                if spv_list:
+                    source_conditions.append(f"(spv IN ({spv_list}) AND source = '{default_src}')")
+            if source_conditions:
+                source_filters.append("(" + " OR ".join(source_conditions) + ")")
+
         where_clause = f"""
         WHERE
             {date_filter}
             AND ({build_spv_vendor_filter()})
         """
+        if source_filters:
+            where_clause += "AND " + " AND ".join(source_filters)
 
         query = f"""
         WITH vehicle_sessions AS (
@@ -417,6 +521,7 @@ async def fleet_summary(
 async def vehicle_history(
     request: Request,
     registration_number: str,
+    source: Optional[str] = Query(None),
     cursor: Optional[str] = None,
     limit: int = Query(200, le=2000)
 ):
@@ -425,6 +530,8 @@ async def vehicle_history(
 
     registration_number = validate_registration(registration_number)
     filters = [f"registration_number = '{registration_number}'"]
+    if source:
+        filters.append(f"source = '{source}'")
     cursor_filter = ""
     if cursor:
         cursor_time, _ = decode_cursor(cursor)
@@ -477,7 +584,8 @@ async def vehicle_history(
 async def low_soc_summary_per_spv(
     request: Request,
     start_date: Optional[date] = None,
-    end_date: Optional[date] = None
+    end_date: Optional[date] = None,
+    source: Optional[str] = Query(None)
 ):
     start_time_api = time.time()
     client_host = request.client.host
@@ -486,10 +594,28 @@ async def low_soc_summary_per_spv(
         date_filter, final_start, final_end, default_applied = \
             build_strict_date_filter(start_date, end_date)
 
+        # ✅ SOURCE FILTER - Apply defaults for each vendor if source not explicitly provided
+        source_filters = []
+        if source:
+            # Explicit source provided
+            source_filters.append(f"source = '{source}'")
+        else:
+            # Build default sources for each vendor in the mapping
+            source_conditions = []
+            for vendor, default_src in SOURCE_DEFAULTS.items():
+                spvs = SPV_VENDOR_MAPPING.get(vendor, [])
+                spv_list = ", ".join(f"'{spv}'" for spv in spvs)
+                if spv_list:
+                    source_conditions.append(f"(spv IN ({spv_list}) AND source = '{default_src}')")
+            if source_conditions:
+                source_filters.append("(" + " OR ".join(source_conditions) + ")")
+
         filters = [
             date_filter,
             f"({build_spv_vendor_filter()})"
         ]
+        if source_filters:
+            filters.extend(source_filters)
 
         where_clause = "WHERE " + " AND ".join(filters)
 
@@ -547,6 +673,7 @@ async def low_soc_vehicles_per_spv(
     request: Request,
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
+    source: Optional[str] = Query(None),
     limit: Optional[int] = Query(1000, le=5000),
     cursor: Optional[str] = Query(None),
     db: Session = Depends(get_db)
@@ -558,10 +685,28 @@ async def low_soc_vehicles_per_spv(
         date_filter, final_start, final_end, default_applied = \
             build_strict_date_filter(start_date, end_date)
 
+        # ✅ SOURCE FILTER - Apply defaults for each vendor if source not explicitly provided
+        source_filters = []
+        if source:
+            # Explicit source provided
+            source_filters.append(f"source = '{source}'")
+        else:
+            # Build default sources for each vendor in the mapping
+            source_conditions = []
+            for vendor, default_src in SOURCE_DEFAULTS.items():
+                spvs = SPV_VENDOR_MAPPING.get(vendor, [])
+                spv_list = ", ".join(f"'{spv}'" for spv in spvs)
+                if spv_list:
+                    source_conditions.append(f"(spv IN ({spv_list}) AND source = '{default_src}')")
+            if source_conditions:
+                source_filters.append("(" + " OR ".join(source_conditions) + ")")
+
         filters = [
             date_filter,
             f"({build_spv_vendor_filter()})"
         ]
+        if source_filters:
+            filters.extend(source_filters)
 
         where_clause = "WHERE " + " AND ".join(filters)
 

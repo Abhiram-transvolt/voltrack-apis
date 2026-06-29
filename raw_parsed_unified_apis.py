@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Query, HTTPException, Request
 from datetime import datetime
 
 from datetime import datetime, timedelta
@@ -9,6 +9,7 @@ from query_columns import (
 	get_bms_raw_parsed_columns,
 	get_vcu_raw_parsed_columns,
 )
+from voltrack_job_apis.parameter_validator import validate_query_parameters
 from typing import Optional, List
 router = APIRouter()
 
@@ -181,6 +182,7 @@ def _execute_raw_parsed_query(
 
 @router.get("/mcu-raw-parsed")
 def get_mcu_raw_parsed(
+    request: Request,
     registration_number: str = Query(..., description="Vehicle registration number"),
     vendor: str = Query(..., description="Vendor name"),
     spv: str = Query(..., description="SPV name"),
@@ -193,6 +195,21 @@ def get_mcu_raw_parsed(
     """
     Get MCU raw parsed data for a vehicle within date range with cursor pagination
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "registration_number": registration_number,
+            "vendor": vendor,
+            "spv": spv,
+            "start_date": start_date,
+            "end_date": end_date,
+            "cursor": cursor,
+            "limit": limit,
+            "columns": columns,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "mcu", provided_params)
+    
     api_start = time.perf_counter()
     validation_start = time.perf_counter()
     _validate_common_params(registration_number, vendor, spv, start_date, end_date)

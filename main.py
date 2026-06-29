@@ -1,3 +1,8 @@
+from dotenv import load_dotenv
+
+# Load environment variables before any imports that depend on them
+load_dotenv()
+
 from fastapi import FastAPI
 from apis import router
 from api_auth_service import AuthMiddleware
@@ -18,6 +23,9 @@ from voltrack_job_apis.voltage_differential_apis import router as voltage_diff_r
 from voltrack_job_apis.vehicle_master_api import router as vehicle_master_router
 from voltrack_job_apis.speed_violations_summary_apis import router as speed_violations_router
 from voltrack_job_apis.motor_temperature_apis import router as motor_temperature_router
+from voltrack_job_apis.live_alerts_apis import router as live_alerts_router
+from voltrack_job_apis.pack_voltage_differential_apis import router as pack_voltage_differential_router
+from voltrack_job_apis.soc_differential_apis import router as soc_differential_router
 
 app = FastAPI(
     title="Voltrack APIs",
@@ -48,7 +56,10 @@ app.include_router(temp_diff_router, prefix="/api/v1/analytics", tags=["Thermal 
 app.include_router(voltage_diff_router, prefix="/api/v1/analytics", tags=["Voltage Analytics"])
 app.include_router(vehicle_master_router,prefix="/api/v1",tags=["Vehicle Master"])
 app.include_router(speed_violations_router,prefix="/api/v1/analytics",tags=["Speed Violations Summary"])
+app.include_router(live_alerts_router, prefix="/api/v1/analytics", tags=["Live Alerts"])
 app.include_router(motor_temperature_router,prefix="/api/v1/analytics",tags=["Motor Temperature Analytics"])
+app.include_router(pack_voltage_differential_router, prefix="/api/v1/analytics", tags=["Pack Voltage Analytics"])
+app.include_router(soc_differential_router, prefix="/api/v1/analytics", tags=["SOC Differential Analytics"])
 
 
 @app.get("/")

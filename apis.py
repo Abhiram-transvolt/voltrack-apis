@@ -1,6 +1,6 @@
 from typing import Optional
 
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Query, HTTPException, Request
 from aws_s3_service import AthenaService
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
@@ -10,6 +10,7 @@ from utils import ist_start_to_epoch_ms, ist_end_to_epoch_ms
 from query_columns import get_location_columns, get_bms_columns, get_mcu_columns, get_vcu_columns
 from fastapi import Query, HTTPException
 from datetime import datetime, timedelta
+from voltrack_job_apis.parameter_validator import validate_query_parameters
 import logging
 import time
 logger = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ DEFAULT_COLUMNS = [
 
 @router.get("/telemetry")
 def get_bms_and_location(
+    request: Request,
     start_date: str = Query(...),
     end_date: str = Query(...),
     spv: str = Query(...),
@@ -44,6 +46,20 @@ def get_bms_and_location(
     cursor: int = Query(default=None),
     limit: int = Query(default=1000)
 ):
+
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "start_date": start_date,
+            "end_date": end_date,
+            "spv": spv,
+            "vendor": vendor,
+            "registration_number": registration_number,
+            "cursor": cursor,
+            "limit": limit,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "telemetry", provided_params)
 
     # -------------------------
     # Validation
@@ -248,6 +264,7 @@ def get_bms_and_location(
 
 @router.get("/location")
 def get_location(
+    request: Request,
     registration_number: str = Query(..., description="Vehicle registration number"),
     vendor: str = Query(..., description="Vendor name"),
     spv: str = Query(..., description="SPV name"),
@@ -259,6 +276,20 @@ def get_location(
     """
     Get Location data for a vehicle within date range with cursor pagination
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "registration_number": registration_number,
+            "vendor": vendor,
+            "spv": spv,
+            "start_date": start_date,
+            "end_date": end_date,
+            "cursor": cursor,
+            "limit": limit,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "location", provided_params)
+    
     # Validate required parameters
     if not registration_number or not registration_number.strip():
         raise HTTPException(status_code=400, detail="registration_number is required and cannot be empty")
@@ -480,6 +511,7 @@ def get_bms(
 
 @router.get("/mcu")
 def get_mcu(
+    request: Request,
     registration_number: str = Query(..., description="Vehicle registration number"),
     vendor: str = Query(..., description="Vendor name"),
     spv: str = Query(..., description="SPV name"),
@@ -491,6 +523,20 @@ def get_mcu(
     """
     Get MCU (Motor Control Unit) data for a vehicle within date range with cursor pagination
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "registration_number": registration_number,
+            "vendor": vendor,
+            "spv": spv,
+            "start_date": start_date,
+            "end_date": end_date,
+            "cursor": cursor,
+            "limit": limit,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "mcu", provided_params)
+    
     # Validate required parameters
     if not registration_number or not registration_number.strip():
         raise HTTPException(status_code=400, detail="registration_number is required and cannot be empty")
@@ -596,6 +642,7 @@ def get_mcu(
 
 @router.get("/vcu")
 def get_vcu(
+    request: Request,
     registration_number: str = Query(..., description="Vehicle registration number"),
     vendor: str = Query(..., description="Vendor name"),
     spv: str = Query(..., description="SPV name"),
@@ -607,6 +654,20 @@ def get_vcu(
     """
     Get VCU (Vehicle Control Unit) data for a vehicle within date range with cursor pagination
     """
+    # Validate query parameters
+    provided_params = {
+        k: v for k, v in {
+            "registration_number": registration_number,
+            "vendor": vendor,
+            "spv": spv,
+            "start_date": start_date,
+            "end_date": end_date,
+            "cursor": cursor,
+            "limit": limit,
+        }.items() if v is not None
+    }
+    validate_query_parameters(request, "vcu", provided_params)
+    
     # Validate required parameters
     if not registration_number or not registration_number.strip():
         raise HTTPException(status_code=400, detail="registration_number is required and cannot be empty")

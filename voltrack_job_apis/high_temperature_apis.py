@@ -11,6 +11,7 @@ from sqlalchemy import text
 from fastapi import Depends
 from aws_s3_service import AthenaService
 from api_auth_service import get_db
+from .parameter_validator import validate_query_parameters, build_parameter_help
 
 
 router = APIRouter()
@@ -46,11 +47,75 @@ def validate_registration(reg: str) -> str:
     return reg
 
 
+def validate_vendor(vendor: Optional[str]) -> Optional[str]:
+    """Normalize vendor name to uppercase. Accepts both lower and upper case."""
+    if vendor is None:
+        return None
+    return vendor.lower()
+
+
+def validate_spv(spv: Optional[str]) -> Optional[str]:
+    """Normalize SPV name to uppercase. Accepts both lower and upper case."""
+    if spv is None:
+        return None
+    return spv.upper()
+
+
 # ---------------------------------------------------------
 # Date Utilities
 # ---------------------------------------------------------
 def yesterday_ist() -> date:
     return (datetime.now(IST) - timedelta(days=1)).date()
+
+
+def validate_date_range(start_date: Optional[date], end_date: Optional[date]) -> tuple:
+    """
+    Validate start and end dates with strict checking.
+    Returns: (start_date, end_date, use_default)
+    
+    Rules:
+    - Both dates must be provided together or neither
+    - Neither date can be in the future
+    - start_date cannot be greater than end_date
+    - If neither provided, defaults to yesterday
+    """
+    today_ist = datetime.now(IST).date()
+    
+    # Case 1: No dates → default yesterday
+    if not start_date and not end_date:
+        y = yesterday_ist()
+        return y, y, True
+
+    # Case 2: Only one provided → reject
+    if not start_date or not end_date:
+        raise HTTPException(
+            status_code=400,
+            detail="Both start_date and end_date must be provided together"
+        )
+
+    # Case 3: start_date is in the future
+    if start_date > today_ist:
+        raise HTTPException(
+            status_code=400,
+            detail=f"start_date cannot be in the future (today is {today_ist})"
+        )
+
+    # Case 4: end_date is in the future
+    if end_date > today_ist:
+        raise HTTPException(
+            status_code=400,
+            detail=f"end_date cannot be in the future (today is {today_ist})"
+        )
+
+    # Case 5: Invalid range
+    if start_date > end_date:
+        raise HTTPException(
+            status_code=400,
+            detail="start_date cannot be greater than end_date"
+        )
+
+    # Case 6: Valid range
+    return start_date, end_date, False
 
 
 # ---------------------------------------------------------
@@ -80,6 +145,12 @@ SPV_VENDOR_MAPPING = {
     "propel": ["STAR_CEMENT"]
 }
 
+# Create reverse mapping from SPV to vendor (case-insensitive)
+SPV_TO_VENDOR = {}
+for vendor, spvs in SPV_VENDOR_MAPPING.items():
+    for spv in spvs:
+        SPV_TO_VENDOR[spv.upper()] = vendor
+
 def get_valid_spv_vendor_pairs():
     pairs = []
     for vendor, spvs in SPV_VENDOR_MAPPING.items():
@@ -92,6 +163,34 @@ def build_spv_vendor_filter():
     pairs = get_valid_spv_vendor_pairs()
     conditions = [f"(spv = '{spv}' AND vendor = '{vendor}')" for spv, vendor in pairs]
     return " OR ".join(conditions)
+
+
+# ---------------------------------------------------------
+# Source Default Mapping
+# ---------------------------------------------------------
+SOURCE_DEFAULTS = {
+    "eka": "raw_parsed",
+    "intangles": "translated",
+    "propel": "raw_parsed"
+}
+
+def get_default_source(vendor: Optional[str], spv: Optional[str]) -> Optional[str]:
+    """Get default source based on SPV or vendor. Returns None if neither is specified.
+    SPV takes precedence over vendor if both are provided."""
+
+    # If SPV is specified, find its vendor and use that vendor's default source
+    if spv:
+        spv_normalized = spv.upper()
+        if spv_normalized in SPV_TO_VENDOR:
+            vendor_from_spv = SPV_TO_VENDOR[spv_normalized]
+            return SOURCE_DEFAULTS.get(vendor_from_spv)
+
+    # If vendor is specified, use vendor's default source
+    if vendor:
+        vendor_normalized = vendor.lower()
+        return SOURCE_DEFAULTS.get(vendor_normalized)
+
+    return None
 
 # ==========================================================
 # COMMON DEPOT FETCH FUNCTION
@@ -139,9 +238,9 @@ def build_filters(
         registration_number = validate_registration(registration_number)
         filters.append(f"registration_number = '{registration_number}'")
     if vendor:
-        filters.append(f"vendor = '{vendor}'")
+        filters.append(f"vendor = '{validate_vendor(vendor)}'")
     if spv:
-        filters.append(f"spv = '{spv}'")
+        filters.append(f"spv = '{validate_spv(spv)}'")
     if status:
         filters.append(f"status = '{status}'")
 
@@ -171,6 +270,7 @@ async def get_high_temperature(
     registration_number: Optional[str] = Query(None),
     vendor: Optional[str] = Query(None),
     spv: Optional[str] = Query(None),
+    source: Optional[str] = Query(None),
     status: Optional[str] = Query(None),
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
@@ -182,7 +282,26 @@ async def get_high_temperature(
     client_host = request.client.host
 
     try:
+        # Validate query parameters
+        provided_params = {
+            k: v for k, v in {
+                "registration_number": registration_number,
+                "vendor": vendor,
+                "spv": spv,
+                "start_date": start_date,
+                "end_date": end_date,
+                "cursor": cursor,
+                "limit": limit,
+            }.items() if v is not None
+        }
+        validate_query_parameters(request, "high-temperature", provided_params)
+        
         filters = build_filters(registration_number, vendor, spv, status, start_date, end_date)
+        
+        # Apply default source based on vendor if not explicitly provided
+        effective_source = source or get_default_source(vendor, spv)
+        if effective_source:
+            filters.append(f"source = '{effective_source}'")
 
         cursor_filter = ""
         if cursor:
@@ -255,6 +374,7 @@ async def vehicle_temperature_trend(
     registration_number: str,
     vendor: Optional[str] = None,
     spv: Optional[str] = None,
+    source: Optional[str] = Query(None),
     start_date: Optional[date] = None,
     end_date: Optional[date] = None
 ):
@@ -268,6 +388,10 @@ async def vehicle_temperature_trend(
             filters.append(f"vendor = '{vendor}'")
         if spv:
             filters.append(f"spv = '{spv}'")
+        # Apply default source based on vendor if not explicitly provided
+        effective_source = source or get_default_source(vendor, spv)
+        if effective_source:
+            filters.append(f"source = '{effective_source}'")
         if start_date:
             filters.append(f"dt >= DATE '{start_date}'")
         if end_date:
@@ -300,6 +424,7 @@ async def top_temperature_events(
     request: Request,
     limit: int = Query(200, le=2000),
     spv: Optional[str] = Query(None),
+    source: Optional[str] = Query(None),
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     cursor: Optional[str] = Query(None),
@@ -321,6 +446,10 @@ async def top_temperature_events(
 
         if spv:
             filters.append(f"spv = '{spv}'")
+        
+        # Apply default source based on vendor if not explicitly provided
+        if source:
+            filters.append(f"source = '{source}'")
 
         # ==========================================================
         # CURSOR FILTER
@@ -405,7 +534,8 @@ async def top_temperature_events(
 async def high_temp_summary_per_spv(
     request: Request,
     start_date: Optional[date] = None,
-    end_date: Optional[date] = None
+    end_date: Optional[date] = None,
+    source: Optional[str] = Query(None)
 ):
     start_time_api = time.time()
     client_host = request.client.host
@@ -418,6 +548,10 @@ async def high_temp_summary_per_spv(
             f"dt >= DATE '{start_date}'",
             f"dt <= DATE '{end_date}'"
         ]
+        
+        # Apply source filter if provided
+        if source:
+            filters.append(f"source = '{source}'")
 
         spv_vendor_filter = build_spv_vendor_filter()
         filters.append(f"({spv_vendor_filter})")
@@ -472,6 +606,7 @@ async def vehicles_high_temp_count_per_spv(
     request: Request,
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
+    source: Optional[str] = Query(None),
     limit: Optional[int] = Query(1000),
     cursor: Optional[str] = Query(None),
     db: Session = Depends(get_db)
@@ -491,6 +626,10 @@ async def vehicles_high_temp_count_per_spv(
             f"dt <= DATE '{end_date}'",
             f"({build_spv_vendor_filter()})"
         ]
+        
+        # Apply source filter if provided
+        if source:
+            filters.append(f"source = '{source}'")
 
         where_clause = "WHERE " + " AND ".join(filters)
 
@@ -604,6 +743,7 @@ async def get_min_max_temperature(
     registration_number: Optional[str] = Query(None),
     vendor: Optional[str] = Query(None),
     spv: Optional[str] = Query(None),
+    source: Optional[str] = Query(None),
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     cursor: Optional[str] = Query(None),
@@ -624,6 +764,11 @@ async def get_min_max_temperature(
             start_date=start_date,
             end_date=end_date
         )
+        
+        # Apply default source based on vendor if not explicitly provided
+        effective_source = source or get_default_source(vendor, spv)
+        if effective_source:
+            filters.append(f"source = '{effective_source}'")
 
         # ---------------------------------------------------------
         # CURSOR FILTER
