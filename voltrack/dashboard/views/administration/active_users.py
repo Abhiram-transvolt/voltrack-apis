@@ -2,7 +2,7 @@ from django.shortcuts import render
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth.models import User
 from django.utils import timezone
-from django.db.models import Min, Q, F
+from django.db.models import Max, Q, F
 from datetime import datetime, time
 from dashboard.models.user_action_log import UserActionLog
 
@@ -19,18 +19,17 @@ def active_users(request):
     Shows users who have activity logs today as active, otherwise shows last login.
     Only accessible to superusers/admins.
     """
-    # Get today's date range
-    today_start = datetime.combine(timezone.now().date(), time.min)
-    today_start = timezone.make_aware(today_start)
-    today_end = datetime.combine(timezone.now().date(), time.max)
-    today_end = timezone.make_aware(today_end)
+    # Get today's date range in local timezone
+    today = timezone.localtime().date()
+    today_start = timezone.make_aware(datetime.combine(today, time.min))
+    today_end = timezone.make_aware(datetime.combine(today, time.max))
     
     # Get all active users
     users = User.objects.filter(is_active=True)
     
-    # Annotate with first log entry time for today
+    # Annotate with most recent log entry time for today
     users = users.annotate(
-        first_log_today=Min(
+        latest_log_today=Max(
             'action_logs__created_at',
             filter=Q(
                 action_logs__created_at__gte=today_start,
@@ -39,9 +38,9 @@ def active_users(request):
         )
     )
     
-    # Order by: users with logs today first (by first log time), then by last login
+    # Order by: users with logs today first (by latest log time), then by last login
     users = users.order_by(
-        F('first_log_today').desc(nulls_last=True),
+        F('latest_log_today').desc(nulls_last=True),
         F('last_login').desc(nulls_last=True)
     )
     

@@ -4,7 +4,7 @@ from import_export import resources, fields
 from import_export.admin import ImportExportModelAdmin
 from import_export.widgets import DateWidget
 from dateutil import parser
-from .models import BatterySwapHistory, BatteryMaster
+from .models import BatterySwapHistory, BatteryMaster, ChargerMaster
 
 
 class FlexibleDateWidget(DateWidget):
@@ -81,6 +81,79 @@ class BatteryMasterResource(resources.ModelResource):
             'physical_check_pack_b',
             'physical_check_pack_c',
             'model',
+            'depot',
+            'created_at',
+            'updated_at',
+        )
+        export_order = fields
+        skip_unchanged = True
+        report_skipped = True
+
+
+class ChargerMasterResource(resources.ModelResource):
+    """Resource class for ChargerMaster import/export functionality"""
+
+    date_of_purchase = fields.Field(
+        column_name='date_of_purchase',
+        attribute='date_of_purchase',
+        widget=FlexibleDateWidget(format='%m/%d/%Y')
+    )
+    warranty_start_date = fields.Field(
+        column_name='warranty_start_date',
+        attribute='warranty_start_date',
+        widget=FlexibleDateWidget(format='%m/%d/%Y')
+    )
+    warranty_end_date = fields.Field(
+        column_name='warranty_end_date',
+        attribute='warranty_end_date',
+        widget=FlexibleDateWidget(format='%m/%d/%Y')
+    )
+    amc_start_date = fields.Field(
+        column_name='amc_start_date',
+        attribute='amc_start_date',
+        widget=FlexibleDateWidget(format='%m/%d/%Y')
+    )
+    amc_end_date = fields.Field(
+        column_name='amc_end_date',
+        attribute='amc_end_date',
+        widget=FlexibleDateWidget(format='%m/%d/%Y')
+    )
+    insurance_start_date = fields.Field(
+        column_name='insurance_start_date',
+        attribute='insurance_start_date',
+        widget=FlexibleDateWidget(format='%m/%d/%Y')
+    )
+    insurance_end_date = fields.Field(
+        column_name='insurance_end_date',
+        attribute='insurance_end_date',
+        widget=FlexibleDateWidget(format='%m/%d/%Y')
+    )
+
+    class Meta:
+        model = ChargerMaster
+        import_id_fields = ['charger_serial_number']
+        fields = (
+            'id',
+            'project_name',
+            'charger_oem',
+            'billing_entity',
+            'charger_serial_number',
+            'charger_capacity',
+            'charger_cost',
+            'date_of_purchase',
+            'warranty_start_date',
+            'warranty_term',
+            'warranty_end_date',
+            'amc_status',
+            'amc_cost',
+            'amc_tenure_years',
+            'amc_start_date',
+            'amc_end_date',
+            'insurance_status',
+            'insurance_tenure_years',
+            'insurance_start_date',
+            'insurance_end_date',
+            'remarks',
             'depot',
             'created_at',
             'updated_at',
@@ -245,6 +318,106 @@ class BatteryMasterAdmin(ImportExportModelAdmin):
     
     list_per_page = 50
     
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        return qs.select_related()
+
+
+@admin.register(ChargerMaster)
+class ChargerMasterAdmin(ImportExportModelAdmin):
+    resource_class = ChargerMasterResource
+    list_display = (
+        'project_name',
+        'charger_oem',
+        'billing_entity',
+        'charger_serial_number',
+        'charger_capacity',
+        'charger_cost',
+        'date_of_purchase',
+        'warranty_start_date',
+        'warranty_end_date',
+        'amc_status',
+        'amc_start_date',
+        'amc_end_date',
+        'insurance_status',
+        'insurance_start_date',
+        'insurance_end_date',
+        'depot',
+        'updated_at',
+    )
+
+    list_filter = (
+        'project_name',
+        'charger_oem',
+        'amc_status',
+        'insurance_status',
+        'depot',
+        'created_at',
+        'updated_at',
+    )
+
+    search_fields = (
+        'project_name',
+        'charger_oem',
+        'billing_entity',
+        'charger_serial_number',
+        'depot',
+    )
+
+    readonly_fields = ('created_at', 'updated_at')
+
+    fieldsets = (
+        ('Project & Vendor', {
+            'fields': (
+                'project_name',
+                'charger_oem',
+                'billing_entity',
+                'depot',
+            )
+        }),
+        ('Charger Details', {
+            'fields': (
+                'charger_serial_number',
+                'charger_capacity',
+                'charger_cost',
+                'date_of_purchase',
+            )
+        }),
+        ('Warranty', {
+            'fields': (
+                'warranty_start_date',
+                'warranty_term',
+                'warranty_end_date',
+            )
+        }),
+        ('AMC', {
+            'fields': (
+                'amc_status',
+                'amc_cost',
+                'amc_tenure_years',
+                'amc_start_date',
+                'amc_end_date',
+            )
+        }),
+        ('Insurance', {
+            'fields': (
+                'insurance_status',
+                'insurance_tenure_years',
+                'insurance_start_date',
+                'insurance_end_date',
+            )
+        }),
+        ('Remarks', {
+            'fields': ('remarks',)
+        }),
+        ('System Information', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',)
+        }),
+    )
+
+    list_per_page = 50
+
     def get_queryset(self, request):
         qs = super().get_queryset(request)
         return qs.select_related()

@@ -440,7 +440,8 @@ function openAccessModal(groupId, groupName) {
         .then(async (response) => {
             if (!response.ok) {
                 const text = await response.text();
-                throw new Error(`HTTP ${response.status}: ${text.slice(0, 200)}`);
+                console.error('get-group-access failed:', response.status, text.slice(0, 200));
+                throw new Error('load_failed');
             }
             return response.json();
         })
@@ -468,7 +469,7 @@ function openAccessModal(groupId, groupName) {
             console.error('Error loading group access:', error);
             const errorMsg = document.getElementById('errorMsg');
             const errorText = document.getElementById('errorText');
-            errorText.textContent = error.message || 'Error loading group access';
+            errorText.textContent = 'Unable to load group access right now. Please try again later.';
             errorMsg.classList.remove('hidden');
             setModalLoading(false);
         });
@@ -567,7 +568,8 @@ function saveGroupAccess() {
         for (const r of responses) {
             if (!r.ok) {
                 const text = await r.text();
-                throw new Error(`HTTP ${r.status}: ${text.slice(0, 200)}`);
+                console.error('update-group access failed:', r.status, text.slice(0, 200));
+                throw new Error('save_failed');
             }
             payloads.push(await r.json());
         }
@@ -586,7 +588,7 @@ function saveGroupAccess() {
     })
     .catch(error => {
         console.error('Error saving changes:', error);
-        errorText.textContent = error.message || 'Error saving changes';
+        errorText.textContent = 'Unable to save changes right now. Please try again later.';
         errorMsg.classList.remove('hidden');
         setSaving(false);
     });

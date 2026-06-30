@@ -1,9 +1,16 @@
 import requests
 import json
 import logging
+from threading import Thread
 from django.conf import settings
+from django.utils import timezone
 from typing import List, Optional, Dict, Any
-from email_service.constants import FEEDBACK_TO_RECIPIENTS, FEEDBACK_CC_RECIPIENTS
+from email_service.constants import (
+    BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_CC,
+    BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT,
+    FEEDBACK_TO_RECIPIENTS,
+    FEEDBACK_CC_RECIPIENTS,
+)
 logger = logging.getLogger(__name__)
 
 
@@ -137,6 +144,302 @@ class CNSEmailService:
 
         return self._make_request(payload)
 
+    def send_battery_intervention_alert(self, intervention_log, recipients=None) -> Dict[str, Any]:
+        """
+        Send email notification when a new battery intervention log is created.
+
+        Args:
+            intervention_log: BatteryInterventionLog instance
+            recipients: List of email addresses to notify. Defaults to test recipients.
+
+        Returns:
+            Dict with success status and response data
+        """
+        if not self.access_key:
+            return {"success": False, "error": "CNS access key not configured"}
+
+        if recipients is None:
+            project_key = getattr(intervention_log, 'depot', None) or ''
+            recipients = BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT.get(
+                project_key,
+                BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT.get('test', [])
+            )
+
+        if not recipients:
+            return {"success": False, "error": "No recipients configured for battery intervention alert"}
+
+        issue_reported_date = (
+            intervention_log.issue_reported_date.strftime('%B %d, %Y')
+            if intervention_log.issue_reported_date
+            else 'Not specified'
+        )
+        reported_by = (
+            intervention_log.reported_by.get_full_name()
+            if intervention_log.reported_by
+            else 'Unknown'
+        )
+        subject = f"[Voltrack] New Battery Intervention Created - {intervention_log.issue_id}"
+
+        content = f"""
+            <div style="font-family: Arial, sans-serif; max-width: 720px; margin: 0 auto; padding: 20px;">
+                <h2 style="color:#111827;">New Battery Intervention Created</h2>
+                <p>A new battery intervention log has been created in Voltrack. Details are below.</p>
+                <table style="width:100%; border-collapse: collapse; margin-top: 20px; font-size: 14px;">
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Issue ID</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.issue_id}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Reported Date</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{issue_reported_date}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Vehicle</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.vehicle_number or 'Not specified'}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Depot</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.depot or 'Not specified'}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Project Depot</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.project_depot or 'Not specified'}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Severity</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.get_severity_display() if hasattr(intervention_log, 'get_severity_display') else intervention_log.severity or 'Not specified'}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Status</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.get_status_display() if hasattr(intervention_log, 'get_status_display') else intervention_log.status or 'Not specified'}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Issue Summary</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.issue or 'Not specified'}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Reported By</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{reported_by}</td>
+                    </tr>
+                </table>
+                <p style="margin-top: 20px; color: #6b7280;">This is an automated notification from Voltrack.</p>
+            </div>
+        """
+
+        payload = {
+            "recipients": recipients,
+            "cc_list": BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_CC,
+            "subject": subject,
+            "content": content,
+        }
+        return self._make_request(payload)
+
+    def send_battery_intervention_closed_alert(
+        self,
+        intervention_log,
+        closed_by=None,
+        recipients=None,
+    ) -> Dict[str, Any]:
+        """
+        Send email notification when a battery intervention log is closed.
+
+        Args:
+            intervention_log: BatteryInterventionLog instance
+            closed_by: User instance who closed the issue
+            recipients: List of email addresses to notify. Defaults to test recipients.
+
+        Returns:
+            Dict with success status and response data
+        """
+        if not self.access_key:
+            return {"success": False, "error": "CNS access key not configured"}
+
+        if recipients is None:
+            project_key = getattr(intervention_log, 'depot', None) or ''
+            recipients = BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT.get(
+                project_key,
+                BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT.get('test', [])
+            )
+
+        if not recipients:
+            return {"success": False, "error": "No recipients configured for battery intervention closure alert"}
+
+        closed_by_name = (
+            closed_by.get_full_name() if closed_by else None
+        ) or (
+            intervention_log.closed_by.get_full_name()
+            if getattr(intervention_log, 'closed_by', None)
+            else 'Unknown'
+        )
+        closed_on = self._format_datetime_ist(getattr(intervention_log, 'updated_at', None))
+        subject = f"[Voltrack] Battery Intervention Closed - {intervention_log.issue_id}"
+
+        content = f"""
+            <div style="font-family: Arial, sans-serif; max-width: 720px; margin: 0 auto; padding: 20px;">
+                <h2 style="color:#111827;">Battery Intervention Closed</h2>
+                <p>The following battery intervention issue has been marked as <strong>Closed</strong>.</p>
+                <table style="width:100%; border-collapse: collapse; margin-top: 20px; font-size: 14px;">
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Issue ID</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.issue_id}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Vehicle</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.vehicle_number or 'Not specified'}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Status</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.get_status_display() if hasattr(intervention_log, 'get_status_display') else intervention_log.status or 'Closed'}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Closed By</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{closed_by_name}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Closed On</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{closed_on}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Issue Summary</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.issue or 'Not specified'}</td>
+                    </tr>
+                </table>
+                <p style="margin-top: 20px; color: #6b7280;">This is an automated notification from Voltrack.</p>
+            </div>
+        """
+
+        payload = {
+            "recipients": recipients,
+            "cc_list": BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_CC,
+            "subject": subject,
+            "content": content,
+        }
+        return self._make_request(payload)
+
+    def send_battery_intervention_due_date_alert(
+        self,
+        intervention_logs,
+        recipients=None,
+    ) -> Dict[str, Any]:
+        """
+        Send email notification for battery intervention logs that are due today.
+
+        Args:
+            intervention_logs: Iterable of BatteryInterventionLog instances
+            recipients: List of email addresses to notify. Defaults to configured recipients.
+
+        Returns:
+            Dict with success status and response data
+        """
+        if not self.access_key:
+            return {"success": False, "error": "CNS access key not configured"}
+
+        if recipients is None:
+            project_key = getattr(intervention_logs[0] if hasattr(intervention_logs, '__getitem__') else next(iter(intervention_logs), None), 'depot', None) or ''
+            recipients = BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT.get(
+                project_key,
+                BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT.get('test', [])
+            )
+
+        if not recipients:
+            return {"success": False, "error": "No recipients configured for battery intervention due date alert"}
+
+        due_items = []
+        for log in intervention_logs:
+            due_entries = []
+            if log.reinspection_date == timezone.localdate():
+                due_entries.append(f"Reinspection: {log.reinspection_date.strftime('%b %d, %Y')}")
+            if log.effectiveness_review_date == timezone.localdate():
+                due_entries.append(f"Effectiveness Review: {log.effectiveness_review_date.strftime('%b %d, %Y')}")
+            due_items.append({
+                "issue_id": log.issue_id,
+                "vehicle_number": log.vehicle_number or 'Not specified',
+                "alarm_type": log.alarm_type or 'Not specified',
+                "status": log.get_status_display() if hasattr(log, 'get_status_display') else log.status or 'Not specified',
+                "depot": log.depot or 'Not specified',
+                "owner": log.owner or 'Not specified',
+                "due_details": ', '.join(due_entries) if due_entries else 'Not specified',
+            })
+
+        subject = f"[Voltrack] Battery Intervention Due Reminder - {len(due_items)} issue(s)"
+
+        rows_html = ""
+        for item in due_items:
+            rows_html += f"""
+                <tr>
+                    <td style=\"padding:10px; border:1px solid #e5e7eb;\">{item['issue_id']}</td>
+                    <td style=\"padding:10px; border:1px solid #e5e7eb;\">{item['vehicle_number']}</td>
+                    <td style=\"padding:10px; border:1px solid #e5e7eb;\">{item['alarm_type']}</td>
+                    <td style=\"padding:10px; border:1px solid #e5e7eb;\">{item['status']}</td>
+                    <td style=\"padding:10px; border:1px solid #e5e7eb;\">{item['depot']}</td>
+                    <td style=\"padding:10px; border:1px solid #e5e7eb;\">{item['owner']}</td>
+                    <td style=\"padding:10px; border:1px solid #e5e7eb;\">{item['due_details']}</td>
+                </tr>
+            """
+
+        content = f"""
+            <div style=\"font-family: Arial, sans-serif; max-width: 760px; margin: 0 auto; padding: 20px;\">
+                <h2 style=\"color:#111827;\">Battery Intervention Due Today</h2>
+                <p>The following battery intervention issues have either a reinspection date or an effectiveness review date scheduled for today.</p>
+                <table style=\"width:100%; border-collapse: collapse; margin-top: 20px; font-size: 14px;\">
+                    <thead>
+                        <tr>
+                            <th style=\"padding:10px; border:1px solid #e5e7eb; background:#f9fafb; text-align:left;\">Issue ID</th>
+                            <th style=\"padding:10px; border:1px solid #e5e7eb; background:#f9fafb; text-align:left;\">Vehicle</th>
+                            <th style=\"padding:10px; border:1px solid #e5e7eb; background:#f9fafb; text-align:left;\">Alarm Type</th>
+                            <th style=\"padding:10px; border:1px solid #e5e7eb; background:#f9fafb; text-align:left;\">Status</th>
+                            <th style=\"padding:10px; border:1px solid #e5e7eb; background:#f9fafb; text-align:left;\">Depot</th>
+                            <th style=\"padding:10px; border:1px solid #e5e7eb; background:#f9fafb; text-align:left;\">Owner</th>
+                            <th style=\"padding:10px; border:1px solid #e5e7eb; background:#f9fafb; text-align:left;\">Due Today</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {rows_html}
+                    </tbody>
+                </table>
+                <p style=\"margin-top: 20px; color: #6b7280;\">This is an automated notification from Voltrack.</p>
+            </div>
+        """
+
+        payload = {
+            "recipients": recipients,
+            "cc_list": BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_CC,
+            "subject": subject,
+            "content": content,
+        }
+        return self._make_request(payload)
+
+    def _queue_email(self, func, *args, **kwargs) -> Dict[str, Any]:
+        """Run an email send function in a background thread."""
+        def runner():
+            try:
+                func(*args, **kwargs)
+            except Exception as exc:
+                logger.exception("Background email send failed: %s", exc)
+
+        Thread(target=runner, daemon=True).start()
+        return {"success": True, "queued": True}
+
+    def _format_datetime_ist(self, dt, fmt='%B %d, %Y at %I:%M %p') -> str:
+        if not dt:
+            return 'Not specified'
+        ist_tz = timezone.get_fixed_timezone(330)
+        return timezone.localtime(dt, ist_tz).strftime(fmt)
+
+    def send_battery_intervention_closed_alert_async(
+        self,
+        intervention_log,
+        closed_by=None,
+        recipients=None,
+    ) -> Dict[str, Any]:
+        """Queue battery intervention closed alert to send in the background."""
+        return self._queue_email(
+            self.send_battery_intervention_closed_alert,
+            intervention_log,
+            closed_by=closed_by,
+            recipients=recipients,
+        )
+
     def send_feedback_notification(self, feedback_instance) -> Dict[str, Any]:
         """
         Send notification email when new feedback is submitted
@@ -230,7 +533,7 @@ class CNSEmailService:
                     {device_info_html}
 
                     <div style="margin-top: 20px; padding-top: 20px; border-top: 1px solid #e5e7eb; font-size: 14px; color: #6b7280;">
-                        <div>Submitted: {feedback_instance.created_at.strftime('%B %d, %Y at %I:%M %p')}</div>
+                        <div>Submitted: {self._format_datetime_ist(feedback_instance.created_at)}</div>
                         <div>Feedback ID: #{feedback_instance.id}</div>
                     </div>
 

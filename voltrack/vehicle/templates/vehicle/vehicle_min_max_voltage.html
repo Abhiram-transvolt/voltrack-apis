@@ -1,7 +1,7 @@
 {% extends 'dashboard/base/base.html' %}
 {% load static %}
 
-{% block title %}Battery Voltage Report - Voltrack{% endblock %}
+{% block title %}Battery Range Report - Voltrack{% endblock %}
 
 {% block content %}
 <style>
@@ -123,7 +123,7 @@
     <!-- Header -->
     <div class="flex justify-between items-center">
         <div>
-            <h1 class="text-2xl font-bold">Battery Voltage Report</h1>
+            <h1 class="text-2xl font-bold">Battery Range Report</h1>
             <p class="text-gray-600">Pack voltage min/max and temperature analysis per vehicle</p>
         </div>
     </div>
@@ -288,7 +288,7 @@
         <div class="px-6 py-3 bg-gray-50 border-b">
             <p class="text-xs text-gray-600">
                 Showing <span id="visibleCount">{{ total }}</span> of <span id="totalCount">{{ total }}</span> records.
-                &nbsp;·&nbsp; <span class="text-blue-500">Click a registration number to view per-pack cell voltage</span>
+                &nbsp;·&nbsp; <span class="text-blue-500">Click a registration number to view voltage vs time</span>
             </p>
         </div>
         <div class="overflow-x-auto">
@@ -320,7 +320,7 @@
                             <div class="flex items-center gap-2">Cell V Min (V) <span class="sort-icon text-gray-400">⇅</span></div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(8)" data-column="8">
-                            <div class="flex items-center gap-2">Cell V Delta (V) <span class="sort-icon text-gray-400">⇅</span></div>
+                            <div class="flex items-center gap-2">Cell V Range (V) <span class="sort-icon text-gray-400">⇅</span></div>
                         </th>
                     </tr>
                 </thead>
@@ -438,21 +438,43 @@
 <!-- Vehicle Cell Detail Modal -->
 {% if data %}
 <div id="vehicleDetailModal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black bg-opacity-60 p-4">
-    <div class="bg-white rounded-xl shadow-2xl w-full max-w-4xl flex flex-col max-h-[90vh]">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-7xl flex flex-col max-h-[95vh]">
         <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
             <div>
-                <h3 class="text-lg font-semibold text-gray-800" id="vmTitle">Cell Voltage Differential</h3>
-                <p class="text-xs text-gray-400 mt-0.5" id="vmSubtitle">30-day history</p>
+                <h3 class="text-lg font-semibold text-gray-800" id="vmTitle">Battery Voltage vs Time</h3>
+                <p class="text-xs text-gray-400 mt-0.5" id="vmSubtitle">Selected day</p>
             </div>
-            <button onclick="closeVehicleModal()" class="text-gray-400 hover:text-gray-600 p-1 rounded-md hover:bg-gray-100">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-                </svg>
-            </button>
+            <div class="flex items-center gap-1">
+                <!-- Info button + popover -->
+                <div class="relative">
+                    <button type="button" onclick="toggleVmInfo(event)" title="What do these charts mean?"
+                        class="w-7 h-7 flex items-center justify-center rounded-full border border-gray-300 text-gray-500 font-serif italic font-semibold hover:bg-blue-50 hover:text-blue-600 hover:border-blue-300 transition">
+                        i
+                    </button>
+                    <div id="vmInfoPanel" class="hidden absolute right-0 mt-2 w-80 bg-white border border-gray-200 rounded-lg shadow-xl p-4 text-left z-10">
+                        <h4 class="text-sm font-semibold text-gray-800 mb-2">About this chart</h4>
+                        <dl class="space-y-2 text-xs text-gray-600">
+                            <div>
+                                <dt class="font-semibold text-gray-700">Voltage</dt>
+                                <dd>The vehicle's overall battery voltage at each reading through the selected day.</dd>
+                            </div>
+                            <div>
+                                <dt class="font-semibold text-gray-700">Pack voltages</dt>
+                                <dd>Per-pack (A/B/C) voltages, shown only for vehicles that report pack-level data. Off by default — enable with the "Pack voltages" filter.</dd>
+                            </div>
+                        </dl>
+                    </div>
+                </div>
+                <button onclick="closeVehicleModal()" class="text-gray-400 hover:text-gray-600 p-1 rounded-md hover:bg-gray-100">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
         </div>
         <div class="p-6 overflow-y-auto flex-1 space-y-4">
-            <!-- Summary stats (from table data) -->
-            <div class="bg-gray-50 rounded-lg p-4 flex flex-wrap gap-x-6 gap-y-3 text-sm">
+            <!-- Summary stats (from table data) — hidden when vehicle has no pack data -->
+            <div id="vmStatsStrip" class="bg-gray-50 rounded-lg p-4 flex flex-wrap gap-x-6 gap-y-3 text-sm">
                 <div><p class="text-xs text-gray-400">Avg Pack V Max</p><p class="font-semibold text-green-700 font-mono" id="vmAvgVMax">—</p></div>
                 <div><p class="text-xs text-gray-400">Avg Pack V Min</p><p class="font-semibold text-blue-700 font-mono" id="vmAvgVMin">—</p></div>
                 <div><p class="text-xs text-gray-400">Pack Delta</p><p class="font-semibold text-gray-700 font-mono" id="vmDelta">—</p></div>
@@ -463,7 +485,7 @@
             <!-- Spinner -->
             <div id="vmSpinner" class="flex flex-col items-center justify-center py-12">
                 <div class="w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
-                <p class="text-sm text-gray-500 mt-3">Fetching 30-day differential…</p>
+                <p class="text-sm text-gray-500 mt-3">Fetching voltage data…</p>
             </div>
 
             <!-- Error -->
@@ -474,21 +496,44 @@
                 <svg class="w-10 h-10 mx-auto mb-3 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
                 </svg>
-                <p class="text-sm font-medium text-gray-500">Pack-wise differential data unavailable for this vehicle.</p>
-                <p class="text-xs mt-1 text-gray-400">No records found in the last 30 days.</p>
+                <p class="text-sm font-medium text-gray-500">Voltage data unavailable for this vehicle.</p>
+                <p class="text-xs mt-1 text-gray-400">No records found for the selected day.</p>
             </div>
 
-            <!-- Chart -->
-            <div id="vmChartWrap" class="hidden bg-white rounded-lg border p-4">
-                <div class="flex justify-between items-center mb-3">
-                    <h4 class="text-sm font-semibold text-gray-700">Cell Voltage Differential per Pack — 30 days</h4>
-                    <button onclick="if(vehicleModalChart) vehicleModalChart.resetZoom()"
-                        class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">
-                        Reset zoom
-                    </button>
-                </div>
-                <div style="height: 300px;">
-                    <canvas id="vehiclePackChart"></canvas>
+            <!-- Charts -->
+            <div id="vmChartWrap" class="hidden space-y-4">
+                <!-- Voltage vs time for the selected day -->
+                <div class="bg-white rounded-lg border p-4">
+                    <!-- Series filters — centered above the graph -->
+                    <div class="flex flex-wrap justify-center items-center gap-4 mb-3">
+                        <label class="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer select-none">
+                            <input type="checkbox" id="vmToggleVoltage" checked
+                                class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                            Voltage
+                        </label>
+                        <label id="vmTogglePackAWrap" class="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer select-none">
+                            <input type="checkbox" id="vmTogglePackA"
+                                class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                            Pack A
+                        </label>
+                        <label id="vmTogglePackBWrap" class="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer select-none">
+                            <input type="checkbox" id="vmTogglePackB"
+                                class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                            Pack B
+                        </label>
+                        <label id="vmTogglePackCWrap" class="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer select-none">
+                            <input type="checkbox" id="vmTogglePackC"
+                                class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                            Pack C
+                        </label>
+                        <button onclick="if(vehicleModalChart) vehicleModalChart.resetZoom()"
+                            class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">
+                            Reset zoom
+                        </button>
+                    </div>
+                    <div style="height: 360px;">
+                        <canvas id="vehiclePackChart"></canvas>
+                    </div>
                 </div>
             </div>
         </div>
@@ -643,14 +688,14 @@
             });
         }
 
-        // Calculate cell voltage delta (max - min)
-        const deltaCells = document.querySelectorAll('[data-cell-v-min][data-cell-v-max] .cell-delta');
-        deltaCells.forEach(cell => {
+        // Calculate cell voltage range (max - min)
+        const rangeCells = document.querySelectorAll('[data-cell-v-min][data-cell-v-max] .cell-delta');
+        rangeCells.forEach(cell => {
             const min = parseFloat(cell.parentElement.dataset.cellVMin);
             const max = parseFloat(cell.parentElement.dataset.cellVMax);
             if (!isNaN(min) && !isNaN(max)) {
-                const delta = (max - min).toFixed(1);
-                cell.textContent = delta;
+                const range = (max - min).toFixed(1);
+                cell.textContent = range;
             }
         });
     });
@@ -1055,6 +1100,35 @@ const barBorders = data.map(d => {
     // Range chart: responsive (no setSize), uses all data
     const rangeChartInst = new Chart(document.getElementById('voltageChart'), makeRangeConfig(rangeData));
 
+    // Clicking the inline range chart opens the vehicle detail modal for the nearest vehicle.
+    (function attachChartClickHandlers() {
+        const canvas = document.getElementById('voltageChart');
+        if (!canvas || !rangeChartInst) return;
+        canvas.style.cursor = 'pointer';
+        canvas.addEventListener('click', function (evt) {
+            try {
+                const points = rangeChartInst.getElementsAtEventForMode(evt, 'nearest', { intersect: false }, true) || [];
+                if (points.length > 0) {
+                    const idx = points[0].index;
+                    const reg = rangeData[idx] && rangeData[idx].reg;
+                    if (reg) {
+                        openVehicleModal(reg);
+                        return;
+                    }
+                }
+                // If no specific point found, use nearest data point by index
+                const allIndices = Object.keys(rangeData).map(Number).filter(i => rangeData[i] && rangeData[i].reg);
+                if (allIndices.length > 0 && points.length > 0) {
+                    const idx = points[0].index;
+                    const reg = rangeData[idx] && rangeData[idx].reg;
+                    if (reg) openVehicleModal(reg);
+                }
+            } catch (err) {
+                // Silent fallback
+            }
+        });
+    })();
+
     function resetRangeZoom() { rangeChartInst.resetZoom(); }
 
     // Delta and Temperature chart rendering intentionally disabled
@@ -1062,7 +1136,7 @@ const barBorders = data.map(d => {
     // ── Modal charts (lazy, all data) ──
     let voltageModalChart = null;
 
-    function openModal(id) {
+    openModal = function(id) {
         const modal = document.getElementById(id);
         modal.classList.remove('hidden');
         modal.classList.add('flex');
@@ -1072,14 +1146,14 @@ const barBorders = data.map(d => {
             voltageModalChart = new Chart(document.getElementById('voltageChartModal'), makeRangeConfig(rangeData));
         }
         // Delta and Temperature modal rendering intentionally disabled
-    }
+    };
 
-    function closeModal(id) {
+    closeModal = function(id) {
         const modal = document.getElementById(id);
         modal.classList.add('hidden');
         modal.classList.remove('flex');
         document.body.style.overflow = '';
-    }
+    };
 
     document.querySelectorAll('[id$="Modal"]').forEach(m => {
         m.addEventListener('click', e => { if (e.target === m) closeModal(m.id); });
@@ -1091,19 +1165,19 @@ const barBorders = data.map(d => {
             });
     });
 
-    // ── Vehicle detail modal ──
+    // ── Vehicle detail modal — voltage vs time for the selected day ──
     const vehiclePackData = {{ vehicle_pack_data|safe }};
-    const VOLT_DIFF_API = "{% url 'vehicle:vehicle_voltage_diff_api' %}";
+    const VOLT_TS_API = "{% url 'vehicle:vehicle_voltage_timeseries_api' %}";
     const SELECTED_DATE  = "{{ selected_date|escapejs }}";
     let vehicleModalChart = null;
 
     function openVehicleModal(reg) {
-        const d = vehiclePackData[reg];
-        if (!d) return;
+        const d = vehiclePackData[reg] || {};
+        const dayDate = d.date || SELECTED_DATE;
 
         // Populate summary stats from already-loaded table data
-        document.getElementById('vmTitle').textContent   = 'Cell Voltage Differential — ' + reg;
-        document.getElementById('vmSubtitle').textContent = '30-day history ending ' + (d.date || SELECTED_DATE);
+        document.getElementById('vmTitle').textContent   = 'Battery Voltage vs Time — ' + reg;
+        document.getElementById('vmSubtitle').textContent = dayDate || 'Selected day';
         document.getElementById('vmAvgVMax').textContent  = d.avg_voltage_max   != null ? d.avg_voltage_max   + ' V' : '—';
         document.getElementById('vmAvgVMin').textContent  = d.avg_voltage_min   != null ? d.avg_voltage_min   + ' V' : '—';
         document.getElementById('vmDelta').textContent    = d.voltage_delta     != null ? d.voltage_delta     + ' V' : '—';
@@ -1123,8 +1197,8 @@ const barBorders = data.map(d => {
         document.getElementById('vmNoData').classList.add('hidden');
         document.getElementById('vmChartWrap').classList.add('hidden');
 
-        // Fetch 30-day differential
-        const url = VOLT_DIFF_API + '?registration_number=' + encodeURIComponent(reg) + '&date=' + encodeURIComponent(d.date || SELECTED_DATE);
+        // Fetch the selected day's voltage vs time
+        const url = VOLT_TS_API + '?registration_number=' + encodeURIComponent(reg) + '&date=' + encodeURIComponent(dayDate);
         fetch(url)
             .then(res => res.json())
             .then(json => {
@@ -1135,23 +1209,53 @@ const barBorders = data.map(d => {
                     el.classList.remove('hidden');
                     return;
                 }
-                renderDiffChart(json);
+                renderVoltageChart(json);
             })
             .catch(err => {
                 document.getElementById('vmSpinner').classList.add('hidden');
                 const el = document.getElementById('vmError');
-                el.textContent = 'Failed to load differential data.';
+                el.textContent = 'Failed to load voltage data.';
                 el.classList.remove('hidden');
             });
     }
 
-    function renderDiffChart(json) {
-        const labels = json.labels || [];
-        const pa = json.pack_a || [];
-        const pb = json.pack_b || [];
-        const pc = json.pack_c || [];
+    // Colour palette for voltage & per-pack lines
+    const VOLT_COL = 'rgba(37,99,235,1)';   // overall voltage (blue)
+    const PACK_COL = {
+        a:  'rgba(249,115,22,1)',
+        b:  'rgba(34,197,94,1)',
+        c:  'rgba(139,92,246,1)',
+    };
 
-        const hasAnyData = [...pa, ...pb, ...pc].some(v => v != null);
+    // "2026-06-16T02:19:27" → "16 Jun, 02:19:27" (full label, used in tooltips)
+    function fmtTsLabel(t) {
+        if (!t) return '';
+        const dt = new Date(String(t).replace(' ', 'T'));
+        if (isNaN(dt)) return String(t);
+        return dt.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    }
+
+    // "2026-06-16T02:19:27" → "02:19:27" (time only, for the single-day x-axis)
+    function fmtTime(t) {
+        if (!t) return '';
+        const dt = new Date(String(t).replace(' ', 'T'));
+        if (isNaN(dt)) return String(t);
+        return dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    }
+
+    function fmtV(v) {
+        return v != null ? Number(v).toFixed(2) + ' V' : '—';
+    }
+
+    function renderVoltageChart(json) {
+        const ts        = json.timestamps  || [];
+        const voltage   = json.voltage      || [];
+        const packA     = json.pack_volt_a  || [];
+        const packB     = json.pack_volt_b  || [];
+        const packC     = json.pack_volt_c  || [];
+        const hasPacks  = !!json.has_pack_data;
+
+        const hasAnyData = [...voltage, ...packA, ...packB, ...packC].some(v => v != null);
         if (!hasAnyData) {
             document.getElementById('vmNoData').classList.remove('hidden');
             return;
@@ -1159,76 +1263,97 @@ const barBorders = data.map(d => {
 
         document.getElementById('vmChartWrap').classList.remove('hidden');
 
-        // Only include packs that have at least one non-null value
-        const datasets = [];
-        const packDefs = [
-            { key: pa, label: 'Pack A', color: 'rgba(99,155,200,1)',  bg: 'rgba(99,155,200,0.12)' },
-            { key: pb, label: 'Pack B', color: 'rgba(249,115,22,1)',  bg: 'rgba(249,115,22,0.12)' },
-            { key: pc, label: 'Pack C', color: 'rgba(34,197,94,1)',   bg: 'rgba(34,197,94,0.12)'  },
+        // Time only on the x-axis (single-day view).
+        const labels = ts.map(fmtTime);
+
+        // No pack data → hide the pack/cell summary stats.
+        const voltToggle = document.getElementById('vmToggleVoltage');
+        voltToggle.checked = true;
+        document.getElementById('vmStatsStrip').classList.toggle('hidden', !hasPacks);
+
+        // One toggle per pack (A/B/C); only show a pack filter when it has data.
+        const packToggles = {
+            a: document.getElementById('vmTogglePackA'),
+            b: document.getElementById('vmTogglePackB'),
+            c: document.getElementById('vmTogglePackC'),
+        };
+        const packWraps = {
+            a: document.getElementById('vmTogglePackAWrap'),
+            b: document.getElementById('vmTogglePackBWrap'),
+            c: document.getElementById('vmTogglePackCWrap'),
+        };
+
+        const datasets = [
+            {
+                label: 'Voltage', _series: 'voltage',
+                data: voltage, borderColor: VOLT_COL, backgroundColor: 'rgba(37,99,235,0.10)',
+                fill: false, tension: 0.3, pointRadius: 0, pointHoverRadius: 5, spanGaps: true,
+            },
         ];
-        packDefs.forEach(p => {
-            if (p.key.some(v => v != null)) {
+        [['a', packA], ['b', packB], ['c', packC]].forEach(([k, arr]) => {
+            const present = arr.some(v => v != null);
+            packToggles[k].checked = false;       // pack voltages off by default
+            packWraps[k].classList.toggle('hidden', !present);
+            if (present) {
                 datasets.push({
-                    label: p.label,
-                    data: p.key,
-                    borderColor: p.color,
-                    backgroundColor: p.bg,
-                    fill: true,
-                    tension: 0.3,
-                    pointRadius: 3,
-                    pointHoverRadius: 5,
-                    spanGaps: true,
+                    label: 'Pack ' + k.toUpperCase(), _series: 'pack', _pack: k,
+                    data: arr, borderColor: PACK_COL[k], backgroundColor: 'transparent',
+                    fill: false, tension: 0.3, pointRadius: 0, pointHoverRadius: 5, spanGaps: true,
+                    hidden: true,
                 });
             }
         });
 
-        // Tight y-axis
-        const allVals = [...pa, ...pb, ...pc].filter(v => v != null);
-        const dMin = allVals.length ? Math.min(...allVals) : 0;
-        const dMax = allVals.length ? Math.max(...allVals) : 0.2;
-        const pad  = Math.max((dMax - dMin) * 0.15, 0.005);
-
-        // Short date labels (MM-DD)
-        const shortLabels = labels.map(l => l.slice(5));
-
         vehicleModalChart = new Chart(document.getElementById('vehiclePackChart'), {
             type: 'line',
-            data: { labels: shortLabels, datasets },
+            data: { labels, datasets },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                animation: false,            // plot instantly — no draw animation
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
-                    legend: { position: 'top', labels: { font: { size: 11 }, usePointStyle: true } },
+                    legend: { display: true, position: 'top', labels: { font: { size: 11 }, usePointStyle: true } },
                     zoom: {
                         pan:  { enabled: true, mode: 'x' },
                         zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
                     },
                     tooltip: {
                         callbacks: {
-                            title: items => labels[items[0]?.dataIndex] || '',
-                            label: ctx => {
-                                const v = ctx.parsed.y;
-                                return `${ctx.dataset.label}: ${v != null ? v.toFixed(3) + ' V' : 'N/A'}`;
-                            }
+                            title: items => ts[items[0]?.dataIndex] ? fmtTsLabel(ts[items[0].dataIndex]) : '',
+                            label: ctx => `${ctx.dataset.label}: ${fmtV(ctx.parsed.y)}`,
                         }
                     }
                 },
                 scales: {
                     y: {
-                        min: Math.floor((dMin - pad) * 1000) / 1000,
-                        max: Math.ceil((dMax  + pad) * 1000) / 1000,
-                        title: { display: true, text: 'Cell V Differential (V)' },
-                        ticks: { callback: v => v.toFixed(3) + ' V', maxTicksLimit: 8 },
+                        title: { display: true, text: 'Voltage (V)' },
+                        grace: '15%',   // extra headroom so the line isn't cramped
+                        ticks: { callback: v => v.toFixed(0) + ' V', maxTicksLimit: 8 },
                         grid: { color: 'rgba(0,0,0,0.05)' }
                     },
                     x: {
-                        ticks: { maxRotation: 45, minRotation: 30, font: { size: 9 } },
+                        title: { display: true, text: 'Time' },
+                        ticks: { maxRotation: 45, minRotation: 30, font: { size: 9 }, autoSkip: true, maxTicksLimit: 12 },
                         grid: { display: false }
                     }
                 }
             }
         });
+
+        // Wire the series filters to dataset visibility.
+        const applyToggles = () => {
+            if (!vehicleModalChart) return;
+            vehicleModalChart.data.datasets.forEach((ds, i) => {
+                const on = ds._series === 'voltage'
+                    ? voltToggle.checked
+                    : !!(packToggles[ds._pack] && packToggles[ds._pack].checked);
+                vehicleModalChart.setDatasetVisibility(i, on);
+            });
+            vehicleModalChart.update();
+        };
+        voltToggle.onchange = applyToggles;
+        ['a', 'b', 'c'].forEach(k => { packToggles[k].onchange = applyToggles; });
     }
 
     function closeVehicleModal() {
@@ -1236,7 +1361,22 @@ const barBorders = data.map(d => {
         modal.classList.add('hidden');
         modal.classList.remove('flex');
         document.body.style.overflow = '';
+        const info = document.getElementById('vmInfoPanel');
+        if (info) info.classList.add('hidden');
     }
+
+    // Info popover toggle (closes when clicking elsewhere)
+    function toggleVmInfo(e) {
+        e.stopPropagation();
+        const panel = document.getElementById('vmInfoPanel');
+        if (panel) panel.classList.toggle('hidden');
+    }
+    document.addEventListener('click', function (e) {
+        const panel = document.getElementById('vmInfoPanel');
+        if (panel && !panel.classList.contains('hidden') && !panel.parentElement.contains(e.target)) {
+            panel.classList.add('hidden');
+        }
+    });
 
     document.getElementById('vehicleDetailModal').addEventListener('click', function(e) {
         if (e.target === this) closeVehicleModal();

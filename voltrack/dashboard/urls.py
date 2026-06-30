@@ -5,6 +5,7 @@ from .views.vehicleMaster import vehicles as vehicle_views
 from .views import rbac as rbac_views
 from .views.feedback_page import update_feedback_status
 from .views.api_vehicle_suggestions import vehicle_number_suggestions, validate_vehicle_number
+from .views.api_vehicle_info import vehicle_info
 from .views.administration.active_users import active_users
 from .views.administration.action_log import user_action_log
 from .views.administration.manage_users import (
@@ -49,6 +50,14 @@ def root_redirect(request):
 urlpatterns = [
     path("", root_redirect, name="root"),
     path("dashboard/", views.dashboard, name="dashboard"),
+    path("vehicle-dashboard/", views.vehicle_dashboard, name="vehicle_dashboard"),
+    path("vehicle-dashboard/api/live/", views.vehicle_dashboard_live_api, name="vehicle_dashboard_live_api"),
+    path("vehicle-dashboard/api/extras/", views.vehicle_dashboard_extras_api, name="vehicle_dashboard_extras_api"),
+    path("vehicle-dashboard/api/cell-imbal/", views.vehicle_dashboard_cell_imbal_api, name="vehicle_dashboard_cell_imbal_api"),
+    path("vehicle-dashboard/api/search/", views.vehicle_dashboard_search_api, name="vehicle_dashboard_search_api"),
+    path("vehicle-dashboard/api/global-search/", views.vehicle_dashboard_global_search_api, name="vehicle_dashboard_global_search_api"),
+    path("vehicle-dashboard/api/alerts-summary/", views.vehicle_dashboard_alerts_summary_api, name="vehicle_dashboard_alerts_summary_api"),
+    path("vehicle-dashboard/api/dtc-summary/", views.vehicle_dashboard_dtc_summary_api, name="vehicle_dashboard_dtc_summary_api"),
     path("profile/", views.profile, name="profile"),
     path("login/", views.login_view, name="login"),
     path("logout/", views.logout_view, name="logout"),
@@ -93,6 +102,7 @@ urlpatterns = [
     # Vehicle API
     path("api/vehicle-suggestions/", vehicle_number_suggestions, name="api_vehicle_suggestions"),
     path("api/validate-vehicle-number/", validate_vehicle_number, name="api_validate_vehicle_number"),
+    path("api/vehicle-info/", vehicle_info, name="api_vehicle_info"),
     # RBAC - Project Management
    
     

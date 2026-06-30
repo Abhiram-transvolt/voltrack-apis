@@ -7,6 +7,8 @@ from .models.batteryInterventionLogs import (
     BatteryInterventionAttachment,
     BatteryInterventionLog,
 )
+from .models.resolver_name import ResolverName
+from .models.fault_models.fault_master import FaultMaster
 
 
 # -------------------- RESOURCE --------------------
@@ -15,7 +17,7 @@ class BatteryInterventionLogResource(resources.ModelResource):
         model = BatteryInterventionLog
         skip_unchanged = True
         report_skipped = True
-        import_id_fields = ('issue_id',)  # 👈 important for updates
+        import_id_fields = ('issue_id',)  
 
 
 class BatteryInterventionAttachmentInline(admin.TabularInline):
@@ -39,6 +41,7 @@ class BatteryInterventionLogAdmin(ImportExportModelAdmin):
         'issue_id',
         'vehicle_number',
         'alarm_type',
+        'resolved_by',
         'severity',
         'status',
         'issue_reported_date',
@@ -67,6 +70,11 @@ class BatteryInterventionLogAdmin(ImportExportModelAdmin):
         'issue_id',
         'vehicle_number',
         'vehicle_model',
+        'battery_pack_id_serial_number',
+        'asset_tag',
+        'fault_code',
+        'owner',
+        'rca_methodology',
         'depot',
         'project_depot',
         'issue',
@@ -95,11 +103,22 @@ class BatteryInterventionLogAdmin(ImportExportModelAdmin):
         ('Issue Identification', {
             'fields': ('issue_id', 'vehicle_number', 'alarm_type', 'severity', 'status')
         }),
+        ('Asset & Ownership', {
+            'fields': (
+                'battery_pack_id_serial_number',
+                'asset_tag',
+                'affected_quantity',
+                'fault_code',
+                'target_closure_date',
+                'owner',
+                'reinspection_date',
+            )
+        }),
         ('Reporting & Ownership', {
             'fields': ('issue_reported_date', 'issue_resolved_date', 'reported_by', 'last_updated_by', 'resolved_by', 'closed_by')
         }),
         ('Issue Details', {
-            'fields': ('issue', 'cause', 'rca_category', 'solution')
+            'fields': ('issue', 'cause', 'rca_methodology', 'rca_category', 'solution')
         }),
         ('Vehicle Information', {
             'fields': ('vehicle_model', 'depot',"project_depot")
@@ -210,3 +229,156 @@ class BatteryInterventionAttachmentAdmin(admin.ModelAdmin):
         if not obj.uploaded_by:
             obj.uploaded_by = request.user
         super().save_model(request, obj, form, change)
+
+
+# -------------------- RESOLVER NAMES ADMIN --------------------
+@admin.register(ResolverName)
+class ResolverNameAdmin(admin.ModelAdmin):
+    """
+    Manage the curated list of resolver / technician names shown in the
+    'Resolved By' dropdown of Battery Intervention Logs.
+
+    Tips:
+      • Leave 'Project' blank to make a resolver available across ALL projects.
+      • Use 'Team' to group resolvers (e.g. 'JTAC', 'Field', 'Maintenance').
+      • 'Designation' is shown next to the name in the dropdown for clarity.
+      • Deactivating a name hides it from new entries but preserves history.
+    """
+
+    list_display  = ('name', 'project', 'team', 'depot', 'designation', 'is_active', 'created_at')
+    list_filter   = ('is_active', 'project', 'team')
+    search_fields = ('name', 'project', 'team', 'depot', 'designation')
+    list_editable = ('is_active',)
+    ordering      = ('project', 'name')
+    date_hierarchy = 'created_at'
+
+    fieldsets = (
+        ('Identity', {
+            'fields': ('name', 'designation'),
+        }),
+        ('Scope', {
+            'description': (
+                'Leave Project blank to make this resolver available in ALL projects. '
+                'Fill in Project to restrict the resolver to that specific project only.'
+            ),
+            'fields': ('project', 'team', 'depot'),
+        }),
+        ('Status', {
+            'fields': ('is_active',),
+        }),
+    )
+
+    def get_readonly_fields(self, request, obj=None):
+        # created_at is auto-set; show it only on edit view
+        if obj:
+            return ('created_at',)
+        return ()
+
+class FaultMasterResource(resources.ModelResource):
+    class Meta:
+        model = FaultMaster
+        import_id_fields = ("code",)
+        fields = (
+            "code",
+            "vendor",
+            "fault_name",
+            "description",
+            "system",
+            "subsystem",
+            "mid",
+            "severity",
+            "priority",
+            "action",
+            
+        )
+        export_order = fields
+
+
+@admin.register(FaultMaster)
+class FaultMasterAdmin(ImportExportModelAdmin):
+    resource_class = FaultMasterResource
+
+    list_display = (
+        "code",
+        "vendor",
+        "fault_name",
+        "system",
+        "subsystem",
+        "mid",
+        "severity",
+        "priority",
+    )
+
+    list_filter = (
+        "vendor",
+        "system",
+        "subsystem",
+        "severity",
+        "priority",
+    )
+
+    search_fields = (
+        "code",
+        "fault_name",
+        "description",
+        "vendor",
+        "system",
+        "subsystem",
+        "mid",
+    )
+
+    ordering = (
+        "vendor",
+        "code",
+    )
+
+    readonly_fields = (
+        "created_at",
+        "updated_at",
+    )
+
+    list_per_page = 50
+
+    fieldsets = (
+        (
+            "Fault Information",
+            {
+                "fields": (
+                    "code",
+                    "vendor",
+                    "fault_name",
+                    "description",
+                )
+            },
+        ),
+        (
+            "Classification",
+            {
+                "fields": (
+                    "system",
+                    "subsystem",
+                    "mid",
+                )
+            },
+        ),
+        (
+            "Severity",
+            {
+                "fields": (
+                    "severity",
+                    "priority",
+                    "action",
+                )
+            },
+        ),
+        (
+            "Audit",
+            {
+                "classes": ("collapse",),
+                "fields": (
+                    "created_at",
+                    "updated_at",
+                ),
+            },
+        ),
+    )        

@@ -16,6 +16,11 @@ OVERVIEW_CACHE_TTL_SECONDS = 120
 DEFAULT_HISTORY_LOOKBACK_DAYS = 60
 STALE_HISTORY_LOOKBACK_DAYS = 365
 
+# Lifetime SOH chart: how far back to look and how long to cache the
+# weekly-downsampled per-vehicle series.
+LIFETIME_LOOKBACK_DAYS = 730
+LIFETIME_CACHE_TTL_SECONDS = 600
+
 # Projects that use the new /analytics/daily-soh endpoint
 NEW_API_PROJECTS = {'ULTRATECH', 'NAGPUR'}
 # Projects that need a wider lookback because their SOH data is not updated regularly.
@@ -165,44 +170,41 @@ def _get_table_vendor(selected_project):
 
 
 def _fetch_all_soh_table_data(selected_project):
-    """Fetch the latest fleet SOH rows for the overview table only."""
+    """Fetch the latest fleet SOH rows for the overview table only.
+
+    For NEW_API_PROJECTS (ULTRATECH, NAGPUR) uses /analytics/daily-soh/all-soh
+    without any date filter, paginating via cursor until all records are fetched.
+    Each vehicle is deduplicated to its latest dt entry.
+    For other projects falls back to get_all_vehicle_soh_latest.
+    """
     spv = selected_project.lower()
     vendor = _get_table_vendor(selected_project)
 
-    # For projects using the new API (ULTRATECH, NAGPUR) prefer the
-    # /analytics/daily-soh "all-soh" style endpoint via get_vehicle_soh_daily_new
-    # without date filters and with pagination to get complete data quickly.
     if selected_project.upper() in NEW_API_PROJECTS:
-        raw_rows = []
-        # limit the table fetch to last 7 days for fast load
-        end_date = datetime.now().date()
-        start_date = end_date - timedelta(days=7)
-        params = {'spv': selected_project, 'limit': 2000,
-                  'start_date': start_date.strftime('%Y-%m-%d'),
-                  'end_date': end_date.strftime('%Y-%m-%d')}
-        resp = VoltrackAPIService().get_vehicle_soh_daily_new(**params)
-        if isinstance(resp, dict):
-            raw_rows.extend(resp.get('data', []) if isinstance(resp.get('data', []), list) else [])
-            pagination = resp.get('pagination', {}) or {}
-        else:
-            raw_rows.extend(resp if isinstance(resp, list) else [])
-            pagination = {}
+        # Use the all-soh endpoint (no date range) and let the service paginate
+        resp = VoltrackAPIService().get_all_vehicle_soh_latest(
+            spv=selected_project,
+            vendor=vendor.lower(),
+            limit=200,
+        )
+        all_rows = resp.get('data', []) if isinstance(resp, dict) else (resp if isinstance(resp, list) else [])
 
-        while pagination.get('has_next') and pagination.get('next_cursor'):
-            params['cursor'] = pagination.get('next_cursor')
-            pg = VoltrackAPIService().get_vehicle_soh_daily_new(**params)
-            if isinstance(pg, dict):
-                raw_rows.extend(pg.get('data', []) if isinstance(pg.get('data', []), list) else [])
-                pagination = pg.get('pagination', {}) or {}
-            else:
-                break
+        # Deduplicate: keep only the latest dt per registration_number
+        latest_per_vehicle = {}
+        for record in all_rows:
+            reg = record.get('registration_number')
+            if not reg:
+                continue
+            existing = latest_per_vehicle.get(reg)
+            if not existing or (record.get('dt') or '') > (existing.get('dt') or ''):
+                latest_per_vehicle[reg] = record
+        raw_rows = list(latest_per_vehicle.values())
     else:
         resp = VoltrackAPIService().get_all_vehicle_soh_latest(
             spv=spv,
             vendor=vendor,
             limit=5000,
         )
-
         raw_rows = resp.get('data', []) if isinstance(resp, dict) else (resp if isinstance(resp, list) else [])
 
     table_rows = []
@@ -431,8 +433,8 @@ def battery_health_overview(request):
 
     selected_project = request.session.get('selected_project', 'ULTRATECH')
 
-    # v9: bumped to include the new table-only all-SOH API payload
-    cache_key      = f"battery_health_overview:v9:{selected_project}"
+    # v10: table uses all-soh endpoint (no date range) with dedup per vehicle
+    cache_key      = f"battery_health_overview:v10:{selected_project}"
     cached_context = cache.get(cache_key)
     if cached_context:
         return render(request, 'battery/battery_health_overview.html', cached_context)
@@ -653,8 +655,8 @@ def battery_health_overview(request):
                     snapshot_dt = datetime.fromisoformat(record['snapshot_datetime'])
                     date_key    = snapshot_dt.date().strftime('%Y-%m-%d')
 
-                soh_value = record.get('soh', 0)
-                if soh_value:
+                soh_value = record.get('soh')
+                if soh_value is not None:
                     daily_soh[date_key].append(float(soh_value))
             except (ValueError, TypeError) as e:
                 continue
@@ -787,22 +789,148 @@ def fleet_soh_trend_60d_api(request):
         return JsonResponse({'error': str(e)}, status=500)
 
 
+def _fetch_soh_history_records(selected_project, start_date, end_date, registration_number=None):
+    """Fetch raw SOH daily records for a project/date-range, following pagination.
+
+    Mirrors the fetch+paginate logic used by the trend/history endpoints and
+    returns the flat list of raw records (caller is responsible for shaping).
+    """
+    use_new_api = selected_project in NEW_API_PROJECTS
+    raw_data = []
+
+    if use_new_api:
+        base_kwargs = dict(
+            start_date=start_date.strftime('%Y-%m-%d'),
+            end_date=end_date.strftime('%Y-%m-%d'),
+            spv=selected_project,
+            limit=2000,
+        )
+        if registration_number:
+            base_kwargs['registration_number'] = registration_number
+
+        resp = VoltrackAPIService().get_vehicle_soh_daily_new(**base_kwargs)
+        raw_data = resp.get('data', []) if isinstance(resp, dict) else []
+        pagination = resp.get('pagination', {}) if isinstance(resp, dict) else {}
+        while pagination.get('has_next') and pagination.get('next_cursor'):
+            pg = VoltrackAPIService().get_vehicle_soh_daily_new(
+                cursor=pagination.get('next_cursor'), **base_kwargs
+            )
+            raw_data.extend(pg.get('data', []) if isinstance(pg, dict) else [])
+            pagination = pg.get('pagination', {}) if isinstance(pg, dict) else {}
+    else:
+        vendor = getattr(settings, 'VOLTRACK_VENDOR', 'intangles')
+        base_kwargs = dict(
+            start_date=start_date.strftime('%Y-%m-%d'),
+            end_date=end_date.strftime('%Y-%m-%d'),
+            spv=selected_project,
+            vendor=vendor,
+        )
+        if registration_number:
+            base_kwargs['registration_number'] = registration_number
+
+        resp = VoltrackAPIService().get_vehicle_soh_daily(**base_kwargs)
+        raw_data = resp.get('data', []) if isinstance(resp, dict) else []
+        pagination = resp.get('pagination', {}) if isinstance(resp, dict) else {}
+        while pagination.get('has_next') and pagination.get('next_cursor'):
+            pg = VoltrackAPIService().get_vehicle_soh_daily(
+                cursor=pagination.get('next_cursor'), **base_kwargs
+            )
+            raw_data.extend(pg.get('data', []) if isinstance(pg, dict) else [])
+            pagination = pg.get('pagination', {}) if isinstance(pg, dict) else {}
+
+    return raw_data
+
+
+@login_required
+def fleet_soh_lifetime_api(request):
+    """AJAX endpoint: per-vehicle lifetime SOH, downsampled to one point per week.
+
+    Returns a dict keyed by registration_number, each mapping to a chronologically
+    sorted list of {date, soh} points (weekly average SOH dated at the latest day
+    seen that week). Intended for the all-vehicles lifetime SOH line chart.
+    """
+    selected_project = request.session.get('selected_project', 'ULTRATECH')
+
+    cache_key = f"fleet_soh_lifetime:v1:{selected_project}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return JsonResponse(cached, safe=False)
+
+    end_date = datetime.now().date()
+    start_date = end_date - timedelta(days=LIFETIME_LOOKBACK_DAYS)
+    use_new_api = selected_project in NEW_API_PROJECTS
+
+    try:
+        raw_data = _fetch_soh_history_records(selected_project, start_date, end_date)
+
+        # per_vehicle_week[reg][(iso_year, iso_week)] = [(date, soh), ...]
+        per_vehicle_week = defaultdict(lambda: defaultdict(list))
+        for record in raw_data:
+            try:
+                reg = record.get('registration_number')
+                if not reg:
+                    continue
+                if use_new_api:
+                    date_str = record.get('dt', '')
+                    record_date = datetime.strptime(date_str, '%Y-%m-%d').date() if date_str else None
+                else:
+                    record_date = datetime.fromisoformat(record['snapshot_datetime']).date()
+                if not record_date:
+                    continue
+                soh = _normalize_soh(record.get('soh', 0))
+                if soh > 0:
+                    iso = record_date.isocalendar()
+                    per_vehicle_week[reg][(iso[0], iso[1])].append((record_date, soh))
+            except (ValueError, TypeError):
+                continue
+
+        result = {}
+        for reg, weeks in per_vehicle_week.items():
+            points = []
+            for week_key in sorted(weeks.keys()):
+                entries = weeks[week_key]
+                avg_soh = round(sum(s for _, s in entries) / len(entries), 2)
+                rep_date = max(d for d, _ in entries)
+                points.append({'date': rep_date.strftime('%Y-%m-%d'), 'soh': avg_soh})
+            points.sort(key=lambda p: p['date'])
+            if points:
+                result[reg] = points
+
+        cache.set(cache_key, result, LIFETIME_CACHE_TTL_SECONDS)
+        return JsonResponse(result, safe=False)
+
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
 @login_required
 def vehicle_soh_history_api(request):
     """AJAX endpoint: return 60-day per-vehicle SOH history as JSON."""
-    reg_num = request.GET.get('registration_number', '').strip()
+    reg_num = request.GET.get('registration_number', '').strip().upper()
     if not reg_num:
         return JsonResponse({'error': 'registration_number is required'}, status=400)
 
-    selected_project = request.session.get('selected_project', 'ULTRATECH')
+    # Accept spv override from GET param so AJAX callers can pass it explicitly
+    spv_param = request.GET.get('spv', '').strip().upper()
+    selected_project = spv_param if spv_param else request.session.get('selected_project', 'ULTRATECH')
 
-    cache_key = f"vehicle_soh_history:v2:{selected_project}:{reg_num}"
+    # Optional rolling-window override (tear-sheet time filter). Falls back to the
+    # per-project default lookback so existing callers are unaffected.
+    lookback_days = _get_history_lookback_days(selected_project)
+    days_param = request.GET.get('days', '').strip()
+    if days_param:
+        try:
+            lookback_days = max(1, min(int(float(days_param)), 1825))
+        except (ValueError, TypeError):
+            pass
+
+    cache_key = f"vehicle_soh_history:v2:{selected_project}:{reg_num}:{lookback_days}"
     cached = cache.get(cache_key)
     if cached:
         return JsonResponse(cached, safe=False)
 
     end_date = datetime.now().date()
-    start_date = end_date - timedelta(days=_get_history_lookback_days(selected_project))
+    start_date = end_date - timedelta(days=lookback_days)
     use_new_api = selected_project in NEW_API_PROJECTS
 
     try:

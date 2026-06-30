@@ -550,6 +550,41 @@
     </div>
     {% endif %}
 
+    <!-- Fleet Lifetime SOH (collapsible card) -->
+    {% if total_vehicles > 0 %}
+    <div class="bg-white p-3 rounded-lg shadow-sm border border-gray-200">
+        <div class="flex items-center justify-between">
+            <button id="lifetimeToggleBtn" type="button" class="flex items-center gap-2 text-left" aria-controls="lifetimeSection" aria-expanded="false">
+                <span id="lifetimeToggleIcon" class="inline-flex">
+                    <i data-lucide="chevron-right" class="w-5 h-5 text-gray-500"></i>
+                </span>
+                <h2 class="text-lg font-semibold text-gray-900">Fleet SOH Over Lifetime (All Vehicles)</h2>
+            </button>
+        </div>
+
+        <div id="lifetimeSection" class="mt-3" style="display: none;">
+            <div class="flex items-start justify-between gap-3 flex-wrap mb-3">
+                <p class="text-xs text-gray-500 max-w-xl">Weekly SOH per vehicle. Click a SOH band to show only those vehicles (e.g. 99–100 shows vehicles at 99% and above); click again to hide them.</p>
+                <div id="lifetimeBandFilters" class="flex items-center gap-1.5 flex-wrap"></div>
+            </div>
+            <div id="lifetimeSohLoader" class="h-96 flex flex-col items-center justify-center bg-gray-50 rounded-lg">
+                <div class="loading-spinner mb-3"></div>
+                <p class="text-sm text-gray-500 font-medium">Loading lifetime SOH...</p>
+            </div>
+            <div id="lifetimeSohWrap" style="display: none;" class="h-96">
+                <canvas id="lifetimeSohChart"></canvas>
+            </div>
+            <div id="lifetimeSohEmpty" style="display: none;" class="h-96 flex items-center justify-center bg-gray-50 rounded-lg">
+                <div class="empty-state">
+                    <i data-lucide="trending-up" class="empty-state-icon"></i>
+                    <p class="text-gray-600 font-medium">No lifetime SOH data</p>
+                    <p class="text-sm text-gray-500 mt-1">SOH history will appear once vehicles report enough data</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
     <!-- Battery Details Table -->
     <div class="bg-white rounded-lg shadow-sm border border-gray-200">
         <div class="p-3 border-b border-gray-200">
@@ -1598,6 +1633,190 @@
         if (outlierToggleBtn) {
             outlierToggleBtn.addEventListener('click', function() {
                 setOutlierOpen(outlierToggleBtn.getAttribute('aria-expanded') !== 'true');
+            });
+        }
+        {% endif %}
+
+        // ── Card: Fleet Lifetime SOH (collapsible, all vehicles, weekly) ─────
+        {% if total_vehicles > 0 %}
+        let lifetimeChartInstance    = null;
+        let lifetimeChartInitialized = false;
+
+        // SOH band for a vehicle: floor of its latest SOH, capped so the top
+        // band (99) covers [99, 100]. e.g. 98.5 → 98 (band "98–99").
+        function sohBandOf(soh) {
+            let b = Math.floor(soh);
+            if (b >= 100) b = 99;
+            return b;
+        }
+
+        function initLifetimeChartIfNeeded() {
+            if (lifetimeChartInitialized) return;
+            lifetimeChartInitialized = true;
+
+            const loader   = document.getElementById('lifetimeSohLoader');
+            const wrap     = document.getElementById('lifetimeSohWrap');
+            const emptyDiv = document.getElementById('lifetimeSohEmpty');
+            const canvas   = document.getElementById('lifetimeSohChart');
+            const filters  = document.getElementById('lifetimeBandFilters');
+
+            fetch('/battery/api/fleet-soh-lifetime/')
+                .then(r => { if (!r.ok) throw new Error(r.statusText); return r.json(); })
+                .then(data => {
+                    if (data && data.error) throw new Error(data.error);
+
+                    const vehicles = Object.entries(data || {});
+                    if (!vehicles.length) {
+                        if (loader)   loader.style.display = 'none';
+                        if (emptyDiv) emptyDiv.style.display = 'flex';
+                        return;
+                    }
+
+                    // Union of all dates → shared category x-axis
+                    const allDates = new Set();
+                    vehicles.forEach(([, pts]) => pts.forEach(p => allDates.add(p.date)));
+                    const sortedDates = Array.from(allDates).sort();
+
+                    const palette = [
+                        '#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6',
+                        '#06b6d4','#f97316','#84cc16','#ec4899','#14b8a6',
+                        '#6366f1','#a3e635','#fb923c','#e879f9','#38bdf8',
+                        '#4ade80','#facc15','#f87171','#c084fc','#34d399'
+                    ];
+
+                    // One line per vehicle (markers off), tagged with its SOH band
+                    const datasets = vehicles.map(([reg, pts], idx) => {
+                        const byDate = Object.fromEntries(pts.map(p => [p.date, p.soh]));
+                        const latest = pts[pts.length - 1].soh;
+                        const color  = palette[idx % palette.length];
+                        return {
+                            label: reg,
+                            data: sortedDates.map(d => byDate[d] ?? null),
+                            borderColor: color,
+                            backgroundColor: color + '18',
+                            borderWidth: 1.5,
+                            pointRadius: 0,
+                            pointHoverRadius: 5,
+                            pointHoverBackgroundColor: color,
+                            tension: 0.3,
+                            fill: false,
+                            spanGaps: true,
+                            _band: sohBandOf(latest)
+                        };
+                    });
+
+                    lifetimeChartInstance = new Chart(canvas, {
+                        plugins: [
+                            createWatermarkPlugin({
+                                id: 'watermark-lifetime',
+                                scale: 0.32,
+                                minFontSize: 22,
+                                maxFontSize: 64,
+                                alpha: 0.07
+                            })
+                        ],
+                        type: 'line',
+                        data: { labels: sortedDates, datasets },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            animation: { duration: 400 },
+                            interaction: { mode: 'nearest', intersect: false },
+                            plugins: {
+                                legend: { display: false },
+                                tooltip: {
+                                    callbacks: {
+                                        title: ctx => ctx.length ? `Date: ${ctx[0].label}` : '',
+                                        label: ctx =>
+                                            ctx.parsed.y != null
+                                                ? `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(2)}%`
+                                                : null
+                                    },
+                                    filter: item => item.parsed.y != null
+                                }
+                            },
+                            scales: {
+                                x: {
+                                    ticks: { maxRotation: 45, minRotation: 45, font: { size: 10 } },
+                                    title: { display: true, text: 'Date', font: { size: 13, weight: 'bold' } }
+                                },
+                                y: {
+                                    title: { display: true, text: 'State of Health (%)', font: { size: 13, weight: 'bold' } },
+                                    ticks: { callback: v => v + '%', stepSize: 1 },
+                                    min: {{ scatter_y_min }},
+                                    max: 100
+                                }
+                            }
+                        }
+                    });
+
+                    // ── Band filter toggles (descending: 99–100 first) ──────────
+                    const bandCounts = {};
+                    datasets.forEach(ds => { bandCounts[ds._band] = (bandCounts[ds._band] || 0) + 1; });
+                    const bands = Object.keys(bandCounts).map(Number).sort((a, b) => b - a);
+                    const activeBands = new Set(bands);
+
+                    const ACTIVE_CLS   = 'px-2.5 py-1 text-xs font-medium rounded-full border bg-blue-600 text-white border-blue-600 transition-colors';
+                    const INACTIVE_CLS = 'px-2.5 py-1 text-xs font-medium rounded-full border bg-white text-gray-500 border-gray-300 transition-colors';
+
+                    function applyBandFilter() {
+                        lifetimeChartInstance.data.datasets.forEach(ds => {
+                            ds.hidden = !activeBands.has(ds._band);
+                        });
+                        lifetimeChartInstance.update();
+                    }
+
+                    if (filters) {
+                        filters.innerHTML = '';
+                        bands.forEach(b => {
+                            const btn = document.createElement('button');
+                            btn.type = 'button';
+                            btn.className = ACTIVE_CLS;
+                            btn.textContent = `${b}–${b + 1} (${bandCounts[b]})`;
+                            btn.title = `Vehicles with latest SOH ${b}–${b + 1}%`;
+                            btn.addEventListener('click', function() {
+                                if (activeBands.has(b)) {
+                                    activeBands.delete(b);
+                                    btn.className = INACTIVE_CLS;
+                                } else {
+                                    activeBands.add(b);
+                                    btn.className = ACTIVE_CLS;
+                                }
+                                applyBandFilter();
+                            });
+                            filters.appendChild(btn);
+                        });
+                    }
+
+                    if (loader) loader.style.display = 'none';
+                    if (wrap)   wrap.style.display   = '';
+                })
+                .catch(err => {
+                    console.error('Lifetime SOH load error:', err);
+                    if (loader)   loader.style.display = 'none';
+                    if (emptyDiv) emptyDiv.style.display = 'flex';
+                });
+        }
+
+        const lifetimeToggleBtn  = document.getElementById('lifetimeToggleBtn');
+        const lifetimeSection    = document.getElementById('lifetimeSection');
+        const lifetimeToggleIcon = document.getElementById('lifetimeToggleIcon');
+
+        function setLifetimeOpen(isOpen) {
+            if (!lifetimeSection) return;
+            lifetimeSection.style.display = isOpen ? '' : 'none';
+            if (lifetimeToggleBtn)  lifetimeToggleBtn.setAttribute('aria-expanded', String(isOpen));
+            if (lifetimeToggleIcon) lifetimeToggleIcon.style.transform = isOpen ? 'rotate(90deg)' : 'rotate(0deg)';
+            if (isOpen) {
+                initLifetimeChartIfNeeded();
+                if (lifetimeChartInstance) { try { lifetimeChartInstance.resize(); } catch(e) {} }
+            }
+        }
+
+        setLifetimeOpen(false);
+        if (lifetimeToggleBtn) {
+            lifetimeToggleBtn.addEventListener('click', function() {
+                setLifetimeOpen(lifetimeToggleBtn.getAttribute('aria-expanded') !== 'true');
             });
         }
         {% endif %}

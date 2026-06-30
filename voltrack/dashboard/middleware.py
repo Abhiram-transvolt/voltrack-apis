@@ -103,12 +103,13 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
 
             session_id = request.session.session_key or ''
 
-            session_start = request.session.get('session_start_time')
-            if session_start:
-                session_duration = int(time.time() - session_start)
+            last_activity = request.session.get('last_activity_time')
+            if last_activity:
+                session_duration = int(time.time() - last_activity)
             else:
-                request.session['session_start_time'] = time.time()
                 session_duration = 0
+            
+            request.session['last_activity_time'] = time.time()
 
             role = self._get_user_role(request.user)
             ip_address = self._get_client_ip(request) or "0.0.0.0"
@@ -250,15 +251,25 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
         parts = path.split('/')
         section = parts[0] if parts else 'root'
 
+        # Try to find a meaningful resource name from the URL path
+        resource = section.title()
+        if len(parts) > 1:
+            # Filter out numeric IDs and empty strings
+            meaningful_parts = [p for p in parts[1:] if p and not p.isdigit()]
+            if meaningful_parts:
+                # Take the last meaningful part
+                resource = meaningful_parts[-1].replace('-', ' ').replace('_', ' ').title()
+
         action_map = {
-            "GET": f"View {section}",
-            "POST": f"Create/Update in {section}",
-            "PUT": f"Update {section}",
-            "PATCH": f"Update {section}",
-            "DELETE": f"Delete from {section}",
+            "GET": f"View {resource}",
+            "POST": f"Submit {resource} Form",
+            "PUT": f"Update {resource}",
+            "PATCH": f"Update {resource}",
+            "DELETE": f"Delete {resource}",
         }
 
-        return section[:100], action_map.get(request.method, f"{request.method} {section}")[:255]
+        action = action_map.get(request.method, f"{request.method} {resource}")
+        return section[:100], action[:255]
 
     # -------------------- RISK SIGNALS --------------------
 
@@ -314,7 +325,7 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
         return "india" not in location_data.get("country", "").lower()
 
     def _is_odd_hour(self, now):
-        return now.hour < 6 or now.hour > 23
+        return now.hour < 6 or now.hour >= 23
 
     def _is_unusual_behavior(self, user_id, section):
         key = f"user_behavior:{user_id}"
@@ -386,7 +397,7 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
         ):
             return False
 
-        if path.startswith('/api/') and not path.startswith(self.IMPORTANT_API_PREFIXES):
+        if '/api/' in path:
             return False
 
         content_type = response.get("Content-Type", "")
@@ -406,11 +417,11 @@ class ProjectRBACMiddleware(MiddlewareMixin):
         '/static/',
         '/media/',
         '/favicon.ico',
-        '/dashboard/project/set/',
-        '/dashboard/api/',
+        '/set-project/',
+        '/api/',
         '/login/',
-        '/dashboard/logout/',
-        '/dashboard/microsoft/',
+        '/logout/',
+        '/microsoft/',
     ]
     
     def process_request(self, request):
@@ -458,6 +469,15 @@ class ProjectRBACMiddleware(MiddlewareMixin):
 
         # Skip RBAC if resolver_match is not available yet
         if not hasattr(request, 'resolver_match') or request.resolver_match is None:
+            return None
+
+        # Skip RBAC if the matched view is not project-scoped
+        if not is_project_scoped_match(request.resolver_match):
+            return None
+
+        # Skip RBAC for excluded paths
+        normalized_path = strip_project_prefix(request.path)
+        if any(normalized_path.startswith(path) for path in self.EXCLUDED_PATHS):
             return None
 
         # Get the URL name (page code)
@@ -511,8 +531,9 @@ class SingleSessionMiddleware:
             # 🔥 ONLY enforce if:
             # 1. Redis is working
             # 2. active session exists
-            # 3. session mismatch
-            if redis_ok and active_session and active_session != current_session:
+            # 3. current session key is known (not None — lazy sessions may not have a key yet)
+            # 4. session mismatch
+            if redis_ok and active_session and current_session and active_session != current_session:
                 logger.warning(
                     f"Session mismatch detected → logging out user {request.user.id}"
                 )

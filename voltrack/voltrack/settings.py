@@ -76,26 +76,46 @@ INSTALLED_APPS = [
     "csp",
     "alarms",
     "django_recaptcha",
-    "dashboard.apps.DashboardConfig"
+    "dashboard.apps.DashboardConfig",
+    "storages",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     # "whitenoise.middleware.WhiteNoiseMiddleware",
-    'csp.middleware.CSPMiddleware',
+    "csp.middleware.CSPMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "dashboard.middleware.SingleSessionMiddleware",   # <-- comma added here
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "dashboard.middleware.ProjectURLMiddleware",
-    "dashboard.middleware.UserActionLoggerMiddleware",  # User action logging
+    "dashboard.middleware.UserActionLoggerMiddleware",
     "dashboard.middleware.ProjectRBACMiddleware",
-    "dashboard.middleware.SingleSessionMiddleware"
-
 ]
 
+if os.getenv("AWS_STATIC_BUCKET_NAME") and not DEBUG:
+    STORAGES = {
+        "default": {
+            "BACKEND": "voltrack.storage_backends.MediaStorage",
+        },
+        "staticfiles": {
+            "BACKEND": "voltrack.storage_backends.StaticStorage",
+        },
+    }
+else:
+    STORAGES = {
+        "default": {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+
+AWS_DEFAULT_ACL = None
 
 if DEBUG:
     INSTALLED_APPS += ["debug_toolbar"]
@@ -156,6 +176,17 @@ DB_SSLMODE = os.getenv("DB_SSLMODE")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
 WEBHOOKS_TOKEN = os.getenv("WEBHOOKS_TOKEN")
+AWS_S3_CUSTOM_DOMAIN=os.getenv("AWS_S3_CUSTOM_DOMAIN")
+AWS_S3_KEY_ID=os.getenv("AWS_ATHENA_ACCESS_KEY_ID")
+AWS_S3_SECRET_KEY=os.getenv("AWS_ATHENA_SECRET_ACCESS_KEY")
+AWS_S3_REGION=os.getenv("AWS_ATHENA_REGION")
+AWS_S3_BUCKET=os.getenv("AWS_STATIC_BUCKET_NAME")
+AWS_STORAGE_BUCKET_NAME = AWS_S3_BUCKET
+AWS_ACCESS_KEY_ID = AWS_S3_KEY_ID
+AWS_SECRET_ACCESS_KEY = AWS_S3_SECRET_KEY
+AWS_S3_REGION_NAME = AWS_S3_REGION
+AWS_S3_SIGNATURE_VERSION = os.getenv("AWS_S3_SIGNATURE_VERSION", "s3v4")
+AWS_QUERYSTRING_AUTH = False
 CONTENT_SECURITY_POLICY = {
     "DIRECTIVES": {
         "default-src": ["'self'"],
@@ -172,6 +203,7 @@ CONTENT_SECURITY_POLICY = {
             "https://lottie.host",  # Add Lottie animations
             "www.google.com",
             "www.gstatic.com",
+            f"https://{AWS_S3_CUSTOM_DOMAIN}",
         ],
         "style-src": [
             "'self'",
@@ -181,6 +213,7 @@ CONTENT_SECURITY_POLICY = {
             "cdnjs.cloudflare.com",
             "unpkg.com",
             "fonts.googleapis.com",
+            f"https://{AWS_S3_CUSTOM_DOMAIN}",
         ],
         "img-src": [
             "'self'",
@@ -268,6 +301,8 @@ TELEMETRY_API_KEY = os.getenv("TELEMETRY_API_KEY")
 
 WEBHOOK_URL_ALERT = os.getenv("WEBHOOK_URL_ALERT")
 WEBHOOK_API_KEY = os.getenv("WEBHOOK_API_KEY")
+WEBHOOK_URL_ALERT_KEY = os.getenv("WEBHOOK_URL_ALERT_KEY")
+
 
 # Use PostgreSQL if credentials are provided, otherwise fallback to SQLite
 if DB_NAME and DB_USER and DB_PASSWORD and DB_HOST:
@@ -324,17 +359,21 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
-STATIC_URL = "/static/"
-STATIC_ROOT = os.getenv("STATIC_ROOT", "/app/voltrack/staticfiles")
+if DEBUG:
+    # Local dev: serve static/media from the Django dev server so JS/CSS edits
+    # are picked up immediately (no S3 upload / CloudFront invalidation needed).
+    STATIC_URL = "/static/"
+    MEDIA_URL = "/media/"
+    STATIC_ROOT = os.getenv("STATIC_ROOT", str(BASE_DIR / "staticfiles"))
+    MEDIA_ROOT = os.getenv("MEDIA_ROOT", str(BASE_DIR / "media"))
+else:
+    # Production: static/media are served from S3 / CloudFront.
+    STATIC_URL = f"https://{AWS_S3_CUSTOM_DOMAIN}/prod-voltrack/static/"
+    MEDIA_URL = f"https://{AWS_S3_CUSTOM_DOMAIN}/prod-voltrack/media/"
+    STATIC_ROOT = os.getenv("STATIC_ROOT", "/app/voltrack/staticfiles")
 
-STATICFILES_DIRS = []
-NPM_BIN_PATH = "C:\\Program Files\\nodejs\\npm.cmd"
-
-# STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
-
-# Media files (user uploaded)
-MEDIA_ROOT = os.getenv("MEDIA_ROOT", "/app/voltrack/media")
-MEDIA_URL = "/media/"
+# STATICFILES_DIRS = []
+# NPM_BIN_PATH = "C:\\Program Files\\nodejs\\npm.cmd"
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

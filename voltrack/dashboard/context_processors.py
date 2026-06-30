@@ -83,24 +83,6 @@ def project_spv_context(request):
         **project_render_flags,
     }
 
-    # Get SPV list for selected project
-    spv_list = VENDOR_SPV_LIST.get(selected_project, [])
-    project_slug = project_to_slug(selected_project)
-    project_render_flags = {
-        flag_name: selected_project in project_codes
-        for flag_name, project_codes in PROJECT_RENDER_GROUPS.items()
-    }
-
-    return {
-        "selected_project": selected_project,
-        "selected_project_slug": project_slug,
-        "project_url_prefix": f"/{project_slug}",
-        "project_spv_list": spv_list,
-        "all_projects": list(VENDOR_SPV_LIST.keys()),
-        "project_render_flags": project_render_flags,
-        **project_render_flags,
-    }
-
 
 def rbac_context(request):
     """
@@ -186,31 +168,17 @@ def rbac_context(request):
         # In future, this can be made project-specific if needed
         selected_project_page_codes = user_page_codes
         
-        rbac_context_data = {
+        return {
             "user_group": user_group,
             "user_group_name": user_group.name,
             "user_projects": user_projects,
             "user_project_ids": user_project_ids,
-            "user_project_codes": user_project_codes,  # NEW: For sidebar checks
+            "user_project_codes": user_project_codes,
             "user_pages": user_pages,
             "user_page_codes": user_page_codes,
             "selected_project_page_codes": selected_project_page_codes,
             "selected_project": selected_project_code,
         }
-        
-        # Print RBAC context for debugging
-        print("\n" + "="*80)
-        print("RBAC CONTEXT")
-        print("="*80)
-        print(f"User: {request.user.username}")
-        print(f"User Group: {user_group.name}")
-        print(f"Selected Project: {selected_project_code}")
-        print(f"User Projects: {list(user_projects.values_list('name', flat=True))}")
-        print(f"User Page Codes: {user_page_codes}")
-        print(f"Selected Project Page Codes: {selected_project_page_codes}")
-        print("="*80 + "\n")
-        
-        return rbac_context_data
         
     except Exception as e:
         # If profile doesn't exist or any error occurs, return empty context

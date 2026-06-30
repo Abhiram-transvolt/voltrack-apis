@@ -643,7 +643,8 @@ function saveEditProfile() {
     })
     .catch(error => {
         isSavingProfile = false;
-        alert('Error saving changes: ' + error.message);
+        console.error('Error saving profile:', error);
+        alert('Unable to save changes right now. Please try again later.');
         setSaveProfileLoading(false);
     });
 }

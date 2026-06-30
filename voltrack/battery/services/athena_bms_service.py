@@ -14,6 +14,7 @@ Configuration via environment variables:
 """
 
 import logging
+import re
 import boto3
 import time
 import os
@@ -196,10 +197,19 @@ class AthenaBMSService:
             DataFrame with columns: registration_number, gps_time, soc, voltage, current
         """
         try:
+            # Validate inputs before embedding in SQL to prevent injection.
+            # Dates must match YYYY-MM-DD; registration numbers are alphanumeric + hyphens.
+            if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', start_date):
+                raise ValueError(f"Invalid start_date: {start_date!r}")
+            if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', end_date):
+                raise ValueError(f"Invalid end_date: {end_date!r}")
+            if vehicle_no and not re.fullmatch(r'[A-Z0-9\-]+', vehicle_no, re.IGNORECASE):
+                raise ValueError(f"Invalid vehicle_no: {vehicle_no!r}")
+
             # Convert dates to Athena timestamp format
             start_ts = f"TIMESTAMP '{start_date} 00:00:00'"
             end_ts = f"TIMESTAMP '{end_date} 23:59:59'"
-            
+
             vehicle_filter = f"AND lower(registration_number) = lower('{vehicle_no}')" if vehicle_no else ""
             
             query = f"""

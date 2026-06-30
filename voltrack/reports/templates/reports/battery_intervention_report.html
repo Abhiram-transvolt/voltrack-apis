@@ -1,0 +1,1478 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}Battery Intervention Report — Voltrack{% endblock %}
+
+{% block content %}
+<style>
+/* ── Dark-mode overrides ── */
+body.theme-dark .bg-white { background-color: #0f172a !important; }
+body.theme-dark .bg-gray-50 { background-color: #111827 !important; }
+body.theme-dark .border,
+body.theme-dark .border-b,
+body.theme-dark .border-t,
+body.theme-dark .border-gray-100,
+body.theme-dark .border-gray-200,
+body.theme-dark .divide-gray-200 > :not([hidden]) ~ :not([hidden]) { border-color: #334155 !important; }
+body.theme-dark .text-gray-900,
+body.theme-dark .text-gray-800,
+body.theme-dark .text-gray-700,
+body.theme-dark .text-gray-600,
+body.theme-dark .text-gray-500 { color: #cbd5e1 !important; }
+body.theme-dark input[type="text"],
+body.theme-dark input[type="date"],
+body.theme-dark select { background-color: #1e293b !important; color: #e2e8f0 !important; border-color: #475569 !important; }
+body.theme-dark #dataTable tbody { background-color: #0f172a !important; }
+body.theme-dark #dataTable tbody tr:hover { background-color: #1e293b !important; }
+body.theme-dark .kpi-card { background-color: #1e293b !important; border-color: #334155 !important; }
+body.theme-dark .section-card { background-color: #0f172a !important; border-color: #334155 !important; }
+
+/* ── Severity badges ── */
+.badge-critical { background: #fef2f2; color: #dc2626; border: 1px solid #fca5a5; }
+.badge-high     { background: #fff7ed; color: #ea580c; border: 1px solid #fdba74; }
+.badge-medium   { background: #fffbeb; color: #d97706; border: 1px solid #fcd34d; }
+.badge-low      { background: #f0fdf4; color: #16a34a; border: 1px solid #86efac; }
+body.theme-dark .badge-critical { background: rgba(220,38,38,.15); color:#fca5a5; border-color:rgba(220,38,38,.3); }
+body.theme-dark .badge-high     { background: rgba(234,88,12,.15);  color:#fdba74; border-color:rgba(234,88,12,.3); }
+body.theme-dark .badge-medium   { background: rgba(217,119,6,.15);  color:#fcd34d; border-color:rgba(217,119,6,.3); }
+body.theme-dark .badge-low      { background: rgba(22,163,74,.15);  color:#86efac; border-color:rgba(22,163,74,.3); }
+
+.badge-open        { background:#fef2f2; color:#dc2626; }
+.badge-in_progress { background:#fffbeb; color:#d97706; }
+.badge-under_review{ background:#f5f3ff; color:#7c3aed; }
+.badge-resolved    { background:#f0fdf4; color:#16a34a; }
+.badge-closed      { background:#f8fafc; color:#6b7280; }
+body.theme-dark .badge-open        { background:rgba(220,38,38,.15);  color:#fca5a5; }
+body.theme-dark .badge-in_progress { background:rgba(217,119,6,.15);  color:#fcd34d; }
+body.theme-dark .badge-under_review{ background:rgba(124,58,237,.15); color:#c4b5fd; }
+body.theme-dark .badge-resolved    { background:rgba(22,163,74,.15);  color:#86efac; }
+body.theme-dark .badge-closed      { background:rgba(107,114,128,.15);color:#9ca3af; }
+
+/* ── KPI cards ── */
+.kpi-card {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    padding: 20px;
+    transition: box-shadow .15s;
+}
+.kpi-card:hover { box-shadow: 0 4px 16px rgba(0,0,0,.08); }
+.kpi-value { font-size: 2rem; font-weight: 700; line-height: 1.1; }
+.kpi-label { font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; margin-bottom: 6px; }
+
+/* ── Section cards ── */
+.section-card {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+/* ── Sortable table ── */
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { background: #f1f5f9 !important; }
+body.theme-dark th.sortable:hover { background: #1e293b !important; }
+.sort-arrow { color: #9ca3af; margin-left: 4px; font-size: .8rem; }
+
+/* ── Heatmap bars ── */
+.heat-bar { height: 6px; border-radius: 3px; background: #e5e7eb; position: relative; overflow: hidden; }
+.heat-fill { height: 100%; border-radius: 3px; }
+
+/* ── Print ── */
+@media print {
+    .no-print { display: none !important; }
+    .section-card { box-shadow: none; border: 1px solid #d1d5db; }
+    body { font-size: 11px; }
+}
+
+/* ══════════════════════════════════════════════
+   PIVOT TABLE STYLES
+══════════════════════════════════════════════ */
+
+/* Tab pills */
+.pivot-tab {
+    padding: 6px 14px;
+    border-radius: 7px;
+    font-size: .8rem;
+    font-weight: 500;
+    color: #6b7280;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    transition: all .15s;
+    white-space: nowrap;
+}
+.pivot-tab:hover { background: #e5e7eb; color: #374151; }
+.pivot-tab.active { background: #fff; color: #1d4ed8; box-shadow: 0 1px 4px rgba(0,0,0,.1); font-weight: 600; }
+body.theme-dark .pivot-tab:hover { background: #334155; color: #e2e8f0; }
+body.theme-dark .pivot-tab.active { background: #1e293b; color: #60a5fa; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+
+/* Pivot table base */
+.pivot-table { border-collapse: collapse; }
+.pivot-table thead tr { background: #f8fafc; border-bottom: 2px solid #e5e7eb; }
+body.theme-dark .pivot-table thead tr { background: #1e293b; border-color: #334155; }
+.pivot-table th {
+    padding: 10px 12px;
+    font-size: .72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: #6b7280;
+    white-space: nowrap;
+    text-align: left;
+}
+.pivot-table td {
+    padding: 9px 12px;
+    font-size: .82rem;
+    border-bottom: 1px solid #f1f5f9;
+    white-space: nowrap;
+}
+body.theme-dark .pivot-table td { border-color: #1e293b; color: #cbd5e1; }
+.pivot-table tbody tr:hover td { background: #f8fafc; }
+body.theme-dark .pivot-table tbody tr:hover td { background: #1e293b !important; }
+.pivot-table tbody tr:last-child td { border-bottom: none; }
+
+/* Column types */
+.pt-rank    { width: 36px; text-align: center !important; }
+.pt-name    { min-width: 140px; font-weight: 600; }
+.pt-num     { width: 80px;  text-align: right !important; }
+.pt-bar-hd  { min-width: 160px; }
+.pt-pct     { width: 120px; }
+
+/* Sortable headers */
+.pt-sortable { cursor: pointer; user-select: none; position: relative; }
+.pt-sortable:hover { color: #1d4ed8; background: #eff6ff !important; }
+body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !important; }
+.pt-sortable::after { content: ' ⇅'; color: #d1d5db; font-size: .7rem; }
+.pt-sortable.asc::after  { content: ' ▲'; color: #3b82f6; }
+.pt-sortable.desc::after { content: ' ▼'; color: #3b82f6; }
+
+/* Rank badges */
+.rank-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 50%; font-size: .72rem; font-weight: 700;
+}
+.rank-1 { background: #fef3c7; color: #92400e; border: 1.5px solid #fbbf24; }
+.rank-2 { background: #f1f5f9; color: #475569; border: 1.5px solid #94a3b8; }
+.rank-3 { background: #fef2f2; color: #b91c1c; border: 1.5px solid #fca5a5; }
+.rank-n { background: #f8fafc; color: #9ca3af; border: 1.5px solid #e5e7eb; font-size: .65rem; }
+
+/* Stacked severity bar */
+.sev-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; min-width: 120px; }
+.sev-seg-c { background: #dc2626; }
+.sev-seg-h { background: #f97316; }
+.sev-seg-m { background: #f59e0b; }
+.sev-seg-l { background: #22c55e; }
+
+/* Resolution bar (green over gray) */
+.res-bar { height: 8px; border-radius: 4px; background: #e5e7eb; position: relative; overflow: hidden; min-width: 100px; }
+.res-fill { height: 100%; border-radius: 4px; background: #22c55e; }
+
+/* Number colour helpers */
+.num-critical { color: #dc2626; font-weight: 700; }
+.num-high     { color: #ea580c; font-weight: 600; }
+.num-warn     { color: #d97706; }
+.num-ok       { color: #16a34a; }
+.num-dim      { color: #9ca3af; }
+
+/* Resolution % pill */
+.pct-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    width: 100%;
+}
+.pct-text { font-size: .78rem; font-weight: 600; min-width: 36px; text-align: right; }
+
+/* Hidden panel helper */
+.pivot-panel.hidden { display: none; }
+</style>
+
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- Page wrapper -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="space-y-6">
+
+<!-- ── Page Header ── -->
+<div class="flex flex-wrap items-start justify-between gap-4">
+    <div>
+        <h1 class="text-2xl font-bold text-gray-900">Battery Intervention Report</h1>
+        <p class="text-gray-500 text-sm mt-1">
+            Detailed analysis of battery intervention logs, vehicle problem rankings, CAPA status, and risk assessments
+           
+    </div>
+    <!-- Download buttons -->
+    <div class="flex flex-wrap items-center gap-2 no-print">
+        <a id="downloadFullBtn"
+           href="?{% if status_filter %}status={{ status_filter }}&{% endif %}{% if severity_filter %}severity={{ severity_filter }}&{% endif %}{% if alarm_filter %}alarm_type={{ alarm_filter }}&{% endif %}{% if date_from %}date_from={{ date_from }}&{% endif %}{% if date_to %}date_to={{ date_to }}&{% endif %}{% if search %}search={{ search }}&{% endif %}{% if vehicle_filter %}vehicle={{ vehicle_filter }}&{% endif %}download=full_csv"
+           class="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-green-600 hover:bg-green-700 text-white transition-colors"
+           title="Download full detail CSV"
+           aria-label="Download full detail CSV">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+        </a>
+      
+    </div>
+</div>
+
+<!-- ── Filter Form ── -->
+<form method="GET" id="filterForm" class="section-card p-4 no-print">
+    <div class="flex flex-wrap items-end gap-3">
+        <div>
+            <label class="block text-xs font-medium text-gray-600 mb-1">Vehicle</label>
+            <input type="text" name="vehicle" value="{{ vehicle_filter }}" placeholder="Registration…"
+                     data-vehicle-suggester class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm w-56 sm:w-64 md:w-72 focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+
+        <div>
+            <label class="block text-xs font-medium text-gray-600 mb-1">Quick Range</label>
+            <div class="inline-flex rounded-lg overflow-hidden border border-gray-300">
+                <button type="button" class="qr-btn px-3 py-1.5 text-sm bg-gray-100 text-gray-700 hover:bg-gray-200 transition" data-range="7d">7D</button>
+                <span class="w-px bg-gray-300"></span>
+                <button type="button" class="qr-btn px-3 py-1.5 text-sm bg-gray-100 text-gray-700 hover:bg-gray-200 transition" data-range="30d">30D</button>
+                <span class="w-px bg-gray-300"></span>
+                <button type="button" class="qr-btn px-3 py-1.5 text-sm bg-gray-100 text-gray-700 hover:bg-gray-200 transition" data-range="90d">90D</button>
+            </div>
+        </div>
+
+        <button type="submit" class="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition">Apply</button>
+        <a href="?" class="px-4 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-medium rounded-lg transition">Reset</a>
+
+        <details class="w-full rounded-lg border border-gray-200 bg-gray-50 p-3 mt-2" {% if search or status_filter or severity_filter or alarm_filter or date_from or date_to %}open{% endif %}>
+            <summary class="cursor-pointer list-none flex items-center justify-between gap-3 text-sm font-semibold text-gray-700">
+                <span>Advanced Search</span>
+                <span class="text-xs font-medium text-gray-500">Search, severity, status, alarm, and date range</span>
+            </summary>
+            <div class="mt-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                <div>
+                    <label class="block text-xs font-medium text-gray-600 mb-1">Search</label>
+                    <input type="text" name="search" value="{{ search }}" placeholder="Issue ID, vehicle, issue…"
+                           class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-gray-600 mb-1">Severity</label>
+                    <select name="severity" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="">All</option>
+                        {% for val, label in severity_choices %}
+                        <option value="{{ val }}" {% if severity_filter == val %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-gray-600 mb-1">Status</label>
+                    <select name="status" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="">All</option>
+                        {% for val, label in status_choices %}
+                        <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-gray-600 mb-1">Alarm Type</label>
+                    <select name="alarm_type" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="">All</option>
+                        {% for alarm in all_alarms %}
+                        <option value="{{ alarm }}" {% if alarm_filter == alarm %}selected{% endif %}>{{ alarm }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-gray-600 mb-1">From</label>
+                    <input type="date" name="date_from" id="dateFrom" value="{{ date_from }}"
+                           class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-gray-600 mb-1">To</label>
+                    <input type="date" name="date_to" id="dateTo" value="{{ date_to }}"
+                           class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+            </div>
+        </details>
+    </div>
+</form>
+
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- KPI Cards Row 1 -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
+
+    <div class="kpi-card col-span-1">
+        <p class="kpi-label">Total Logs</p>
+        <p class="kpi-value text-gray-900">{{ total }}</p>
+    </div>
+
+    <div class="kpi-card col-span-1">
+        <p class="kpi-label">Open</p>
+        <p class="kpi-value text-red-600">{{ open_count }}</p>
+        <p class="text-xs text-gray-400 mt-1">{{ open_pct }}%</p>
+    </div>
+
+    <div class="kpi-card col-span-1">
+        <p class="kpi-label">In Progress</p>
+        <p class="kpi-value text-amber-500">{{ in_progress }}</p>
+    </div>
+
+    <div class="kpi-card col-span-1">
+        <p class="kpi-label">Resolved / Closed</p>
+        <p class="kpi-value text-emerald-600">{{ resolved|add:closed }}</p>
+        <p class="text-xs text-gray-400 mt-1">{{ resolved_pct }}%</p>
+    </div>
+
+    <div class="kpi-card col-span-1">
+        <p class="kpi-label">Critical</p>
+        <p class="kpi-value text-red-700">{{ critical }}</p>
+        <p class="text-xs text-gray-400 mt-1">{{ critical_pct }}% of total</p>
+    </div>
+
+    <div class="kpi-card col-span-1">
+        <p class="kpi-label">Avg Downtime</p>
+        <p class="kpi-value text-indigo-600">{{ avg_downtime }}<span class="text-base font-normal ml-1">hrs</span></p>
+    </div>
+
+    <div class="kpi-card col-span-1">
+        <p class="kpi-label">CAPA Open</p>
+        <p class="kpi-value {% if capa_overdue > 0 %}text-red-600{% else %}text-amber-500{% endif %}">{{ capa_open }}</p>
+        {% if capa_overdue > 0 %}<p class="text-xs text-red-400 mt-1">{{ capa_overdue }} overdue</p>{% endif %}
+    </div>
+
+    <div class="kpi-card col-span-1">
+        <p class="kpi-label">Avg RPN</p>
+        <p class="kpi-value {% if risk_avg_rpn >= 100 %}text-red-600{% elif risk_avg_rpn >= 50 %}text-amber-500{% else %}text-emerald-600{% endif %}">{{ risk_avg_rpn }}</p>
+        <p class="text-xs text-gray-400 mt-1">Max: {{ risk_max_rpn }}</p>
+    </div>
+
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- Pivot Analytics -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section-card" id="pivotSection">
+
+    <!-- Header + tab switcher -->
+    <div class="px-6 py-4 border-b border-gray-200 flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h2 class="text-base font-semibold text-gray-900">Intervention Analytics</h2>
+            <p class="text-xs text-gray-500 mt-0.5">Excel-style breakdown — click any column header to sort. In <em>By Vehicle</em> tab, click a row to view all interventions for that vehicle.</p>
+        </div>
+        <div class="flex items-center gap-1 bg-gray-100 rounded-lg p-1 no-print" id="pivotTabs">
+            <button class="pivot-tab active" data-tab="reporter">By Reporter</button>
+            <button class="pivot-tab" data-tab="resolver">By Resolver</button>
+            <button class="pivot-tab" data-tab="vehicle">By Vehicle</button>
+            <button class="pivot-tab" data-tab="monthly">By Month</button>
+            <button class="pivot-tab" data-tab="date">By Date</button>
+        </div>
+    </div>
+
+    <!-- ── Reporter Pivot ── -->
+    <div class="pivot-panel" id="panel-reporter">
+        <div class="overflow-x-auto">
+            <table class="pivot-table w-full text-sm" id="pt-reporter">
+                <thead>
+                    <tr>
+                        <th class="pt-rank">#</th>
+                        <th class="pt-name pt-sortable" data-col="0" data-type="str">Reporter</th>
+                        <th class="pt-num  pt-sortable" data-col="1" data-type="num">Total</th>
+                        <th class="pt-num  pt-sortable" data-col="2" data-type="num">Critical</th>
+                        <th class="pt-num  pt-sortable" data-col="3" data-type="num">High</th>
+                        <th class="pt-num  pt-sortable" data-col="4" data-type="num">Medium</th>
+                        <th class="pt-num  pt-sortable" data-col="5" data-type="num">Low</th>
+                        <th class="pt-num  pt-sortable" data-col="6" data-type="num">Open</th>
+                        <th class="pt-num  pt-sortable" data-col="7" data-type="num">Resolved</th>
+                        <th class="pt-num  pt-sortable" data-col="8" data-type="num">Avg Downtime</th>
+                        <th class="pt-pct">Resolution %</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-reporter"></tbody>
+            </table>
+        </div>
+        <p class="px-4 py-2 text-xs text-gray-400">&#128071; Click any row to view incidents reported by that person</p>
+    </div>
+
+    <!-- ── Resolver Pivot ── -->
+    <div class="pivot-panel hidden" id="panel-resolver">
+        <div class="overflow-x-auto">
+            <table class="pivot-table w-full text-sm" id="pt-resolver">
+                <thead>
+                    <tr>
+                        <th class="pt-rank">#</th>
+                        <th class="pt-name pt-sortable" data-col="0" data-type="str">Resolver</th>
+                        <th class="pt-num  pt-sortable" data-col="1" data-type="num">Issues Fixed</th>
+                        <th class="pt-num  pt-sortable" data-col="2" data-type="num">Critical</th>
+                        <th class="pt-num  pt-sortable" data-col="3" data-type="num">High</th>
+                        <th class="pt-num  pt-sortable" data-col="4" data-type="num">Medium</th>
+                        <th class="pt-num  pt-sortable" data-col="5" data-type="num">Low</th>
+                        <th class="pt-num  pt-sortable" data-col="6" data-type="num">Avg Downtime</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-resolver"></tbody>
+            </table>
+        </div>
+        <div id="resolver-empty" class="hidden p-10 text-center text-sm text-gray-400">
+            No resolver data — <em>resolved_by</em> field is empty for all logs in current filter.
+        </div>
+        <p class="px-4 py-2 text-xs text-gray-400">&#128071; Click any row to view incidents resolved by that person</p>
+    </div>
+
+    <!-- ── Vehicle Pivot ── -->
+    <div class="pivot-panel hidden" id="panel-vehicle">
+        <div class="overflow-x-auto">
+            <table class="pivot-table w-full text-sm" id="pt-vehicle">
+                <thead>
+                    <tr>
+                        <th class="pt-rank">#</th>
+                        <th class="pt-name pt-sortable" data-col="0" data-type="str">Vehicle</th>
+                        <th class="pt-num  pt-sortable" data-col="1" data-type="num">Total</th>
+                        <th class="pt-num  pt-sortable" data-col="2" data-type="num">Critical</th>
+                        <th class="pt-num  pt-sortable" data-col="3" data-type="num">High</th>
+                        <th class="pt-num  pt-sortable" data-col="4" data-type="num">Medium</th>
+                        <th class="pt-num  pt-sortable" data-col="5" data-type="num">Low</th>
+                        <th class="pt-num  pt-sortable" data-col="6" data-type="num">Open</th>
+                        <th class="pt-num  pt-sortable" data-col="7" data-type="num">Resolved</th>
+                        <th class="pt-num  pt-sortable" data-col="8" data-type="num">Avg DT (h)</th>
+                        <th class="pt-num  pt-sortable" data-col="9" data-type="num">Total DT (h)</th>
+                        <th class="pt-num">Details</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-vehicle"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- ── Monthly Pivot ── -->
+    <div class="pivot-panel hidden" id="panel-monthly">
+        <div class="overflow-x-auto">
+            <table class="pivot-table w-full text-sm" id="pt-monthly">
+                <thead>
+                    <tr>
+                        <th class="pt-rank">#</th>
+                        <th class="pt-name pt-sortable" data-col="0" data-type="str">Month</th>
+                        <th class="pt-num  pt-sortable" data-col="1" data-type="num">Total</th>
+                        <th class="pt-num  pt-sortable" data-col="2" data-type="num">Critical</th>
+                        <th class="pt-num  pt-sortable" data-col="3" data-type="num">Open</th>
+                        <th class="pt-num  pt-sortable" data-col="4" data-type="num">Resolved</th>
+                        <th class="pt-pct">Resolution %</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-monthly"></tbody>
+            </table>
+        </div>
+        <div id="monthly-empty" class="hidden p-10 text-center text-sm text-gray-400">
+            No monthly data available for the current filters.
+        </div>
+        <p class="px-4 py-2 text-xs text-gray-400">&#128071; Click any month row to view all incidents in that month</p>
+    </div>
+
+    <!-- ── Date Pivot ── -->
+    <div class="pivot-panel hidden" id="panel-date">
+        <!-- Toolbar -->
+        <div class="px-4 py-2 border-b border-gray-100 flex items-center gap-3 bg-gray-50/60 no-print">
+            <button id="dateExpandAll" class="text-xs text-blue-600 hover:underline font-medium">Expand All</button>
+            <span class="text-gray-300">|</span>
+            <button id="dateCollapseAll" class="text-xs text-blue-600 hover:underline font-medium">Collapse All</button>
+            <span class="text-gray-400 text-xs ml-auto">Click a date row to expand reporter breakdown</span>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="pivot-table w-full text-sm" id="pt-date">
+                <thead>
+                    <tr>
+                        <th class="pt-rank" style="width:36px"></th>
+                        <th class="pt-name pt-sortable" data-col="0" data-type="str" style="min-width:130px">Date</th>
+                        <th class="pt-num  pt-sortable" data-col="1" data-type="str" style="width:70px">Day</th>
+                        <th class="pt-num  pt-sortable" data-col="2" data-type="num" style="width:70px">Total</th>
+                        <th class="pt-num  pt-sortable" data-col="3" data-type="num" style="width:75px">Critical</th>
+                        <th class="pt-num  pt-sortable" data-col="4" data-type="num" style="width:65px">High</th>
+                        <th class="pt-num  pt-sortable" data-col="5" data-type="num" style="width:75px">Medium</th>
+                        <th class="pt-num  pt-sortable" data-col="6" data-type="num" style="width:60px">Low</th>
+                        <th class="pt-num  pt-sortable" data-col="7" data-type="num" style="width:60px">Open</th>
+                        <th class="pt-num  pt-sortable" data-col="8" data-type="num" style="width:80px">Resolved</th>
+                        <th style="min-width:220px" class="pt-sortable" data-col="9" data-type="str">Reporters (summary)</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-date"></tbody>
+            </table>
+        </div>
+        <!-- Date pivot pagination -->
+        <div id="date-pagination" class="hidden px-4 py-3 border-t border-gray-100 flex items-center justify-between gap-3 bg-gray-50/60">
+            <span class="text-xs text-gray-500" id="date-page-info"></span>
+            <div class="flex items-center gap-1">
+                <button id="datePrevPage" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-white border border-gray-300 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition" disabled>← Prev</button>
+                <div id="date-page-nums" class="flex items-center gap-1"></div>
+                <button id="dateNextPage" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-white border border-gray-300 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition">Next →</button>
+            </div>
+        </div>
+        <div id="date-empty" class="hidden p-10 text-center text-sm text-gray-400">
+            No date data available for the current filters.
+        </div>
+    </div>
+
+</div><!-- /pivotSection -->
+
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- Charts Row -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+{% if total > 0 %}
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+
+    <!-- Monthly Trend -->
+    <div class="section-card p-5 lg:col-span-2">
+        <h2 class="text-base font-semibold text-gray-900 mb-1">Monthly Trend</h2>
+        <p class="text-xs text-gray-500 mb-4">Total vs critical vs resolved logs per month</p>
+        <div id="trendChart" style="height:280px;"></div>
+    </div>
+
+    <!-- Severity Pie -->
+    <div class="section-card p-5">
+        <h2 class="text-base font-semibold text-gray-900 mb-1">Severity Breakdown</h2>
+        <p class="text-xs text-gray-500 mb-4">Distribution across severity levels</p>
+        <div id="severityChart" style="height:340px;"></div>
+    </div>
+
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+
+    <!-- Vehicle Problem Bar Chart -->
+    <div class="section-card p-5">
+        <h2 class="text-base font-semibold text-gray-900 mb-1">Top Problem Vehicles</h2>
+        <p class="text-xs text-gray-500 mb-4">Total issues per vehicle (top 15)</p>
+        <div id="vehicleChart" style="height:320px;"></div>
+    </div>
+
+    <!-- Status Donut -->
+    <div class="section-card p-5">
+        <h2 class="text-base font-semibold text-gray-900 mb-1">Status Distribution</h2>
+        <p class="text-xs text-gray-500 mb-4">Current status of all filtered logs</p>
+        <div id="statusChart" style="height:320px;"></div>
+    </div>
+
+</div>
+{% endif %}
+
+
+</div><!-- /space-y-6 -->
+
+
+<!-- ═════════════════════════════════════════════════════════════════ -->
+<!-- Drilldown List Modal (Reporter / Resolver / Vehicle / Month) -->
+<!-- ═════════════════════════════════════════════════════════════════ -->
+<div id="vehicleModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-6 lg:p-10" role="dialog" aria-modal="true" aria-labelledby="vehicleModalTitle">
+    <!-- Backdrop -->
+    <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" id="vehicleModalBackdrop"></div>
+    <div class="relative bg-white rounded-2xl shadow-2xl flex flex-col w-full max-w-[96vw] max-h-[88vh] overflow-hidden">
+        <!-- Modal header -->
+        <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between bg-gray-50 shrink-0">
+            <div>
+                <h3 class="text-base font-bold text-gray-900" id="vehicleModalTitle">Incidents</h3>
+                <p class="text-xs text-gray-500 mt-0.5" id="vehicleModalSubtitle">Intervention log details</p>
+            </div>
+            <button id="vehicleModalClose" class="p-2 rounded-lg hover:bg-gray-200 transition text-gray-500 hover:text-gray-800" aria-label="Close">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </div>
+        <!-- Modal body -->
+        <div class="flex-1 overflow-y-auto p-6" id="vehicleModalBody">
+            <!-- Loading state -->
+            <div id="vehicleModalLoading" class="flex flex-col items-center justify-center py-20 text-gray-400">
+                <svg class="w-10 h-10 animate-spin mb-4 text-blue-500" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                </svg>
+                <p class="text-sm">Loading interventions…</p>
+            </div>
+            <!-- Table (hidden until data loads) -->
+            <div id="vehicleModalTable" class="hidden">
+                <p class="text-xs text-gray-500 mb-3">
+                    Found <span id="vehicleModalCount" class="font-semibold text-gray-800"></span> intervention(s)
+                    <span class="ml-2 text-gray-400">&mdash; click any row for full details</span>
+                </p>
+                <div class="overflow-x-auto">
+                    <table class="pivot-table w-full text-sm" id="modalInterventionTable">
+                        <thead>
+                            <tr>
+                                <th class="pt-rank">#</th>
+                                <th style="min-width:100px">Issue ID</th>
+                                <th style="min-width:110px">Vehicle</th>
+                                <th style="min-width:100px">Date</th>
+                                <th style="min-width:90px">Severity</th>
+                                <th style="min-width:100px">Status</th>
+                                <th style="min-width:120px">Alarm Type</th>
+                                <th style="min-width:200px">Issue</th>
+                                <th style="min-width:70px">DT (h)</th>
+                                <th style="min-width:120px">Reported By</th>
+                                <th style="min-width:80px">Details</th>
+                            </tr>
+                        </thead>
+                        <tbody id="vehicleModalTbody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <!-- Empty state -->
+            <div id="vehicleModalEmpty" class="hidden py-20 text-center text-gray-400">
+                <svg class="w-12 h-12 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+                <p class="text-sm">No interventions found.</p>
+            </div>
+            <!-- Error state -->
+            <div id="vehicleModalError" class="hidden py-20 text-center text-red-400">
+                <svg class="w-12 h-12 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M12 3a9 9 0 100 18A9 9 0 0012 3z"/>
+                </svg>
+                <p class="text-sm" id="vehicleModalErrorMsg">Failed to load data.</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ═════════════════════════════════════════════════════════════════ -->
+<!-- Incident Full Detail Modal -->
+<!-- ═════════════════════════════════════════════════════════════════ -->
+<div id="incidentDetailModal" class="fixed inset-0 z-[60] hidden items-center justify-center p-4 sm:p-6 lg:p-10" role="dialog" aria-modal="true">
+    <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" onclick="closeIncidentDetail()"></div>
+    <div class="relative bg-white rounded-2xl shadow-2xl flex flex-col w-full max-w-4xl max-h-[90vh] overflow-hidden">
+        <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between bg-gradient-to-r from-blue-50 to-indigo-50 shrink-0">
+            <div>
+                <h3 class="text-base font-bold text-gray-900">Incident Details</h3>
+                <p class="text-xs text-gray-500 mt-0.5">Full intervention log — including RCA &amp; CAPA</p>
+            </div>
+            <button onclick="closeIncidentDetail()" class="p-2 rounded-lg hover:bg-white/70 transition text-gray-500 hover:text-gray-800" aria-label="Close">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </div>
+        <div class="flex-1 overflow-y-auto p-6" id="incidentDetailBody">
+            <!-- Populated by openIncidentDetail() -->
+        </div>
+    </div>
+</div>
+
+
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- Scripts -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- Vehicle Registration Number Suggester -->
+<script src="{% static 'js/vehicle-suggester.js' %}"></script>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@latest/plotly.min.js"></script>
+<script>
+const SEVERITY_CHART = {{ severity_chart_json|safe }};
+const STATUS_CHART   = {{ status_chart_json|safe }};
+const TREND_CHART    = {{ trend_chart_json|safe }};
+const VEHICLE_CHART  = {{ vehicle_chart_json|safe }};
+
+// ── Pivot data ─────────────────────────────────────────────────────────
+const REPORTER_PIVOT = {{ reporter_pivot_json|safe }};
+const RESOLVER_PIVOT = {{ resolver_pivot_json|safe }};
+const VEHICLE_PIVOT  = {{ vehicle_pivot_json|safe }};
+const MONTHLY_PIVOT  = {{ monthly_pivot_json|safe }};
+const DATE_PIVOT     = {{ date_pivot_json|safe }};
+
+// ══════════════════════════════════════════════════════════════════
+// PIVOT ENGINE
+// ══════════════════════════════════════════════════════════════════
+
+// -- helpers -----------------------------------------------------------
+function rankBadge(n) {
+    const cls = n === 1 ? 'rank-1' : n === 2 ? 'rank-2' : n === 3 ? 'rank-3' : 'rank-n';
+    return `<span class="rank-badge ${cls}">${n}</span>`;
+}
+function sevBar(c, h, m, l) {
+    const tot = c + h + m + l || 1;
+    const p = (x) => Math.round(x / tot * 100);
+    return `<div class="sev-bar">
+        ${c ? `<div class="sev-seg-c" style="width:${p(c)}%" title="Critical: ${c}"></div>` : ''}
+        ${h ? `<div class="sev-seg-h" style="width:${p(h)}%" title="High: ${h}"></div>` : ''}
+        ${m ? `<div class="sev-seg-m" style="width:${p(m)}%" title="Medium: ${m}"></div>` : ''}
+        ${l ? `<div class="sev-seg-l" style="width:${p(l)}%" title="Low: ${l}"></div>` : ''}
+    </div>`;
+}
+function resBar(resolved, total) {
+    const pct = total ? Math.round(resolved / total * 100) : 0;
+    const col = pct >= 80 ? '#22c55e' : pct >= 50 ? '#f59e0b' : '#ef4444';
+    return `<div class="pct-pill">
+        <div class="res-bar" style="flex:1"><div class="res-fill" style="width:${pct}%;background:${col}"></div></div>
+        <span class="pct-text" style="color:${col}">${pct}%</span>
+    </div>`;
+}
+function numCell(v, type='plain') {
+    if (v === 0 || v === null || v === undefined) return `<span class="num-dim">—</span>`;
+    if (type === 'critical') return `<span class="num-critical">${v}</span>`;
+    if (type === 'high')     return `<span class="num-high">${v}</span>`;
+    if (type === 'warn')     return `<span class="num-warn">${v}</span>`;
+    if (type === 'ok')       return `<span class="num-ok">${v}</span>`;
+    return v;
+}
+
+// -- render reporter ---------------------------------------------------
+function renderReporter(data) {
+    const tbody = document.getElementById('tbody-reporter');
+    if (!data.length) { tbody.innerHTML = '<tr><td colspan="11" class="p-8 text-center text-gray-400 text-sm">No data</td></tr>'; return; }
+    tbody.innerHTML = data.map((r, i) => `
+        <tr class="cursor-pointer hover:bg-blue-50 transition-colors" data-drill-type="reporter" data-drill-value="${escHtml(r.name)}">
+            <td class="text-center">${rankBadge(i + 1)}</td>
+            <td class="font-semibold">${r.name}</td>
+            <td class="text-right font-bold text-gray-900">${r.total}</td>
+            <td class="text-right">${numCell(r.critical,'critical')}</td>
+            <td class="text-right">${numCell(r.high,'high')}</td>
+            <td class="text-right">${numCell(r.medium,'warn')}</td>
+            <td class="text-right">${numCell(r.low,'ok')}</td>
+            <td class="text-right">${r.open > 0 ? `<span class="num-critical">${r.open}</span>` : '<span class="num-dim">—</span>'}</td>
+            <td class="text-right">${r.resolved > 0 ? `<span class="num-ok">${r.resolved}</span>` : '<span class="num-dim">—</span>'}</td>
+            <td class="text-right">${r.avg_dt ? r.avg_dt + ' h' : '<span class="num-dim">—</span>'}</td>
+            <td>${resBar(r.resolved, r.total)}</td>
+        </tr>`).join('');
+    tbody.querySelectorAll('tr[data-drill-type]').forEach(row =>
+        row.addEventListener('click', () => openDrilldown(row.dataset.drillType, row.dataset.drillValue))
+    );
+}
+
+// -- render resolver ---------------------------------------------------
+function renderResolver(data) {
+    const tbody  = document.getElementById('tbody-resolver');
+    const empty  = document.getElementById('resolver-empty');
+    const table  = document.getElementById('pt-resolver').parentElement.parentElement;
+    if (!data.length) { empty.classList.remove('hidden'); table.classList.add('hidden'); return; }
+    empty.classList.add('hidden'); table.classList.remove('hidden');
+    tbody.innerHTML = data.map((r, i) => `
+        <tr class="cursor-pointer hover:bg-blue-50 transition-colors" data-drill-type="resolver" data-drill-value="${escHtml(r.name)}">
+            <td class="text-center">${rankBadge(i + 1)}</td>
+            <td class="font-semibold">${r.name}${i === 0 ? `<span title="Top Resolver" style="display:inline-flex;align-items:center;margin-left:6px;vertical-align:middle;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 6.5l1.2 3.7h3.9l-3.2 2.3 1.2 3.7L12 14l-3.1 2.2 1.2-3.7-3.2-2.3h3.9z" fill="#fbbf24"/><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z" fill="#f59e0b"/><path d="M12 4l1.8 5.4H19l-4.6 3.3 1.8 5.4L12 15l-4.2 3.1 1.8-5.4L5 9.4h5.2z" fill="#fbbf24"/><path d="M12 6.5l1.2 3.7h3.9l-3.2 2.3 1.2 3.7L12 14l-3.1 2.2 1.2-3.7-3.2-2.3h3.9z" fill="#fde68a"/></svg></span>` : ''}</td>
+            <td class="text-right font-bold text-gray-900">${r.total}</td>
+            <td class="text-right">${numCell(r.critical,'critical')}</td>
+            <td class="text-right">${numCell(r.high,'high')}</td>
+            <td class="text-right">${numCell(r.medium,'warn')}</td>
+            <td class="text-right">${numCell(r.low,'ok')}</td>
+            <td class="text-right">${r.avg_dt ? r.avg_dt + ' h' : '<span class="num-dim">—</span>'}</td>
+        </tr>`).join('');
+    tbody.querySelectorAll('tr[data-drill-type]').forEach(row =>
+        row.addEventListener('click', () => openDrilldown(row.dataset.drillType, row.dataset.drillValue))
+    );
+}
+
+// -- render vehicle ----------------------------------------------------
+function renderVehicle(data) {
+    const tbody = document.getElementById('tbody-vehicle');
+    if (!data.length) { tbody.innerHTML = '<tr><td colspan="12" class="p-8 text-center text-gray-400 text-sm">No data</td></tr>'; return; }
+    tbody.innerHTML = data.map((r, i) => `
+        <tr class="cursor-pointer hover:bg-blue-50 transition-colors" data-vehicle="${r.vehicle}" title="Click to view all interventions for ${r.vehicle}">
+            <td class="text-center">${rankBadge(i + 1)}</td>
+            <td class="font-semibold font-mono">${r.vehicle}</td>
+            <td class="text-right font-bold text-gray-900">${r.total}</td>
+            <td class="text-right">${numCell(r.critical,'critical')}</td>
+            <td class="text-right">${numCell(r.high,'high')}</td>
+            <td class="text-right">${numCell(r.medium,'warn')}</td>
+            <td class="text-right">${numCell(r.low,'ok')}</td>
+            <td class="text-right">${r.open > 0 ? `<span class="num-critical">${r.open}</span>` : '<span class="num-dim">—</span>'}</td>
+            <td class="text-right">${r.resolved > 0 ? `<span class="num-ok">${r.resolved}</span>` : '<span class="num-dim">—</span>'}</td>
+            <td class="text-right">${r.avg_dt || '<span class="num-dim">—</span>'}</td>
+            <td class="text-right">${r.total_dt || '<span class="num-dim">—</span>'}</td>
+            <td class="text-center">
+                <button class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-blue-100 hover:bg-blue-200 text-blue-700 text-xs font-semibold transition" onclick="openVehicleModal('${r.vehicle}'); event.stopPropagation();">
+                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                    View
+                </button>
+            </td>
+        </tr>`).join('');
+
+    // Row click handler
+    tbody.querySelectorAll('tr[data-vehicle]').forEach(row => {
+        row.addEventListener('click', () => openVehicleModal(row.dataset.vehicle));
+    });
+}
+
+// -- render monthly ----------------------------------------------------
+function renderMonthly(data) {
+    const tbody = document.getElementById('tbody-monthly');
+    const empty = document.getElementById('monthly-empty');
+    const table = document.getElementById('pt-monthly')?.parentElement?.parentElement;
+    if (!data.length) {
+        if (empty) empty.classList.remove('hidden');
+        if (table) table.classList.add('hidden');
+        return;
+    }
+    if (empty) empty.classList.add('hidden');
+    if (table) table.classList.remove('hidden');
+    tbody.innerHTML = data.map((r, i) => `
+        <tr class="cursor-pointer hover:bg-blue-50 transition-colors" data-drill-type="month" data-drill-value="${escHtml(r.month)}">
+            <td class="text-center">${rankBadge(i + 1)}</td>
+            <td class="font-semibold">${r.month}</td>
+            <td class="text-right font-bold text-gray-900">${r.total}</td>
+            <td class="text-right">${numCell(r.critical,'critical')}</td>
+            <td class="text-right">${r.open > 0 ? `<span class="num-warn">${r.open}</span>` : '<span class="num-dim">—</span>'}</td>
+            <td class="text-right">${r.resolved > 0 ? `<span class="num-ok">${r.resolved}</span>` : '<span class="num-dim">—</span>'}</td>
+            <td>${resBar(r.resolved, r.total)}</td>
+        </tr>`).join('');
+    tbody.querySelectorAll('tr[data-drill-type]').forEach(row =>
+        row.addEventListener('click', () => openDrilldown(row.dataset.drillType, row.dataset.drillValue))
+    );
+}
+
+// -- render date (paginated, latest-first, 10 per page, no res-bar) ---
+const DATE_PAGE_SIZE = 10;
+let dateSortedData = [];
+let dateCurPage    = 1;
+
+function renderDatePage(data, page) {
+    const tbody    = document.getElementById('tbody-date');
+    const empty    = document.getElementById('date-empty');
+    const pgBar    = document.getElementById('date-pagination');
+    const table    = document.getElementById('pt-date')?.parentElement?.parentElement;
+
+    if (!data.length) {
+        if (empty)  empty.classList.remove('hidden');
+        if (table)  table.classList.add('hidden');
+        if (pgBar)  pgBar.classList.add('hidden');
+        return;
+    }
+    if (empty) empty.classList.add('hidden');
+    if (table) table.classList.remove('hidden');
+
+    const totalPages = Math.ceil(data.length / DATE_PAGE_SIZE);
+    const start = (page - 1) * DATE_PAGE_SIZE;
+    const slice = data.slice(start, start + DATE_PAGE_SIZE);
+
+    tbody.innerHTML = slice.map((r, i) => {
+        const globalIdx   = start + i;               // absolute index in full sorted array
+        const reporters   = Array.isArray(r.reporters) ? r.reporters : [];
+        const hasReporters = reporters.length > 0;
+        const rowId       = `drep-${globalIdx}`;
+
+        // Reporter chips
+        const chips = hasReporters
+            ? reporters.map(x =>
+                `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-medium border border-blue-200" title="${x.name}: ${x.count} log(s)">
+                    <span class="font-semibold">${x.name}</span>
+                    <span style="min-width:18px;height:18px;border-radius:50%;background:#bfdbfe;color:#1e40af;display:inline-flex;align-items:center;justify-content:center;font-size:.65rem;font-weight:700;">${x.count}</span>
+                </span>`
+              ).join(' ')
+            : '<span class="text-gray-400 text-xs">—</span>';
+
+        const toggleIcon = hasReporters
+            ? `<span class="expand-icon" style="display:inline-flex;align-items:center;margin-right:4px;color:#3b82f6;flex-shrink:0;"><svg class="chevron-icon" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="transition:transform .2s;"><polyline points="9 18 15 12 9 6"/></svg></span>`
+            : '<span style="display:inline-block;width:15px;"></span>';
+
+        const parentRow = `
+        <tr class="date-parent-row ${hasReporters ? 'cursor-pointer hover:bg-blue-50/40' : ''} transition-colors" data-target="${rowId}" data-expanded="false">
+            <td class="text-center">${rankBadge(start + i + 1)}</td>
+            <td class="font-semibold whitespace-nowrap">${toggleIcon}${r.date}</td>
+            <td class="text-right text-gray-500">${r.weekday}</td>
+            <td class="text-right font-bold text-gray-900">${r.total}</td>
+            <td class="text-right">${numCell(r.critical,'critical')}</td>
+            <td class="text-right">${numCell(r.high,'high')}</td>
+            <td class="text-right">${numCell(r.medium,'warn')}</td>
+            <td class="text-right">${numCell(r.low,'ok')}</td>
+            <td class="text-right">${r.open > 0 ? `<span class="num-critical">${r.open}</span>` : '<span class="num-dim">—</span>'}</td>
+            <td class="text-right">${r.resolved > 0 ? `<span class="num-ok">${r.resolved}</span>` : '<span class="num-dim">—</span>'}</td>
+            <td class="py-1.5">${chips}</td>
+        </tr>`;
+
+        const childRows = hasReporters ? reporters.map((rep, ri) => {
+            const repPct = r.total ? Math.round(rep.count / r.total * 100) : 0;
+            const repBar = `<div style="display:flex;align-items:center;gap:6px;">
+                <div style="flex:1;height:5px;border-radius:3px;background:#e5e7eb;overflow:hidden;min-width:70px;">
+                    <div style="height:100%;border-radius:3px;background:#3b82f6;width:${repPct}%;"></div>
+                </div>
+                <span style="font-size:.7rem;font-weight:700;color:#3b82f6;min-width:28px;text-align:right;">${repPct}%</span>
+            </div>`;
+            return `
+            <tr class="date-child-row hidden" id="${rowId}" style="background:#f0f9ff;">
+                <td style="border-left:3px solid #3b82f6;"></td>
+                <td colspan="2" style="padding-left:28px;font-size:.8rem;">
+                    <span style="color:#1d4ed8;font-weight:600;">${ri + 1}. ${rep.name}</span>
+                </td>
+                <td class="text-right font-bold" style="color:#1d4ed8;">${rep.count}</td>
+                <td class="text-right" style="font-size:.78rem;">${numCell(rep.critical,'critical')}</td>
+                <td class="text-right" style="font-size:.78rem;">${numCell(rep.high,'high')}</td>
+                <td></td><td></td><td></td>
+                <td colspan="2">${repBar}</td>
+            </tr>`;
+        }).join('') : '';
+
+        return parentRow + childRows;
+    }).join('');
+
+    // Row expand/collapse
+    tbody.querySelectorAll('.date-parent-row[data-target]').forEach(row => {
+        row.addEventListener('click', () => {
+            const tid      = row.dataset.target;
+            const expanded = row.dataset.expanded === 'true';
+            const svg      = row.querySelector('.expand-icon .chevron-icon');
+            document.querySelectorAll(`#${tid}`).forEach(c => c.classList.toggle('hidden', expanded));
+            row.dataset.expanded = String(!expanded);
+            if (svg) svg.style.transform = expanded ? '' : 'rotate(90deg)';
+        });
+    });
+
+    // Expand All / Collapse All (re-bind each page render)
+    const btnExp = document.getElementById('dateExpandAll');
+    const btnCol = document.getElementById('dateCollapseAll');
+    if (btnExp) { btnExp.onclick = () => tbody.querySelectorAll('.date-parent-row').forEach(row => {
+        const svg = row.querySelector('.expand-icon .chevron-icon');
+        document.querySelectorAll(`#${row.dataset.target}`).forEach(c => c.classList.remove('hidden'));
+        row.dataset.expanded = 'true'; if (svg) svg.style.transform = 'rotate(90deg)';
+    }); }
+    if (btnCol) { btnCol.onclick = () => tbody.querySelectorAll('.date-parent-row').forEach(row => {
+        const svg = row.querySelector('.expand-icon .chevron-icon');
+        document.querySelectorAll(`#${row.dataset.target}`).forEach(c => c.classList.add('hidden'));
+        row.dataset.expanded = 'false'; if (svg) svg.style.transform = '';
+    }); }
+
+    // Pagination UI
+    if (pgBar) pgBar.classList.toggle('hidden', totalPages <= 1);
+    const info = document.getElementById('date-page-info');
+    if (info) info.textContent = `Showing ${start + 1}–${Math.min(start + DATE_PAGE_SIZE, data.length)} of ${data.length} dates`;
+
+    const prevBtn = document.getElementById('datePrevPage');
+    const nextBtn = document.getElementById('dateNextPage');
+    if (prevBtn) prevBtn.disabled = page <= 1;
+    if (nextBtn) nextBtn.disabled = page >= totalPages;
+
+    // Page number buttons
+    const numsEl = document.getElementById('date-page-nums');
+    if (numsEl) {
+        numsEl.innerHTML = '';
+        const range = [];
+        for (let p = 1; p <= totalPages; p++) {
+            if (p === 1 || p === totalPages || Math.abs(p - page) <= 1) range.push(p);
+            else if (range[range.length - 1] !== '…') range.push('…');
+        }
+        range.forEach(p => {
+            if (p === '…') {
+                const el = document.createElement('span');
+                el.textContent = '…'; el.className = 'px-1 text-gray-400 text-xs';
+                numsEl.appendChild(el);
+            } else {
+                const btn = document.createElement('button');
+                btn.textContent = p;
+                btn.className = `px-2.5 py-1 text-xs font-medium rounded-md border transition ${
+                    p === page ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
+                }`;
+                btn.addEventListener('click', () => { dateCurPage = p; renderDatePage(dateSortedData, p); });
+                numsEl.appendChild(btn);
+            }
+        });
+    }
+}
+
+function renderDate(data) {
+    // Sort latest → oldest by default
+    dateSortedData = [...data].sort((a, b) => (b.date_iso > a.date_iso ? 1 : b.date_iso < a.date_iso ? -1 : 0));
+    dateCurPage = 1;
+    renderDatePage(dateSortedData, 1);
+}
+
+// -- pivot sort engine -------------------------------------------------
+const pivotSortState = {};
+function setupPivotSort(tableId, dataArr, renderFn, sortKeys) {
+    const tbl = document.getElementById(tableId);
+    if (!tbl) return;
+    tbl.querySelectorAll('th.pt-sortable').forEach(th => {
+        th.addEventListener('click', () => {
+            const colIdx = parseInt(th.dataset.col);
+            const type   = th.dataset.type; // 'str' | 'num'
+            const key    = `${tableId}_${colIdx}`;
+            const asc    = pivotSortState[key] = !pivotSortState[key];
+            const sortKey = sortKeys[colIdx];
+
+            // clear arrows on siblings
+            tbl.querySelectorAll('th.pt-sortable').forEach(h => h.classList.remove('asc','desc'));
+            th.classList.add(asc ? 'asc' : 'desc');
+
+            const sorted = [...dataArr].sort((a, b) => {
+                const va = a[sortKey] ?? '';
+                const vb = b[sortKey] ?? '';
+                if (type === 'num') return asc ? (va - vb) : (vb - va);
+                return asc ? String(va).localeCompare(String(vb)) : String(vb).localeCompare(String(va));
+            });
+            renderFn(sorted);
+        });
+    });
+}
+
+// -- tab switching -----------------------------------------------------
+document.getElementById('pivotTabs').addEventListener('click', function(e) {
+    const btn = e.target.closest('.pivot-tab');
+    if (!btn) return;
+    document.querySelectorAll('.pivot-tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.pivot-panel').forEach(p => p.classList.add('hidden'));
+    btn.classList.add('active');
+    document.getElementById('panel-' + btn.dataset.tab).classList.remove('hidden');
+});
+
+// ── Theme helpers ──────────────────────────────────────────────────────
+function isDark() { return document.body.classList.contains('theme-dark'); }
+function theme() {
+    const d = isDark();
+    return {
+        text:     d ? '#cbd5e1' : '#4b5563',
+        title:    d ? '#e2e8f0' : '#111827',
+        grid:     d ? 'rgba(148,163,184,.2)' : 'rgba(0,0,0,.07)',
+        plotBg:   d ? '#111827' : '#f9fafb',
+        paperBg:  d ? '#0f172a' : '#ffffff',
+        hoverBg:  d ? '#0b1220' : '#ffffff',
+        hoverB:   d ? '#334155' : '#d1d5db',
+    };
+}
+function baseLayout(extra) {
+    const t = theme();
+    return Object.assign({
+        margin: { t: 30, b: 60, l: 50, r: 20 },
+        font: { color: t.text },
+        plot_bgcolor:  t.plotBg,
+        paper_bgcolor: t.paperBg,
+        hoverlabel: { bgcolor: t.hoverBg, bordercolor: t.hoverB, font: { color: t.text } },
+    }, extra);
+}
+const cfg = { displayModeBar: false, responsive: true };
+
+// ── Severity Pie ──────────────────────────────────────────────────────
+function drawSeverity() {
+    if (!SEVERITY_CHART.values.some(v => v > 0)) return;
+    Plotly.newPlot('severityChart', [{
+        type: 'pie', hole: 0.5,
+        labels: SEVERITY_CHART.labels,
+        values: SEVERITY_CHART.values,
+        marker: { colors: SEVERITY_CHART.colors },
+        textinfo: 'label+percent+value',
+        textposition: 'inside',
+        insidetextorientation: 'radial',
+        hovertemplate: '<b>%{label}</b><br>Count: %{value}<br>Share: %{percent}<extra></extra>',
+    }], baseLayout({
+        margin: { t: 10, b: 10, l: 10, r: 120 },
+        showlegend: true,
+        legend: { orientation: 'v', x: 1.02, xanchor: 'left', y: 0.5, yanchor: 'middle' },
+    }), cfg);
+}
+
+// ── Status Donut ──────────────────────────────────────────────────────
+function drawStatus() {
+    if (!STATUS_CHART.values.some(v => v > 0)) return;
+    Plotly.newPlot('statusChart', [{
+        type: 'pie', hole: 0.45,
+        labels: STATUS_CHART.labels,
+        values: STATUS_CHART.values,
+        marker: { colors: STATUS_CHART.colors },
+        textinfo: 'label+value',
+        hovertemplate: '<b>%{label}</b><br>%{value} logs<extra></extra>',
+    }], baseLayout({ margin: { t: 10, b: 10, l: 10, r: 10 }, showlegend: true, legend: { orientation: 'h', y: -0.15 } }), cfg);
+}
+
+// ── Monthly Trend ──────────// ═════════════════════════════════════════════════════════════════
+// UNIFIED DRILLDOWN PANEL + INCIDENT DETAIL MODAL
+// ═════════════════════════════════════════════════════════════════
+
+const DRILLDOWN_API_URL = '{% url "reports:battery_intervention_drilldown_api" %}';
+
+// Label mapping for drilldown modal title
+const DRILL_LABEL = {
+    reporter: 'Reported by',
+    resolver: 'Resolved by',
+    vehicle:  'Vehicle',
+    month:    'Month',
+};
+
+let _currentDrillLogs = [];   // loaded logs for the drilldown panel
+
+// Escape utility
+function escHtml(str) {
+    if (!str) return '';
+    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+}
+
+// ── Open drilldown panel ─────────────────────────────────────────────
+function openDrilldown(filterType, filterValue) {
+    const modal = document.getElementById('vehicleModal');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    document.body.style.overflow = 'hidden';
+
+    const label = DRILL_LABEL[filterType] || filterType;
+    document.getElementById('vehicleModalTitle').innerHTML =
+        `Incidents — <span class="font-mono text-blue-600">${label}: ${escHtml(filterValue)}</span>`;
+    document.getElementById('vehicleModalSubtitle').textContent =
+        `All intervention logs for this ${label.toLowerCase()}`;
+
+    showModalState('loading');
+
+    fetch(`${DRILLDOWN_API_URL}?filter_type=${encodeURIComponent(filterType)}&filter_value=${encodeURIComponent(filterValue)}`)
+        .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+        .then(data => {
+            _currentDrillLogs = data.logs || [];
+            if (!_currentDrillLogs.length) { showModalState('empty'); return; }
+            document.getElementById('vehicleModalCount').textContent = data.count;
+            renderDrillTable(_currentDrillLogs);
+            showModalState('table');
+        })
+        .catch(err => {
+            document.getElementById('vehicleModalErrorMsg').textContent = `Failed to load: ${err.message}`;
+            showModalState('error');
+        });
+}
+
+// backward-compat shim (vehicle rows still call this)
+function openVehicleModal(vehicleNumber) {
+    openDrilldown('vehicle', vehicleNumber);
+}
+
+// ── Render the drilldown incident table ─────────────────────────────
+function renderDrillTable(logs) {
+    const tbody = document.getElementById('vehicleModalTbody');
+    tbody.innerHTML = logs.map((log, i) => `
+        <tr class="hover:bg-blue-50 cursor-pointer transition-colors" onclick="openIncidentDetail(${i})">
+            <td class="text-center">${i + 1}</td>
+            <td class="font-mono text-xs font-semibold text-blue-600">${log.issue_id}</td>
+            <td class="font-mono text-xs">${log.vehicle_number || '<span class="num-dim">—</span>'}</td>
+            <td class="whitespace-nowrap text-xs">${log.issue_reported_date}</td>
+            <td>${sevBadgeHtml(log.severity_key, log.severity)}</td>
+            <td>${statusBadgeHtml(log.status_key, log.status)}</td>
+            <td class="text-xs">${log.alarm_type || '<span class="num-dim">—</span>'}</td>
+            <td class="text-xs max-w-[200px] truncate" title="${escHtml(log.issue)}">${log.issue ? log.issue.substring(0, 80) + (log.issue.length > 80 ? '…' : '') : '<span class="num-dim">—</span>'}</td>
+            <td class="text-right text-xs">${log.downtime_hours !== null && log.downtime_hours !== undefined ? log.downtime_hours + ' h' : '<span class="num-dim">—</span>'}</td>
+            <td class="text-xs">${log.reported_by || '<span class="num-dim">—</span>'}</td>
+            <td class="text-center">
+                <button class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-100 hover:bg-blue-200 text-blue-700 text-xs font-semibold transition"
+                        onclick="event.stopPropagation();openIncidentDetail(${i})">
+                    Details
+                </button>
+            </td>
+        </tr>
+    `).join('');
+}
+
+// ── Open full incident detail modal ─────────────────────────────────
+function openIncidentDetail(idx) {
+    const log = _currentDrillLogs[idx];
+    if (!log) return;
+    const modal = document.getElementById('incidentDetailModal');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+
+    const sev = sevBadgeHtml(log.severity_key, log.severity);
+    const st  = statusBadgeHtml(log.status_key, log.status);
+
+    const field = (label, val, cls='') =>
+        val ? `<div><p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-0.5">${label}</p><p class="text-sm text-gray-800 ${cls}">${val}</p></div>` : '';
+
+    const richField = (label, val) =>
+        val ? `<div class="col-span-2"><p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-0.5">${label}</p><p class="text-sm text-gray-800 whitespace-pre-wrap">${escHtml(val)}</p></div>` : '';
+
+    // RCA / Risk section
+    const ra = log.rca_info || {};
+    const rcaSection = Object.keys(ra).length ? `
+        <div class="col-span-2 border-t border-gray-100 pt-3 mt-1">
+            <p class="text-xs font-bold text-purple-700 uppercase tracking-wide mb-2">■ Risk Assessment (RCA)</p>
+            <div class="grid grid-cols-3 sm:grid-cols-6 gap-3">
+                <div><p class="text-xs text-gray-400 font-semibold">RPN Score</p>
+                    <p class="text-lg font-bold ${ra.rpn_score >= 100 ? 'text-red-600' : ra.rpn_score >= 50 ? 'text-amber-500' : 'text-emerald-600'}">${ra.rpn_score ?? '—'}</p></div>
+                <div><p class="text-xs text-gray-400 font-semibold">Hazard</p><p class="text-sm">${ra.hazard || '—'}</p></div>
+                <div><p class="text-xs text-gray-400 font-semibold">Likelihood</p><p class="text-sm">${ra.likelihood ?? '—'}</p></div>
+                <div><p class="text-xs text-gray-400 font-semibold">Severity</p><p class="text-sm">${ra.severity ?? '—'}</p></div>
+                <div><p class="text-xs text-gray-400 font-semibold">Detectability</p><p class="text-sm">${ra.detectability ?? '—'}</p></div>
+                <div><p class="text-xs text-gray-400 font-semibold">Reg. Notification</p><p class="text-sm ${ra.reg_notif ? 'text-red-600 font-bold' : 'text-gray-500'}">${ra.reg_notif ? 'Required' : 'No'}</p></div>
+            </div>
+        </div>` : '';
+
+    // CAPA section
+    const capaList = (log.capa_actions || []);
+    const capaSection = capaList.length ? `
+        <div class="col-span-2 border-t border-gray-100 pt-3 mt-1">
+            <p class="text-xs font-bold text-emerald-700 uppercase tracking-wide mb-2">■ CAPA Actions (${capaList.length})</p>
+            <div class="space-y-2">
+                ${capaList.map((ca, ci) => `
+                <div class="flex items-start gap-3 p-2 rounded-lg bg-gray-50 border border-gray-100">
+                    <span class="mt-0.5 flex-shrink-0 w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center justify-center">${ci+1}</span>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-xs font-semibold text-gray-700">${escHtml(ca.action_type)}</p>
+                        <p class="text-xs text-gray-600 mt-0.5">${escHtml(ca.description)}</p>
+                        <div class="flex flex-wrap gap-3 mt-1 text-xs text-gray-500">
+                            ${ca.owner ? `<span><strong>Owner:</strong> ${escHtml(ca.owner)}</span>` : ''}
+                            ${ca.due_date ? `<span><strong>Due:</strong> ${ca.due_date}</span>` : ''}
+                            <span class="font-semibold ${ca.status.toLowerCase().includes('overdue') ? 'text-red-600' : ca.status.toLowerCase().includes('verified') ? 'text-emerald-600' : 'text-gray-600'}">${escHtml(ca.status)}</span>
+                        </div>
+                    </div>
+                </div>`).join('')}
+            </div>
+        </div>` : '';
+
+    document.getElementById('incidentDetailBody').innerHTML = `
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <!-- Header row -->
+            <div class="col-span-2 flex flex-wrap items-center gap-3 pb-2 border-b border-gray-100">
+                <span class="font-mono text-base font-bold text-blue-700">${escHtml(log.issue_id)}</span>
+                ${sev} ${st}
+                <span class="ml-auto text-xs text-gray-400">${log.issue_reported_date}${log.issue_resolved_date ? ' &rarr; ' + log.issue_resolved_date : ''}</span>
+            </div>
+            ${field('Vehicle', log.vehicle_number, 'font-mono font-semibold')}
+            ${field('Depot / Project', [log.depot, log.project_depot].filter(Boolean).join(' / '))}
+            ${field('Vehicle Model', log.vehicle_model)}
+            ${field('Alarm Type', log.alarm_type)}
+            ${field('Downtime', log.downtime_hours !== null && log.downtime_hours !== undefined ? log.downtime_hours + ' hrs' : '')}
+            ${field('Reported By', log.reported_by)}
+            ${field('Resolved By', log.resolved_by)}
+            ${field('RCA Category', log.rca_category)}
+            ${field('RCA Methodology', log.rca_methodology)}
+            ${richField('Issue Description', log.issue)}
+            ${richField('Root Cause', log.cause)}
+            ${richField('Solution / Action Taken', log.solution)}
+            ${richField('Preventive Measures', log.preventive_measures)}
+            ${richField('Remarks', log.remarks)}
+            ${rcaSection}
+            ${capaSection}
+        </div>
+    `;
+}
+
+function closeIncidentDetail() {
+    const modal = document.getElementById('incidentDetailModal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
+
+function drawTrend() {
+    if (!TREND_CHART.months.length) return;
+    const t = theme();
+    Plotly.newPlot('trendChart', [
+        { name: 'Total',    x: TREND_CHART.months, y: TREND_CHART.total,    type: 'bar', marker: { color: '#3b82f6' }, hovertemplate: 'Total: <b>%{y}</b><extra></extra>' },
+        { name: 'Critical', x: TREND_CHART.months, y: TREND_CHART.critical, type: 'bar', marker: { color: '#dc2626' }, hovertemplate: 'Critical: <b>%{y}</b><extra></extra>' },
+        { name: 'Resolved', x: TREND_CHART.months, y: TREND_CHART.resolved, type: 'scatter', mode: 'lines+markers', line: { color: '#22c55e', width: 2 }, marker: { size: 6 }, hovertemplate: 'Resolved: <b>%{y}</b><extra></extra>' },
+    ], baseLayout({
+        barmode: 'group',
+        xaxis: { title: '', tickfont: { color: t.text }, gridcolor: t.grid },
+        yaxis: { title: 'Count', titlefont: { color: t.text }, tickfont: { color: t.text }, gridcolor: t.grid },
+        legend: { orientation: 'h', y: 1.12 },
+        margin: { t: 40, b: 60, l: 50, r: 20 },
+    }), cfg);
+}
+
+// ── Vehicle Bar ───────────────────────────────────────────────────────
+function drawVehicles() {
+    if (!VEHICLE_CHART.vehicles.length) return;
+    const t = theme();
+    Plotly.newPlot('vehicleChart', [
+        { name: 'Total Issues', x: VEHICLE_CHART.vehicles, y: VEHICLE_CHART.totals,    type: 'bar', marker: { color: '#3b82f6' }, hovertemplate: '<b>%{x}</b><br>Total: %{y}<extra></extra>' },
+        { name: 'Critical',     x: VEHICLE_CHART.vehicles, y: VEHICLE_CHART.criticals, type: 'bar', marker: { color: '#dc2626' }, hovertemplate: '<b>%{x}</b><br>Critical: %{y}<extra></extra>' },
+    ], baseLayout({
+        barmode: 'overlay',
+        xaxis: { tickangle: -40, tickfont: { color: t.text, size: 10 }, gridcolor: t.grid },
+        yaxis: { title: 'Issues', titlefont: { color: t.text }, tickfont: { color: t.text }, gridcolor: t.grid },
+        legend: { orientation: 'h', y: 1.1 },
+        margin: { t: 40, b: 110, l: 50, r: 20 },
+    }), cfg);
+}
+
+// ── Theme sync ────────────────────────────────────────────────────────
+function relayout(id) {
+    const el = document.getElementById(id);
+    if (!el || !el.data) return;
+    const t = theme();
+    Plotly.relayout(el, {
+        'font.color': t.text, 'plot_bgcolor': t.plotBg, 'paper_bgcolor': t.paperBg,
+        'xaxis.tickfont.color': t.text, 'xaxis.gridcolor': t.grid,
+        'yaxis.tickfont.color': t.text, 'yaxis.gridcolor': t.grid,
+    });
+}
+
+new MutationObserver(() => {
+    ['trendChart','vehicleChart','severityChart','statusChart'].forEach(relayout);
+}).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+
+// \u2550\u2550 Badge helpers (used by drilldown & detail modal) \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
+function sevBadgeHtml(key, label) {
+    const cls = { critical:'badge-critical', high:'badge-high', medium:'badge-medium', low:'badge-low' }[key] || '';
+    return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${cls}">${label}</span>`;
+}
+function statusBadgeHtml(key, label) {
+    const cls = { open:'badge-open', in_progress:'badge-in_progress', under_review:'badge-under_review', resolved:'badge-resolved', closed:'badge-closed' }[key] || '';
+    return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${cls}">${label}</span>`;
+}
+
+function showModalState(state) {
+    document.getElementById('vehicleModalLoading').classList.toggle('hidden', state !== 'loading');
+    document.getElementById('vehicleModalTable').classList.toggle('hidden', state !== 'table');
+    document.getElementById('vehicleModalEmpty').classList.toggle('hidden', state !== 'empty');
+    document.getElementById('vehicleModalError').classList.toggle('hidden', state !== 'error');
+}
+
+function openVehicleModal(vehicleNumber) {
+    // Show modal
+    const modal = document.getElementById('vehicleModal');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    document.body.style.overflow = 'hidden';
+
+    // Update title
+    document.getElementById('modalVehicleName').textContent = vehicleNumber;
+
+    // Show loading
+    showModalState('loading');
+
+    // Fetch data
+    fetch(`${VEHICLE_API_URL}?vehicle=${encodeURIComponent(vehicleNumber)}`)
+        .then(res => {
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return res.json();
+        })
+        .then(data => {
+            if (!data.logs || data.logs.length === 0) {
+                showModalState('empty');
+                return;
+            }
+            document.getElementById('vehicleModalCount').textContent = data.count;
+            const tbody = document.getElementById('vehicleModalTbody');
+            tbody.innerHTML = data.logs.map((log, i) => `
+                <tr class="hover:bg-gray-50">
+                    <td class="text-center">${i + 1}</td>
+                    <td class="font-mono text-xs font-semibold text-blue-600">${log.issue_id}</td>
+                    <td class="whitespace-nowrap text-xs">${log.issue_reported_date}</td>
+                    <td>${sevBadgeHtml(log.severity_key, log.severity)}</td>
+                    <td>${statusBadgeHtml(log.status_key, log.status)}</td>
+                    <td class="text-xs">${log.alarm_type || '<span class="num-dim">—</span>'}</td>
+                    <td class="text-xs max-w-xs" title="${log.issue.replace(/"/g, '&quot;')}">${log.issue ? log.issue.substring(0, 120) + (log.issue.length > 120 ? '…' : '') : '<span class="num-dim">—</span>'}</td>
+                    <td class="text-xs">${log.cause ? log.cause.substring(0, 80) + (log.cause.length > 80 ? '…' : '') : '<span class="num-dim">—</span>'}</td>
+                    <td class="text-xs">${log.solution ? log.solution.substring(0, 80) + (log.solution.length > 80 ? '…' : '') : '<span class="num-dim">—</span>'}</td>
+                    <td class="text-right text-xs">${log.downtime_hours !== null ? log.downtime_hours + ' h' : '<span class="num-dim">—</span>'}</td>
+                    <td class="text-xs">${log.rca_category || '<span class="num-dim">—</span>'}</td>
+                    <td class="text-xs">${log.reported_by || '<span class="num-dim">—</span>'}</td>
+                    <td class="text-xs">${log.resolved_by || '<span class="num-dim">—</span>'}</td>
+                </tr>
+            `).join('');
+            showModalState('table');
+        })
+        .catch(err => {
+            console.error('Vehicle intervention logs load error:', err);
+            document.getElementById('vehicleModalErrorMsg').textContent = 'Unable to load data right now. Please try again later.';
+            showModalState('error');
+        });
+}
+
+function closeVehicleModal() {
+    const modal = document.getElementById('vehicleModal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    document.body.style.overflow = '';
+    document.getElementById('vehicleModalTbody').innerHTML = '';
+    _currentDrillLogs = [];
+    showModalState('loading');
+}
+
+document.getElementById('vehicleModalClose').addEventListener('click', closeVehicleModal);
+document.getElementById('vehicleModalBackdrop').addEventListener('click', closeVehicleModal);
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+        const detail = document.getElementById('incidentDetailModal');
+        if (!detail.classList.contains('hidden')) { closeIncidentDetail(); }
+        else closeVehicleModal();
+    }
+});
+
+// ── Table sort ────────────────────────────────────────────────────────
+const sortState = {};
+function sortTable(tableId, col, type) {
+    const tbl  = document.getElementById(tableId);
+    const tbody = tbl.querySelector('tbody');
+    const rows  = Array.from(tbody.querySelectorAll('tr'));
+    const key   = `${tableId}_${col}`;
+    sortState[key] = !sortState[key];
+    const asc = sortState[key];
+
+    rows.sort((a, b) => {
+        const va = a.cells[col]?.innerText.trim() || '';
+        const vb = b.cells[col]?.innerText.trim() || '';
+        if (type === 'number') return asc ? (parseFloat(va)||0) - (parseFloat(vb)||0) : (parseFloat(vb)||0) - (parseFloat(va)||0);
+        if (type === 'date')   return asc ? new Date(va) - new Date(vb) : new Date(vb) - new Date(va);
+        return asc ? va.localeCompare(vb) : vb.localeCompare(va);
+    });
+    rows.forEach(r => tbody.appendChild(r));
+}
+
+// ── Table search — submits on Enter, scrolls to table section ─────────
+const tableSearchInput = document.getElementById('tableSearchInput');
+if (tableSearchInput) {
+    // Auto-submit on Enter key (form already handles this, but add scroll)
+    document.getElementById('tableSearchForm').addEventListener('submit', function() {
+        // After page reload, scroll to the logs table
+        sessionStorage.setItem('scrollToLogs', '1');
+    });
+}
+// Restore scroll position after search
+if (sessionStorage.getItem('scrollToLogs') === '1') {
+    sessionStorage.removeItem('scrollToLogs');
+    const logsEl = document.getElementById('logsTable');
+    if (logsEl) setTimeout(() => logsEl.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200);
+}
+
+
+// ── Quick date range ──────────────────────────────────────────────────
+function fmtDate(d) {
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+document.querySelectorAll('.qr-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        const days = parseInt(btn.dataset.range);
+        const to   = new Date(); to.setDate(to.getDate() - 1);
+        const from = new Date(to); from.setDate(from.getDate() - days);
+        document.getElementById('dateFrom').value = fmtDate(from);
+        document.getElementById('dateTo').value   = fmtDate(to);
+        document.querySelectorAll('.qr-btn').forEach(b => {
+            b.classList.toggle('bg-blue-600', b === btn);
+            b.classList.toggle('text-white',  b === btn);
+            b.classList.toggle('bg-gray-100', b !== btn);
+            b.classList.toggle('text-gray-700', b !== btn);
+        });
+    });
+});
+
+// ── Init ──────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+    renderReporter(REPORTER_PIVOT);
+    renderResolver(RESOLVER_PIVOT);
+    renderVehicle(VEHICLE_PIVOT);
+    renderMonthly(MONTHLY_PIVOT);
+    renderDate(DATE_PIVOT);
+
+    setupPivotSort('pt-reporter', REPORTER_PIVOT, renderReporter, [
+        'name', 'total', 'critical', 'high', 'medium', 'low', 'open', 'resolved', 'avg_dt',
+    ]);
+    setupPivotSort('pt-resolver', RESOLVER_PIVOT, renderResolver, [
+        'name', 'total', 'critical', 'high', 'medium', 'low', 'avg_dt',
+    ]);
+    setupPivotSort('pt-vehicle', VEHICLE_PIVOT, renderVehicle, [
+        'vehicle', 'total', 'critical', 'high', 'medium', 'low', 'open', 'resolved', 'avg_dt', 'total_dt',
+    ]);
+    setupPivotSort('pt-monthly', MONTHLY_PIVOT, renderMonthly, [
+        'month', 'total', 'critical', 'open', 'resolved',
+    ]);
+    // Date sort — re-sort the full dataset and reset to page 1
+    setupPivotSort('pt-date', DATE_PIVOT, (sorted) => {
+        dateSortedData = sorted;
+        dateCurPage = 1;
+        renderDatePage(dateSortedData, 1);
+    }, ['date_iso', 'weekday', 'total', 'critical', 'high', 'medium', 'low', 'open', 'resolved', 'date']);
+
+    // Prev / Next page buttons
+    document.getElementById('datePrevPage')?.addEventListener('click', () => {
+        if (dateCurPage > 1) { dateCurPage--; renderDatePage(dateSortedData, dateCurPage); }
+    });
+    document.getElementById('dateNextPage')?.addEventListener('click', () => {
+        const totalPages = Math.ceil(dateSortedData.length / DATE_PAGE_SIZE);
+        if (dateCurPage < totalPages) { dateCurPage++; renderDatePage(dateSortedData, dateCurPage); }
+    });
+
+    drawSeverity();
+    drawStatus();
+    drawTrend();
+    drawVehicles();
+});
+</script>
+{% endblock %}

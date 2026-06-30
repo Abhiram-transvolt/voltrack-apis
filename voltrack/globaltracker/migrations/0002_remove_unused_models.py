@@ -22,6 +22,10 @@ class Migration(migrations.Migration):
             model_name='route',
             name='organization',
         ),
+        migrations.AlterUniqueTogether(
+            name='vehicle',
+            unique_together=None,
+        ),
         migrations.RemoveField(
             model_name='vehicle',
             name='organization',
@@ -37,10 +41,6 @@ class Migration(migrations.Migration):
         migrations.RemoveField(
             model_name='trip',
             name='vehicle',
-        ),
-        migrations.AlterUniqueTogether(
-            name='vehicle',
-            unique_together=None,
         ),
         migrations.RemoveField(
             model_name='vehicle',

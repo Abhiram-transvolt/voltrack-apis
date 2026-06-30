@@ -7,163 +7,375 @@ from datetime import datetime, timedelta
 
 logger = logging.getLogger(__name__)
 
+COMING_SOON_PROJECTS = {'ULTRATECH', 'VECV', 'STAR_CEMENT'}
+
 
 @login_required
 def voltage_differential_report(request):
-    """
-    Display voltage differential report with filtering options.
-    """
-    # Get selected project from context processor
     selected_project = request.session.get("selected_project")
-    print("selected_project in view:", selected_project)  # Debug log
 
-    # Calculate yesterday's date for defaults
     yesterday = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
-    
+
     vehicle_search = request.GET.get('vehicle_search', '')
-    start_date = request.GET.get('start_date', yesterday)
-    end_date = request.GET.get('end_date', yesterday)
-    page = int(request.GET.get('page', 1))
-    
-    # Pagination settings
+    start_date     = request.GET.get('start_date', yesterday)
+    end_date       = request.GET.get('end_date', yesterday)
+    page           = int(request.GET.get('page', 1))
+
     items_per_page = 50
-    
-    # Initialize context
+    is_single_day  = bool(start_date) and start_date == end_date
+
     context = {
         'records': [],
         'filter_params': {
             'vehicle_search': vehicle_search,
             'start_date': start_date,
-            'end_date': end_date
+            'end_date': end_date,
         },
         'selected_project': selected_project,
         'page': page,
         'items_per_page': items_per_page,
-        'total_records': 0,
         'total_pages': 0,
-        'summary': {}
+        'summary': {},
+        'is_single_day': is_single_day,
     }
-    
-    if selected_project:
-        print(f"DEBUG: Fetching API data with vehicle_search={vehicle_search}, selected_project={selected_project}")
-        
-        try:
-            # Fetch all data with pagination support
-            all_records = []
-            next_cursor = None
-            has_next = True
-            
-            while has_next:
-                params = {}
-                
-                if selected_project:
-                    params['spv'] = selected_project  # Pass spv as params from context processor
-                if vehicle_search:
-                    params['registration_number'] = vehicle_search
-                if start_date:
-                    params['start_date'] = start_date
-                if end_date:
-                    params['end_date'] = end_date
-                if next_cursor:
-                    params['cursor'] = next_cursor  # Pass cursor for pagination
-                
-                response = fetch_voltage_differentials(**params)
-                
-                if response:
-                    # Handle response - could be list or dict with 'data' and 'pagination' keys
-                    if isinstance(response, dict):
-                        records_batch = response.get('data', [])
-                        pagination = response.get('pagination', {})
-                        has_next = pagination.get('has_next', False)
-                        next_cursor = pagination.get('next_cursor', None)
-                    elif isinstance(response, list):
-                        records_batch = response
-                        has_next = False  # No pagination info for list response
-                    else:
-                        records_batch = []
-                        has_next = False
-                    
-                    all_records.extend(records_batch)
-                    
-                    # If no cursor provided or has_next is False, stop fetching
-                    if not has_next or not next_cursor:
-                        has_next = False
-                else:
+
+    if not selected_project:
+        return render(request, 'reports/voltage_differential_report.html', context)
+
+    if selected_project.upper() in COMING_SOON_PROJECTS:
+        context['coming_soon'] = True
+        return render(request, 'reports/voltage_differential_report.html', context)
+
+    try:
+        # ── 1. Fetch all pages from the cursor-paginated API ────────────
+        all_raw = []
+        next_cursor = None
+        has_next = True
+
+        while has_next:
+            params = {'spv': selected_project}
+            if vehicle_search:
+                params['registration_number'] = vehicle_search
+            if start_date:
+                params['start_date'] = start_date
+            if end_date:
+                params['end_date'] = end_date
+            if next_cursor:
+                params['cursor'] = next_cursor
+            params['limit'] = 500
+
+            response = fetch_voltage_differentials(**params)
+            # print("RESPONSE IS ",response)
+
+            if response:
+                if isinstance(response, dict):
+                    batch      = response.get('data', [])
+                    pagination = response.get('pagination', {})
+                    has_next   = pagination.get('has_next', False)
+                    next_cursor = pagination.get('next_cursor', None)
+                elif isinstance(response, list):
+                    batch    = response
                     has_next = False
-                
-                print(f"DEBUG: Fetched batch with {len(records_batch) if 'records_batch' in locals() else 0} records. has_next={has_next}")
-            
-            context['total_records'] = len(all_records)
-            
-            # Calculate summary statistics
-            if all_records:
-                # Total records
-                total_records = len(all_records)
-                
-                # High diff vehicles: count unique vehicles where high_diff_count > 0
-                high_diff_vehicles = len(
-                    set(
-                        r['registration_number'] for r in all_records
-                        if int(r.get('high_diff_count', 0) or 0) > 0
-                    )
-                )
-                
-                # All vehicles affected
-                vehicles_affected = len(set(r['registration_number'] for r in all_records))
-                
-                # Total high diff readings
-                total_high_diff_readings = sum(int(r.get('high_diff_count', 0) or 0) for r in all_records)
-                
-                context['summary'] = {
-                    'total_records': total_records,
-                    'high_diff_vehicles': high_diff_vehicles,
-                    'vehicles_affected': vehicles_affected,
-                    'total_high_diff_readings': total_high_diff_readings
+                else:
+                    batch    = []
+                    has_next = False
+
+                all_raw.extend(batch)
+
+                if not has_next or not next_cursor:
+                    has_next = False
+            else:
+                has_next = False
+
+        # ── 2. Merge up to 3 API records per (vehicle, date) into one row ────
+        # Each raw record has max_imbalance_pack = 'a'/'b'/'c'.
+        # We track per-pack diff, cell voltages, count, and diff_time separately.
+        vehicle_day_map: dict = {}
+
+        for rec in all_raw:
+            reg       = rec.get('registration_number', 'Unknown')
+            dt        = rec.get('dt') or rec.get('date') or rec.get('record_date') or ''
+            key       = (reg, dt)
+            pack      = (rec.get('max_imbalance_pack') or '').lower()
+            count     = float(rec.get('high_diff_count') or 0)
+            diff_time = rec.get('diff_time', '') or ''
+
+            if key not in vehicle_day_map:
+                vehicle_day_map[key] = {
+                    'registration_number':    reg,
+                    'dt':                     dt,
+                    'pack_a_max_cell_volt':   rec.get('pack_a_max_cell_volt'),
+                    'pack_a_min_cell_volt':   rec.get('pack_a_min_cell_volt'),
+                    'pack_a_diff':            float(rec.get('pack_a_diff') or 0),
+                    'pack_a_diff_time':       diff_time if pack == 'a' else None,
+                    'pack_a_high_diff_count': count if pack == 'a' else 0.0,
+                    'pack_b_max_cell_volt':   rec.get('pack_b_max_cell_volt'),
+                    'pack_b_min_cell_volt':   rec.get('pack_b_min_cell_volt'),
+                    'pack_b_diff':            float(rec.get('pack_b_diff') or 0),
+                    'pack_b_diff_time':       diff_time if pack == 'b' else None,
+                    'pack_b_high_diff_count': count if pack == 'b' else 0.0,
+                    'pack_c_max_cell_volt':   rec.get('pack_c_max_cell_volt'),
+                    'pack_c_min_cell_volt':   rec.get('pack_c_min_cell_volt'),
+                    'pack_c_diff':            float(rec.get('pack_c_diff') or 0),
+                    'pack_c_diff_time':       diff_time if pack == 'c' else None,
+                    'pack_c_high_diff_count': count if pack == 'c' else 0.0,
                 }
-                
-                # Prepare chart data - aggregate high_diff_count by vehicle
-                vehicle_high_diff = {}
-                for record in all_records:
-                    reg_number = record.get('registration_number', 'Unknown')
-                    high_diff_count = int(record.get('high_diff_count', 0) or 0)
-                    if reg_number not in vehicle_high_diff:
-                        vehicle_high_diff[reg_number] = 0
-                    vehicle_high_diff[reg_number] += high_diff_count
-                
-                # Sort descending by count
-                sorted_vehicles = sorted(vehicle_high_diff.items(), key=lambda x: x[1], reverse=True)
-                
-                chart_vehicles = [v[0] for v in sorted_vehicles]
-                chart_high_diffs = [v[1] for v in sorted_vehicles]
-                
+            else:
+                existing = vehicle_day_map[key]
+                # Keep highest diff per pack together with its cell voltages
+                for p in ['a', 'b', 'c']:
+                    new_diff = float(rec.get(f'pack_{p}_diff') or 0)
+                    if new_diff > float(existing.get(f'pack_{p}_diff') or 0):
+                        existing[f'pack_{p}_diff']          = new_diff
+                        existing[f'pack_{p}_max_cell_volt'] = rec.get(f'pack_{p}_max_cell_volt')
+                        existing[f'pack_{p}_min_cell_volt'] = rec.get(f'pack_{p}_min_cell_volt')
+
+                # Keep highest count per pack and its timestamp
+                if pack == 'a' and count > existing['pack_a_high_diff_count']:
+                    existing['pack_a_high_diff_count'] = count
+                    existing['pack_a_diff_time']       = diff_time
+                elif pack == 'b' and count > existing['pack_b_high_diff_count']:
+                    existing['pack_b_high_diff_count'] = count
+                    existing['pack_b_diff_time']       = diff_time
+                elif pack == 'c' and count > existing['pack_c_high_diff_count']:
+                    existing['pack_c_high_diff_count'] = count
+                    existing['pack_c_diff_time']       = diff_time
+
+        for agg in vehicle_day_map.values():
+            agg['high_diff_count'] = (
+                agg['pack_a_high_diff_count'] +
+                agg['pack_b_high_diff_count'] +
+                agg['pack_c_high_diff_count']
+            )
+
+        dedup_records = sorted(
+            vehicle_day_map.values(),
+            key=lambda r: (r.get('dt', ''), r.get('registration_number', '')),
+            reverse=True,
+        )
+
+        if dedup_records:
+            # ── 3. Summary cards ─────────────────────────────────────────────
+            total_occurrences  = len(dedup_records)
+            vehicles_affected  = len({r['registration_number'] for r in dedup_records})
+            high_diff_vehicles = len({
+                r['registration_number']
+                for r in dedup_records
+                if float(r.get('high_diff_count') or 0) > 0
+            })
+
+            context['summary'] = {
+                'total_records':            total_occurrences,
+                'high_diff_vehicles':       high_diff_vehicles,
+                'vehicles_affected':        vehicles_affected,
+                'total_high_diff_readings': total_occurrences,
+            }
+
+            # ── 4. Chart data ─────────────────────────────────────────────────
+            vehicle_details: dict = {}
+            for rec in dedup_records:
+                reg = rec.get('registration_number', 'Unknown')
+                dt  = rec.get('dt') or ''
+                if reg not in vehicle_details:
+                    vehicle_details[reg] = []
+                vehicle_details[reg].append({
+                    'dt':                   dt,
+                    'high_diff_count':      rec.get('high_diff_count', 0),
+                    'pack_a_diff':          rec.get('pack_a_diff'),
+                    'pack_b_diff':          rec.get('pack_b_diff'),
+                    'pack_c_diff':          rec.get('pack_c_diff'),
+                    'pack_a_max_cell_volt': rec.get('pack_a_max_cell_volt'),
+                    'pack_a_min_cell_volt': rec.get('pack_a_min_cell_volt'),
+                    'pack_b_max_cell_volt': rec.get('pack_b_max_cell_volt'),
+                    'pack_b_min_cell_volt': rec.get('pack_b_min_cell_volt'),
+                    'pack_c_max_cell_volt': rec.get('pack_c_max_cell_volt'),
+                    'pack_c_min_cell_volt': rec.get('pack_c_min_cell_volt'),
+                })
+
+            if is_single_day:
+                # x = vehicles, y = pack diffs for that one day
+                sorted_items = sorted(
+                    vehicle_details.items(),
+                    key=lambda kv: max(
+                        float(kv[1][0].get('pack_a_diff') or 0),
+                        float(kv[1][0].get('pack_b_diff') or 0),
+                        float(kv[1][0].get('pack_c_diff') or 0),
+                    ) if kv[1] else 0,
+                    reverse=True,
+                )
+                chart_vehicles = [kv[0] for kv in sorted_items]
+                chart_pack_a   = [round(float(kv[1][0].get('pack_a_diff') or 0), 4) for kv in sorted_items]
+                chart_pack_b   = [round(float(kv[1][0].get('pack_b_diff') or 0), 4) for kv in sorted_items]
+                chart_pack_c   = [round(float(kv[1][0].get('pack_c_diff') or 0), 4) for kv in sorted_items]
+
+                context['chart_data'] = {
+                    'vehicles':     chart_vehicles,
+                    'json':         json.dumps({
+                        'type':     'single_day',
+                        'vehicles': chart_vehicles,
+                        'pack_a':   chart_pack_a,
+                        'pack_b':   chart_pack_b,
+                        'pack_c':   chart_pack_c,
+                    }),
+                    'details_json': json.dumps(vehicle_details),
+                }
+
+            elif vehicle_search:
+                # Single vehicle, multiple days — x = dates, y = pack diffs per date
+                sorted_days  = sorted(dedup_records, key=lambda r: r.get('dt', ''))
+                chart_dates  = [r['dt'] for r in sorted_days]
+                chart_pack_a = [round(float(r.get('pack_a_diff') or 0), 4) for r in sorted_days]
+                chart_pack_b = [round(float(r.get('pack_b_diff') or 0), 4) for r in sorted_days]
+                chart_pack_c = [round(float(r.get('pack_c_diff') or 0), 4) for r in sorted_days]
+
+                context['chart_data'] = {
+                    'vehicles':     chart_dates,
+                    'json':         json.dumps({
+                        'type':     'vehicle_day',
+                        'vehicles': chart_dates,
+                        'dates':    chart_dates,
+                        'pack_a':   chart_pack_a,
+                        'pack_b':   chart_pack_b,
+                        'pack_c':   chart_pack_c,
+                        'vehicle':  vehicle_search,
+                    }),
+                    'details_json': json.dumps(vehicle_details),
+                }
+
+            else:
+                # Multi-vehicle, multiple days — frequency chart
+                sorted_items = sorted(
+                    vehicle_details.items(),
+                    key=lambda kv: len(kv[1]),
+                    reverse=True,
+                )
+                chart_vehicles   = [kv[0] for kv in sorted_items]
+                chart_day_counts = [len(kv[1]) for kv in sorted_items]
+
                 context['chart_data'] = {
                     'vehicles': chart_vehicles,
-                    'high_diffs': chart_high_diffs,
-                    'json': json.dumps({
+                    'counts':   chart_day_counts,
+                    'json':     json.dumps({
+                        'type':     'multi_day',
                         'vehicles': chart_vehicles,
-                        'high_diffs': chart_high_diffs
-                    })
+                        'counts':   chart_day_counts,
+                    }),
+                    'details_json': json.dumps(vehicle_details),
                 }
-                
-                # Pagination
-                start_idx = (page - 1) * items_per_page
-                end_idx = start_idx + items_per_page
-                context['records'] = all_records[start_idx:end_idx]
-                context['total_pages'] = (len(all_records) + items_per_page - 1) // items_per_page
-                
-                # Validate page number
-                if page > context['total_pages']:
-                    context['page'] = context['total_pages']
-            else:
-                context['summary'] = {
-                    'total_records': 0,
-                    'high_diff_vehicles': 0,
-                    'vehicles_affected': 0,
-                    'total_high_diff_readings': 0
-                }
-        
-        except Exception as e:
-            logger.error(f"Error in voltage_differential_report view: {str(e)}")
-            context['error'] = "An error occurred while fetching data."
-    
+
+            # ── 5. Build table records — one row per (vehicle, date, pack) ────────────
+            # For each pack keep only the single worst event (highest pack diff).
+            # This gives at most 3 rows per vehicle per date (one per pack A/B/C).
+            pack_event_map: dict = {}
+            for rec in all_raw:
+                reg  = rec.get('registration_number', 'Unknown')
+                dt   = rec.get('dt') or rec.get('date') or rec.get('record_date') or ''
+                pack = (rec.get('max_imbalance_pack') or '').lower()
+                if pack not in ('a', 'b', 'c'):
+                    continue
+                key      = (reg, dt, pack)
+                new_diff = float(rec.get(f'pack_{pack}_diff') or 0)
+                if key not in pack_event_map:
+                    pack_event_map[key] = rec
+                else:
+                    if new_diff > float(pack_event_map[key].get(f'pack_{pack}_diff') or 0):
+                        pack_event_map[key] = rec
+
+            table_records = []
+            for (reg_r, dt_r, pack_r), rec in pack_event_map.items():
+                agg = vehicle_day_map.get((reg_r, dt_r), {})
+                # max_diff is the highest diff across all packs for this vehicle+date
+                # (from the merged agg, not from this single pack's event)
+                day_max_diff = max(
+                    float(agg.get('pack_a_diff') or 0),
+                    float(agg.get('pack_b_diff') or 0),
+                    float(agg.get('pack_c_diff') or 0),
+                )
+                table_records.append({
+                    'registration_number':    reg_r,
+                    'dt':                     dt_r,
+                    'max_imbalance_pack':     pack_r.upper(),
+                    'diff_time':              rec.get('diff_time') or '',
+                    'pack_a_diff_time':       agg.get('pack_a_diff_time') or '',
+                    'pack_b_diff_time':       agg.get('pack_b_diff_time') or '',
+                    'pack_c_diff_time':       agg.get('pack_c_diff_time') or '',
+                    'pack_a_max_cell_volt':   rec.get('pack_a_max_cell_volt'),
+                    'pack_a_min_cell_volt':   rec.get('pack_a_min_cell_volt'),
+                    'pack_a_diff':            float(rec.get('pack_a_diff') or 0),
+                    'pack_b_max_cell_volt':   rec.get('pack_b_max_cell_volt'),
+                    'pack_b_min_cell_volt':   rec.get('pack_b_min_cell_volt'),
+                    'pack_b_diff':            float(rec.get('pack_b_diff') or 0),
+                    'pack_c_max_cell_volt':   rec.get('pack_c_max_cell_volt'),
+                    'pack_c_min_cell_volt':   rec.get('pack_c_min_cell_volt'),
+                    'pack_c_diff':            float(rec.get('pack_c_diff') or 0),
+                    'high_diff_count':        float(rec.get('high_diff_count') or 0),
+                    'max_diff':               day_max_diff,
+                })
+
+            # Sort AFTER the loop is complete — not inside it
+            raw_records = sorted(
+                table_records,
+                key=lambda r: (
+                    r['dt'],
+                    r['registration_number'],
+                    r['diff_time'],
+                    r['max_imbalance_pack'],
+                ),
+                reverse=True,
+            )
+
+            # ── 6. Paginate ───────────────────────────────────────────────────
+            table_total = len(raw_records)
+            total_pages = (table_total + items_per_page - 1) // items_per_page
+
+            # Clamp page BEFORE computing slice indices
+            if total_pages > 0 and page > total_pages:
+                page = total_pages
+
+            start_idx = (page - 1) * items_per_page
+            end_idx   = start_idx + items_per_page
+
+            context['records']     = raw_records[start_idx:end_idx]
+            context['table_total'] = table_total
+            context['total_pages'] = total_pages
+            context['page']        = page
+
+            def _fn(v):
+                try:
+                    return round(float(v), 4) if v is not None and v != '' else None
+                except (TypeError, ValueError):
+                    return None
+
+            context['all_table_records_json'] = json.dumps([{
+                'reg':   r['registration_number'],
+                'dt':    r['dt'],
+                'pack':  r['max_imbalance_pack'],
+                'dtime': r['diff_time'],
+                'adt':   r.get('pack_a_diff_time') or '',
+                'bdt':   r.get('pack_b_diff_time') or '',
+                'cdt':   r.get('pack_c_diff_time') or '',
+                'amax':  _fn(r.get('pack_a_max_cell_volt')),
+                'amin':  _fn(r.get('pack_a_min_cell_volt')),
+                'adiff':   _fn(r.get('pack_a_diff')),
+                'bmax':    _fn(r.get('pack_b_max_cell_volt')),
+                'bmin':    _fn(r.get('pack_b_min_cell_volt')),
+                'bdiff':   _fn(r.get('pack_b_diff')),
+                'cmax':    _fn(r.get('pack_c_max_cell_volt')),
+                'cmin':    _fn(r.get('pack_c_min_cell_volt')),
+                'cdiff':   _fn(r.get('pack_c_diff')),
+                'maxdiff': _fn(r.get('max_diff')),
+            } for r in raw_records])
+
+        else:
+            context['summary'] = {
+                'total_records':            0,
+                'high_diff_vehicles':       0,
+                'vehicles_affected':        0,
+                'total_high_diff_readings': 0,
+            }
+
+    except Exception as e:
+        logger.error(f"Error in voltage_differential_report view: {e}", exc_info=True)
+        context['error'] = "An error occurred while fetching data."
+
     return render(request, 'reports/voltage_differential_report.html', context)

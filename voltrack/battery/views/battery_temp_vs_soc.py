@@ -15,6 +15,18 @@ logger = logging.getLogger(__name__)
 
 IST = ZoneInfo("Asia/Kolkata")
 
+# ── TWINS SPV overrides (project code → value TWINS API expects) ───────────────
+# TWINS uses lowercase spv values; some projects need a different slug entirely.
+_TWINS_SPV_OVERRIDES = {
+    "NAGPUR": getattr(settings, "TWINS_NAGPUR_SPV", "nagpur"),
+}
+
+def _twins_spv(selected_project: str) -> str:
+    """Return the SPV string the TWINS API expects for a given project code."""
+    return _TWINS_SPV_OVERRIDES.get(selected_project, selected_project.lower())
+
+IST = ZoneInfo("Asia/Kolkata")
+
 # ── API routing ────────────────────────────────────────────────────────────────
 #  BMS Raw Parsed  →  intangles/ULTRATECH  +  eka/NAGPUR
 #  BMS             →  intangles/MBMT, intangles/UMT, intangles/VECV
@@ -382,13 +394,56 @@ def fetch_mcu_raw_parsed(vendor, spv, reg, date, columns=None, cursor=None):
         f"&start_date={start_date}"
         f"&end_date={date}"
     )
-    if columns:
-        params += f"&columns={','.join(columns)}"
+    # NOTE: the mcu-raw-parsed endpoint no longer accepts a `columns` param and
+    # returns HTTP 400 ("Unknown parameters: columns") if sent. The full record
+    # already includes the motor fields we need, so `columns` is accepted for
+    # backward compatibility but intentionally not forwarded.
     if cursor:
         params += f"&cursor={cursor}"
     base = settings.VOLTRACK_API_BASE_URL.rstrip("/")
     url = f"{base}/raw-parsed/mcu-raw-parsed?{params}"
     return _fetch(url)
+
+
+def fetch_twins(vendor, spv, reg, date, page_size=1000, cursor=None, timeout=30):
+    """Fetch live/near-live OBD data from TWINS API and normalize to our raw format.
+
+    Returns a dict like: {"data": [...records...], "pagination": {"has_more": bool, "next_cursor": str}}
+    """
+    base = getattr(settings, "TWINS_API_URL", None)
+    token = getattr(settings, "TWINS_API_TOKEN", None)
+    if not base:
+        raise requests.exceptions.RequestException("TWINS_API_URL not configured")
+
+    base = base.rstrip("/")
+    params = (
+        f"vendor={vendor}"
+        f"&spv={spv}"
+        f"&page_size={page_size}"
+        f"&registration_number={reg}"
+    )
+    if cursor:
+        # include both common cursor names just in case the service expects one
+        params += f"&cursor={cursor}&next_cursor={cursor}"
+
+    url = f"{base}/fetch_obd?{params}"
+
+    headers = {}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    r = requests.get(url, headers=headers or None, timeout=timeout)
+    r.raise_for_status()
+    j = r.json()
+
+    # TWINS returns a `vehicles` mapping and top-level pagination fields
+    vehicles = j.get("vehicles", {}) or {}
+    records = vehicles.get(reg, []) or vehicles.get(reg.upper(), []) or vehicles.get(reg.lower(), []) or []
+
+    has_more = bool(j.get("has_more"))
+    next_cursor = j.get("next_cursor")
+
+    return {"data": records, "pagination": {"has_more": has_more, "next_cursor": next_cursor}}
 
 
 # ── Empty context helper ───────────────────────────────────────────────────────
@@ -613,6 +668,10 @@ def battery_temp_vs_soc(request):
     reg  = request.GET.get("registration_number", "").strip().upper()
     spv  = selected_project
     date = request.GET.get("date", "").strip()
+    
+    # Default to today's date (IST) if not provided
+    if not date:
+        date = datetime.now(IST).strftime("%Y-%m-%d")
 
     logger.info(f"battery_temp_vs_soc called: reg={reg}, date={date}, spv={spv}, vendor={vendor}, spv_override={spv_override}")
     print(f"DEBUG battery_temp_vs_soc: reg={reg}, date={date}, spv={spv}, vendor={vendor}")
@@ -620,8 +679,8 @@ def battery_temp_vs_soc(request):
     ctx = _empty_ctx(vendor, reg, spv, date)
     ctx["is_embed"] = is_embed
 
-    if not reg or not date:
-        logger.warning(f"Missing reg or date: reg={reg}, date={date}")
+    if not reg:
+        logger.warning(f"Missing registration_number: reg={reg}")
         return render(request, "battery/battery_temp_vs_soc.html", ctx)
 
     if not vendor:
@@ -644,6 +703,8 @@ def battery_temp_vs_soc_api(request):
     Accepts an optional `cursor` GET param to fetch the next page.
     Returns chart-ready series arrays + pagination info.
     """
+    # Start from the session project set by the context processor / middleware,
+    # then allow an explicit ?spv= override from the caller.
     selected_project = request.session.get("selected_project", "ULTRATECH")
 
     spv_override = request.GET.get("spv", "").strip().upper()
@@ -656,22 +717,48 @@ def battery_temp_vs_soc_api(request):
     reg    = request.GET.get("registration_number", "").strip().upper()
     spv    = selected_project
     date   = request.GET.get("date", "").strip()
-    cursor = request.GET.get("cursor", "").strip() or None   # <── new
+    cursor = request.GET.get("cursor", "").strip() or None
 
-    if not reg or not date:
-        return JsonResponse({"error": "Missing registration_number or date"}, status=400)
+    # Default to today's date (IST) if not provided
+    if not date:
+        date = datetime.now(IST).strftime("%Y-%m-%d")
+
+    if not reg:
+        return JsonResponse({"error": "Missing registration_number"}, status=400)
 
     if not vendor:
         return JsonResponse({"error": "No vendor configured for this project"}, status=400)
 
-    try:
-        api_key = _which_api(spv)
-        cols = _columns_for(api_key, vendor)
+    # SPV value that TWINS expects (lowercase / overridden)
+    twins_spv = _twins_spv(selected_project)
 
-        if api_key == "bms_raw_parsed":
-            raw = fetch_bms_raw_parsed(vendor, spv, reg, date, columns=cols, cursor=cursor)
+    try:
+        # Default first fetch for today's/live data comes from TWINS (fast).
+        # Keep existing VOLTRACK APIs as fallback and for historical dates.
+        today_str = datetime.now(IST).strftime("%Y-%m-%d")
+        use_twins = (date == today_str)
+
+        if use_twins:
+            try:
+                # Pass the TWINS-specific spv (lowercase/overridden) so the API
+                # receives the correct value regardless of session project casing.
+                raw = fetch_twins(vendor, twins_spv, reg, date, page_size=1000, cursor=cursor)
+                raw.setdefault("api_used", "twins")
+            except requests.exceptions.RequestException:
+                # Fallback to regular VOLTRACK APIs if TWINS fails
+                api_key = _which_api(spv)
+                cols = _columns_for(api_key, vendor)
+                if api_key == "bms_raw_parsed":
+                    raw = fetch_bms_raw_parsed(vendor, spv, reg, date, columns=cols, cursor=cursor)
+                else:
+                    raw = fetch_bms(vendor, spv, reg, date, columns=cols, cursor=cursor)
         else:
-            raw = fetch_bms(vendor, spv, reg, date, columns=cols, cursor=cursor)
+            api_key = _which_api(spv)
+            cols = _columns_for(api_key, vendor)
+            if api_key == "bms_raw_parsed":
+                raw = fetch_bms_raw_parsed(vendor, spv, reg, date, columns=cols, cursor=cursor)
+            else:
+                raw = fetch_bms(vendor, spv, reg, date, columns=cols, cursor=cursor)
 
         # ── MCU data — motor temperature, motor power, motor torque ────
         mcu_timestamps    = []

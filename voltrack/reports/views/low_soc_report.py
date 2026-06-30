@@ -8,12 +8,13 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from django.shortcuts import render
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 
 LOW_SOC_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/low-soc-sessions"
+LIVE_ALERTS_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/livealerts"
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -85,11 +86,12 @@ def low_soc_report(request):
     mapped_vendors = VENDOR_SPV_LIST.get(selected_project, [])
     vendor = (mapped_vendors[0] if mapped_vendors else "").strip().lower()
 
-    today = datetime.now().date()
-    default_start_date = datetime(today.year, 2, 1).date()
+    # Default to yesterday's data when no range is chosen; the Live Events dropdown
+    # is the only place that shows last-24h / live data.
+    yesterday = (datetime.now() - timedelta(days=1)).date().strftime("%Y-%m-%d")
 
-    start_date = request.GET.get("start_date", "").strip() or default_start_date.strftime("%Y-%m-%d")
-    end_date = request.GET.get("end_date", "").strip() or today.strftime("%Y-%m-%d")
+    start_date = request.GET.get("start_date", "").strip() or yesterday
+    end_date = request.GET.get("end_date", "").strip() or yesterday
     registration_number = request.GET.get("registration_number", "").strip()
     spv = selected_project
     export_csv = request.GET.get("export_csv", "")
@@ -247,3 +249,131 @@ def low_soc_report(request):
         context["error"] = f"An unexpected error occurred: {str(e)}"
 
     return render(request, "reports/low_soc_report.html", context)
+
+
+def _epoch_ms_to_ist_str(ts):
+    """Convert epoch milliseconds to a human-readable IST string."""
+    try:
+        if ts is None:
+            return None
+        return datetime.fromtimestamp(int(ts) / 1000, IST).strftime("%d %b %Y, %I:%M %p")
+    except (ValueError, TypeError, OSError):
+        return None
+
+
+def _format_span(first_ms, last_ms):
+    """Format the span between two epoch-ms timestamps as e.g. '1h 30m' / '12m'."""
+    try:
+        if first_ms is None or last_ms is None:
+            return "-"
+        secs = max(0, int((int(last_ms) - int(first_ms)) / 1000))
+        if secs < 60:
+            return f"{secs}s"
+        mins = secs // 60
+        if mins < 60:
+            return f"{mins}m"
+        hours = mins // 60
+        rem = mins % 60
+        return f"{hours}h {rem}m" if rem else f"{hours}h"
+    except (ValueError, TypeError):
+        return "-"
+
+
+@login_required
+def low_soc_live_api(request):
+    """
+    Aggregate live SOCLow alerts (last 24h) per vehicle.
+
+    The livealerts feed repeats a record every ~30 min while a vehicle is still in
+    a low-SOC state, so a vehicle may appear multiple times. We collapse to one
+    entry per vehicle holding the minimum SOC, an alert count, and a time-ordered
+    timeline of every individual event.
+    """
+    spv = request.session.get("selected_project", "ULTRATECH")
+    mapped_vendors = VENDOR_SPV_LIST.get(spv, [])
+    vendor = (mapped_vendors[0] if mapped_vendors else "").strip().lower()
+
+    try:
+        params = {"vendor": vendor, "spv": spv, "rule": "SOCLow"}
+        headers = {"x-api-key": settings.PROCESSED_API_TOKEN}
+        resp = requests.get(LIVE_ALERTS_API_URL, params=params, headers=headers, timeout=15)
+        resp.raise_for_status()
+        raw_rows = resp.json().get("data", [])
+
+        vehicles = {}
+        for item in raw_rows:
+            reg = item.get("registration_number")
+            if not reg:
+                continue
+            inner = item.get("data") or {}
+            telemetry = inner.get("data") or {}
+
+            soc = telemetry.get("soc")
+            try:
+                soc = round(float(soc), 1) if soc is not None else None
+            except (ValueError, TypeError):
+                soc = None
+
+            ts = telemetry.get("timestamp") or item.get("triggered_at") or item.get("received_at")
+            try:
+                ts = int(ts) if ts is not None else None
+            except (ValueError, TypeError):
+                ts = None
+
+            entry = vehicles.setdefault(reg, {
+                "registration_number": reg,
+                "spv": item.get("spv") or spv,
+                "count": 0,
+                "value": None,
+                "_first_ms": None,
+                "_last_ms": None,
+                "events": [],
+            })
+            entry["count"] += 1
+            if soc is not None and (entry["value"] is None or soc < entry["value"]):
+                entry["value"] = soc
+            if ts is not None:
+                entry["_first_ms"] = ts if entry["_first_ms"] is None else min(entry["_first_ms"], ts)
+                entry["_last_ms"] = ts if entry["_last_ms"] is None else max(entry["_last_ms"], ts)
+            entry["events"].append({
+                "ts": ts,
+                "time": _epoch_ms_to_ist_str(ts),
+                "value": soc,
+                "message": inner.get("message") or "",
+            })
+
+        result = []
+        for entry in vehicles.values():
+            entry["events"].sort(key=lambda e: e["ts"] if e["ts"] is not None else 0)
+            val = entry["value"]
+            severity = "critical" if (val is not None and val <= 10) else ("warning" if (val is not None and val <= 20) else "normal")
+            result.append({
+                "registration_number": entry["registration_number"],
+                "spv": entry["spv"],
+                "count": entry["count"],
+                "value": val,
+                "severity": severity,
+                "first_time": _epoch_ms_to_ist_str(entry["_first_ms"]),
+                "last_time": _epoch_ms_to_ist_str(entry["_last_ms"]),
+                "duration": _format_span(entry["_first_ms"], entry["_last_ms"]),
+                "events": [{"time": e["time"], "value": e["value"], "message": e["message"]} for e in entry["events"]],
+            })
+
+        # Lowest SOC first (most severe at top)
+        result.sort(key=lambda r: r["value"] if r["value"] is not None else 999)
+
+        socs = [r["value"] for r in result if r["value"] is not None]
+        return JsonResponse({
+            "success": True,
+            "metric": "soc",
+            "vehicles": result,
+            "critical_count": sum(1 for r in result if r["severity"] == "critical"),
+            "fleet_value": min(socs) if socs else None,
+            "total_vehicles": len(result),
+            "total_events": sum(r["count"] for r in result),
+        })
+
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"success": False, "error": f"Live alerts API error: {str(e)[:200]}"}, status=502)
+    except Exception as e:
+        return JsonResponse({"success": False, "error": f"Unexpected error: {str(e)[:200]}"}, status=500)

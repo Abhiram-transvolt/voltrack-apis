@@ -646,9 +646,8 @@ document.addEventListener("DOMContentLoaded", function () {
     const socChartZoomModal = document.getElementById('socChartZoomModal');
     const closeSocZoomModalBtn = document.getElementById('closeSocZoomModal');
 
-    if (zoomSocChartBtn && socChartZoomModal) {
-        zoomSocChartBtn.addEventListener('click', () => {
-            // Show modal
+    openModal = function(id) {
+        if (id === 'socChartZoomModal' && socChartZoomModal) {
             socChartZoomModal.classList.remove('hidden');
             socChartZoomModal.classList.add('flex');
             
@@ -663,6 +662,19 @@ document.addEventListener("DOMContentLoaded", function () {
                     lucide.createIcons();
                 }
             }, 100);
+        }
+    };
+
+    closeModal = function(id) {
+        if (id === 'socChartZoomModal' && socChartZoomModal) {
+            socChartZoomModal.classList.add('hidden');
+            socChartZoomModal.classList.remove('flex');
+        }
+    };
+
+    if (zoomSocChartBtn && socChartZoomModal) {
+        zoomSocChartBtn.addEventListener('click', () => {
+            openModal('socChartZoomModal');
         });
     }
 
@@ -672,8 +684,7 @@ document.addEventListener("DOMContentLoaded", function () {
      */
     if (closeSocZoomModalBtn && socChartZoomModal) {
         closeSocZoomModalBtn.addEventListener('click', () => {
-            socChartZoomModal.classList.add('hidden');
-            socChartZoomModal.classList.remove('flex');
+            closeModal('socChartZoomModal');
         });
     }
 

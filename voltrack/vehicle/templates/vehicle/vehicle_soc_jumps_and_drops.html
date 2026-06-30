@@ -562,6 +562,50 @@
     const changeEventClasses = {{ chart_change_event_classes|safe }};
     const changeColors       = {{ chart_change_colors|safe }};
     const changeBorders      = {{ chart_change_border_colors|safe }};
+    const interventionLogsByVehicle = {{ intervention_logs_by_vehicle|safe }};
+
+    // Build wrench SVG image for intervention markers
+    const wrenchMarkerImages = { light: null, dark: null };
+    function ensureWrenchMarkerImage(mode, chart) {
+        if (wrenchMarkerImages[mode]) return;
+        try {
+            const fillColor = mode === 'dark' ? '#93c5fd' : '#2563eb';
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640"><path fill="${fillColor}" d="M541.4 162.6C549 155 561.7 156.9 565.5 166.9C572.3 184.6 576 203.9 576 224C576 312.4 504.4 384 416 384C398.5 384 381.6 381.2 365.8 376L178.9 562.9C150.8 591 105.2 591 77.1 562.9C49 534.8 49 489.2 77.1 461.1L264 274.2C258.8 258.4 256 241.6 256 224C256 135.6 327.6 64 416 64C436.1 64 455.4 67.7 473.1 74.5C483.1 78.3 484.9 91 477.4 98.6L388.7 187.3C385.7 190.3 384 194.4 384 198.6L384 240C384 248.8 391.2 256 400 256L441.4 256C445.6 256 449.7 254.3 452.7 251.3L541.4 162.6z"/></svg>`;
+            const img = new Image();
+            img.onload = () => { wrenchMarkerImages[mode] = img; if (chart) chart.update(); };
+            img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        } catch (_) {}
+    }
+
+    function isDark() { return document.body.classList.contains('theme-dark'); }
+
+    // Plugin: draw wrench icon above bars that have intervention logs
+    const wrenchMarkerPlugin = {
+        id: 'socWrenchMarker',
+        afterDatasetsDraw(chart) {
+            const meta = chart.getDatasetMeta(0);
+            const labels = chart.data.labels || [];
+            const mode = isDark() ? 'dark' : 'light';
+            ensureWrenchMarkerImage(mode, chart);
+            const markerImg = wrenchMarkerImages[mode];
+            const { ctx } = chart;
+            ctx.save();
+            labels.forEach((reg, idx) => {
+                if (!interventionLogsByVehicle[reg] || !interventionLogsByVehicle[reg].length) return;
+                const bar = meta.data[idx];
+                if (!bar) return;
+                const markerY = bar.y - 10;
+                if (markerImg) {
+                    ctx.drawImage(markerImg, bar.x - 7, markerY - 7, 14, 14);
+                } else {
+                    ctx.font = '13px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('', bar.x, markerY);
+                }
+            });
+            ctx.restore();
+        }
+    };
 
     const BAR_W  = 44;
     const PREVIEW = 15;
@@ -617,6 +661,7 @@
 
     function makeChangeConfig(labels, values, colors, borders, fullTimes, regNumbers, isModal = false) {
         return {
+            plugins: [wrenchMarkerPlugin],
             type: 'bar',
             data: {
                 labels: regNumbers,
@@ -632,13 +677,32 @@
             options: {
                 responsive: isModal,
                 maintainAspectRatio: false,
+                layout: { padding: { top: 22 } },
                 plugins: {
                     legend: { display: false },
                     tooltip: {
                         callbacks: {
                             title: ctx => regNumbers[ctx[0].dataIndex] + '\n' + fullTimes[ctx[0].dataIndex],
                             label: ctx => `SOC Change: ${ctx.parsed.y.toFixed(1)}%`,
-                            afterLabel: ctx => colors[ctx.dataIndex].includes('234') ? 'Event: Jump' : 'Event: Drop'
+                            afterLabel: ctx => {
+                                const eventType = colors[ctx.dataIndex].includes('234') ? '↑ Jump' : '↓ Drop';
+                                const lines = [`Event: ${eventType}`];
+                                const reg = regNumbers[ctx.dataIndex];
+                                const logs = interventionLogsByVehicle[reg] || [];
+                                if (!logs.length) return lines;
+                                lines.push('─────────────────');
+                                lines.push('Battery Intervention');
+                                const shown = logs.slice(0, 2);
+                                shown.forEach((l, i) => {
+                                    if (shown.length > 1) lines.push(`── #${l.issue_id || (i + 1)} ──`);
+                                    const issue = (l.issue || '').trim();
+                                    const solution = (l.solution || '').trim();
+                                    if (issue) lines.push(`Issue: ${issue.slice(0, 60)}${issue.length > 60 ? '…' : ''}`);
+                                    if (solution) lines.push(`Solution: ${solution.slice(0, 55)}${solution.length > 55 ? '…' : ''}`);
+                                });
+                                if (logs.length > 2) lines.push(`  +${logs.length - 2} more intervention(s)`);
+                                return lines;
+                            }
                         }
                     }
                 },
@@ -678,7 +742,7 @@
     let jumpDropModalChart = null;
     let changeModalChart   = null;
 
-    function openModal(id) {
+    openModal = function(id) {
         const modal = document.getElementById(id);
         modal.classList.remove('hidden');
         modal.classList.add('flex');
@@ -696,14 +760,14 @@
                 makeChangeConfig(filtered.labels, filtered.values, filtered.colors,
                                  filtered.borders, filtered.fullTimes, filtered.regNumbers, true));
         }
-    }
+    };
 
-    function closeModal(id) {
+    closeModal = function(id) {
         const modal = document.getElementById(id);
         modal.classList.add('hidden');
         modal.classList.remove('flex');
         document.body.style.overflow = '';
-    }
+    };
 
     // Table filter + search
     const tableFilter    = document.getElementById('tableFilter');

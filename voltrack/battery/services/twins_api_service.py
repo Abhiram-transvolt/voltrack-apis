@@ -48,3 +48,43 @@ class TwinsAPIService:
         except Exception as e:
             logger.error(f"Unexpected error in get_latest_point: {str(e)}")
             return None
+
+    def get_latest_points_combined(self, vendor, spv, registration_number):
+        """
+        Fetch the latest live telemetry point for a single vehicle.
+
+        Hits /latest_points_combined which returns
+        {"vehicles": {"<REG>": [ {point}, ... ]}}.
+
+        Returns the most recent point dict for the vehicle, or None.
+        """
+        try:
+            url = f"{self.base_url.rstrip('/')}/latest_points_combined"
+            params = {
+                "vendor": vendor,
+                "spv": spv,
+                "registration_number": registration_number,
+            }
+
+            response = requests.get(url, headers=self.headers, params=params, timeout=30)
+            response.raise_for_status()
+            data = response.json()
+
+            vehicles = data.get("vehicles", {}) or {}
+            points = vehicles.get(registration_number)
+
+            # Fall back to the first vehicle returned if the key casing differs.
+            if not points and vehicles:
+                points = next(iter(vehicles.values()), None)
+
+            if not points:
+                return None
+
+            return points[0] if isinstance(points, list) else points
+
+        except requests.exceptions.RequestException as e:
+            logger.error(f"Error fetching combined points from Twins API: {str(e)}")
+            return None
+        except Exception as e:
+            logger.error(f"Unexpected error in get_latest_points_combined: {str(e)}")
+            return None

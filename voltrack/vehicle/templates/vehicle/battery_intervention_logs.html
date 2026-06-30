@@ -463,7 +463,124 @@
     body.theme-dark #editLogModal .overflow-y-auto::-webkit-scrollbar-thumb:hover {
         background: #64748b;
     }
+
+    /* ── Wizard sidebar step buttons ────────────────────────────── */
+    .wizard-step-btn {
+        font-size: 0.8125rem;
+        cursor: pointer;
+        border: none;
+        background: none;
+    }
+    .wizard-step-btn:hover .wizard-step-num {
+        background-color: #3b82f6 !important;
+        color: #fff !important;
+    }
+    /* Active step */
+    .wizard-step-item.is-active .wizard-step-btn {
+        background-color: #eff6ff !important;
+        color: #1d4ed8 !important;
+        font-weight: 600;
+    }
+    .wizard-step-item.is-active .wizard-step-num {
+        background-color: #2563eb !important;
+        color: #fff !important;
+    }
+    /* Completed step */
+    .wizard-step-item.is-done .wizard-step-check {
+        display: inline-flex !important;
+    }
+    .wizard-step-item.is-done .wizard-step-num {
+        background-color: #16a34a !important;
+        color: #fff !important;
+    }
+    /* Disabled (no log yet) */
+    .wizard-step-item.is-locked .wizard-step-btn {
+        opacity: 0.45;
+        cursor: not-allowed;
+        pointer-events: none;
+    }
+
+    /* ── Rating button groups ────────────────────────────────────── */
+    /* Hide the number input — the rating-btn group drives the value */
+    .rating-group + input[type="number"],
+    input[type="number"][id^="id_risk-likelihood"],
+    input[type="number"][id^="id_risk-severity"],
+    input[type="number"][id^="id_risk-detectability"] {
+        /* shown above the rating-group; we hide it visually */
+        display: none !important;
+    }
+    /* The inputs are rendered BEFORE the rating-group in the template,
+       so we target via the parent wrapper using a helper class added by JS */
+    .rating-input-hidden {
+        display: none !important;
+    }
+
+    .rating-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        padding: 6px 10px;
+        border: 2px solid #e5e7eb;
+        border-radius: 8px;
+        background: #f9fafb;
+        cursor: pointer;
+        transition: all 0.15s;
+        min-width: 56px;
+        flex: 1;
+        text-align: center;
+    }
+    .rating-btn .val {
+        font-size: 1rem;
+        font-weight: 700;
+        color: #374151;
+        line-height: 1;
+    }
+    .rating-btn .lbl {
+        font-size: 0.6rem;
+        color: #9ca3af;
+        text-transform: uppercase;
+        letter-spacing: 0.02em;
+        line-height: 1.2;
+    }
+    .rating-btn:hover {
+        border-color: #93c5fd;
+        background: #eff6ff;
+    }
+    .rating-btn:hover .val { color: #1d4ed8; }
+    /* Active states by value (1=green … 5=red) */
+    .rating-btn.active[data-val="1"] { border-color: #16a34a; background: #dcfce7; }
+    .rating-btn.active[data-val="1"] .val { color: #15803d; }
+    .rating-btn.active[data-val="1"] .lbl { color: #16a34a; }
+
+    .rating-btn.active[data-val="2"] { border-color: #65a30d; background: #ecfccb; }
+    .rating-btn.active[data-val="2"] .val { color: #4d7c0f; }
+    .rating-btn.active[data-val="2"] .lbl { color: #65a30d; }
+
+    .rating-btn.active[data-val="3"] { border-color: #d97706; background: #fef3c7; }
+    .rating-btn.active[data-val="3"] .val { color: #b45309; }
+    .rating-btn.active[data-val="3"] .lbl { color: #d97706; }
+
+    .rating-btn.active[data-val="4"] { border-color: #ea580c; background: #ffedd5; }
+    .rating-btn.active[data-val="4"] .val { color: #c2410c; }
+    .rating-btn.active[data-val="4"] .lbl { color: #ea580c; }
+
+    .rating-btn.active[data-val="5"] { border-color: #dc2626; background: #fee2e2; }
+    .rating-btn.active[data-val="5"] .val { color: #b91c1c; }
+    .rating-btn.active[data-val="5"] .lbl { color: #dc2626; }
+
+    /* Dark mode for wizard sidebar */
+    body.theme-dark .wizard-step-item.is-active .wizard-step-btn {
+        background-color: #1e3a5f !important;
+        color: #93c5fd !important;
+    }
+    body.theme-dark .wizard-step-btn { color: #94a3b8; }
+    body.theme-dark .wizard-step-btn:hover { background-color: #1e293b !important; }
+    body.theme-dark .rating-btn { border-color: #334155; background: #1e293b; }
+    body.theme-dark .rating-btn .val { color: #e2e8f0; }
+    body.theme-dark .rating-btn .lbl { color: #64748b; }
 </style>
+
 
 <div class="space-y-6">
 
@@ -616,8 +733,8 @@
                         <select name="alarm_type"
                             class="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
                             <option value="">All</option>
-                            {% for val, label in alarm_choices %}
-                            <option value="{{ val }}" {% if alarm_filter == val %}selected{% endif %}>{{ label }}</option>
+                            {% for val in alarm_choices %}
+                            <option value="{{ val }}" {% if alarm_filter == val %}selected{% endif %}>{{ val }}</option>
                             {% endfor %}
                         </select>
                     </div>
@@ -648,52 +765,58 @@
             <table class="min-w-full divide-y divide-gray-200 text-sm" id="dataTable">
                 <thead class="bg-gray-50">
                     <tr>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-12">
+                                <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-12">
                             No.
                         </th>
-                       
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-24 cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(1)">
+                            <div class="flex items-center gap-1">Issue ID <span class="sort-icon text-gray-400">⇅</span></div>
+                        </th>
+                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                            onclick="sortTable(2)">
                             <div class="flex items-center gap-1">Reported Date <span
                                     class="sort-icon text-gray-400">⇅</span></div>
                         </th>
                         <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(2)">
+                            onclick="sortTable(3)">
                             <div class="flex items-center gap-1">Vehicle <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
                         <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(3)">
+                            onclick="sortTable(4)">
                             <div class="flex items-center gap-1">Depot <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
                         <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(4)">
+                            onclick="sortTable(5)">
                             <div class="flex items-center gap-1">Project Depot <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
                         <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(5)">
+                            onclick="sortTable(6)">
                             <div class="flex items-center gap-1">Alarm Type <span
                                     class="sort-icon text-gray-400">⇅</span></div>
                         </th>
                         <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(6)">
+                            onclick="sortTable(7)">
                             <div class="flex items-center gap-1">Issue <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
+                        <th class="px-3 py-2 text-center font-medium text-gray-500 uppercase tracking-wider w-12">
+                            Att.
+                        </th>
                         <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(7)">
+                            onclick="sortTable(8)">
                             <div class="flex items-center gap-1">Severity <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
                         <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(8)">
+                            onclick="sortTable(9)">
                             <div class="flex items-center gap-1">Status <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
                         <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(9)">
+                            onclick="sortTable(10)">
                             <div class="flex items-center gap-1">Reported By <span
                                     class="sort-icon text-gray-400">⇅</span></div>
                         </th>
@@ -706,16 +829,32 @@
                     {% for log in logs %}
                     <tr class="hover:bg-blue-50/50 hover:shadow-sm relative transition-all duration-200 cursor-pointer group"
                         onclick="openLogModal(this)">
-                        <td class="px-3 py-2 whitespace-nowrap font-semibold text-gray-800 text-center">{{ forloop.counter }}</td>
-                        
+                        <td class="px-3 py-2 whitespace-nowrap font-semibold text-gray-800 text-center">{{ page_obj.start_index|add:forloop.counter0 }}</td>
+                        <td class="px-3 py-2 whitespace-nowrap font-medium text-gray-900">{{ log.issue_id }}</td>
                         <td class="px-3 py-2 whitespace-nowrap text-gray-600"
                             data-date="{{ log.issue_reported_date|date:'Y-m-d' }}">{{ log.issue_reported_date }}</td>
                         <td class="px-3 py-2 whitespace-nowrap font-medium text-gray-900">{{ log.vehicle_number }}</td>
                         <td class="px-3 py-2 whitespace-nowrap text-gray-600">{{ log.depot }}</td>
                         <td class="px-3 py-2 whitespace-nowrap text-gray-600">{{ log.project_depot|default:"—" }}</td>
-                        <td class="px-3 py-2 whitespace-nowrap text-gray-600">{{ log.get_alarm_type_display }}</td>
+                        <td class="px-3 py-2 text-gray-600 whitespace-normal break-words max-w-[160px]" title="{{ log.alarm_type|default:'—' }}" style="max-width: 160px; word-break: break-word;">
+                            {{ log.alarm_type|default:"—" }}
+                        </td>
                         <td class="px-3 py-2 max-w-xs text-gray-600" title="{{ log.issue }}">
                             <span class="line-clamp-2">{{ log.issue|default:"—" }}</span>
+                        </td>
+                        <td class="px-3 py-2 text-center whitespace-nowrap">
+                            {% if log.attachment_count %}
+                            <button type="button"
+                                class="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-full bg-blue-100 text-blue-800 text-[11px] font-semibold hover:bg-blue-200 transition"
+                                title="{{ log.attachment_count }} attachment{{ log.attachment_count|pluralize }}"
+                                onclick="event.stopPropagation(); openLogModal(this.closest('tr'), true);">
+                                <i data-lucide="paperclip" class="w-3 h-3"></i>
+                                <span class="sr-only">Has attachment</span>
+                                {% if log.attachment_count > 1 %}{{ log.attachment_count }}{% endif %}
+                            </button>
+                            {% else %}
+                            <span class="text-gray-300" aria-hidden="true">-</span>
+                            {% endif %}
                         </td>
                         <td class="px-3 py-2 whitespace-nowrap">
                             {% if log.severity == 'critical' %}
@@ -763,7 +902,7 @@
                             <div class="flex items-center gap-2">
                                 <button type="button" title="Edit" class="text-blue-600 hover:text-blue-900 transition"
                                     data-edit-url="{% url 'vehicle:battery_intervention_log_update' log.id %}"
-                                    onclick="openEditModal(event, this)">
+                                    onclick="openWizardEdit(event, this)">
                                     <i data-lucide="pencil" class="w-4 h-4"></i>
                                 </button>
                                 {% if request.user.is_staff or request.user.is_superuser %}
@@ -778,8 +917,8 @@
                         <!-- Hidden data for modal -->
                         <td style="display:none;" data-severity="{{ log.severity }}" data-status="{{ log.status }}"
                             data-depot="{{ log.project_depot|default:'' }}" data-downtime="{{ log.downtime_hours|default:'' }}"
-                            data-alarm-type="{{ log.get_alarm_type_display }}"
-                            data-alarm-type-value="{{ log.alarm_type }}"
+                            data-alarm-type="{{ log.alarm_type|default:'' }}"
+                            data-alarm-type-value="{{ log.alarm_type|default:'' }}"
                             data-vehicle-model="{{ log.vehicle_model|default:'' }}"
                             data-vehicle-model-value="{{ log.vehicle_model|default:'' }}"
                             data-issue-resolved-date="{{ log.issue_resolved_date|date:'Y-m-d' }}"
@@ -791,6 +930,14 @@
                             data-resolved-by="{{ log.resolved_by|default:'' }}"
                             data-remarks="{{ log.remarks|default:'' }}"
                             data-rca-category="{{ log.rca_category|default:'' }}"
+                            data-rca-methodology="{{ log.rca_methodology|default:'' }}"
+                            data-battery-pack-id="{{ log.battery_pack_id_serial_number|default:'' }}"
+                            data-asset-tag="{{ log.asset_tag|default:'' }}"
+                            data-affected-quantity="{{ log.affected_quantity|default:'' }}"
+                            data-fault-code="{{ log.fault_code|default:'' }}"
+                            data-target-closure-date="{{ log.target_closure_date|date:'Y-m-d' }}"
+                            data-owner="{{ log.owner|default:'' }}"
+                            data-reinspection-date="{{ log.reinspection_date|date:'Y-m-d' }}"
                             data-effectiveness-check="{{ log.effectiveness_check|default:'pending' }}"
                             data-log-id="{{ log.id }}"
                             data-attachments-url="{% url 'vehicle:battery_intervention_log_attachments' log.id %}"></td>
@@ -913,6 +1060,56 @@
                     </div>
                 </div>
 
+                <!-- Section 2.A: Asset & Ownership -->
+                <div class="border-b pb-5">
+                    <h3 class="font-semibold text-gray-900 text-sm uppercase tracking-wide mb-3">Asset & Ownership</h3>
+                    <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
+                        <div>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Battery Pack ID / Serial Number</p>
+                            <p class="text-base text-gray-900" id="modalBatteryPackId">—</p>
+                        </div>
+                        <div>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Asset Tag</p>
+                            <p class="text-base text-gray-900" id="modalAssetTag">—</p>
+                        </div>
+                        <div>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Affected Quantity</p>
+                            <p class="text-base text-gray-900" id="modalAffectedQuantity">—</p>
+                        </div>
+                        <div>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Fault Code</p>
+                            <p class="text-base text-gray-900" id="modalFaultCode">—</p>
+                        </div>
+                        <div>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Target Closure Date</p>
+                            <p class="text-base text-gray-900" id="modalTargetClosureDate">—</p>
+                        </div>
+                        <div>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Owner</p>
+                            <p class="text-base text-gray-900" id="modalOwner">—</p>
+                        </div>
+                        <div>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Re-inspection Date</p>
+                            <p class="text-base text-gray-900" id="modalReinspectionDate">—</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 2.B: RCA Metadata -->
+                <div class="border-b pb-5">
+                    <h3 class="font-semibold text-gray-900 text-sm uppercase tracking-wide mb-3">RCA Metadata</h3>
+                    <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
+                        <div>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">RCA Methodology</p>
+                            <p class="text-base text-gray-900" id="modalRcaMethodology">—</p>
+                        </div>
+                        <div>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">RCA Category</p>
+                            <p class="text-base text-gray-900" id="modalRcaCategory">—</p>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Section 3: Issue Description -->
                 <div class="border-b pb-5">
                     <h3 class="font-semibold text-gray-900 text-sm uppercase tracking-wide mb-3">RCA Description</h3>
@@ -991,336 +1188,489 @@
     </div>
 </div>
 
-<!-- Create Log Modal -->
-<div id="createLogModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-    <div class="bg-white rounded-lg shadow-2xl max-w-4xl w-full max-h-[95vh] overflow-hidden flex flex-col min-h-0">
-        <div
-            class="sticky top-0 bg-gradient-to-r from-blue-600 to-blue-700 px-4 py-4 flex justify-between items-center flex-shrink-0">
-            <h2 class="text-lg font-bold text-white">Create Intervention Log</h2>
-            <button type="button" onclick="closeCreateModal()"
-                class="text-white hover:bg-blue-800 rounded-full p-1.5 transition">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-            </button>
-        </div>
-        <form method="POST" action="{% url 'vehicle:battery_intervention_log_create' %}" id="createLogForm"
-            enctype="multipart/form-data" class="flex flex-col flex-1 min-h-0">
-            {% csrf_token %}
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <div class="overflow-y-auto flex-1 min-h-0">
-                <div class="px-6 py-5 space-y-6">
-                    {% if create_form.non_field_errors %}
-                    <div class="bg-red-50 border border-red-200 text-red-700 text-sm rounded p-3">
-                        {{ create_form.non_field_errors }}
-                    </div>
-                    {% endif %}
-
-                    <!-- I. IDENTIFICATION & CLASSIFICATION -->
-                    <div>
-                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">I. IDENTIFICATION & CLASSIFICATION</h3>
-                        <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Reported Date</label>
-                                {{ create_form.issue_reported_date }}
-                            </div>
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Vehicle Number</label>
-                                {{ create_form.vehicle_number }}
-                            </div>
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Depot</label>
-                                {{ create_form.project_depot }}
-                            </div>
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Vehicle Model</label>
-                                {{ create_form.vehicle_model }}
-                            </div>
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Alarm Type</label>
-                                {{ create_form.alarm_type }}
-                            </div>
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Severity</label>
-                                {{ create_form.severity }}
-                            </div>
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Status</label>
-                                {{ create_form.status }}
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- II. ROOT CAUSE ANALYSIS (RCA) -->
-                    <div>
-                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">II. ROOT CAUSE ANALYSIS (RCA)</h3>
-                        <div class="space-y-4">
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Description of Non-Conformity (Issue)</label>
-                                {{ create_form.issue }}
-                            </div>
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Investigation Findings (Root Cause)</label>
-                                {{ create_form.cause }}
-                            </div>
-                            <div class="grid grid-cols-2 gap-5">
-                                <div>
-                                    <label class="block text-xs font-medium text-gray-700 mb-1">RCA Category</label>
-                                    {{ create_form.rca_category }}
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-gray-700 mb-1">Remarks</label>
-                                    {{ create_form.remarks }}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- III. CORRECTIVE & PREVENTIVE ACTIONS -->
-                    <div>
-                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">III. CORRECTIVE & PREVENTIVE ACTIONS</h3>
-                        <div class="space-y-4">
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Immediate Correction (Solution)</label>
-                                {{ create_form.solution }}
-                            </div>
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Resolved By</label>
-                                {{ create_form.resolved_by }}
-                            </div>
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Preventive Measures (to prevent recurrence)</label>
-                                {{ create_form.preventive_measures }}
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- IV. VERIFICATION & CLOSURE -->
-                    <div>
-                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">IV. VERIFICATION & CLOSURE</h3>
-                        <div class="space-y-4">
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Observations</label>
-                                {{ create_form.observation }}
-                            </div>
-                            <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
-                                <div>
-                                    <label class="block text-xs font-medium text-gray-700 mb-1">Actual Downtime (Hrs)</label>
-                                    {{ create_form.downtime_hours }}
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-gray-700 mb-1">Resolved Date</label>
-                                    {{ create_form.issue_resolved_date }}
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-gray-700 mb-1">Effectiveness Check</label>
-                                    {{ create_form.effectiveness_check }}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- V. ATTACHMENTS -->
-                    <div>
-                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">V. ATTACHMENTS</h3>
-                        <div class="space-y-3">
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-2">Upload Supporting Documents</label>
-                                <input type="file" id="attachmentFile" name="attachmentFile" multiple
-                                    class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
-                                    accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.txt"
-                                    title="Supported: PDF, DOC, DOCX, XLS, XLSX, JPG, PNG, TXT">
-                                <p class="text-xs text-gray-500 mt-1">Max 5MB per file. Select multiple files at once. Supported: PDF, images, documents</p>
-                            </div>
-                            <div id="attachmentsList" class="mt-3 space-y-2 max-h-40 overflow-y-auto"></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="border-t px-6 py-4 flex justify-end gap-2 flex-shrink-0 bg-white">
-                <button type="button" onclick="closeCreateModal()"
-                    class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm">Cancel</button>
-                <button type="submit" id="createSubmitBtn"
-                    class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm flex items-center gap-2">
-                    <span id="createBtnText">Create</span>
-                    <svg id="createSpinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
-                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
-                    </svg>
-                </button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<!-- Edit Log Modal -->
-<div id="editLogModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
-    data-edit-action="{% if edit_log_id %}{% url 'vehicle:battery_intervention_log_update' edit_log_id %}{% endif %}">
-    <div class="bg-white rounded-lg shadow-2xl max-w-4xl w-full max-h-[95vh] overflow-hidden flex flex-col min-h-0">
-        <div
-            class="sticky top-0 bg-gradient-to-r from-blue-600 to-blue-700 px-6 py-4 flex justify-between items-center flex-shrink-0">
+<!-- Wizard Modal -->
+<div id="wizardModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-lg shadow-2xl max-w-5xl w-full max-h-[95vh] overflow-hidden flex flex-col min-h-0">
+        <div class="sticky top-0 bg-gradient-to-r from-blue-600 to-blue-700 px-6 py-4 flex justify-between items-center flex-shrink-0">
             <div class="flex items-center gap-3">
-                <h2 class="text-lg font-bold text-white">Edit Intervention Log</h2>
-                <span class="text-white/80 text-sm">ID: <span id="editIssueId">{{ edit_issue_id|default:"—"
-                        }}</span></span>
+                <h2 class="text-lg font-bold text-white">Incident Workorder</h2>
+                <span class="text-white/80 text-sm">Issue: <span id="wizardIssueId">—</span></span>
             </div>
-            <button type="button" onclick="closeEditModal()"
-                class="text-white hover:bg-blue-800 rounded-full p-1.5 transition">
+            <button type="button" onclick="closeWizard()" class="text-white hover:bg-blue-800 rounded-full p-1.5 transition">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
                 </svg>
             </button>
         </div>
-        <form method="POST" action="" id="editLogForm" enctype="multipart/form-data" class="flex flex-col flex-1 min-h-0">
-            {% csrf_token %}
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <div class="overflow-y-auto flex-1 min-h-0">
-                <div class="px-6 py-5 space-y-6">
-                    {% if edit_form.non_field_errors %}
-                    <div class="bg-red-50 border border-red-200 text-red-700 text-sm rounded p-3">
-                        {{ edit_form.non_field_errors }}
-                    </div>
-                    {% endif %}
 
-                    <!-- I. IDENTIFICATION & CLASSIFICATION -->
-                    <div>
-                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">I. IDENTIFICATION & CLASSIFICATION</h3>
-                        <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Reported Date</label>
-                                {{ edit_form.issue_reported_date }}
+        <input type="hidden" id="wizardLogId" value="">
+
+        <div class="flex flex-1 min-h-0">
+            <div class="w-64 border-r bg-gray-50 p-4 overflow-y-auto">
+            <ol id="wizardSteps" class="space-y-1 text-sm">
+                    <li class="wizard-step-item" data-step="0">
+                        <button type="button" onclick="wizardGoTo(0)"
+                            class="wizard-step-btn w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left transition-all duration-150 font-semibold text-blue-700 bg-blue-50">
+                            <span class="wizard-step-check hidden w-4 h-4 flex-shrink-0 text-green-500">
+                                <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
+                            </span>
+                            <span class="wizard-step-num w-5 h-5 flex-shrink-0 rounded-full bg-blue-600 text-white text-xs flex items-center justify-center font-bold">1</span>
+                            <span>First Notice</span>
+                        </button>
+                    </li>
+                    <li class="wizard-step-item" data-step="1">
+                        <button type="button" onclick="wizardGoTo(1)"
+                            class="wizard-step-btn w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left transition-all duration-150 text-gray-500 hover:bg-gray-100">
+                            <span class="wizard-step-check hidden w-4 h-4 flex-shrink-0 text-green-500">
+                                <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
+                            </span>
+                            <span class="wizard-step-num w-5 h-5 flex-shrink-0 rounded-full bg-gray-300 text-gray-600 text-xs flex items-center justify-center font-bold">2</span>
+                            <span>Risk Assessment</span>
+                        </button>
+                    </li>
+                    <li class="wizard-step-item" data-step="2">
+                        <button type="button" onclick="wizardGoTo(2)"
+                            class="wizard-step-btn w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left transition-all duration-150 text-gray-500 hover:bg-gray-100">
+                            <span class="wizard-step-check hidden w-4 h-4 flex-shrink-0 text-green-500">
+                                <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
+                            </span>
+                            <span class="wizard-step-num w-5 h-5 flex-shrink-0 rounded-full bg-gray-300 text-gray-600 text-xs flex items-center justify-center font-bold">3</span>
+                            <span>RCA</span>
+                        </button>
+                    </li>
+                    <li class="wizard-step-item" data-step="3">
+                        <button type="button" onclick="wizardGoTo(3)"
+                            class="wizard-step-btn w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left transition-all duration-150 text-gray-500 hover:bg-gray-100">
+                            <span class="wizard-step-check hidden w-4 h-4 flex-shrink-0 text-green-500">
+                                <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
+                            </span>
+                            <span class="wizard-step-num w-5 h-5 flex-shrink-0 rounded-full bg-gray-300 text-gray-600 text-xs flex items-center justify-center font-bold">4</span>
+                            <span>Intervention</span>
+                        </button>
+                    </li>
+                    <li class="wizard-step-item" data-step="4">
+                        <button type="button" onclick="wizardGoTo(4)"
+                            class="wizard-step-btn w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left transition-all duration-150 text-gray-500 hover:bg-gray-100">
+                            <span class="wizard-step-check hidden w-4 h-4 flex-shrink-0 text-green-500">
+                                <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
+                            </span>
+                            <span class="wizard-step-num w-5 h-5 flex-shrink-0 rounded-full bg-gray-300 text-gray-600 text-xs flex items-center justify-center font-bold">5</span>
+                            <span>CAPA</span>
+                        </button>
+                    </li>
+                    <li class="wizard-step-item" data-step="5">
+                        <button type="button" onclick="wizardGoTo(5)"
+                            class="wizard-step-btn w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left transition-all duration-150 text-gray-500 hover:bg-gray-100">
+                            <span class="wizard-step-check hidden w-4 h-4 flex-shrink-0 text-green-500">
+                                <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
+                            </span>
+                            <span class="wizard-step-num w-5 h-5 flex-shrink-0 rounded-full bg-gray-300 text-gray-600 text-xs flex items-center justify-center font-bold">6</span>
+                            <span>Lessons Learned</span>
+                        </button>
+                    </li>
+                </ol>
+            </div>
+
+            <div class="flex-1 overflow-y-auto">
+                <div class="px-6 py-5">
+                    <div class="wizard-panel" data-step="0">
+                        <h3 class="text-sm font-bold text-blue-600 mb-4">First Notice</h3>
+                        <form id="firstNoticeForm" method="POST" enctype="multipart/form-data" action="{% url 'vehicle:battery_intervention_first_notice_create' %}" data-update-template="./__ID__/first-notice/" class="space-y-4">
+                            {% csrf_token %}
+                            <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Reported Date{% if first_notice_form.issue_reported_date.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ first_notice_form.issue_reported_date }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Vehicle Number{% if first_notice_form.vehicle_number.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    <div class="relative">
+                                        {{ first_notice_form.vehicle_number }}
+                                        <span id="vehicleAutoFillStatus" class="hidden absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 text-xs font-medium pointer-events-none">
+                                        </span>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Alarm Type{% if first_notice_form.alarm_type.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ first_notice_form.alarm_type }}
+                                    <div id="alarmTypeOtherWrap" class="hidden mt-2">
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">Other Alarm Type</label>
+                                        {{ first_notice_form.alarm_type_other }}
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Severity{% if first_notice_form.severity.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ first_notice_form.severity }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Depot{% if first_notice_form.project_depot.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ first_notice_form.project_depot }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Vehicle Model{% if first_notice_form.vehicle_model.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ first_notice_form.vehicle_model }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Status{% if first_notice_form.status.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ first_notice_form.status }}
+                                </div>
                             </div>
                             <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Vehicle Number</label>
-                                {{ edit_form.vehicle_number }}
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Description of Issue{% if first_notice_form.issue.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ first_notice_form.issue }}
                             </div>
                             <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Depot</label>
-                                {{ edit_form.project_depot }}
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Attachments</label>
+                                <input type="file" name="attachmentFile" multiple
+                                    accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.txt"
+                                    class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100" />
+                                <p class="text-xs text-gray-500 mt-1">You can select multiple files.</p>
                             </div>
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Vehicle Model</label>
-                                {{ edit_form.vehicle_model }}
+                            <div class="flex justify-end gap-2">
+                                <button type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm" onclick="closeWizard()">Cancel</button>
+                                <button type="submit" id="firstNoticeSubmit" class="wizard-save-btn bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm inline-flex items-center gap-2">
+                                    <svg class="wizard-btn-spinner hidden w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+                                    <span class="wizard-btn-label">Save &amp; Next</span>
+                                </button>
                             </div>
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Alarm Type</label>
-                                {{ edit_form.alarm_type }}
-                            </div>
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Severity</label>
-                                {{ edit_form.severity }}
-                            </div>
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Status</label>
-                                {{ edit_form.status }}
-                            </div>
-                        </div>
+                        </form>
                     </div>
 
-                    <!-- II. ROOT CAUSE ANALYSIS (RCA) -->
-                    <div>
-                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">II. ROOT CAUSE ANALYSIS (RCA)</h3>
-                        <div class="space-y-4">
+                    <div class="wizard-panel hidden" data-step="1">
+                        <h3 class="text-sm font-bold text-blue-600 mb-4">Risk Assessment</h3>
+                        <form id="riskForm" method="POST" data-action-template="./__ID__/risk/" class="space-y-5">
+                            {% csrf_token %}
+                            <div class="grid grid-cols-2 gap-5">
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Hazard Type{% if risk_form.hazard_type.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ risk_form.hazard_type }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Hazard Scope{% if risk_form.hazard_scope.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ risk_form.hazard_scope }}
+                                </div>
+                            </div>
+
                             <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Description of Non-Conformity (Issue)</label>
-                                {{ edit_form.issue }}
+                                <label class="block text-xs font-medium text-gray-700 mb-2">Likelihood{% if risk_form.likelihood.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ risk_form.likelihood }}
+                                <div class="rating-group mt-1" data-target="id_risk-likelihood">
+                                    <div class="flex gap-2">
+                                        <button type="button" class="rating-btn" data-val="1"><span class="val">1</span><span class="lbl">Rare</span></button>
+                                        <button type="button" class="rating-btn" data-val="2"><span class="val">2</span><span class="lbl">Unlikely</span></button>
+                                        <button type="button" class="rating-btn" data-val="3"><span class="val">3</span><span class="lbl">Possible</span></button>
+                                        <button type="button" class="rating-btn" data-val="4"><span class="val">4</span><span class="lbl">Likely</span></button>
+                                        <button type="button" class="rating-btn" data-val="5"><span class="val">5</span><span class="lbl">Almost<br>Certain</span></button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-2">Severity{% if risk_form.severity.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ risk_form.severity }}
+                                <div class="rating-group mt-1" data-target="id_risk-severity">
+                                    <div class="flex gap-2">
+                                        <button type="button" class="rating-btn" data-val="1"><span class="val">1</span><span class="lbl">Negligible</span></button>
+                                        <button type="button" class="rating-btn" data-val="2"><span class="val">2</span><span class="lbl">Minor</span></button>
+                                        <button type="button" class="rating-btn" data-val="3"><span class="val">3</span><span class="lbl">Moderate</span></button>
+                                        <button type="button" class="rating-btn" data-val="4"><span class="val">4</span><span class="lbl">Major</span></button>
+                                        <button type="button" class="rating-btn" data-val="5"><span class="val">5</span><span class="lbl">Catastrophic</span></button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-2">Detectability{% if risk_form.detectability.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ risk_form.detectability }}
+                                <div class="rating-group mt-1" data-target="id_risk-detectability">
+                                    <div class="flex gap-2">
+                                        <button type="button" class="rating-btn" data-val="1"><span class="val">1</span><span class="lbl">Obvious</span></button>
+                                        <button type="button" class="rating-btn" data-val="2"><span class="val">2</span><span class="lbl">Easy</span></button>
+                                        <button type="button" class="rating-btn" data-val="3"><span class="val">3</span><span class="lbl">Moderate</span></button>
+                                        <button type="button" class="rating-btn" data-val="4"><span class="val">4</span><span class="lbl">Difficult</span></button>
+                                        <button type="button" class="rating-btn" data-val="5"><span class="val">5</span><span class="lbl">Undetectable</span></button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center gap-3 p-3 rounded-lg bg-blue-50 border border-blue-200">
+                                <div class="text-xs font-semibold text-blue-700 uppercase tracking-wide">RPN Score</div>
+                                <div id="rpnScore" class="text-2xl font-bold text-blue-800">—</div>
+                                <div class="text-xs text-blue-600 ml-auto" id="rpnLabel"></div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Current Controls{% if risk_form.current_controls.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ risk_form.current_controls }}
                             </div>
                             <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Investigation Findings (Root Cause)</label>
-                                {{ edit_form.cause }}
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Detection Gap{% if risk_form.detection_gap.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ risk_form.detection_gap }}
+                            </div>
+                            <div class="grid grid-cols-2 gap-5">
+                                <label class="inline-flex items-center gap-2 text-sm text-gray-700">
+                                    {{ risk_form.regulatory_notification_required }}
+                                    Regulatory Notification Required{% if risk_form.regulatory_notification_required.field.required %}<span class="text-red-500"> *</span>{% endif %}
+                                </label>
+                                <label class="inline-flex items-center gap-2 text-sm text-gray-700">
+                                    {{ risk_form.insurance_notification_required }}
+                                    Insurance Notification Required{% if risk_form.insurance_notification_required.field.required %}<span class="text-red-500"> *</span>{% endif %}
+                                </label>
+                            </div>
+                            <div class="flex justify-between">
+                                <button type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm" onclick="wizardPrev()">Back</button>
+                                <div class="flex gap-2">
+                                    <button type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm" onclick="wizardNext()">Skip</button>
+                                    <button type="submit" class="wizard-save-btn bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm inline-flex items-center gap-2">
+                                        <svg class="wizard-btn-spinner hidden w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+                                        <span class="wizard-btn-label">Save &amp; Next</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="wizard-panel hidden" data-step="2">
+                        <h3 class="text-sm font-bold text-blue-600 mb-4">RCA</h3>
+                        <form id="rcaForm" method="POST" data-action-template="./__ID__/rca/" class="space-y-4">
+                            {% csrf_token %}
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Resolved Date{% if rca_form.issue_resolved_date.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ rca_form.issue_resolved_date }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Investigation Findings (Root Cause){% if rca_form.cause.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ rca_form.cause }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">RCA Methodology{% if rca_form.rca_methodology.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ rca_form.rca_methodology }}
                             </div>
                             <div class="grid grid-cols-2 gap-5">
                                 <div>
-                                    <label class="block text-xs font-medium text-gray-700 mb-1">RCA Category</label>
-                                    {{ edit_form.rca_category }}
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">RCA Category{% if rca_form.rca_category.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ rca_form.rca_category }}
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-medium text-gray-700 mb-1">Remarks</label>
-                                    {{ edit_form.remarks }}
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Remarks{% if rca_form.remarks.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ rca_form.remarks }}
                                 </div>
                             </div>
-                        </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Solution{% if rca_form.solution.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ rca_form.solution }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Preventive Measures{% if rca_form.preventive_measures.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ rca_form.preventive_measures }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Observation{% if rca_form.observation.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ rca_form.observation }}
+                            </div>
+                            <div class="flex justify-between">
+                                <button type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm" onclick="wizardPrev()">Back</button>
+                                <div class="flex gap-2">
+                                    <button type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm" onclick="wizardNext()">Skip</button>
+                                    <button type="submit" class="wizard-save-btn bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm inline-flex items-center gap-2">
+                                        <svg class="wizard-btn-spinner hidden w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+                                        <span class="wizard-btn-label">Save &amp; Next</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
                     </div>
 
-                    <!-- III. CORRECTIVE & PREVENTIVE ACTIONS -->
-                    <div>
-                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">III. CORRECTIVE & PREVENTIVE ACTIONS</h3>
-                        <div class="space-y-4">
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Immediate Correction (Solution)</label>
-                                {{ edit_form.solution }}
+                    <div class="wizard-panel hidden" data-step="3">
+                        <h3 class="text-sm font-bold text-blue-600 mb-4">Intervention</h3>
+                        <form id="interventionForm" method="POST" data-action-template="./__ID__/intervention/" class="space-y-4">
+                            {% csrf_token %}
+                            <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Downtime (Hrs){% if intervention_form.downtime_hours.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ intervention_form.downtime_hours }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Resolved By{% if intervention_form.resolved_by.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ intervention_form.resolved_by }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Effectiveness Check{% if intervention_form.effectiveness_check.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ intervention_form.effectiveness_check }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Effectiveness Review Date{% if intervention_form.effectiveness_review_date.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ intervention_form.effectiveness_review_date }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Target Closure Date{% if intervention_form.target_closure_date.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ intervention_form.target_closure_date }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Owner{% if intervention_form.owner.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ intervention_form.owner }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Re-inspection Date{% if intervention_form.reinspection_date.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ intervention_form.reinspection_date }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Battery Pack ID / Serial Number{% if intervention_form.battery_pack_id_serial_number.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ intervention_form.battery_pack_id_serial_number }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Asset Tag{% if intervention_form.asset_tag.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ intervention_form.asset_tag }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Affected Quantity{% if intervention_form.affected_quantity.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ intervention_form.affected_quantity }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Fault Code{% if intervention_form.fault_code.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ intervention_form.fault_code }}
+                                </div>
                             </div>
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Resolved By</label>
-                                {{ edit_form.resolved_by }}
+                            <div class="flex justify-between">
+                                <button type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm" onclick="wizardPrev()">Back</button>
+                                <div class="flex gap-2">
+                                    <button type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm" onclick="wizardNext()">Skip</button>
+                                    <button type="submit" class="wizard-save-btn bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm inline-flex items-center gap-2">
+                                        <svg class="wizard-btn-spinner hidden w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+                                        <span class="wizard-btn-label">Save &amp; Next</span>
+                                    </button>
+                                </div>
                             </div>
-                            <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Preventive Measures (to prevent recurrence)</label>
-                                {{ edit_form.preventive_measures }}
-                            </div>
-                        </div>
+                        </form>
                     </div>
 
-                    <!-- IV. VERIFICATION & CLOSURE -->
-                    <div>
-                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">IV. VERIFICATION & CLOSURE</h3>
-                        <div class="space-y-4">
+                    <div class="wizard-panel hidden" data-step="4">
+                        <h3 class="text-sm font-bold text-blue-600 mb-4">CAPA</h3>
+                        <form id="capaForm" method="POST" data-action-template="./__ID__/capa/" class="space-y-4">
+                            {% csrf_token %}
+                            <input type="hidden" id="wizardCapaId" name="capa_id" value="">
+                            <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Action Type{% if capa_form.action_type.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ capa_form.action_type }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Owner{% if capa_form.owner.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ capa_form.owner }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Due Date{% if capa_form.due_date.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ capa_form.due_date }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Completion Date{% if capa_form.completion_date.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ capa_form.completion_date }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Status{% if capa_form.status.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ capa_form.status }}
+                                </div>
+                            </div>
                             <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Observations</label>
-                                {{ edit_form.observation }}
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Action Description{% if capa_form.action_description.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ capa_form.action_description }}
                             </div>
                             <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
                                 <div>
-                                    <label class="block text-xs font-medium text-gray-700 mb-1">Actual Downtime (Hrs)</label>
-                                    {{ edit_form.downtime_hours }}
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Verification 30 Day{% if capa_form.verification_30_day.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ capa_form.verification_30_day }}
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-medium text-gray-700 mb-1">Resolved Date</label>
-                                    {{ edit_form.issue_resolved_date }}
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Verification 60 Day{% if capa_form.verification_60_day.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ capa_form.verification_60_day }}
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-medium text-gray-700 mb-1">Effectiveness Check</label>
-                                    {{ edit_form.effectiveness_check }}
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Verification 90 Day{% if capa_form.verification_90_day.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ capa_form.verification_90_day }}
                                 </div>
                             </div>
-                        </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Verification Notes{% if capa_form.verification_notes.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ capa_form.verification_notes }}
+                            </div>
+                            <label class="inline-flex items-center gap-2 text-sm text-gray-700">
+                                {{ capa_form.requires_change_control }}
+                                Requires Change Control{% if capa_form.requires_change_control.field.required %}<span class="text-red-500"> *</span>{% endif %}
+                            </label>
+                            <div class="flex justify-between">
+                                <button type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm" onclick="wizardPrev()">Back</button>
+                                <div class="flex gap-2">
+                                    <button type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm" onclick="wizardNext()">Skip</button>
+                                    <button type="submit" class="wizard-save-btn bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm inline-flex items-center gap-2">
+                                        <svg class="wizard-btn-spinner hidden w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+                                        <span class="wizard-btn-label">Save &amp; Next</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
                     </div>
 
-                    <!-- V. ATTACHMENTS -->
-                    <div>
-                        <h3 class="text-sm font-bold text-blue-600 mb-4 border-b pb-2">V. ATTACHMENTS</h3>
-                        <div class="space-y-3 mb-4">
-                            <div id="existingAttachments" class="space-y-2">
-                                <p class="text-xs text-gray-500">No attachments yet</p>
-                            </div>
-                        </div>
-                        <div class="space-y-3 border-t pt-3">
+                    <div class="wizard-panel hidden" data-step="5">
+                        <h3 class="text-sm font-bold text-blue-600 mb-4">Lessons Learned</h3>
+                        <form id="lessonsForm" method="POST" data-action-template="./__ID__/lessons/" class="space-y-4">
+                            {% csrf_token %}
                             <div>
-                                <label class="block text-xs font-medium text-gray-700 mb-2">Add New Attachments</label>
-                                <input type="file" id="editAttachmentFile" name="attachmentFile" multiple
-                                    class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
-                                    accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.txt"
-                                    title="Supported: PDF, DOC, DOCX, XLS, XLSX, JPG, PNG, TXT">
-                                <p class="text-xs text-gray-500 mt-1">Max 5MB per file. Select multiple files at once. Supported: PDF, images, documents</p>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Summary{% if lessons_form.summary.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ lessons_form.summary }}
                             </div>
-                            <div id="editAttachmentsList" class="mt-3 space-y-2 max-h-40 overflow-y-auto"></div>
-                        </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">What Worked Well{% if lessons_form.what_worked_well.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ lessons_form.what_worked_well }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">What Failed{% if lessons_form.what_failed.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ lessons_form.what_failed }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Key Insight{% if lessons_form.key_insight.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ lessons_form.key_insight }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Recommendations{% if lessons_form.recommendations.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ lessons_form.recommendations }}
+                            </div>
+                            <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Failure Mode Tag{% if lessons_form.failure_mode_tag.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ lessons_form.failure_mode_tag }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Resolution Approach Tag{% if lessons_form.resolution_approach_tag.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ lessons_form.resolution_approach_tag }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Time to Detect (Hours){% if lessons_form.time_to_detect_hours.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ lessons_form.time_to_detect_hours }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Time to Resolve (Hours){% if lessons_form.time_to_resolve_hours.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ lessons_form.time_to_resolve_hours }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Recurrence Count{% if lessons_form.recurrence_count.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                    {{ lessons_form.recurrence_count }}
+                                </div>
+                            </div>
+                            <div class="flex justify-between">
+                                <button type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm" onclick="wizardPrev()">Back</button>
+                                <div class="flex gap-2">
+                                    <button type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm" onclick="closeWizard()">Finish Later</button>
+                                    <button type="submit" class="wizard-save-btn bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm inline-flex items-center gap-2">
+                                        <svg class="wizard-btn-spinner hidden w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+                                        <span class="wizard-btn-label">Save &amp; Finish</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
                     </div>
                 </div>
             </div>
-            <div class="border-t px-6 py-4 flex justify-end gap-2 flex-shrink-0 bg-white">
-                <button type="button" onclick="closeEditModal()"
-                    class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm">Cancel</button>
-                <button type="submit" id="editSubmitBtn"
-                    class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm flex items-center gap-2">
-                    <span id="editBtnText">Save Changes</span>
-                    <svg id="editSpinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
-                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
-                    </svg>
-                </button>
-            </div>
-        </form>
+        </div>
     </div>
 </div>
 
@@ -1390,9 +1740,18 @@
     // ── AJAX submit helper ───────────────────────────────────────────────────
     async function ajaxSubmit({ form, url, btnText, spinner, onSuccess }) {
         const btn = form.querySelector('[type="submit"]');
+        // Wizard save button: has .wizard-btn-spinner and .wizard-btn-label inside
+        const wizardSpinner = btn ? btn.querySelector('.wizard-btn-spinner') : null;
+        const wizardLabel   = btn ? btn.querySelector('.wizard-btn-label')   : null;
+        const originalLabel = wizardLabel ? wizardLabel.textContent : null;
+
         if (btn) btn.disabled = true;
         if (btnText) btnText.textContent = btnText._loading || 'Saving…';
         if (spinner) spinner.classList.remove('hidden');
+        // Wizard button loading state
+        if (wizardSpinner) wizardSpinner.classList.remove('hidden');
+        if (wizardLabel) wizardLabel.textContent = 'Saving…';
+        if (btn && wizardSpinner) btn.classList.add('opacity-80', 'cursor-not-allowed');
 
         try {
             const data = new FormData(form);
@@ -1425,10 +1784,23 @@
             if (btn) btn.disabled = false;
             if (btnText) btnText.textContent = btnText._orig || 'Submit';
             if (spinner) spinner.classList.add('hidden');
+            // Restore wizard button
+            if (wizardSpinner) wizardSpinner.classList.add('hidden');
+            if (wizardLabel && originalLabel) wizardLabel.textContent = originalLabel;
+            if (btn && wizardSpinner) btn.classList.remove('opacity-80', 'cursor-not-allowed');
         }
     }
 
     // ── Fetch and display attachments ──────────────────────────────────────
+    function escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#x27;');
+    }
+
     async function fetchAndDisplayAttachments(logId, containerId) {
         try {
             const response = await fetch(`./${logId}/attachments/`, {
@@ -1439,17 +1811,17 @@
             });
             const data = await response.json();
             const container = document.getElementById(containerId);
-            
+
             if (data.success && data.attachments.length > 0) {
                 const attachmentHtml = data.attachments.map(att => `
                     <div class="flex items-center justify-between p-3 bg-blue-50 border border-blue-200 rounded">
                         <div class="flex-1">
-                            <p class="font-medium text-blue-900 text-sm">${att.filename}</p>
+                            <p class="font-medium text-blue-900 text-sm">${escapeHtml(att.filename)}</p>
                             <p class="text-xs text-gray-600">
-                                Uploaded: ${new Date(att.uploaded_at).toLocaleString()} by ${att.uploaded_by}
+                                Uploaded: ${new Date(att.uploaded_at).toLocaleString()} by ${escapeHtml(att.uploaded_by)}
                             </p>
                         </div>
-                        <a href="${att.url}" download class="ml-3 text-blue-600 hover:text-blue-900 transition">
+                        <a href="${escapeHtml(att.url)}" download class="ml-3 text-blue-600 hover:text-blue-900 transition">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                             </svg>
@@ -1466,8 +1838,14 @@
         }
     }
 
+    function scrollLogModalToAttachments() {
+        const modalContent = document.querySelector('#logModal .overflow-y-auto');
+        if (!modalContent) return;
+        modalContent.scrollTo({ top: modalContent.scrollHeight, behavior: 'smooth' });
+    }
+
     // ── Modal functions ──────────────────────────────────────────────────────
-    function openLogModal(row) {
+    async function openLogModal(row, scrollToAttachments = false) {
         const hiddenCell = row.cells[row.cells.length - 1]; // Last cell with hidden data
         const logId = hiddenCell.dataset.logId;
 
@@ -1477,171 +1855,455 @@
         }
 
         // Fetch full log details from API
-        fetch(`./${logId}/details/`, {
+        try {
+            const response = await fetch(`./${logId}/details/`, {
             credentials: 'include',
             headers: {
                 'Accept': 'application/json',
             }
-        })
-            .then(response => response.json())
-            .then(data => {
-                if (data.success && data.log) {
-                    const log = data.log;
-
-                    // Populate modal fields
-                    document.getElementById('modalIssueId').textContent = log.issue_id;
-                    document.getElementById('modalReportedDate').textContent = log.issue_reported_date;
-                    document.getElementById('modalResolvedDate').textContent = log.issue_resolved_date;
-                    document.getElementById('modalVehicle').textContent = log.vehicle_number;
-                    document.getElementById('modalVehicleModel').textContent = log.vehicle_model;
-                    document.getElementById('modalDepot').textContent = log.depot;
-                    document.getElementById('modalAlarmType').textContent = log.alarm_type;
-                    document.getElementById('modalIssue').textContent = log.issue;
-                    document.getElementById('modalCause').textContent = log.cause;
-                    document.getElementById('modalSolution').textContent = log.solution;
-                    document.getElementById('modalObservation').textContent = log.observation;
-                    document.getElementById('modalPreventive').textContent = log.preventive_measures;
-                    document.getElementById('modalReportedBy').textContent = log.reported_by;
-                    document.getElementById('modalResolvedBy').textContent = log.resolved_by;
-                    document.getElementById('modalDowntime').textContent = log.downtime_hours;
-                    document.getElementById('modalRemarks').textContent = log.remarks;
-
-                    // Severity badge
-                    const severityBadge = getSeverityBadge(log.severity_value);
-                    document.getElementById('modalSeverity').innerHTML = severityBadge;
-
-                    // Status badge
-                    const statusBadge = getStatusBadge(log.status_value);
-                    document.getElementById('modalStatus').innerHTML = statusBadge;
-
-                    // Fetch and display attachments
-                    fetchAndDisplayAttachments(logId, 'modalAttachments');
-
-                    // Show modal
-                    document.getElementById('logModal').classList.remove('hidden');
-                } else {
-                    alert('Error loading log details');
-                }
-            })
-            .catch(error => {
-                console.error('Error:', error);
-                alert('Error loading log details');
             });
+            const data = await response.json();
+
+            if (data.success && data.log) {
+                const log = data.log;
+
+                // Populate modal fields
+                document.getElementById('modalIssueId').textContent = log.issue_id;
+                document.getElementById('modalReportedDate').textContent = log.issue_reported_date;
+                document.getElementById('modalResolvedDate').textContent = log.issue_resolved_date;
+                document.getElementById('modalVehicle').textContent = log.vehicle_number;
+                document.getElementById('modalVehicleModel').textContent = log.vehicle_model;
+                document.getElementById('modalDepot').textContent = log.depot;
+                document.getElementById('modalAlarmType').textContent = log.alarm_type;
+                document.getElementById('modalIssue').textContent = log.issue;
+                document.getElementById('modalCause').textContent = log.cause;
+                document.getElementById('modalSolution').textContent = log.solution;
+                document.getElementById('modalObservation').textContent = log.observation;
+                document.getElementById('modalPreventive').textContent = log.preventive_measures;
+                document.getElementById('modalReportedBy').textContent = log.reported_by;
+                document.getElementById('modalResolvedBy').textContent = log.resolved_by;
+                document.getElementById('modalDowntime').textContent = log.downtime_hours;
+                document.getElementById('modalRemarks').textContent = log.remarks;
+                document.getElementById('modalBatteryPackId').textContent = log.battery_pack_id_serial_number;
+                document.getElementById('modalAssetTag').textContent = log.asset_tag;
+                document.getElementById('modalAffectedQuantity').textContent = log.affected_quantity;
+                document.getElementById('modalFaultCode').textContent = log.fault_code;
+                document.getElementById('modalTargetClosureDate').textContent = log.target_closure_date;
+                document.getElementById('modalOwner').textContent = log.owner;
+                document.getElementById('modalReinspectionDate').textContent = log.reinspection_date;
+                document.getElementById('modalRcaMethodology').textContent = log.rca_methodology;
+                document.getElementById('modalRcaCategory').textContent = log.rca_category;
+
+                // Severity badge
+                const severityBadge = getSeverityBadge(log.severity_value);
+                document.getElementById('modalSeverity').innerHTML = severityBadge;
+
+                // Status badge
+                const statusBadge = getStatusBadge(log.status_value);
+                document.getElementById('modalStatus').innerHTML = statusBadge;
+
+                // Fetch and display attachments
+                await fetchAndDisplayAttachments(logId, 'modalAttachments');
+
+                // Show modal
+                document.getElementById('logModal').classList.remove('hidden');
+
+                if (scrollToAttachments) {
+                    requestAnimationFrame(() => scrollLogModalToAttachments());
+                }
+            } else {
+                alert('Error loading log details');
+            }
+        } catch (error) {
+            console.error('Error:', error);
+            alert('Error loading log details');
+        }
     }
 
     function closeLogModal() {
         document.getElementById('logModal').classList.add('hidden');
     }
 
-    function openCreateModal() {
-        document.getElementById('createLogModal').classList.remove('hidden');
+    // ── Wizard state ─────────────────────────────────────────────────────────
+    const wizardState = {
+        logId: null,
+        issueId: null,
+        step: 0,
+        completed: new Set(),   // step indices that have been saved
+        isEditMode: false,
+    };
+
+    function getWizardLogId() {
+        return wizardState.logId || document.getElementById('wizardLogId')?.value || null;
     }
 
-    function closeCreateModal() {
-        document.getElementById('createLogModal').classList.add('hidden');
+    function findLogRow(logId) {
+        const hiddenCell = document.querySelector(`td[data-log-id="${logId}"]`);
+        return hiddenCell ? hiddenCell.parentElement : null;
     }
 
-    // Helper to safely set form field value with logging
-    function setFieldValue(fieldId, value) {
-        const field = document.getElementById(fieldId);
-        if (field) {
-            field.value = value || '';
-            
-        } else {
-            console.warn(`✗ Form field not found: ${fieldId}`);
+    function getSelectValue(selectId) {
+        const select = document.getElementById(selectId);
+        if (!select) return '';
+        return (select.value || '').trim();
+    }
+
+    function updateTableRowFromFirstNotice(logId) {
+        const row = findLogRow(logId);
+        if (!row) return;
+
+        const reportedDate = (document.getElementById('id_first_notice-issue_reported_date')?.value || '').trim();
+        const vehicleNumber = (document.getElementById('id_first_notice-vehicle_number')?.value || '').trim();
+        const projectDepot = getSelectValue('id_first_notice-project_depot');
+        const vehicleModel = getSelectValue('id_first_notice-vehicle_model');
+        const alarmType = getSelectValue('id_first_notice-alarm_type');
+        const severity = getSelectValue('id_first_notice-severity');
+        const status = getSelectValue('id_first_notice-status');
+        const issue = (document.getElementById('id_first_notice-issue')?.value || '').trim();
+
+        const cells = row.querySelectorAll('td');
+        if (cells.length < 10) return;
+
+        if (reportedDate) {
+            cells[1].textContent = reportedDate;
+            cells[1].dataset.date = reportedDate;
+        }
+
+        cells[2].textContent = vehicleNumber || '—';
+        cells[4].textContent = projectDepot || '—';
+        cells[5].textContent = alarmType || '—';
+
+        const issueCell = cells[6];
+        const issueSpan = issueCell ? issueCell.querySelector('span') : null;
+        if (issueSpan) issueSpan.textContent = issue || '—';
+        if (issueCell) issueCell.title = issue || '—';
+
+        cells[7].innerHTML = getSeverityBadge(severity || '');
+        cells[8].innerHTML = getStatusBadge(status || '');
+
+        const hiddenCell = row.cells[row.cells.length - 1];
+        if (hiddenCell) {
+            hiddenCell.dataset.depot = projectDepot || '';
+            hiddenCell.dataset.alarmType = alarmType || '';
+            hiddenCell.dataset.alarmTypeValue = alarmType || '';
+            hiddenCell.dataset.vehicleModel = vehicleModel || '';
+            hiddenCell.dataset.vehicleModelValue = vehicleModel || '';
+            hiddenCell.dataset.issue = issue || '';
+            hiddenCell.dataset.severity = severity || '';
+            hiddenCell.dataset.status = status || '';
         }
     }
 
-    function openEditModal(event, button) {
+    function setFieldValue(fieldId, value) {
+        const field = document.getElementById(fieldId);
+        if (field) field.value = value ?? '';
+    }
+
+    function setCheckboxValue(fieldId, value) {
+        const field = document.getElementById(fieldId);
+        if (field) field.checked = Boolean(value);
+    }
+
+    const knownAlarmTypes = new Set([
+        '',
+        'thermal_runaway',
+        'bms_fault',
+        'cell_imbalance',
+        'overcharge',
+        'over_discharge',
+        'capacity_degradation',
+        'leakage',
+        'physical_damage',
+        'temperature_overheating',
+        'insulation_failure',
+        'other',
+    ]);
+
+    function syncAlarmTypeOtherInput() {
+        const select = document.getElementById('id_first_notice-alarm_type');
+        const otherWrap = document.getElementById('alarmTypeOtherWrap');
+        const otherInput = document.getElementById('id_first_notice-alarm_type_other');
+        if (!select || !otherWrap || !otherInput) return;
+
+        const isOther = select.value === 'other';
+        otherWrap.classList.toggle('hidden', !isOther);
+        otherInput.required = isOther;
+        if (!isOther) otherInput.value = '';
+    }
+
+    function setAlarmTypeValue(value) {
+        const select = document.getElementById('id_first_notice-alarm_type');
+        const otherInput = document.getElementById('id_first_notice-alarm_type_other');
+        if (!select) return;
+
+        const incoming = (value || '').trim();
+        if (incoming && !knownAlarmTypes.has(incoming)) {
+            select.value = 'other';
+            if (otherInput) otherInput.value = incoming;
+        } else {
+            select.value = incoming;
+            if (otherInput && incoming !== 'other') otherInput.value = '';
+        }
+        syncAlarmTypeOtherInput();
+    }
+
+    // ── Wizard step UI ───────────────────────────────────────────────────────
+    function setWizardStep(step) {
+        wizardState.step = step;
+
+        // Show/hide panels
+        document.querySelectorAll('.wizard-panel').forEach(panel => {
+            panel.classList.toggle('hidden', Number(panel.dataset.step) !== step);
+        });
+
+        // Update sidebar items
+        const logReady = Boolean(getWizardLogId());
+        document.querySelectorAll('#wizardSteps .wizard-step-item').forEach(item => {
+            const n = Number(item.dataset.step);
+            const isActive = n === step;
+            const isDone  = wizardState.completed.has(n);
+            const isLocked = !logReady && n > 0;
+
+            item.classList.toggle('is-active', isActive);
+            item.classList.toggle('is-done',   isDone && !isActive);
+            item.classList.toggle('is-locked', isLocked);
+        });
+    }
+
+    function markStepComplete(stepIndex) {
+        wizardState.completed.add(stepIndex);
+        // Refresh sidebar to show the ✓ on the just-completed step
+        setWizardStep(wizardState.step);
+    }
+
+    function preMarkCompleted(data) {
+        // Mark steps based on existing data so edit mode shows ✓ on filled steps
+        wizardState.completed.add(0);  // First Notice always exists if we have a log
+        if (data.risk && data.risk.hazard_type)  wizardState.completed.add(1);
+        if (data.log.cause || data.log.solution) wizardState.completed.add(2);
+        if (data.log.downtime_hours || data.log.resolved_by) wizardState.completed.add(3);
+        if (data.capa && data.capa.action_type)  wizardState.completed.add(4);
+        if (data.lessons && data.lessons.summary) wizardState.completed.add(5);
+    }
+
+    // Clickable step navigation — guarded
+    function wizardGoTo(step) {
+        const logReady = Boolean(getWizardLogId());
+        if (step > 0 && !logReady) {
+            showToast('Save First Notice before jumping to this step.', 'error');
+            return;
+        }
+        setWizardStep(step);
+    }
+
+    // ── Edit mode: update all save-button labels ─────────────────────────────
+    function setWizardEditMode(isEdit) {
+        wizardState.isEditMode = isEdit;
+        document.querySelectorAll('.wizard-save-btn').forEach(btn => {
+            const labelEl = btn.querySelector('.wizard-btn-label');
+            const currentText = labelEl ? labelEl.textContent.trim() : btn.textContent.trim();
+            const isFinish = currentText.includes('Finish');
+            const newLabel = isEdit
+                ? (isFinish ? 'Update & Finish' : 'Update & Next')
+                : (isFinish ? 'Save & Finish' : 'Save & Next');
+            if (labelEl) labelEl.textContent = newLabel;
+            else btn.textContent = newLabel;
+        });
+    }
+
+    function setWizardActions(logId) {
+        const templates = document.querySelectorAll('[data-action-template]');
+        templates.forEach(form => {
+            form.action = form.dataset.actionTemplate.replace('__ID__', logId);
+        });
+    }
+
+    function resolveWizardAction(form, logId) {
+        if (!form || !logId) return;
+        const template = form.dataset.actionTemplate;
+        if (template && form.action.includes('__ID__')) {
+            form.action = template.replace('__ID__', logId);
+        } else if (template && !form.action) {
+            form.action = template.replace('__ID__', logId);
+        }
+    }
+
+    function resetWizardForms() {
+        document.getElementById('firstNoticeForm')?.reset();
+        document.getElementById('rcaForm')?.reset();
+        document.getElementById('riskForm')?.reset();
+        document.getElementById('interventionForm')?.reset();
+        document.getElementById('capaForm')?.reset();
+        document.getElementById('lessonsForm')?.reset();
+        const capaId = document.getElementById('wizardCapaId');
+        if (capaId) capaId.value = '';
+    }
+
+    function openWizardNew() {
+        wizardState.logId = null;
+        wizardState.issueId = null;
+        wizardState.completed = new Set();
+        document.getElementById('wizardIssueId').textContent = '—';
+        const logIdEl = document.getElementById('wizardLogId');
+        if (logIdEl) logIdEl.value = '';
+        resetWizardForms();
+        resetAllRatingWidgets();
+        setAlarmTypeValue('');
+        const firstNoticeForm = document.getElementById('firstNoticeForm');
+        if (firstNoticeForm) {
+            firstNoticeForm.action = "{% url 'vehicle:battery_intervention_first_notice_create' %}";
+        }
+        setWizardEditMode(false);
+        setWizardStep(0);
+        document.getElementById('wizardModal').classList.remove('hidden');
+    }
+
+    function openWizardEdit(event, button) {
         event.stopPropagation();
         const row = button.closest('tr');
         if (!row) return;
 
-        const cells = row.cells;
-        const hiddenCell = cells[9];
+        const hiddenCell = row.cells[row.cells.length - 1];
         const logId = hiddenCell.dataset.logId;
-        const issueId = cells[0].textContent.trim();
-        const reportedDate = cells[1].dataset.date || cells[1].textContent.trim();
-        const vehicleNumber = cells[2].textContent.trim();
-        const alarmType = hiddenCell.dataset.alarmTypeValue || hiddenCell.dataset.alarmType || cells[3].textContent.trim();
-        const issue = hiddenCell.dataset.issue || cells[4].textContent.trim();
-        const severity = hiddenCell.dataset.severity || '';
-        const status = hiddenCell.dataset.status || '';
-        const depot = hiddenCell.dataset.depot || '';
-        const downtime = hiddenCell.dataset.downtime || '';
-        const vehicleModel = hiddenCell.dataset.vehicleModelValue || hiddenCell.dataset.vehicleModel || '';
-        const issueResolvedDate = hiddenCell.dataset.issueResolvedDate || '';
-        const cause = hiddenCell.dataset.cause || '';
-        const solution = hiddenCell.dataset.solution || '';
-        const observation = hiddenCell.dataset.observation || '';
-        const preventive = hiddenCell.dataset.preventive || '';
-        const reportedById = hiddenCell.dataset.reportedById || '';
-        const reportedByName = cells[7].textContent.trim();
-        const resolvedBy = hiddenCell.dataset.resolvedBy || '';
-        const remarks = hiddenCell.dataset.remarks || '';
-        const rcaCategory = hiddenCell.dataset.rcaCategory || '';
-        const effectivenessCheck = hiddenCell.dataset.effectivenessCheck || 'pending';
+        if (!logId) return;
 
-        const editIssueIdEl = document.getElementById('editIssueId');
-        if (editIssueIdEl) editIssueIdEl.textContent = issueId;
-        
-        const editForm = document.getElementById('editLogForm');
-        if (editForm) editForm.action = button.dataset.editUrl || '';
+        fetch(`./${logId}/wizard/`, {
+            credentials: 'include',
+            headers: { 'Accept': 'application/json' }
+        })
+            .then(async resp => {
+                if (!resp.ok) {
+                    const text = await resp.text();
+                    throw new Error(`HTTP ${resp.status}: ${text}`);
+                }
+                return resp.json();
+            })
+            .then(data => {
+                if (!data.success) {
+                    const message = data.error || 'Failed to load wizard data.';
+                    showToast(message, 'error');
+                    return;
+                }
 
-        
+                wizardState.logId = data.log.id;
+                wizardState.issueId = data.log.issue_id;
+                document.getElementById('wizardIssueId').textContent = data.log.issue_id;
+                const logIdEl = document.getElementById('wizardLogId');
+                if (logIdEl) logIdEl.value = data.log.id;
+                resetWizardForms();
+                setWizardActions(wizardState.logId);
+                const firstNoticeForm = document.getElementById('firstNoticeForm');
+                if (firstNoticeForm?.dataset.updateTemplate) {
+                    firstNoticeForm.action = firstNoticeForm.dataset.updateTemplate.replace('__ID__', wizardState.logId);
+                }
+                const firstNoticeSubmit = document.getElementById('firstNoticeSubmit');
+                if (firstNoticeSubmit) {
+                    const lbl = firstNoticeSubmit.querySelector('.wizard-btn-label');
+                    if (lbl) lbl.textContent = 'Update & Next';
+                    else firstNoticeSubmit.textContent = 'Update & Next';
+                }
 
-        // Set all form fields safely with null checks
-        setFieldValue('id_edit-issue_reported_date', reportedDate);
-        setFieldValue('id_edit-issue_resolved_date', issueResolvedDate);
-        setFieldValue('id_edit-vehicle_number', vehicleNumber);
-        setFieldValue('id_edit-vehicle_model', vehicleModel);
-        setFieldValue('id_edit-project_depot', depot);
-        setFieldValue('id_edit-alarm_type', alarmType);
-        setFieldValue('id_edit-severity', severity);
-        setFieldValue('id_edit-status', status);
-        setFieldValue('id_edit-issue', issue);
-        setFieldValue('id_edit-cause', cause);
-        setFieldValue('id_edit-solution', solution);
-        setFieldValue('id_edit-observation', observation);
-        setFieldValue('id_edit-preventive_measures', preventive);
-        setFieldValue('id_edit-downtime_hours', downtime);
-        setFieldValue('id_edit-resolved_by', resolvedBy);
-        setFieldValue('id_edit-remarks', remarks);
-        setFieldValue('id_edit-rca_category', rcaCategory);
-        setFieldValue('id_edit-effectiveness_check', effectivenessCheck);
-        
-        const editReportedBy = document.getElementById('editReportedBy');
-        if (editReportedBy) editReportedBy.textContent = reportedByName || '—';
+                setFieldValue('id_first_notice-issue_reported_date', data.log.issue_reported_date);
+                setFieldValue('id_first_notice-vehicle_number', data.log.vehicle_number);
+                setAlarmTypeValue(data.log.alarm_type);
+                setFieldValue('id_first_notice-severity', data.log.severity);
+                setFieldValue('id_first_notice-status', data.log.status);
+                setFieldValue('id_first_notice-project_depot', data.log.project_depot);
+                setFieldValue('id_first_notice-vehicle_model', data.log.vehicle_model);
+                setFieldValue('id_first_notice-issue', data.log.issue);
 
-        // Fetch and display existing attachments
-        if (logId) {
-            fetchAndDisplayAttachments(logId, 'existingAttachments');
-        } else {
-            document.getElementById('existingAttachments').innerHTML = '<p class="text-xs text-gray-500">No attachments</p>';
-        }
-        
-        // Clear the file input for new attachments
-        const editAttachmentFileInput = document.getElementById('editAttachmentFile');
-        if (editAttachmentFileInput) {
-            editAttachmentFileInput.value = '';
-            document.getElementById('editAttachmentsList').innerHTML = '<p class="text-xs text-gray-500">No new files selected</p>';
-        }
+                setFieldValue('id_rca-issue_resolved_date', data.log.issue_resolved_date);
+                setFieldValue('id_rca-cause', data.log.cause);
+                setFieldValue('id_rca-rca_methodology', data.log.rca_methodology);
+                setFieldValue('id_rca-rca_category', data.log.rca_category);
+                setFieldValue('id_rca-solution', data.log.solution);
+                setFieldValue('id_rca-preventive_measures', data.log.preventive_measures);
+                setFieldValue('id_rca-observation', data.log.observation);
+                setFieldValue('id_rca-remarks', data.log.remarks);
 
-        const editModal = document.getElementById('editLogModal');
-        if (editModal) editModal.classList.remove('hidden');
+                setFieldValue('id_risk-hazard_type', data.risk.hazard_type);
+                setFieldValue('id_risk-hazard_scope', data.risk.hazard_scope);
+                setFieldValue('id_risk-likelihood', data.risk.likelihood);
+                setFieldValue('id_risk-severity', data.risk.severity);
+                setFieldValue('id_risk-detectability', data.risk.detectability);
+                setFieldValue('id_risk-current_controls', data.risk.current_controls);
+                setFieldValue('id_risk-detection_gap', data.risk.detection_gap);
+                setCheckboxValue('id_risk-regulatory_notification_required', data.risk.regulatory_notification_required);
+                setCheckboxValue('id_risk-insurance_notification_required', data.risk.insurance_notification_required);
+
+                setFieldValue('id_intervention-downtime_hours', data.log.downtime_hours);
+                setFieldValue('id_intervention-resolved_by', data.log.resolved_by);
+                setFieldValue('id_intervention-effectiveness_check', data.log.effectiveness_check);
+                setFieldValue('id_intervention-effectiveness_review_date', data.log.effectiveness_review_date);
+                setFieldValue('id_intervention-target_closure_date', data.log.target_closure_date);
+                setFieldValue('id_intervention-owner', data.log.owner);
+                setFieldValue('id_intervention-reinspection_date', data.log.reinspection_date);
+                setFieldValue('id_intervention-battery_pack_id_serial_number', data.log.battery_pack_id_serial_number);
+                setFieldValue('id_intervention-asset_tag', data.log.asset_tag);
+                setFieldValue('id_intervention-affected_quantity', data.log.affected_quantity);
+                setFieldValue('id_intervention-fault_code', data.log.fault_code);
+
+                setFieldValue('id_capa-action_type', data.capa.action_type);
+                setFieldValue('id_capa-action_description', data.capa.action_description);
+                setFieldValue('id_capa-owner', data.capa.owner);
+                setFieldValue('id_capa-due_date', data.capa.due_date);
+                setFieldValue('id_capa-completion_date', data.capa.completion_date);
+                setFieldValue('id_capa-status', data.capa.status);
+                setFieldValue('id_capa-verification_30_day', data.capa.verification_30_day);
+                setFieldValue('id_capa-verification_60_day', data.capa.verification_60_day);
+                setFieldValue('id_capa-verification_90_day', data.capa.verification_90_day);
+                setFieldValue('id_capa-verification_notes', data.capa.verification_notes);
+                setCheckboxValue('id_capa-requires_change_control', data.capa.requires_change_control);
+                const capaId = document.getElementById('wizardCapaId');
+                if (capaId) capaId.value = data.capa.id || '';
+
+                setFieldValue('id_lessons-summary', data.lessons.summary);
+                setFieldValue('id_lessons-what_worked_well', data.lessons.what_worked_well);
+                setFieldValue('id_lessons-what_failed', data.lessons.what_failed);
+                setFieldValue('id_lessons-key_insight', data.lessons.key_insight);
+                setFieldValue('id_lessons-recommendations', data.lessons.recommendations);
+                setFieldValue('id_lessons-failure_mode_tag', data.lessons.failure_mode_tag);
+                setFieldValue('id_lessons-resolution_approach_tag', data.lessons.resolution_approach_tag);
+                setFieldValue('id_lessons-time_to_detect_hours', data.lessons.time_to_detect_hours);
+                setFieldValue('id_lessons-time_to_resolve_hours', data.lessons.time_to_resolve_hours);
+                setFieldValue('id_lessons-recurrence_count', data.lessons.recurrence_count);
+
+                wizardState.completed = new Set();
+                preMarkCompleted(data);
+
+                // Sync rating widgets from loaded values
+                syncRatingWidget('id_risk-likelihood', data.risk.likelihood);
+                syncRatingWidget('id_risk-severity', data.risk.severity);
+                syncRatingWidget('id_risk-detectability', data.risk.detectability);
+                updateRpnDisplay();
+
+                // Switch to edit mode labels
+                setWizardEditMode(true);
+
+                setWizardStep(0);
+                document.getElementById('wizardModal').classList.remove('hidden');
+            })
+            .catch((err) => {
+                console.error(err);
+                showToast('Failed to load wizard data.', 'error');
+            });
     }
 
-    function openEditModalFromState() {
-        const modal = document.getElementById('editLogModal');
-        const editForm = document.getElementById('editLogForm');
-        if (modal?.dataset.editAction) {
-            editForm.action = modal.dataset.editAction;
-        }
-        modal.classList.remove('hidden');
+    function closeWizard() {
+        document.getElementById('wizardModal').classList.add('hidden');
     }
 
-    function closeEditModal() {
-        document.getElementById('editLogModal').classList.add('hidden');
+    function wizardNext() {
+        const logId = getWizardLogId();
+        if (!logId) {
+            showToast('Save First Notice to continue.', 'error');
+            return;
+        }
+        if (wizardState.step < 5) setWizardStep(wizardState.step + 1);
+    }
+
+    function wizardPrev() {
+        if (wizardState.step > 0) setWizardStep(wizardState.step - 1);
     }
 
     function openDeleteModal(event, button) {
@@ -1655,6 +2317,74 @@
     function closeDeleteModal() {
         document.getElementById('deleteLogModal').classList.add('hidden');
     }
+
+    // ── Rating widget helpers ────────────────────────────────────────────────
+    function syncRatingWidget(inputId, value) {
+        const input = document.getElementById(inputId);
+        if (!input) return;
+        const v = parseInt(value, 10);
+        if (v >= 1 && v <= 5) input.value = v;
+        // Find the rating-group that targets this input
+        const group = document.querySelector(`.rating-group[data-target="${inputId}"]`);
+        if (!group) return;
+        group.querySelectorAll('.rating-btn').forEach(btn => {
+            btn.classList.toggle('active', parseInt(btn.dataset.val, 10) === v);
+        });
+    }
+
+    function updateRpnDisplay() {
+        const L = parseInt(document.getElementById('id_risk-likelihood')?.value || 0, 10);
+        const S = parseInt(document.getElementById('id_risk-severity')?.value || 0, 10);
+        const D = parseInt(document.getElementById('id_risk-detectability')?.value || 0, 10);
+        const rpn = (L && S && D) ? L * S * D : null;
+        const scoreEl = document.getElementById('rpnScore');
+        const labelEl = document.getElementById('rpnLabel');
+        if (!scoreEl) return;
+        if (rpn === null) { scoreEl.textContent = '—'; if (labelEl) labelEl.textContent = ''; return; }
+        scoreEl.textContent = rpn;
+        if (labelEl) {
+            if (rpn <= 20)       labelEl.textContent = 'Low Risk';
+            else if (rpn <= 50)  labelEl.textContent = 'Medium Risk';
+            else if (rpn <= 100) labelEl.textContent = 'High Risk';
+            else                 labelEl.textContent = 'Critical Risk';
+        }
+        // Colour the score by severity
+        scoreEl.className = 'text-2xl font-bold ';
+        if (rpn <= 20)       scoreEl.className += 'text-green-700';
+        else if (rpn <= 50)  scoreEl.className += 'text-yellow-700';
+        else if (rpn <= 100) scoreEl.className += 'text-orange-700';
+        else                 scoreEl.className += 'text-red-700';
+    }
+
+    function resetAllRatingWidgets() {
+        ['id_risk-likelihood', 'id_risk-severity', 'id_risk-detectability'].forEach(id => {
+            const input = document.getElementById(id);
+            if (input) input.value = '';
+            const group = document.querySelector(`.rating-group[data-target="${id}"]`);
+            if (group) group.querySelectorAll('.rating-btn').forEach(b => b.classList.remove('active'));
+        });
+        updateRpnDisplay();
+    }
+
+    // Init rating widgets on DOM ready
+    document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('.rating-group').forEach(group => {
+            const targetId = group.dataset.target;
+            const input = document.getElementById(targetId);
+            // Hide the raw number input
+            if (input) input.classList.add('rating-input-hidden');
+            group.querySelectorAll('.rating-btn').forEach(btn => {
+                btn.addEventListener('click', function () {
+                    const val = parseInt(this.dataset.val, 10);
+                    if (input) input.value = val;
+                    group.querySelectorAll('.rating-btn').forEach(b => b.classList.remove('active'));
+                    this.classList.add('active');
+                    updateRpnDisplay();
+                });
+            });
+        });
+    });
+
 
     function getSeverityBadge(severity) {
         const badges = {
@@ -1681,11 +2411,8 @@
     document.getElementById('logModal')?.addEventListener('click', function (e) {
         if (e.target === this) closeLogModal();
     });
-    document.getElementById('createLogModal')?.addEventListener('click', function (e) {
-        if (e.target === this) closeCreateModal();
-    });
-    document.getElementById('editLogModal')?.addEventListener('click', function (e) {
-        if (e.target === this) closeEditModal();
+    document.getElementById('wizardModal')?.addEventListener('click', function (e) {
+        if (e.target === this) closeWizard();
     });
     document.getElementById('deleteLogModal')?.addEventListener('click', function (e) {
         if (e.target === this) closeDeleteModal();
@@ -1703,93 +2430,149 @@
         filterFormEl.addEventListener('submit', showLoading);
     }
 
-    // ── File upload handlers ─────────────────────────────────────────────────
-    function updateFileList(files, container, mode) {
-        container.innerHTML = '';
-        if (files.length === 0) {
-            container.innerHTML = '<p class="text-xs text-gray-500">No files selected</p>';
-            return;
-        }
-        files.forEach((file, idx) => {
-            const fileItem = document.createElement('div');
-            fileItem.className = 'flex items-center justify-between p-2 bg-blue-50 border border-blue-200 rounded text-xs';
-            fileItem.innerHTML = `
-                <span class="flex-1 truncate"><strong>${file.name}</strong> (${(file.size / 1024).toFixed(1)} KB)</span>
-                <button type="button" onclick="this.parentElement.remove()" class="ml-2 text-red-600 hover:text-red-800">✕</button>
-            `;
-            container.appendChild(fileItem);
-        });
-    }
-
-    // ── AJAX create ──────────────────────────────────────────────────────────
-    const createFormEl = document.getElementById('createLogForm');
-    if (createFormEl) {
-        const createBtnText = document.getElementById('createBtnText');
-        const createSpinner = document.getElementById('createSpinner');
-        if (createBtnText) createBtnText._orig = 'Create';
-
-        // Handle multiple file uploads for create modal
-        const attachmentFileInput = document.getElementById('attachmentFile');
-        const attachmentsListDiv = document.getElementById('attachmentsList');
-        let selectedFilesCreate = [];
-
-        if (attachmentFileInput) {
-            attachmentFileInput.addEventListener('change', function (e) {
-                selectedFilesCreate = Array.from(this.files);
-                updateFileList(selectedFilesCreate, attachmentsListDiv, 'create');
-            });
-        }
-
-        createFormEl.addEventListener('submit', async function (e) {
+    // ── Wizard form submissions ─────────────────────────────────────────────
+    const firstNoticeFormEl = document.getElementById('firstNoticeForm');
+    if (firstNoticeFormEl) {
+        firstNoticeFormEl.addEventListener('submit', async function (e) {
             e.preventDefault();
             const url = this.action;
             await ajaxSubmit({
                 form: this,
                 url,
-                btnText: createBtnText,
-                spinner: createSpinner,
-                onSuccess: () => {
-                    closeCreateModal();
-                    showToast('Log created successfully.', 'success');
-                    setTimeout(() => {
-                        showLoading();
-                        location.reload();
-                    }, 500);
+                onSuccess: (json) => {
+                    const hadLog = Boolean(getWizardLogId());
+                    // Both create and update responses now return log_id & issue_id
+                    if (json.log_id) {
+                        wizardState.logId = json.log_id;
+                        const logIdEl = document.getElementById('wizardLogId');
+                        if (logIdEl) logIdEl.value = json.log_id;
+                        setWizardActions(json.log_id);
+                        // Switch firstNoticeForm to the update URL for subsequent saves
+                        const updateUrl = this.dataset.updateTemplate
+                            ? this.dataset.updateTemplate.replace('__ID__', json.log_id)
+                            : null;
+                        if (updateUrl && !hadLog) {
+                            this.action = updateUrl;
+                            setWizardEditMode(true);
+                        }
+                    }
+                    if (json.issue_id) {
+                        wizardState.issueId = json.issue_id;
+                        document.getElementById('wizardIssueId').textContent = json.issue_id;
+                    }
+                    markStepComplete(0);
+                    showToast(hadLog ? 'First notice updated.' : 'First notice saved.', 'success');
+                    if (hadLog && json.log_id) {
+                        updateTableRowFromFirstNotice(json.log_id);
+                    }
+                    if (!hadLog) {
+                        closeWizard();
+                        setTimeout(() => {
+                            showLoading();
+                            location.reload();
+                        }, 500);
+                        return;
+                    }
+                    setWizardStep(1);
                 },
             });
         });
     }
 
-    // ── AJAX edit ────────────────────────────────────────────────────────────
-    const editFormEl = document.getElementById('editLogForm');
-    if (editFormEl) {
-        const editBtnText = document.getElementById('editBtnText');
-        const editSpinner = document.getElementById('editSpinner');
-        if (editBtnText) editBtnText._orig = 'Save Changes';
-
-        // Handle multiple file uploads for edit modal
-        const editAttachmentFileInput = document.getElementById('editAttachmentFile');
-        const editAttachmentsListDiv = document.getElementById('editAttachmentsList');
-        let selectedFilesEdit = [];
-
-        if (editAttachmentFileInput) {
-            editAttachmentFileInput.addEventListener('change', function (e) {
-                selectedFilesEdit = Array.from(this.files);
-                updateFileList(selectedFilesEdit, editAttachmentsListDiv, 'edit');
-            });
-        }
-
-        editFormEl.addEventListener('submit', async function (e) {
+    const riskFormEl = document.getElementById('riskForm');
+    if (riskFormEl) {
+        riskFormEl.addEventListener('submit', async function (e) {
             e.preventDefault();
-            const url = this.action;
+            const logId = getWizardLogId();
+            if (!logId) return showToast('Save First Notice to continue.', 'error');
+            resolveWizardAction(this, logId);
             await ajaxSubmit({
                 form: this,
-                url,
-                btnText: editBtnText,
-                spinner: editSpinner,
+                url: this.action,
                 onSuccess: () => {
-                    closeEditModal();
-                    showToast('Log updated successfully.', 'success');
+                    markStepComplete(1);
+                    showToast(wizardState.isEditMode ? 'Risk assessment updated.' : 'Risk assessment saved.', 'success');
+                    setWizardStep(2);
+                },
+            });
+        });
+    }
+
+    const rcaFormEl = document.getElementById('rcaForm');
+    if (rcaFormEl) {
+        rcaFormEl.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const logId = getWizardLogId();
+            if (!logId) return showToast('Save First Notice to continue.', 'error');
+            resolveWizardAction(this, logId);
+            await ajaxSubmit({
+                form: this,
+                url: this.action,
+                onSuccess: () => {
+                    markStepComplete(2);
+                    showToast(wizardState.isEditMode ? 'RCA updated.' : 'RCA saved.', 'success');
+                    setWizardStep(3);
+                },
+            });
+        });
+    }
+
+    const interventionFormEl = document.getElementById('interventionForm');
+    if (interventionFormEl) {
+        interventionFormEl.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const logId = getWizardLogId();
+            if (!logId) return showToast('Save First Notice to continue.', 'error');
+            resolveWizardAction(this, logId);
+            await ajaxSubmit({
+                form: this,
+                url: this.action,
+                onSuccess: () => {
+                    markStepComplete(3);
+                    showToast(wizardState.isEditMode ? 'Intervention updated.' : 'Intervention saved.', 'success');
+                    setWizardStep(4);
+                },
+            });
+        });
+    }
+
+    const capaFormEl = document.getElementById('capaForm');
+    if (capaFormEl) {
+        capaFormEl.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const logId = getWizardLogId();
+            if (!logId) return showToast('Save First Notice to continue.', 'error');
+            resolveWizardAction(this, logId);
+            await ajaxSubmit({
+                form: this,
+                url: this.action,
+                onSuccess: (json) => {
+                    if (json.capa_id) {
+                        const capaId = document.getElementById('wizardCapaId');
+                        if (capaId) capaId.value = json.capa_id;
+                    }
+                    markStepComplete(4);
+                    showToast(wizardState.isEditMode ? 'CAPA updated.' : 'CAPA saved.', 'success');
+                    setWizardStep(5);
+                },
+            });
+        });
+    }
+
+    const lessonsFormEl = document.getElementById('lessonsForm');
+    if (lessonsFormEl) {
+        lessonsFormEl.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const logId = getWizardLogId();
+            if (!logId) return showToast('Save First Notice to continue.', 'error');
+            resolveWizardAction(this, logId);
+            await ajaxSubmit({
+                form: this,
+                url: this.action,
+                onSuccess: () => {
+                    markStepComplete(5);
+                    showToast(wizardState.isEditMode ? 'Lessons learned updated.' : 'Lessons learned saved.', 'success');
+                    closeWizard();
                     setTimeout(() => {
                         showLoading();
                         location.reload();
@@ -1827,7 +2610,7 @@
 
     const openCreateBtn = document.getElementById('openCreateModal');
     if (openCreateBtn) {
-        openCreateBtn.addEventListener('click', openCreateModal);
+        openCreateBtn.addEventListener('click', openWizardNew);
     }
 
     // Show loading on Reset All click
@@ -1864,18 +2647,27 @@
         const dir = sortDir[col];
 
         document.querySelectorAll('.sort-icon').forEach((icon, idx) => {
-            icon.textContent = idx === col ? (dir === 'asc' ? '↑' : '↓') : '⇅';
-            icon.classList.toggle('text-orange-600', idx === col);
-            icon.classList.toggle('text-gray-400', idx !== col);
+            const activeIndex = col - 1;
+            icon.textContent = idx === activeIndex ? (dir === 'asc' ? '↑' : '↓') : '⇅';
+            icon.classList.toggle('text-orange-600', idx === activeIndex);
+            icon.classList.toggle('text-gray-400', idx !== activeIndex);
         });
 
         rows.sort((a, b) => {
-            let aVal = a.cells[col]?.textContent.trim() || '';
-            let bVal = b.cells[col]?.textContent.trim() || '';
-            // Numeric columns: downtime (col 8 - hidden, so don't sort on it from visible table)
+            const aCell = a.cells[col];
+            const bCell = b.cells[col];
+            let aVal = aCell?.dataset.date || aCell?.textContent.trim() || '';
+            let bVal = bCell?.dataset.date || bCell?.textContent.trim() || '';
+
+            // Sort by actual values for date columns and text for everything else
+            if (col === 2) {
+                // Reported Date column uses YYYY-MM-DD data attribute for accurate sorting
+                return dir === 'asc' ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
+            }
+
             return dir === 'asc'
-                ? aVal.localeCompare(bVal)
-                : bVal.localeCompare(aVal);
+                ? aVal.localeCompare(bVal, undefined, { numeric: true, sensitivity: 'base' })
+                : bVal.localeCompare(aVal, undefined, { numeric: true, sensitivity: 'base' });
         });
         rows.forEach(r => tbody.appendChild(r));
     }
@@ -1884,6 +2676,12 @@
     document.addEventListener('DOMContentLoaded', function () {
         // Initialize lucide icons
         lucide.createIcons();
+
+        const alarmTypeSelect = document.getElementById('id_first_notice-alarm_type');
+        if (alarmTypeSelect) {
+            alarmTypeSelect.addEventListener('change', syncAlarmTypeOtherInput);
+            syncAlarmTypeOtherInput();
+        }
         
         const rangeFromDate = document.getElementById('rangeFromDate');
         const rangeToDate = document.getElementById('rangeToDate');
@@ -2117,12 +2915,264 @@
     document.addEventListener('DOMContentLoaded', function () {
         const shouldShowCreate = {{ show_create_modal|yesno:"true,false" }};
         if (shouldShowCreate) {
-            openCreateModal();
+            openWizardNew();
         }
-        const shouldShowEdit = {{ show_edit_modal|yesno:"true,false" }};
-        if (shouldShowEdit) {
-            openEditModalFromState();
-        }
+        // show_edit_modal is not wired for wizard — wizard opens via openWizardEdit() on the edit button
     });
+
+    // ── Vehicle Number Auto-Fill (First Notice form) ──────────────────────
+    (function () {
+        const VEHICLE_INFO_URL = (function() {
+            // Derive base from current path (same logic as VehicleSuggester)
+            const path = window.location.pathname || '/';
+            const match = path.match(/^(.*?)(?:\/(vehicle|battery|reports|alarms|roster|globaltracker|livetracker|livenotif|mis|dashboard)\/.*)$/);
+            const base = match ? (match[1] || '') : '';
+            return (base.endsWith('/') ? base : base + '/') + 'api/vehicle-info/';
+        })();
+
+        let _autoFillTimer = null;
+        let _lastLookedUp = '';
+
+        function setStatus(state) {
+            const badge = document.getElementById('vehicleAutoFillStatus');
+            if (!badge) return;
+            if (state === 'loading') {
+                badge.className = 'absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 text-xs font-medium pointer-events-none';
+                badge.classList.remove('hidden');
+                badge.innerHTML = '<svg class="w-3.5 h-3.5 animate-spin text-blue-500" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"/></svg><span class="text-blue-500">Looking up…</span>';
+            } else {
+                badge.classList.add('hidden');
+                badge.innerHTML = '';
+            }
+        }
+
+        function setSelectOption(selectEl, value) {
+            if (!selectEl || !value) return;
+            // Re-enable in case suggester disabled it
+            selectEl.disabled = false;
+            const already = Array.from(selectEl.options).some(o => o.value === value);
+            if (!already) {
+                const opt = document.createElement('option');
+                opt.value = value;
+                opt.textContent = value;
+                selectEl.appendChild(opt);
+            }
+            selectEl.value = value;
+            selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        async function doAutoFill(vehicleNumber) {
+            if (!vehicleNumber) { setStatus(''); return; }
+            if (vehicleNumber === _lastLookedUp) return;
+            _lastLookedUp = vehicleNumber;
+
+            setStatus('loading');
+
+            try {
+                const params = new URLSearchParams({ vehicle_number: vehicleNumber });
+                const resp = await fetch(`${VEHICLE_INFO_URL}?${params}`, {
+                    credentials: 'include',
+                    headers: { 'Accept': 'application/json' }
+                });
+                const data = await resp.json();
+
+                // Guard: user may have changed the field while awaiting
+                const currentInput = document.getElementById('id_first_notice-vehicle_number');
+                if (!currentInput || currentInput.value.trim() !== vehicleNumber) return;
+
+                if (data.success && data.data) {
+                    const depotVal = data.data.depot || '';
+                    const modelVal = data.data.model || '';
+
+                    const depotSel = document.getElementById('id_first_notice-project_depot');
+                    const modelSel = document.getElementById('id_first_notice-vehicle_model');
+
+                    if (depotVal) setSelectOption(depotSel, depotVal);
+                    if (modelVal) setSelectOption(modelSel, modelVal);
+                }
+                setStatus('');
+            } catch (err) {
+                console.error('[VehicleAutoFill] Error:', err);
+                setStatus('');
+            }
+        }
+
+        function scheduleAutoFill(vehicleNumber) {
+            clearTimeout(_autoFillTimer);
+            if (!vehicleNumber) { _lastLookedUp = ''; setStatus(''); return; }
+            _autoFillTimer = setTimeout(() => doAutoFill(vehicleNumber), 600);
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            const vnInput = document.getElementById('id_first_notice-vehicle_number');
+            if (!vnInput) return;
+
+            vnInput.addEventListener('input', function () {
+                _lastLookedUp = '';   // reset so same value re-triggers if cleared & re-typed
+                scheduleAutoFill(this.value.trim());
+            });
+
+            // Also fire when suggester dropdown selection fills the field (change event)
+            vnInput.addEventListener('change', function () {
+                _lastLookedUp = '';
+                doAutoFill(this.value.trim());
+            });
+        });
+
+        // Re-hook after wizard reset (openWizardNew clears the form)
+        const _origOpenWizardNew = window.openWizardNew;
+        // We patch after the outer scope defines it — use a MutationObserver / timeout trick
+        setTimeout(() => {
+            const vnInput = document.getElementById('id_first_notice-vehicle_number');
+            if (vnInput) {
+                vnInput.addEventListener('change', function () {
+                    _lastLookedUp = '';
+                    doAutoFill(this.value.trim());
+                });
+            }
+        }, 0);
+    })();
+
+</script>
+
+<!-- ═══════════════════════════════════════════════════════════ -->
+<!-- Add New Resolver Mini Modal                                 -->
+<!-- ═══════════════════════════════════════════════════════════ -->
+<div id="addResolverModal" class="fixed inset-0 z-[200] hidden items-center justify-center" role="dialog" aria-modal="true">
+    <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" id="addResolverBackdrop"></div>
+    <div class="relative bg-white rounded-xl shadow-2xl p-6 w-full max-w-sm mx-4">
+        <h3 class="text-base font-bold text-gray-900 mb-1">Add New Resolver</h3>
+        <p class="text-xs text-gray-500 mb-4">Enter the full name of the new resolver / technician. It will be added to the dropdown for future use.</p>
+        <input id="addResolverNameInput"
+               type="text"
+               maxlength="150"
+               placeholder="Enter Name here.."
+               class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 mb-1"
+        />
+        <p id="addResolverError" class="text-xs text-red-500 mb-3 hidden"></p>
+        <div class="flex gap-2 justify-end mt-4">
+            <button id="addResolverCancelBtn" type="button"
+                    class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-medium transition">
+                Cancel
+            </button>
+            <button id="addResolverSaveBtn" type="button"
+                    class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition inline-flex items-center gap-2">
+                <svg id="addResolverSpinner" class="hidden w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+                Save Resolver
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════
+// Resolver Dropdown — "Add new resolver…" handling
+// ═══════════════════════════════════════════════════
+(function () {
+    const ADD_RESOLVER_URL = '{% url "vehicle:battery_intervention_add_resolver" %}';
+    let _pendingSelect = null;
+    let _prevValue    = '';
+
+    function openAddResolverModal(selectEl, prevVal) {
+        _pendingSelect = selectEl;
+        _prevValue     = prevVal;
+        const modal = document.getElementById('addResolverModal');
+        document.getElementById('addResolverNameInput').value = '';
+        document.getElementById('addResolverError').classList.add('hidden');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        document.getElementById('addResolverNameInput').focus();
+    }
+
+    function closeAddResolverModal(restoreValue) {
+        const modal = document.getElementById('addResolverModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        if (restoreValue !== undefined && _pendingSelect) {
+            _pendingSelect.value = restoreValue;
+        }
+        _pendingSelect = null;
+    }
+
+    function addOptionToAllResolverSelects(name) {
+        document.querySelectorAll('select[data-resolver-select]').forEach(sel => {
+            if ([...sel.options].some(o => o.value === name)) return;
+            const sentinel = [...sel.options].find(o => o.value === '__other__');
+            const opt = new Option(name, name);
+            if (sentinel) {
+                sel.insertBefore(opt, sentinel);
+            } else {
+                sel.appendChild(opt);
+            }
+        });
+    }
+
+    function saveNewResolver() {
+        const name = document.getElementById('addResolverNameInput').value.trim();
+        const errEl = document.getElementById('addResolverError');
+        if (!name) {
+            errEl.textContent = 'Please enter a name.';
+            errEl.classList.remove('hidden');
+            return;
+        }
+        const spinner = document.getElementById('addResolverSpinner');
+        const saveBtn = document.getElementById('addResolverSaveBtn');
+        spinner.classList.remove('hidden');
+        saveBtn.disabled = true;
+
+        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
+        const fd = new FormData();
+        fd.append('name', name);
+        fd.append('csrfmiddlewaretoken', csrfToken);
+        fd.append('project', '{{ spv|default:"" }}');
+
+        fetch(ADD_RESOLVER_URL, { method: 'POST', body: fd })
+            .then(r => r.json())
+            .then(data => {
+                spinner.classList.add('hidden');
+                saveBtn.disabled = false;
+                if (data.success) {
+                    addOptionToAllResolverSelects(data.name);
+                    if (_pendingSelect) _pendingSelect.value = data.name;
+                    closeAddResolverModal();
+                } else {
+                    errEl.textContent = data.error || 'Failed to save.';
+                    errEl.classList.remove('hidden');
+                }
+            })
+            .catch(err => {
+                console.error('Add resolver save error:', err);
+                spinner.classList.add('hidden');
+                saveBtn.disabled = false;
+                errEl.textContent = 'Unable to save right now. Please check your connection and try again.';
+                errEl.classList.remove('hidden');
+            });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        document.getElementById('addResolverCancelBtn').addEventListener('click', () => closeAddResolverModal(_prevValue));
+        document.getElementById('addResolverBackdrop').addEventListener('click', () => closeAddResolverModal(_prevValue));
+        document.getElementById('addResolverSaveBtn').addEventListener('click', saveNewResolver);
+        document.getElementById('addResolverNameInput').addEventListener('keydown', e => {
+            if (e.key === 'Enter') { e.preventDefault(); saveNewResolver(); }
+            if (e.key === 'Escape') closeAddResolverModal(_prevValue);
+        });
+
+        document.addEventListener('change', function (e) {
+            const sel = e.target;
+            if (sel.tagName !== 'SELECT' || !sel.dataset.resolverSelect) return;
+            if (sel.value === '__other__') {
+                const prev = sel.dataset.prevResolver || '';
+                openAddResolverModal(sel, prev);
+            } else {
+                sel.dataset.prevResolver = sel.value;
+            }
+        });
+
+        document.querySelectorAll('select[data-resolver-select]').forEach(sel => {
+            sel.dataset.prevResolver = sel.value !== '__other__' ? sel.value : '';
+        });
+    });
+})();
 </script>
 {% endblock %}

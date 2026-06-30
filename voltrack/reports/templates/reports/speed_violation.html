@@ -1099,7 +1099,7 @@
     let violationModalChart = null;
     let speedModalChart     = null;
 
-    function openModal(id) {
+    openModal = function(id) {
         const modal = document.getElementById(id);
         modal.classList.remove('hidden');
         modal.classList.add('flex');
@@ -1117,14 +1117,14 @@
                 document.getElementById('speedChartModal').getContext('2d'),
                 makeSpeedConfig(speedLabels, speedValues, thresholdValues, true));
         }
-    }
+    };
 
-    function closeModal(id) {
+    closeModal = function(id) {
         const modal = document.getElementById(id);
         modal.classList.add('hidden');
         modal.classList.remove('flex');
         document.body.style.overflow = '';
-    }
+    };
 
     document.querySelectorAll('[id$="Modal"]').forEach(m => {
         m.addEventListener('click', e => { if (e.target === m) closeModal(m.id); });

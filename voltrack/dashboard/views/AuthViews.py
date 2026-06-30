@@ -67,8 +67,10 @@ def login_view(request):
 def logout_view(request):
     """Handle user logout"""
     user_name = request.user.first_name or request.user.username
+    # Save user_id BEFORE logout() — after logout, request.user becomes AnonymousUser (id=None)
+    user_id = request.user.id
     logout(request)
-    cache.delete(f"user_session:{request.user.id}")
+    cache.delete(f"user_session:{user_id}")
     messages.success(request, "You have been successfully logged out.")
     return redirect("dashboard:login")
 
@@ -113,7 +115,8 @@ def microsoft_callback(request):
     success, message, user = microsoft_auth_service.process_callback(code)
 
     if success and user:
-        login(request, user)
+        # Use session_login() to register the new session in cache for single-session enforcement
+        session_login(request, user)
         messages.success(request, message)
         return redirect("dashboard:dashboard")
     else:

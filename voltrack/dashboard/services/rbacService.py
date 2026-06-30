@@ -4,218 +4,146 @@ Handles project and page-level access validation
 """
 
 from django.contrib.auth.models import User
+from django.core.cache import cache
+
+_CACHE_TTL = 300  # 5 minutes — aligned with Redis TTL
 
 
 class RBACService:
     """Service for RBAC operations"""
-    
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _get_access(user: User):
+        """
+        Returns (project_ids: frozenset[int], page_codes: frozenset[str]).
+
+        One Redis round-trip per user per 5 minutes.  All public methods
+        call this so they never hit the DB on a warm cache.
+        """
+        cache_key = f"rbac:access:{user.id}"
+        result = cache.get(cache_key)
+        if result is not None:
+            return result
+
+        try:
+            user_group = user.profile.group
+            if not user_group:
+                result = (frozenset(), frozenset())
+            else:
+                from dashboard.models import GroupAccess
+                ga = (
+                    GroupAccess.objects
+                    .filter(group=user_group)
+                    .prefetch_related("projects", "pages")
+                    .first()
+                )
+                if not ga:
+                    result = (frozenset(), frozenset())
+                else:
+                    project_ids = frozenset(
+                        ga.projects.filter(is_active=True).values_list("id", flat=True)
+                    )
+                    page_codes = frozenset(
+                        ga.pages.values_list("code", flat=True)
+                    )
+                    result = (project_ids, page_codes)
+        except Exception as e:
+            print(f"[RBAC ERROR] _get_access failed for user {user.id}: {e}")
+            return (frozenset(), frozenset())  # Don't cache transient failures
+
+        cache.set(cache_key, result, _CACHE_TTL)
+        return result
+
+    @staticmethod
+    def invalidate_user_cache(user_id: int) -> None:
+        """Drop the cached access entry for one user (call from signals)."""
+        cache.delete(f"rbac:access:{user_id}")
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+
     @staticmethod
     def has_project_access(user: User, project_id: int) -> bool:
         """
         Check if user has access to a specific project.
         ENFORCES RBAC FOR EVERYONE - NO SUPERUSER BYPASS
-        
-        Args:
-            user: Django User object
-            project_id: ID of the project to check access for
-            
-        Returns:
-            bool: True if user has access, False otherwise
         """
         if not user.is_authenticated:
             return False
-        
-        try:
-            user_profile = user.profile
-            user_group = user_profile.group
-            
-            # print(f"[RBAC] Checking access for user {user.username}, group: {user_group}")
-            
-            if not user_group:
-                # print(f"[RBAC] User {user.username} has no group assigned")
-                return False
-            
-            from dashboard.models import GroupAccess
-            
-            group_access = GroupAccess.objects.filter(group=user_group).first()
-            if not group_access:
-                # print(f"[RBAC] No GroupAccess found for group {user_group}")
-                return False
-            
-            # Check if project is in the group's accessible projects
-            has_access = group_access.projects.filter(id=project_id).exists()
-            # print(f"[RBAC] Group {user_group.name} has access to project {project_id}: {has_access}")
-            
-            if has_access:
-                project = group_access.projects.get(id=project_id)
-                # print(f"[RBAC] Accessible project: {project.name}")
-            
-            return has_access
-        
-        except Exception as e:
-            print(f"[RBAC ERROR] Error checking project access: {e}")
-            import traceback
-            traceback.print_exc()
-            return False
-    
+        project_ids, _ = RBACService._get_access(user)
+        return project_id in project_ids
+
     @staticmethod
     def has_page_access(user: User, project_id: int, page_code: str) -> bool:
         """
         Check if user has access to a specific page within a project.
-        
-        Args:
-            user: Django User object
-            project_id: ID of the project
-            page_code: Code of the page to check access for
-            
-        Returns:
-            bool: True if user has access to both project and page, False otherwise
+        ENFORCES RBAC FOR EVERYONE - NO SUPERUSER BYPASS
         """
         if not user.is_authenticated:
             return False
-        
-        # Superusers always have access
-        if user.is_superuser:
-            return True
-        
-        # First check if user has project access
-        if not RBACService.has_project_access(user, project_id):
-            return False
-        
-        try:
-            user_profile = user.profile
-            user_group = user_profile.group
-            
-            if not user_group:
-                return False
-            
-            from dashboard.models import GroupAccess
-            
-            group_access = GroupAccess.objects.filter(group=user_group).first()
-            if not group_access:
-                return False
-            
-            # Check if page code is in the group's accessible pages
-            return group_access.pages.filter(code=page_code).exists()
-        
-        except Exception as e:
-            print(f"Error checking page access: {e}")
-            return False
-    
+        project_ids, page_codes = RBACService._get_access(user)
+        return project_id in project_ids and page_code in page_codes
+
     @staticmethod
     def get_user_projects(user: User):
         """
-        Get all projects accessible to a user.
+        Get all active projects accessible to a user.
         ENFORCES RBAC FOR EVERYONE - NO SUPERUSER BYPASS
-        
-        Args:
-            user: Django User object
-            
+
         Returns:
-            QuerySet: Projects accessible to the user
+            QuerySet of Project objects (may be empty). Never returns None.
         """
         if not user.is_authenticated:
-            return None
-        
-        try:
-            user_profile = user.profile
-            user_group = user_profile.group
-            
-            if not user_group:
-                return None
-            
-            from dashboard.models import GroupAccess
-            
-            group_access = GroupAccess.objects.filter(group=user_group).first()
-            if not group_access:
-                return None
-            
-            return group_access.projects.filter(is_active=True)
-        
-        except Exception as e:
-            print(f"Error getting user projects: {e}")
-            return None
-    
+            return []
+
+        project_ids, _ = RBACService._get_access(user)
+        if not project_ids:
+            return []
+
+        from dashboard.models import Project
+        return Project.objects.filter(id__in=project_ids, is_active=True)
+
     @staticmethod
-    def get_user_page_codes(user: User):
+    def get_user_page_codes(user: User) -> set:
         """
         Get all page codes accessible to a user.
-        
-        Args:
-            user: Django User object
-            
+
         Returns:
-            set: Set of page codes accessible to the user
+            set of page code strings (may be empty). Never returns None.
         """
         if not user.is_authenticated:
             return set()
-        
-        try:
-            user_profile = user.profile
-            user_group = user_profile.group
-            
-            if not user_group:
-                return set()
-            
-            from dashboard.models import GroupAccess
-            
-            group_access = GroupAccess.objects.filter(group=user_group).first()
-            if not group_access:
-                return set()
-            
-            return set(group_access.pages.values_list('code', flat=True))
-        
-        except Exception as e:
-            print(f"Error getting user page codes: {e}")
-            return set()
-    
+        _, page_codes = RBACService._get_access(user)
+        return set(page_codes)
+
     @staticmethod
     def can_access_project_url(user: User, project_code: str) -> bool:
         """
-        Check if user can access a specific project by its code.
-        Used to prevent URL-based access to unauthorized projects.
-        
-        Args:
-            user: Django User object
-            project_code: Project code from URL (e.g., 'ultratech', 'mbmt')
-            
-        Returns:
-            bool: True if user can access the project, False otherwise
+        Check if user can access a specific project by its URL code.
+        Used by middleware and context processors to prevent URL-based bypass.
         """
         if not user.is_authenticated:
-            # print(f"[RBAC] User not authenticated for project: {project_code}")
             return False
-        
+
         try:
             from dashboard.models import Project
             from dashboard.project_routing import normalize_project_code
-            
-            # Normalize the code to uppercase (ULTRATECH, MBMT, etc.)
+
             normalized_code = normalize_project_code(project_code)
             if not normalized_code:
-                # print(f"[RBAC] Failed to normalize project code: {project_code}")
                 return False
-            
-            # print(f"[RBAC] Looking up project with name__iexact={normalized_code}")
-            
-            # Lookup project by name (comparing case-insensitive)
-            # Project.name is "ULTRATECH", "MBMT", etc.
+
             project = Project.objects.filter(name__iexact=normalized_code).first()
-            
             if not project:
-                # print(f"[RBAC] Project not found with name: {normalized_code}")
                 return False
-            
-            # print(f"[RBAC] Found project: {project.name} (id={project.id})")
-            
-            # Check if user has access to this project
-            has_access = RBACService.has_project_access(user, project.id)
-            # print(f"[RBAC] User {user.username} access to {project.name}: {has_access}")
-            
-            return has_access
-        
+
+            return RBACService.has_project_access(user, project.id)
+
         except Exception as e:
-            print(f"[RBAC ERROR] Error checking project URL access: {e}")
-            import traceback
-            traceback.print_exc()
+            print(f"[RBAC ERROR] can_access_project_url failed: {e}")
             return False

@@ -472,8 +472,10 @@
             const response = await fetch(`/reports/speed-vs-time/api/?${params}`);
             
             if (!response.ok) {
-                const error = await response.json();
-                throw new Error(error.error || 'Failed to fetch data');
+                let serverMsg = '';
+                try { const error = await response.json(); serverMsg = error.error || ''; } catch (e) {}
+                console.error('speed-vs-time request failed:', response.status);
+                throw new Error(serverMsg || 'Unable to load data right now. Please try again later.');
             }
 
             const data = await response.json();
@@ -501,7 +503,13 @@
             createChart(data.chart_timestamps, data.chart_speed, data.chart_altitude);
 
         } catch (error) {
-            loader.innerHTML = `<div class="text-center"><p class="text-red-600 font-medium">${error.message}</p></div>`;
+            console.error('speed-vs-time load error:', error);
+            const safeMsg = error && error.message ? error.message : 'Unable to load data right now. Please try again later.';
+            const fallback = /fetch|network|json|HTTP|http|undefined/i.test(safeMsg) ? 'Unable to load data right now. Please try again later.' : safeMsg;
+            loader.textContent = '';
+            const wrap = document.createElement('div'); wrap.className = 'text-center';
+            const p = document.createElement('p'); p.className = 'text-red-600 font-medium'; p.textContent = fallback;
+            wrap.appendChild(p); loader.appendChild(wrap);
         }
     }
 

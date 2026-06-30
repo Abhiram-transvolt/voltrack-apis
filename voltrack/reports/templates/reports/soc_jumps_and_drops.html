@@ -854,7 +854,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     {% if chart_data.json %}
     let chartData = {{ chart_data.json|safe }};
-    
+
     if (chartData.vehicles && chartData.vehicles.length > 0) {
         // Create array of indices and sort by total count (descending)
         const indices = Array.from({length: chartData.vehicles.length}, (_, i) => i);
@@ -863,33 +863,110 @@ document.addEventListener('DOMContentLoaded', function() {
             const totalB = chartData.jumps[b] + chartData.drops[b];
             return totalB - totalA; // Descending order
         });
-        
+
         // Reorder all arrays based on sorted indices
         const sortedVehicles = indices.map(i => chartData.vehicles[i]);
-        const sortedJumps = indices.map(i => chartData.jumps[i]);
-        const sortedDrops = indices.map(i => chartData.drops[i]);
-        
-        const trace1 = {
-            x: sortedVehicles,
-            y: sortedJumps,
-            name: 'SOC Jumps',
-            type: 'bar',
-            marker: { color: 'rgba(251, 146, 60, 0.8)' }
-        };
-        
-        const trace2 = {
-            x: sortedVehicles,
-            y: sortedDrops,
-            name: 'SOC Drops',
-            type: 'bar',
-            marker: { color: 'rgba(239, 68, 68, 0.8)' }
-        };
-        
+        const sortedJumpDetails = indices.map(i => (chartData.jump_details || [])[i] || []);
+        const sortedDropDetails = indices.map(i => (chartData.drop_details || [])[i] || []);
+
+        // ── Per-event stacked segments coloured by magnitude ──────────────
+        // Each SOC event (jump or drop) becomes its own unit-height segment so
+        // the bar reads bottom-to-top as individual events. Jumps are shades of
+        // amber/yellow and drops are shades of red; the larger the magnitude,
+        // the darker the shade. White lines separate the segments.
+        // Thin separator between consecutive events within a jump/drop group.
+        const SEPARATOR_COLOR = isDarkThemePage() ? '#0f172a' : '#ffffff';
+        const SEPARATOR_WIDTH = 0.4;
+        // Bold black divider between the jump stack and the drop stack.
+        const DIVIDER_COLOR = '#000000';
+        const MAG_CAP = 10; // magnitudes at/above this are the most saturated shade
+
+        function shadeFor(type, magnitude) {
+            const m = Math.min(Math.max(Math.abs(Number(magnitude) || 1), 1), MAG_CAP);
+            const t = (m - 1) / (MAG_CAP - 1);          // 0 (small) → 1 (large)
+            // Colour grade: lighter = lower magnitude, darker = higher magnitude.
+            if (type === 'jump') {
+                const light = 92 - t * 47;               // 92% (very light) → 45% (deep)
+                return `hsl(45, 100%, ${light}%)`;
+            }
+            const light = 91 - t * 49;                   // 91% (very light) → 42% (deep)
+            return `hsl(2, 90%, ${light}%)`;
+        }
+
+        // Build an ordered event list per vehicle: jumps (smallest→largest)
+        // first, then drops (smallest→largest). Each entry drives one segment.
+        const perVehicleEvents = sortedVehicles.map((veh, i) => {
+            const jumps = (sortedJumpDetails[i] || []).map(d => ({ type: 'jump', mag: Math.abs(Number(d.magnitude) || 0), raw: d.magnitude, ts: d.timestamp }));
+            const drops = (sortedDropDetails[i] || []).map(d => ({ type: 'drop', mag: Math.abs(Number(d.magnitude) || 0), raw: d.magnitude, ts: d.timestamp }));
+            jumps.sort((a, b) => a.mag - b.mag);
+            drops.sort((a, b) => a.mag - b.mag);
+            return jumps.concat(drops);
+        });
+
+        const maxEvents = perVehicleEvents.reduce((mx, ev) => Math.max(mx, ev.length), 0);
+
+        // One trace per stack slot; marker colours/hover vary per vehicle.
+        const segmentTraces = [];
+        for (let slot = 0; slot < maxEvents; slot++) {
+            const colors = [];
+            const yVals = [];
+            const customdata = [];
+            perVehicleEvents.forEach(events => {
+                const ev = events[slot];
+                if (ev) {
+                    yVals.push(1);
+                    colors.push(shadeFor(ev.type, ev.mag));
+                    const label = ev.type === 'jump' ? 'Jump' : 'Drop';
+                    const sign = ev.type === 'jump' ? '+' : '−';
+                    customdata.push(`${label} Δ ${sign}${ev.mag}%${ev.ts ? '<br>' + ev.ts : ''}`);
+                } else {
+                    yVals.push(0);
+                    colors.push('rgba(0,0,0,0)');
+                    customdata.push('');
+                }
+            });
+            segmentTraces.push({
+                x: sortedVehicles,
+                y: yVals,
+                type: 'bar',
+                showlegend: false,
+                marker: { color: colors, line: { color: SEPARATOR_COLOR, width: SEPARATOR_WIDTH } },
+                customdata: customdata,
+                hovertemplate: '<b>%{x}</b><br>%{customdata}<extra></extra>'
+            });
+        }
+
+        // Bold black line dividing the jump stack from the drop stack, drawn per
+        // vehicle at y = (number of jumps) only where both groups are present.
+        const dividerShapes = [];
+        perVehicleEvents.forEach((events, i) => {
+            const nJump = events.filter(e => e.type === 'jump').length;
+            const nDrop = events.length - nJump;
+            if (nJump > 0 && nDrop > 0) {
+                dividerShapes.push({
+                    type: 'line', xref: 'x', yref: 'y',
+                    x0: i - 0.37, x1: i + 0.37, y0: nJump, y1: nJump,
+                    line: { color: DIVIDER_COLOR, width: 2.5 },
+                    layer: 'above'
+                });
+            }
+        });
+
+        // Legend proxies (no data) so the two event families are explained.
+        const legendTraces = [
+            { x: [sortedVehicles[0]], y: [0], type: 'bar', name: 'SOC Jump (darker = larger)', marker: { color: shadeFor('jump', MAG_CAP) }, hoverinfo: 'skip', showlegend: true },
+            { x: [sortedVehicles[0]], y: [0], type: 'bar', name: 'SOC Drop (darker = larger)', marker: { color: shadeFor('drop', MAG_CAP) }, hoverinfo: 'skip', showlegend: true },
+        ];
+
+        const allTraces = segmentTraces.concat(legendTraces);
+
         const viewportWidth = (eventChartViewport && eventChartViewport.clientWidth) ? eventChartViewport.clientWidth : 900;
         const plotWidth = Math.max(viewportWidth, sortedVehicles.length * 80);
 
         const layout = {
-            barmode: 'group',
+            barmode: 'stack',
+            shapes: dividerShapes,
+            bargap: 0.25,
             title: '',
             xaxis: {
                 title: 'Registration Number',
@@ -914,7 +991,7 @@ document.addEventListener('DOMContentLoaded', function() {
         };
         
         const config = { responsive: true, displayModeBar: false };
-        Plotly.newPlot('eventChart', [trace1, trace2], layout, config).then(() => {
+        Plotly.newPlot('eventChart', allTraces, layout, config).then(() => {
             renderEventChartBranding();
             syncChartThemeWithCurrentMode();
         });

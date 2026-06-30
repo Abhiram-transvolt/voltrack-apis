@@ -17,6 +17,7 @@ PROJECT_SCOPED_NAMESPACES = {
 
 DASHBOARD_PROJECT_SEGMENTS = {
     "dashboard",
+    "vehicle-dashboard",
     "profile",
     "revision-history",
     "feedbacklist",

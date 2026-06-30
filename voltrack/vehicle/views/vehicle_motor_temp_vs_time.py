@@ -14,8 +14,10 @@ from battery.views.battery_temp_vs_soc import (
     get_ist_dt,
     ist_chart_label,
 )
+
+
 @login_required
-def battery_mcu_analytics(request):
+def vehicle_motor_temp_vs_time(request):
     selected_project = request.session.get("selected_project", "ULTRATECH")
 
     spv_override = request.GET.get("spv", "").strip().upper()
@@ -35,19 +37,19 @@ def battery_mcu_analytics(request):
     ctx["is_embed"] = is_embed
 
     if not reg or not date:
-        return render(request, "battery/battery_mcu_analytics.html", ctx)
+        return render(request, "vehicle/vehicle_motor_temp_vs_time.html", ctx)
 
     if not vendor:
         ctx["error"] = "No vendor configured for the current project. Please switch projects."
-        return render(request, "battery/battery_mcu_analytics.html", ctx)
+        return render(request, "vehicle/vehicle_motor_temp_vs_time.html", ctx)
 
-    # The MCU page loads charts lazily through its API endpoint.
+    # The page loads charts lazily through its API endpoint.
     ctx["lazy_load"] = True
-    return render(request, "battery/battery_mcu_analytics.html", ctx)
+    return render(request, "vehicle/vehicle_motor_temp_vs_time.html", ctx)
 
 
 @login_required
-def battery_mcu_analytics_api(request):
+def vehicle_motor_temp_vs_time_api(request):
     selected_project = request.session.get("selected_project", "ULTRATECH")
 
     spv_override = request.GET.get("spv", "").strip().upper()
@@ -140,6 +142,6 @@ def battery_mcu_analytics_api(request):
         )
 
     except requests.exceptions.RequestException as e:
-        return JsonResponse({"error": f"MCU API error: {str(e)[:200]}"}, status=500)
+        return JsonResponse({"error": f"Motor temp API error: {str(e)[:200]}"}, status=500)
     except Exception as e:
-        return JsonResponse({"error": f"Unexpected MCU error: {str(e)[:200]}"}, status=500)
+        return JsonResponse({"error": f"Unexpected motor temp error: {str(e)[:200]}"}, status=500)

@@ -1,14 +1,29 @@
+import logging
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 import csv
 
-from vehicle.forms import BatteryInterventionLogForm
+from email_service.services.emailservice import cns_email_service
+from vehicle.forms import (
+    BatteryInterventionLogForm,
+    FirstNoticeForm,
+    RCAUpdateForm,
+    InterventionOperationalForm,
+    RiskAssessmentForm,
+    CAPAActionForm,
+    LessonsLearnedForm,
+)
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog, BatteryInterventionAttachment
+from vehicle.models.risk_assesment import RiskAssessment
+from vehicle.models.capa_action import CAPAAction
+from vehicle.models.lesson_learned import LessonsLearned
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     'battery_intervention_logs',
@@ -18,12 +33,118 @@ __all__ = [
     'battery_intervention_log_attachments',
     'battery_intervention_logs_download_csv',
     'battery_intervention_log_details_api',
+    'battery_intervention_first_notice_create',
+    'battery_intervention_first_notice_update',
+    'battery_intervention_rca_update',
+    'battery_intervention_intervention_update',
+    'battery_intervention_risk_assessment_save',
+    'battery_intervention_capa_save',
+    'battery_intervention_lessons_save',
+    'battery_intervention_wizard_data',
+    'battery_intervention_add_resolver',
 ]
+
+
+@login_required
+def battery_intervention_wizard_data(request, log_id):
+    try:
+        log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+        try:
+            risk = log.risk_assessment
+        except RiskAssessment.DoesNotExist:
+            risk = None
+
+        try:
+            lessons = log.lessons_learned
+        except LessonsLearned.DoesNotExist:
+            lessons = None
+
+        capa = log.capa_actions.order_by('-created_at').first()
+
+        return JsonResponse({
+            'success': True,
+            'log': {
+                'id': log.id,
+                'issue_id': log.issue_id,
+                'issue_reported_date': log.issue_reported_date.isoformat() if log.issue_reported_date else '',
+                'issue_resolved_date': log.issue_resolved_date.isoformat() if log.issue_resolved_date else '',
+                'vehicle_number': log.vehicle_number,
+                'alarm_type': log.alarm_type or '',
+                'severity': log.severity,
+                'status': log.status,
+                'project_depot': log.project_depot or '',
+                'vehicle_model': log.vehicle_model or '',
+                'issue': log.issue or '',
+                'cause': log.cause or '',
+                'rca_methodology': log.rca_methodology or '',
+                'rca_category': log.rca_category or '',
+                'solution': log.solution or '',
+                'preventive_measures': log.preventive_measures or '',
+                'observation': log.observation or '',
+                'remarks': log.remarks or '',
+                'downtime_hours': log.downtime_hours if log.downtime_hours is not None else '',
+                'resolved_by': log.resolved_by or '',
+                'effectiveness_check': log.effectiveness_check or '',
+                'effectiveness_review_date': log.effectiveness_review_date.isoformat() if log.effectiveness_review_date else '',
+                'target_closure_date': log.target_closure_date.isoformat() if log.target_closure_date else '',
+                'owner': log.owner or '',
+                'reinspection_date': log.reinspection_date.isoformat() if log.reinspection_date else '',
+                'battery_pack_id_serial_number': log.battery_pack_id_serial_number or '',
+                'asset_tag': log.asset_tag or '',
+                'affected_quantity': log.affected_quantity if log.affected_quantity is not None else '',
+                'fault_code': log.fault_code or '',
+            },
+            'risk': {
+                'hazard_type': risk.hazard_type if risk else '',
+                'hazard_scope': risk.hazard_scope if risk else '',
+                'likelihood': risk.likelihood if risk else '',
+                'severity': risk.severity if risk else '',
+                'detectability': risk.detectability if risk else '',
+                'current_controls': risk.current_controls if risk else '',
+                'detection_gap': risk.detection_gap if risk else '',
+                'regulatory_notification_required': risk.regulatory_notification_required if risk else False,
+                'insurance_notification_required': risk.insurance_notification_required if risk else False,
+            },
+            'capa': {
+                'id': capa.id if capa else '',
+                'action_type': capa.action_type if capa else '',
+                'action_description': capa.action_description if capa else '',
+                'owner': capa.owner if capa else '',
+                'due_date': capa.due_date.isoformat() if capa and capa.due_date else '',
+                'completion_date': capa.completion_date.isoformat() if capa and capa.completion_date else '',
+                'status': capa.status if capa else '',
+                'verification_30_day': capa.verification_30_day if capa else '',
+                'verification_60_day': capa.verification_60_day if capa else '',
+                'verification_90_day': capa.verification_90_day if capa else '',
+                'verification_notes': capa.verification_notes if capa else '',
+                'requires_change_control': capa.requires_change_control if capa else False,
+            },
+            'lessons': {
+                'summary': lessons.summary if lessons else '',
+                'what_worked_well': lessons.what_worked_well if lessons else '',
+                'what_failed': lessons.what_failed if lessons else '',
+                'key_insight': lessons.key_insight if lessons else '',
+                'recommendations': lessons.recommendations if lessons else '',
+                'failure_mode_tag': lessons.failure_mode_tag if lessons else '',
+                'resolution_approach_tag': lessons.resolution_approach_tag if lessons else '',
+                'time_to_detect_hours': lessons.time_to_detect_hours if lessons else '',
+                'time_to_resolve_hours': lessons.time_to_resolve_hours if lessons else '',
+                'recurrence_count': lessons.recurrence_count if lessons else '',
+            }
+        })
+    except Exception as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=500)
+
+
+def _current_user_display(user):
+    return user.get_full_name() or user.get_username()
 
 
 def _get_filtered_logs(request):
     spv = request.session.get("selected_project")
-    qs = BatteryInterventionLog.objects.select_related('reported_by').all()
+    qs = BatteryInterventionLog.objects.select_related('reported_by').annotate(
+        attachment_count=Count('attachments')
+    ).all()
 
     if spv:
         qs = qs.filter(depot=spv)
@@ -40,7 +161,7 @@ def _get_filtered_logs(request):
     if severity_filter:
         qs = qs.filter(severity=severity_filter)
     if alarm_filter:
-        qs = qs.filter(alarm_type=alarm_filter)
+        qs = qs.filter(alarm_type__icontains=alarm_filter)
     if date_from:
         qs = qs.filter(issue_reported_date__gte=date_from)
     if date_to:
@@ -82,13 +203,15 @@ def _get_filtered_logs(request):
         'search': search,
         'status_choices': BatteryInterventionLog._meta.get_field('status').choices,
         'severity_choices': BatteryInterventionLog._meta.get_field('severity').choices,
-        'alarm_choices': BatteryInterventionLog.ALARM_TYPE_CHOICES,
+        'alarm_choices': (
+            qs.exclude(alarm_type__isnull=True)
+            .exclude(alarm_type__exact='')
+            .values_list('alarm_type', flat=True)
+            .distinct()
+            .order_by('alarm_type')
+        ),
         'spv': spv,
     }
-
-
-def _current_user_display(user):
-    return user.get_full_name() or user.get_username()
 
 
 def _get_attachments_html(log):
@@ -128,9 +251,221 @@ def battery_intervention_logs(request):
     context.update({
         'create_form': BatteryInterventionLogForm(prefix='create', initial=initial, project_name=context.get('spv')),
         'edit_form': BatteryInterventionLogForm(prefix='edit', project_name=context.get('spv')),
+        'first_notice_form': FirstNoticeForm(prefix='first_notice', initial=initial, project_name=context.get('spv')),
+        'rca_form': RCAUpdateForm(prefix='rca'),
+        'intervention_form': InterventionOperationalForm(prefix='intervention', project_name=context.get('spv')),
+        'risk_form': RiskAssessmentForm(prefix='risk'),
+        'capa_form': CAPAActionForm(prefix='capa'),
+        'lessons_form': LessonsLearnedForm(prefix='lessons'),
         'current_user_display': _current_user_display(request.user),
     })
     return render(request, 'vehicle/battery_intervention_logs.html', context)
+
+
+@login_required
+@require_POST
+def battery_intervention_first_notice_create(request):
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    spv = request.session.get("selected_project")
+    form = FirstNoticeForm(request.POST, prefix='first_notice', project_name=spv)
+
+    if form.is_valid():
+        log = form.save(commit=False)
+        log.reported_by = request.user
+        if spv:
+            log.depot = spv
+        log.save(user=request.user)
+
+        files = request.FILES.getlist('attachmentFile')
+        for file in files:
+            BatteryInterventionAttachment.objects.create(
+                intervention=log,
+                file=file,
+                uploaded_by=request.user
+            )
+
+        try:
+            email_result = cns_email_service.send_battery_intervention_alert(log)
+            if not email_result.get('success'):
+                logger.error(
+                    "Battery intervention email alert failed for %s: %s",
+                    log.issue_id,
+                    email_result,
+                )
+            else:
+                logger.info(
+                    "Battery intervention email alert sent for %s",
+                    log.issue_id,
+                )
+        except Exception as exc:
+            logger.exception(
+                "Exception while sending battery intervention email alert for %s: %s",
+                log.issue_id,
+                exc,
+            )
+
+        if is_ajax:
+            return JsonResponse({
+                'success': True,
+                'log_id': log.id,
+                'issue_id': log.issue_id,
+                'message': 'First notice saved.'
+            })
+        return redirect(request.POST.get('next') or 'vehicle:battery_intervention_logs')
+
+    if is_ajax:
+        errors = {field: list(errs) for field, errs in form.errors.items()}
+        return JsonResponse({'success': False, 'errors': errors}, status=400)
+
+    context = _get_filtered_logs(request)
+    initial = {
+        'issue_reported_date': timezone.localdate(),
+        'reported_by': request.user,
+    }
+    context.update({
+        'first_notice_form': form,
+        'rca_form': RCAUpdateForm(prefix='rca'),
+        'intervention_form': InterventionOperationalForm(prefix='intervention', project_name=context.get('spv')),
+        'risk_form': RiskAssessmentForm(prefix='risk'),
+        'capa_form': CAPAActionForm(prefix='capa'),
+        'lessons_form': LessonsLearnedForm(prefix='lessons'),
+        'show_create_modal': True,
+        'current_user_display': _current_user_display(request.user),
+        'create_form': BatteryInterventionLogForm(prefix='create', initial=initial, project_name=context.get('spv')),
+        'edit_form': BatteryInterventionLogForm(prefix='edit', project_name=context.get('spv')),
+    })
+    return render(request, 'vehicle/battery_intervention_logs.html', context)
+
+
+@login_required
+@require_POST
+def battery_intervention_first_notice_update(request, log_id):
+    log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+    spv = request.session.get("selected_project")
+    form = FirstNoticeForm(request.POST, instance=log, prefix='first_notice', project_name=spv)
+
+    if form.is_valid():
+        updated_log = form.save(commit=False)
+        if spv:
+            updated_log.depot = spv
+        updated_log.save(user=request.user)
+
+        files = request.FILES.getlist('attachmentFile')
+        for file in files:
+            BatteryInterventionAttachment.objects.create(
+                intervention=updated_log,
+                file=file,
+                uploaded_by=request.user
+            )
+        return JsonResponse({
+            'success': True,
+            'message': 'First notice updated.',
+            'log_id': updated_log.id,
+            'issue_id': updated_log.issue_id,
+        })
+
+    errors = {field: list(errs) for field, errs in form.errors.items()}
+    return JsonResponse({'success': False, 'errors': errors}, status=400)
+
+
+@login_required
+@require_POST
+def battery_intervention_rca_update(request, log_id):
+    log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+    form = RCAUpdateForm(request.POST, instance=log, prefix='rca')
+
+    if form.is_valid():
+        form.save()
+        return JsonResponse({'success': True, 'message': 'RCA saved.'})
+
+    errors = {field: list(errs) for field, errs in form.errors.items()}
+    return JsonResponse({'success': False, 'errors': errors}, status=400)
+
+
+@login_required
+@require_POST
+def battery_intervention_intervention_update(request, log_id):
+    log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+    spv = request.session.get("selected_project")
+    form = InterventionOperationalForm(request.POST, instance=log, prefix='intervention', project_name=spv)
+
+    if form.is_valid():
+        updated_log = form.save(commit=False)
+        updated_log.save(user=request.user)
+        return JsonResponse({'success': True, 'message': 'Intervention details saved.'})
+
+    errors = {field: list(errs) for field, errs in form.errors.items()}
+    return JsonResponse({'success': False, 'errors': errors}, status=400)
+
+
+@login_required
+@require_POST
+def battery_intervention_risk_assessment_save(request, log_id):
+    log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+
+    # Use get-or-build so we never INSERT a bare row with null numeric fields.
+    # get_or_create would call RiskAssessment.save() immediately with nulls,
+    # which crashes rpn_score = likelihood * severity * detectability.
+    try:
+        instance = RiskAssessment.objects.get(intervention=log)
+    except RiskAssessment.DoesNotExist:
+        instance = RiskAssessment(intervention=log)
+
+    form = RiskAssessmentForm(request.POST, instance=instance, prefix='risk')
+
+    if form.is_valid():
+        risk = form.save(commit=False)
+        risk.intervention = log
+        if not risk.created_by:
+            risk.created_by = request.user
+        risk.save()
+        return JsonResponse({'success': True, 'message': 'Risk assessment saved.'})
+
+    errors = {field: list(errs) for field, errs in form.errors.items()}
+    return JsonResponse({'success': False, 'errors': errors}, status=400)
+
+
+
+@login_required
+@require_POST
+def battery_intervention_capa_save(request, log_id):
+    log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+    capa_id = request.POST.get('capa_id')
+    if capa_id:
+        instance = get_object_or_404(CAPAAction, pk=capa_id, intervention=log)
+    else:
+        instance = CAPAAction(intervention=log)
+
+    form = CAPAActionForm(request.POST, instance=instance, prefix='capa')
+
+    if form.is_valid():
+        capa = form.save(commit=False)
+        capa.intervention = log
+        if not capa.created_by:
+            capa.created_by = request.user
+        capa.save()
+        return JsonResponse({'success': True, 'message': 'CAPA saved.', 'capa_id': capa.id})
+
+    errors = {field: list(errs) for field, errs in form.errors.items()}
+    return JsonResponse({'success': False, 'errors': errors}, status=400)
+
+
+@login_required
+@require_POST
+def battery_intervention_lessons_save(request, log_id):
+    log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+    instance, _ = LessonsLearned.objects.get_or_create(intervention=log)
+    form = LessonsLearnedForm(request.POST, instance=instance, prefix='lessons')
+
+    if form.is_valid():
+        lessons = form.save(commit=False)
+        if not lessons.created_by:
+            lessons.created_by = request.user
+        lessons.save()
+        return JsonResponse({'success': True, 'message': 'Lessons learned saved.'})
+
+    errors = {field: list(errs) for field, errs in form.errors.items()}
+    return JsonResponse({'success': False, 'errors': errors}, status=400)
 
 
 @login_required
@@ -158,6 +493,26 @@ def battery_intervention_log_create(request):
                 uploaded_by=request.user
             )
         print(f"[DEBUG] Created {log.attachments.count()} attachments for log {log.issue_id}")
+
+        try:
+            email_result = cns_email_service.send_battery_intervention_alert(log)
+            if not email_result.get('success'):
+                logger.error(
+                    "Battery intervention email alert failed for %s: %s",
+                    log.issue_id,
+                    email_result,
+                )
+            else:
+                logger.info(
+                    "Battery intervention email alert sent for %s",
+                    log.issue_id,
+                )
+        except Exception as exc:
+            logger.exception(
+                "Exception while sending battery intervention email alert for %s: %s",
+                log.issue_id,
+                exc,
+            )
 
         if is_ajax:
             return JsonResponse({'success': True, 'message': 'Log created successfully.'})
@@ -291,13 +646,14 @@ def battery_intervention_log_details_api(request, log_id):
             'vehicle_model': log.vehicle_model or '—',
             'depot': log.depot,
             'project_depot': log.project_depot or '—',
-            'alarm_type': log.get_alarm_type_display(),
+            'alarm_type': log.alarm_type or '—',
             'severity': log.get_severity_display(),
             'severity_value': log.severity,
             'status': log.get_status_display(),
             'status_value': log.status,
             'issue': log.issue or 'No description available',
             'cause': log.cause or 'Not specified',
+            'rca_methodology': log.rca_methodology or '—',
             'solution': log.solution or 'Not specified',
             'observation': log.observation or 'Not specified',
             'preventive_measures': log.preventive_measures or 'Not specified',
@@ -307,6 +663,13 @@ def battery_intervention_log_details_api(request, log_id):
             'resolved_by': log.resolved_by or 'Not specified',
             'rca_category': log.get_rca_category_display() if log.rca_category else '—',
             'effectiveness_check': log.get_effectiveness_check_display(),
+            'battery_pack_id_serial_number': log.battery_pack_id_serial_number or '—',
+            'asset_tag': log.asset_tag or '—',
+            'affected_quantity': log.affected_quantity if log.affected_quantity is not None else '—',
+            'fault_code': log.fault_code or '—',
+            'target_closure_date': log.target_closure_date.strftime('%b %d, %Y') if log.target_closure_date else '—',
+            'owner': log.owner or '—',
+            'reinspection_date': log.reinspection_date.strftime('%b %d, %Y') if log.reinspection_date else '—',
         }
     })
 
@@ -332,7 +695,7 @@ def battery_intervention_logs_download_csv(request):
     if severity_filter:
         qs = qs.filter(severity=severity_filter)
     if alarm_filter:
-        qs = qs.filter(alarm_type=alarm_filter)
+        qs = qs.filter(alarm_type__icontains=alarm_filter)
     if date_from:
         qs = qs.filter(issue_reported_date__gte=date_from)
     if date_to:
@@ -364,7 +727,16 @@ def battery_intervention_logs_download_csv(request):
         'Depot',
         'Project Depot',
         'Alarm Type',
+        'Battery Pack ID / Serial Number',
+        'Asset Tag',
+        'Affected Quantity (Cells/Packs)',
+        'Fault Code',
+        'Target Closure Date',
+        'Owner',
+        'Re-inspection Date',
+        'RCA Methodology',
         'Issue',
+        'RCA Category',
         'Severity',
         'Status',
         'Reported By',
@@ -378,8 +750,17 @@ def battery_intervention_logs_download_csv(request):
             log.vehicle_number,
             log.depot,
             log.project_depot or '',
-            log.get_alarm_type_display(),
+            log.alarm_type or '',
+            log.battery_pack_id_serial_number or '',
+            log.asset_tag or '',
+            log.affected_quantity if log.affected_quantity is not None else '',
+            log.fault_code or '',
+            log.target_closure_date or '',
+            log.owner or '',
+            log.reinspection_date or '',
+            log.rca_methodology or '',
             log.issue or '',
+            log.get_rca_category_display() if log.rca_category else '',
             log.get_severity_display(),
             log.get_status_display(),
             log.reported_by.get_full_name() if log.reported_by else '',
@@ -387,3 +768,28 @@ def battery_intervention_logs_download_csv(request):
         ])
 
     return response
+
+
+@login_required
+@require_POST
+def battery_intervention_add_resolver(request):
+    """Add a new name to the ResolverName curated list (AJAX endpoint)."""
+    from vehicle.models.resolver_name import ResolverName
+    name = (request.POST.get('name') or '').strip()
+    if not name:
+        return JsonResponse({'success': False, 'error': 'Name cannot be empty.'}, status=400)
+    if len(name) > 150:
+        return JsonResponse({'success': False, 'error': 'Name too long (max 150 chars).'}, status=400)
+    obj, created = ResolverName.objects.get_or_create(
+        name=name,
+        defaults={'is_active': True},
+    )
+    if not created and not obj.is_active:
+        obj.is_active = True
+        obj.save(update_fields=['is_active'])
+    # Associate with active project if provided and not already set
+    project = (request.POST.get('project') or '').strip() or request.session.get('selected_project') or ''
+    if project and not obj.project:
+        obj.project = project
+        obj.save(update_fields=['project'])
+    return JsonResponse({'success': True, 'name': obj.name, 'created': created})

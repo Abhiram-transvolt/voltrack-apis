@@ -146,7 +146,7 @@
   <div class="hidden md:flex mb-3 items-stretch gap-4">
     <div class="w-10"></div>
     <div class="flex-1">
-      <div class="grid {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}grid-cols-4{% else %}grid-cols-3{% endif %} gap-4">
+      <div class="grid {% if user_group_name == "BFI" or user_group_name == "BFI CORE" or user_group_name == "Sr Finance" %}grid-cols-4{% else %}grid-cols-3{% endif %} gap-4">
         <div class="text-sm font-bold text-slate-500 uppercase tracking-wider pl-4">Total Count</div>
         <div class="text-sm font-bold text-slate-500 uppercase tracking-wider pl-4">Avg SOH</div>
         {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}
@@ -167,13 +167,13 @@
       <h2 class="md:hidden text-2xl font-bold text-gray-800 mb-3 border-l-4 border-blue-500 pl-3">
         Ultratech
       </h2>
-      <div class="grid grid-cols-1 {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
+      <div class="grid grid-cols-1 {% if user_group_name == "BFI" or user_group_name == "BFI CORE" or user_group_name == "Sr Finance" %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
 
         <!-- Total Count -->
         <div class="bg-white rounded-lg shadow border p-4">
           <div class="text-right text-blue-600 mb-1 mt-1">
             <span class="text-4xl font-bold">{{ active_vehicle_counts.ULTRATECH|default:"56" }}</span><span
-              class="text-2xl font-normal text-gray-400">/69</span>
+              class="text-2xl font-normal text-gray-400">/70</span>
           </div>
           <p class="text-xs text-gray-500 text-right">
             Active / Total vehicles
@@ -199,7 +199,7 @@
           </p>
         </a>
 
-        {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}
+        {% if user_group_name == "BFI" or user_group_name == "BFI CORE" or user_group_name == "Sr Finance" %}
         <!-- Average Energy Efficiency -->
         <a href="/ultratech{% url 'battery:energy_consumption' %}"
           class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
@@ -276,7 +276,7 @@
       <h2 class="md:hidden text-2xl font-bold text-gray-800 mb-3 border-l-4 border-orange-500 pl-3">
         MBMT
       </h2>
-      <div class="grid grid-cols-1 {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
+      <div class="grid grid-cols-1 {% if user_group_name == "BFI" or user_group_name == "BFI CORE" or user_group_name == "Sr Finance" %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
 
         <!-- Total Count -->
         <div class="bg-white rounded-lg shadow border p-4">
@@ -309,7 +309,7 @@
 
         </a>
 
-        {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}
+        {% if user_group_name == "BFI" or user_group_name == "BFI CORE" or user_group_name == "Sr Finance" %}
         <!-- Average Energy Efficiency -->
         <a href="/mbmt{% url 'battery:energy_consumption' %}"
           class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
@@ -389,7 +389,7 @@
       <h2 class="md:hidden text-xl font-bold text-gray-800 mb-3 border-l-4 border-teal-500 pl-3">
         UMT
       </h2>
-      <div class="grid grid-cols-1 {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
+      <div class="grid grid-cols-1 {% if user_group_name == "BFI" or user_group_name == "BFI CORE" or user_group_name == "Sr Finance" %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
 
         <!-- Total Count -->
         <div class="bg-white rounded-lg shadow border p-4">
@@ -421,7 +421,7 @@
           </p>
 
         </a>
-        {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}        {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}
+        {% if user_group_name == "BFI" or user_group_name == "BFI CORE" or user_group_name == "Sr Finance" %}
         <!-- Average Energy Efficiency -->
         <a href="/umt{% url 'battery:energy_consumption' %}"
           class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
@@ -440,7 +440,8 @@
           <p class="text-xs text-gray-500 text-right">
             Energy consumption rate
           </p>
-        </a>        {% endif %}        {% endif %}
+        </a>
+        {% endif %}
 
         <!-- Average Fleet Temperature -->
         <a href="/umt{% url 'vehicle:vehicle_fleet_high_temperature' %}"
@@ -499,7 +500,7 @@
       <h2 class="md:hidden text-xl font-bold text-gray-800 mb-3 border-l-4 border-indigo-500 pl-3">
         Nagpur
       </h2>
-      <div class="grid grid-cols-1 {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
+      <div class="grid grid-cols-1 {% if user_group_name == "BFI" or user_group_name == "BFI CORE" or user_group_name == "Sr Finance" %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
 
         <!-- Total Count -->
         <div class="bg-white rounded-lg shadow border p-4">
@@ -531,7 +532,7 @@
           </p>
         </a>
 
-        {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}
+        {% if user_group_name == "BFI" or user_group_name == "BFI CORE" or user_group_name == "Sr Finance" %}
         <!-- Average Energy Efficiency -->
         <a href="/nagpur{% url 'battery:energy_consumption' %}"
           class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
@@ -609,12 +610,12 @@
       <h2 class="md:hidden text-2xl font-bold text-gray-800 mb-3 border-l-4 border-violet-500 pl-3">
         VECV
       </h2>
-      <div class="grid grid-cols-1 {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
+      <div class="grid grid-cols-1 {% if user_group_name == "BFI" or user_group_name == "BFI CORE" or user_group_name == "Sr Finance" %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
 
         <!-- Total Count -->
         <div class="bg-white rounded-lg shadow border p-4">
           <div class="text-right text-blue-600 mb-1 mt-1">
-            <span class="text-4xl font-bold">{{ active_vehicle_counts.VECV|default:"0" }}</span><span
+            <span class="text-4xl font-bold">{{ active_vehicle_counts.VECV|default:"59" }}</span><span
               class="text-2xl font-normal text-gray-400">/65</span>
           </div>
           <p class="text-xs text-gray-500 text-right">
@@ -641,7 +642,7 @@
           </p>
         </a>
 
-        {% if user_group_name == "BFI" or user_group_name == "Sr Finance" %}
+        {% if user_group_name == "BFI" or user_group_name == "BFI CORE" or user_group_name == "Sr Finance" %}
         <!-- Average Energy Efficiency -->
         <a href="/vecv{% url 'battery:energy_consumption' %}"
           class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">

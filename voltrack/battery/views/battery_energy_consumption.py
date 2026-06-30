@@ -314,7 +314,8 @@ def _fetch_energy_efficiency_data(project: str, start_date: date, end_date: date
                 'start_date': start_str,
                 'end_date': end_str,
                 'spv': project,
-                'vendor': vendor
+                'vendor': vendor,
+                'limit':1500
             }
             
             try:

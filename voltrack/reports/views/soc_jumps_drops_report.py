@@ -161,17 +161,23 @@ def soc_jumps_drops_report(request):
             paginated_events = all_events[start_idx:end_idx]
             context['events'] = paginated_events
             
-            # Prepare chart data - count events by vehicle and event type (use all events for chart)
-            vehicle_events = defaultdict(lambda: {'jump': 0, 'drop': 0})
+            # Prepare chart data - count events by vehicle and event type (use all events for chart).
+            # Also collect each event's magnitude (soc_change) + timestamp so the chart
+            # hover can list the individual events behind each bar.
+            vehicle_events = defaultdict(lambda: {'jump': 0, 'drop': 0, 'jump_details': [], 'drop_details': []})
             for event in all_events:
                 reg_number = event.get('registration_number', 'Unknown')
                 event_type = event.get('event_type', 'unknown')
-                if event_type in vehicle_events[reg_number]:
+                if event_type in ('jump', 'drop'):
                     vehicle_events[reg_number][event_type] += 1
-            
+                    vehicle_events[reg_number][f'{event_type}_details'].append({
+                        'magnitude': event.get('soc_change'),
+                        'timestamp': event.get('time_after') or event.get('time_before'),
+                    })
+
             # Sort by registration number
             sorted_vehicles = sorted(vehicle_events.items())
-            
+
             context['chart_data'] = {
                 'vehicles': [v[0] for v in sorted_vehicles],
                 'jumps': [v[1]['jump'] for v in sorted_vehicles],
@@ -179,7 +185,9 @@ def soc_jumps_drops_report(request):
                 'json': json.dumps({
                     'vehicles': [v[0] for v in sorted_vehicles],
                     'jumps': [v[1]['jump'] for v in sorted_vehicles],
-                    'drops': [v[1]['drop'] for v in sorted_vehicles]
+                    'drops': [v[1]['drop'] for v in sorted_vehicles],
+                    'jump_details': [v[1]['jump_details'] for v in sorted_vehicles],
+                    'drop_details': [v[1]['drop_details'] for v in sorted_vehicles]
                 })
             }
             print(f"DEBUG: Chart data prepared with {len(sorted_vehicles)} vehicles, showing page {page} of {total_pages}")

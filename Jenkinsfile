@@ -12,11 +12,15 @@ pipeline {
     stages {
 
         stage('Checkout') {
-
             steps {
-
-                checkout scm
-
+                checkout([
+                    $class: 'GitSCM',
+                    branches: scm.branches,
+                    userRemoteConfigs: scm.userRemoteConfigs,
+                    extensions: [
+                        [$class: 'CloneOption', shallow: true, depth: 1, noTags: true]
+                    ]
+                ])
             }
         }
 

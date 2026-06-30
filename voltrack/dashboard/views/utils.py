@@ -82,6 +82,9 @@ def session_login(request, user):
 
     login(request, user)
 
+    # Force Django to create & persist the session so session_key is never None
+    request.session.save()
+
     cache.set(
         cache_key,
         request.session.session_key,

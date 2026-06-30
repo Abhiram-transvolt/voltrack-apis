@@ -30,6 +30,15 @@ def refresh_dashboard_cache_job():
         logger.error(f"[Scheduler] Dashboard cache refresh failed: {exc}")
 
 
+def battery_intervention_due_date_reminder_job():
+    logger.info(f"[Scheduler] Battery intervention due-date reminder started at {timezone.now()}")
+    try:
+        call_command("send_battery_intervention_due_date_reminder")
+        logger.info(f"[Scheduler] Battery intervention due-date reminder finished at {timezone.now()}")
+    except Exception as exc:
+        logger.error(f"[Scheduler] Battery intervention due-date reminder failed: {exc}")
+
+
 def start():
     scheduler = BackgroundScheduler()
 
@@ -46,6 +55,16 @@ def start():
         misfire_grace_time=300,
         max_instances=1,
         id="dashboard_cache_refresh",
+    )
+
+    scheduler.add_job(
+        battery_intervention_due_date_reminder_job,
+        "cron",
+        hour=12,
+        minute=10,
+        misfire_grace_time=300,
+        max_instances=1,
+        id="battery_intervention_due_date_reminder",
     )
 
     logger.info("[Scheduler] Started APScheduler")

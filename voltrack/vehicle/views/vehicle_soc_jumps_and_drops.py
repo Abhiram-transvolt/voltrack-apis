@@ -12,6 +12,8 @@ from django.http import HttpResponse
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
 
+from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
+
 SOC_JUMP_DROP_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/soc-jump-drop"
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -165,6 +167,53 @@ def build_chart_data(rows):
     )
 
 
+def fetch_intervention_logs_by_vehicle(start_date_str, end_date_str):
+    """
+    Fetch battery intervention logs for all vehicles in a date range.
+    Returns a dict: { registration_number: [ {issue_id, issue, solution, severity, date, ...}, ... ] }
+    """
+    try:
+        from datetime import date as date_cls
+        start = date_cls.fromisoformat(start_date_str) if start_date_str else None
+        end = date_cls.fromisoformat(end_date_str) if end_date_str else None
+        qs = BatteryInterventionLog.objects.all()
+        if start:
+            qs = qs.filter(issue_reported_date__gte=start)
+        if end:
+            qs = qs.filter(issue_reported_date__lte=end)
+        qs = qs.values(
+            'vehicle_number', 'issue_id', 'issue_reported_date', 'issue_resolved_date',
+            'issue', 'severity', 'alarm_type', 'status', 'cause', 'solution',
+            'observation', 'preventive_measures', 'depot', 'project_depot',
+            'vehicle_model', 'resolved_by', 'downtime_hours', 'remarks',
+        ).order_by('vehicle_number', 'issue_reported_date')
+
+        result = defaultdict(list)
+        for log in qs:
+            result[log['vehicle_number']].append({
+                'issue_id': log['issue_id'],
+                'date': log['issue_reported_date'].isoformat() if log.get('issue_reported_date') else None,
+                'resolved_date': log['issue_resolved_date'].isoformat() if log.get('issue_resolved_date') else None,
+                'issue': log['issue'] or '',
+                'severity': log['severity'] or '',
+                'alarm_type': log['alarm_type'] or '',
+                'status': log['status'] or '',
+                'cause': log['cause'] or '',
+                'solution': log['solution'] or '',
+                'observation': log['observation'] or '',
+                'preventive_measures': log['preventive_measures'] or '',
+                'depot': log['depot'] or '',
+                'project_depot': log['project_depot'] or '',
+                'vehicle_model': log['vehicle_model'] or '',
+                'resolved_by': log['resolved_by'] or '',
+                'downtime_hours': log['downtime_hours'],
+                'remarks': log['remarks'] or '',
+            })
+        return dict(result)
+    except Exception:
+        return {}
+
+
 @login_required
 def vehicle_soc_jumps_and_drops(request):
     vendor = "intangles"
@@ -203,6 +252,7 @@ def vehicle_soc_jumps_and_drops(request):
         "chart_change_full_times": json.dumps([]),
         "chart_change_event_classes": json.dumps([]),
         "chart_change_reg_numbers": json.dumps([]),
+        "intervention_logs_by_vehicle": json.dumps({}),
     }
 
     if not spv:
@@ -338,6 +388,9 @@ def vehicle_soc_jumps_and_drops(request):
             "chart_change_colors": json.dumps(chart_change_colors),
             "chart_change_border_colors": json.dumps(chart_change_border_colors),
             "chart_change_reg_numbers": json.dumps(chart_change_reg_numbers),
+            "intervention_logs_by_vehicle": json.dumps(
+                fetch_intervention_logs_by_vehicle(start_date, end_date)
+            ),
         })
 
     except requests.exceptions.ConnectionError:

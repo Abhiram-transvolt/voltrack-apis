@@ -23,7 +23,7 @@ class GroupAccess(models.Model):
         related_name="group_accesses",
         help_text="Pages this group has access to"
     )
-    
+
     access = models.JSONField(default=dict, blank=True, help_text="Additional access configuration (optional)")
 
     created_at = models.DateTimeField(auto_now_add=True)

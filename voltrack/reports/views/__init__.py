@@ -15,3 +15,5 @@ from .soc_jumps_drops_report import *
 from .temperature_differential_events import *
 from .high_temperature_events import *
 from .voltage_differential_report import *
+from .voltage_fullday_api import *
+from .battery_intervention_report import *

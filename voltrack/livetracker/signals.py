@@ -3,6 +3,8 @@ Django signals for livetracker app
 Handles automated actions when model instances are created/updated
 """
 import logging
+import tempfile
+import os
 from threading import Thread
 from django.conf import settings
 from django.db.models.signals import post_save
@@ -62,12 +64,20 @@ def send_feedback_email_async(feedback_instance):
 
         summary, description_text = _build_feedback_jira_payload(feedback_instance)
         attachment_path = None
+        temp_file = None
         if feedback_instance.screenshot:
             try:
-                attachment_path = feedback_instance.screenshot.path
-            except (ValueError, OSError) as exc:
+                file_name = os.path.basename(feedback_instance.screenshot.name)
+                storage = feedback_instance.screenshot.storage
+                with storage.open(feedback_instance.screenshot.name, "rb") as src:
+                    temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=f"_{file_name}")
+                    for chunk in src.chunks():
+                        temp_file.write(chunk)
+                    temp_file.flush()
+                attachment_path = temp_file.name
+            except Exception as exc:
                 logger.warning(
-                    "Screenshot path unavailable for feedback #%s: %s",
+                    "Screenshot read failed for feedback #%s: %s",
                     feedback_instance.id,
                     exc,
                 )
@@ -79,6 +89,11 @@ def send_feedback_email_async(feedback_instance):
             issue_type='Task',
             attachment_path=attachment_path,
         )
+        if temp_file:
+            try:
+                os.unlink(temp_file.name)
+            except OSError:
+                pass
         
         # Handle the new response format
         if jira_response.get('success'):

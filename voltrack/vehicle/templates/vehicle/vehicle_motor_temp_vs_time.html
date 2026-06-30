@@ -1,7 +1,7 @@
 {% extends 'dashboard/base/base.html' %}
 {% load static %}
 
-{% block title %}MCU Analytics — Voltrack{% endblock %}
+{% block title %}Motor Temperature vs Time — Voltrack{% endblock %}
 
 {% block content %}
 
@@ -28,7 +28,7 @@
      class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden items-center justify-center backdrop-blur-sm">
     <div class="bg-white rounded-xl p-8 shadow-2xl flex flex-col items-center gap-4">
         <div class="w-14 h-14 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
-        <p class="text-gray-700 font-medium">Fetching MCU data…</p>
+        <p class="text-gray-700 font-medium">Fetching motor data…</p>
     </div>
 </div>
 
@@ -36,7 +36,7 @@
 
     <!-- Page header -->
     <div>
-        <h1 class="text-2xl font-bold text-gray-900">MCU Analytics</h1>
+        <h1 class="text-2xl font-bold text-gray-900">Motor Temperature vs Time</h1>
         <p class="text-sm text-gray-500 mt-1">Motor temperature, power, and torque analysis</p>
     </div>
 
@@ -216,7 +216,7 @@
                 </button>
             </div>
         </div>
-        <div style="height:340px; position:relative;">
+        <div id="tempChartArea" style="height:340px; position:relative;">
             <div id="tempChartLoader" class="absolute inset-0 flex flex-col items-center justify-center bg-gray-50 rounded-lg z-10">
                 <div class="w-10 h-10 border-4 border-gray-200 border-t-orange-500 rounded-full animate-spin mb-3"></div>
                 <p class="text-xs text-gray-500 font-medium" id="tempChartLoaderText">Loading motor temperature…</p>
@@ -224,12 +224,12 @@
                     <div id="tempChartProgressBar" class="h-full bg-orange-400 rounded-full transition-all duration-500" style="width:0%"></div>
                 </div>
             </div>
-            <div id="tempChartNoData" class="hidden absolute inset-0 flex items-center justify-center bg-gray-50 rounded-lg z-10">
-                <p class="text-sm text-gray-500 font-medium">Data not available</p>
-            </div>
             <canvas id="tempChart"></canvas>
         </div>
-        <div class="flex items-center justify-between mt-2">
+        <div id="tempChartNoData" class="hidden py-3 text-center">
+            <p class="text-sm text-gray-400 font-medium">No data available</p>
+        </div>
+        <div id="tempChartFooter" class="flex items-center justify-between mt-2">
             <p class="text-xs text-gray-300">Scroll to zoom · Click &amp; drag to pan</p>
             <button id="resetTemp" class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2.5 py-1 rounded transition flex items-center gap-1">
                 <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
@@ -260,7 +260,7 @@
                 </button>
             </div>
         </div>
-        <div style="height:340px; position:relative;">
+        <div id="powerChartArea" style="height:340px; position:relative;">
             <div id="powerChartLoader" class="absolute inset-0 flex flex-col items-center justify-center bg-gray-50 rounded-lg z-10">
                 <div class="w-10 h-10 border-4 border-gray-200 border-t-sky-500 rounded-full animate-spin mb-3"></div>
                 <p class="text-xs text-gray-500 font-medium" id="powerChartLoaderText">Loading motor power…</p>
@@ -268,12 +268,12 @@
                     <div id="powerChartProgressBar" class="h-full bg-sky-400 rounded-full transition-all duration-500" style="width:0%"></div>
                 </div>
             </div>
-            <div id="powerChartNoData" class="hidden absolute inset-0 flex items-center justify-center bg-gray-50 rounded-lg z-10">
-                <p class="text-sm text-gray-500 font-medium">Data not available</p>
-            </div>
             <canvas id="powerChart"></canvas>
         </div>
-        <div class="flex items-center justify-between mt-2">
+        <div id="powerChartNoData" class="hidden py-3 text-center">
+            <p class="text-sm text-gray-400 font-medium">No data available</p>
+        </div>
+        <div id="powerChartFooter" class="flex items-center justify-between mt-2">
             <p class="text-xs text-gray-300">Scroll to zoom · Click &amp; drag to pan</p>
             <button id="resetPower" class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2.5 py-1 rounded transition flex items-center gap-1">
                 <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
@@ -304,7 +304,7 @@
                 </button>
             </div>
         </div>
-        <div style="height:340px; position:relative;">
+        <div id="torqueChartArea" style="height:340px; position:relative;">
             <div id="torqueChartLoader" class="absolute inset-0 flex flex-col items-center justify-center bg-gray-50 rounded-lg z-10">
                 <div class="w-10 h-10 border-4 border-gray-200 border-t-emerald-500 rounded-full animate-spin mb-3"></div>
                 <p class="text-xs text-gray-500 font-medium" id="torqueChartLoaderText">Loading motor torque…</p>
@@ -312,12 +312,12 @@
                     <div id="torqueChartProgressBar" class="h-full bg-emerald-400 rounded-full transition-all duration-500" style="width:0%"></div>
                 </div>
             </div>
-            <div id="torqueChartNoData" class="hidden absolute inset-0 flex items-center justify-center bg-gray-50 rounded-lg z-10">
-                <p class="text-sm text-gray-500 font-medium">Data not available</p>
-            </div>
             <canvas id="torqueChart"></canvas>
         </div>
-        <div class="flex items-center justify-between mt-2">
+        <div id="torqueChartNoData" class="hidden py-3 text-center">
+            <p class="text-sm text-gray-400 font-medium">No data available</p>
+        </div>
+        <div id="torqueChartFooter" class="flex items-center justify-between mt-2">
             <p class="text-xs text-gray-300">Scroll to zoom · Click &amp; drag to pan</p>
             <button id="resetTorque" class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2.5 py-1 rounded transition flex items-center gap-1">
                 <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
@@ -630,7 +630,7 @@
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                               d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
                     </svg>
-                    <p class="text-sm text-red-500 font-medium">Failed to load MCU data</p>
+                    <p class="text-sm text-red-500 font-medium">Failed to load motor data</p>
                     <p class="text-xs text-gray-400 mt-1">${msg}</p>
                 </div>`;
         });
@@ -648,24 +648,24 @@
         ];
 
         map.forEach(({ key, hasData }) => {
-            const canvas = document.getElementById(`${key}Chart`);
+            const Cap = key.charAt(0).toUpperCase() + key.slice(1);
+            const area = document.getElementById(`${key}ChartArea`);
             const noData = document.getElementById(`${key}ChartNoData`);
-            const loader = document.getElementById(`${key}ChartLoader`);
-            const resetBtn = document.getElementById(`reset${key.charAt(0).toUpperCase()}${key.slice(1)}`);
-            const dlImgBtn = document.getElementById(`download${key.charAt(0).toUpperCase()}${key.slice(1)}Image`);
-            const dlCsvBtn = document.getElementById(`download${key.charAt(0).toUpperCase()}${key.slice(1)}Data`);
+            const footer = document.getElementById(`${key}ChartFooter`);
+            const dlImgBtn = document.getElementById(`download${Cap}Image`);
+            const dlCsvBtn = document.getElementById(`download${Cap}Data`);
 
             if (!hasData) {
-                if (canvas) canvas.classList.add('hidden');
+                // Collapse the big chart body to a compact "No data available" note.
+                if (area) area.classList.add('hidden');
                 if (noData) noData.classList.remove('hidden');
-                if (loader) loader.classList.add('hidden');
-                if (resetBtn) resetBtn.disabled = true;
+                if (footer) footer.classList.add('hidden');
                 if (dlImgBtn) dlImgBtn.disabled = true;
                 if (dlCsvBtn) dlCsvBtn.disabled = true;
             } else {
-                if (canvas) canvas.classList.remove('hidden');
+                if (area) area.classList.remove('hidden');
                 if (noData) noData.classList.add('hidden');
-                if (resetBtn) resetBtn.disabled = false;
+                if (footer) footer.classList.remove('hidden');
                 if (dlImgBtn) dlImgBtn.disabled = false;
                 if (dlCsvBtn) dlCsvBtn.disabled = false;
             }
@@ -814,9 +814,9 @@
     }
 
     // ── Create the 3 charts ──────────────────────────────────────────
-    const tempChart   = makeChart('tempChart',   'Motor Temperature (°C)', '#f97316', '°C', 'Temperature (°C)', 'watermark-mcu-temp');
-    const powerChart  = makeChart('powerChart',  'Motor Power (kW)',       '#0ea5e9', 'kW', 'Power (kW)',       'watermark-mcu-power');
-    const torqueChart = makeChart('torqueChart', 'Motor Torque (Nm)',      '#10b981', 'Nm', 'Torque (Nm)',      'watermark-mcu-torque');
+    const tempChart   = makeChart('tempChart',   'Motor Temperature (°C)', '#f97316', '°C', 'Temperature (°C)', 'watermark-motor-temp');
+    const powerChart  = makeChart('powerChart',  'Motor Power (kW)',       '#0ea5e9', 'kW', 'Power (kW)',       'watermark-motor-power');
+    const torqueChart = makeChart('torqueChart', 'Motor Torque (Nm)',      '#10b981', 'Nm', 'Torque (Nm)',      'watermark-motor-torque');
 
     const allCharts = [tempChart, powerChart, torqueChart];
 
@@ -829,19 +829,19 @@
     document.getElementById('resetTorque')?.addEventListener('click', resetAllCharts);
 
     document.getElementById('downloadTempImage')?.addEventListener('click', () =>
-        downloadChartImage(tempChart, `mcu-motor-temp-${REG}-${DATE}.png`));
+        downloadChartImage(tempChart, `motor-temp-${REG}-${DATE}.png`));
     document.getElementById('downloadTempData')?.addEventListener('click', () =>
-        downloadChartData(tempChart, `mcu-motor-temp-${REG}-${DATE}-data.csv`));
+        downloadChartData(tempChart, `motor-temp-${REG}-${DATE}-data.csv`));
     document.getElementById('downloadPowerImage')?.addEventListener('click', () =>
-        downloadChartImage(powerChart, `mcu-motor-power-${REG}-${DATE}.png`));
+        downloadChartImage(powerChart, `motor-power-${REG}-${DATE}.png`));
     document.getElementById('downloadPowerData')?.addEventListener('click', () =>
-        downloadChartData(powerChart, `mcu-motor-power-${REG}-${DATE}-data.csv`));
+        downloadChartData(powerChart, `motor-power-${REG}-${DATE}-data.csv`));
     document.getElementById('downloadTorqueImage')?.addEventListener('click', () =>
-        downloadChartImage(torqueChart, `mcu-motor-torque-${REG}-${DATE}.png`));
+        downloadChartImage(torqueChart, `motor-torque-${REG}-${DATE}.png`));
     document.getElementById('downloadTorqueData')?.addEventListener('click', () =>
-        downloadChartData(torqueChart, `mcu-motor-torque-${REG}-${DATE}-data.csv`));
+        downloadChartData(torqueChart, `motor-torque-${REG}-${DATE}-data.csv`));
 
-    // ── Merge new MCU page into master arrays ────────────────────────
+    // ── Merge new page into master arrays ────────────────────────────
     function mergeMcuPageIntoMaster(newTS, newTemp, newPower, newTorque) {
         const merged = [];
         let i = 0, j = 0;
@@ -944,14 +944,14 @@
     }
 
     // ── Full lazy data fetch ─────────────────────────────────────────
-    const API_BASE = window.location.pathname.replace(/\/battery\/.*$/, '/battery/api/mcu-analytics/');
+    const API_BASE = window.location.pathname.replace(/\/vehicle\/.*$/, '/vehicle/api/motor-temp-vs-time/');
 
     async function fetchAllData() {
         let cursor = null;
         let isFirst = true;
         let totalPoints = 0;
         let expectedPts = 0;
-        setLoaderProgress(8, 'Connecting to MCU API…');
+        setLoaderProgress(8, 'Connecting to motor API…');
 
         while (true) {
             try {
@@ -959,7 +959,7 @@
                 if (cursor) url += `&cursor=${encodeURIComponent(cursor)}`;
 
                 const resp = await fetch(url, { credentials: 'same-origin' });
-                if (!resp.ok) { showChartError(`HTTP ${resp.status}`); return; }
+                if (!resp.ok) { console.error('Motor temp request failed:', resp.status); showChartError('Unable to load data right now. Please try again later.'); return; }
 
                 const data = await resp.json();
                 if (data.error) { showChartError(data.error); return; }
@@ -1014,8 +1014,8 @@
                 await new Promise(r => setTimeout(r, 50));
 
             } catch (err) {
-                console.warn('[MCU loader]', err);
-                if (isFirst) showChartError('Failed to load: ' + err.message);
+                console.warn('[motor loader]', err);
+                if (isFirst) showChartError('Unable to load data right now. Please try again later.');
                 break;
             }
         }
@@ -1025,7 +1025,7 @@
             updateStatsCard(computeStats());
         }
 
-        document.title = 'MCU Analytics — Voltrack';
+        document.title = 'Motor Temperature vs Time — Voltrack';
     }
 
     setTimeout(fetchAllData, 0);

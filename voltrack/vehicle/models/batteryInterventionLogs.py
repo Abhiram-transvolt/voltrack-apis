@@ -1,21 +1,15 @@
+import logging
 import uuid
 from django.db import models
 from django.conf import settings
 
+from email_service.services.emailservice import cns_email_service
+
+logger = logging.getLogger(__name__)
+
 
 class BatteryInterventionLog(models.Model):
 
-    ALARM_TYPE_CHOICES = [
-        ('temperature', 'Temperature'),
-        ('battery', 'Battery'),
-        ('motor', 'Motor'),
-        ('brake', 'Brake'),
-        ('gps', 'GPS'),
-        ('connectivity', 'Connectivity'),
-        ('over_speed', 'Over Speed'),
-        ('charging', 'Charging Issue'),
-        ('other', 'Other'),
-    ]
 
     SEVERITY_CHOICES = [
         ('low', 'Low'),
@@ -67,9 +61,8 @@ class BatteryInterventionLog(models.Model):
     )
 
     alarm_type = models.CharField(
-        max_length=50,
-        choices=ALARM_TYPE_CHOICES,
-        default='other'
+        max_length=100,
+        blank=True
     )
 
     severity = models.CharField(
@@ -93,19 +86,64 @@ class BatteryInterventionLog(models.Model):
         blank=True
     )
 
+    battery_pack_id_serial_number = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True
+    )
+
+    asset_tag = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True
+    )
+
+    affected_quantity = models.PositiveIntegerField(
+        null=True,
+        blank=True
+    )
+
+    fault_code = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True
+    )
+
+    target_closure_date = models.DateField(
+        null=True,
+        blank=True
+    )
+
+    owner = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True
+    )
+
+    reinspection_date = models.DateField(
+        null=True,
+        blank=True
+    )
+
     status = models.CharField(
         max_length=20,
         choices=STATUS_CHOICES,
         default='open'
     )
 
-    # =========================================================
+    # ====================================   =====================
     # ISO CAPA / RCA FIELDS
     # =========================================================
 
     issue = models.TextField(blank=True)
 
     cause = models.TextField(blank=True)
+
+    rca_methodology = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True
+    )
 
     rca_category = models.CharField(
         max_length=50,
@@ -163,6 +201,12 @@ class BatteryInterventionLog(models.Model):
         max_length=100,
         null=True,
         blank=True
+    )
+
+    team = models.CharField(
+        max_length=50,
+        default='BFI',
+        help_text='Team responsible for the intervention (BFI, ITMS etc)'
     )
 
     closed_by = models.ForeignKey(
@@ -227,6 +271,10 @@ class BatteryInterventionLog(models.Model):
                 .upper()
             )
 
+        status_before_save = None
+        if self.pk:
+            status_before_save = BatteryInterventionLog.objects.filter(pk=self.pk).values_list('status', flat=True).first()
+
         if user:
 
             if not self.pk:
@@ -237,7 +285,19 @@ class BatteryInterventionLog(models.Model):
             if self.status == 'closed':
                 self.closed_by = user
 
+        is_closing = self.pk and self.status == 'closed' and status_before_save != 'closed'
+
         super().save(*args, **kwargs)
+
+        if is_closing:
+            try:
+                cns_email_service.send_battery_intervention_closed_alert_async(self, closed_by=user)
+            except Exception as exc:
+                logger.exception(
+                    "Failed to queue battery intervention closed email for %s: %s",
+                    self.issue_id,
+                    exc,
+                )
 
 
 # =========================================================

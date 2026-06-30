@@ -14,11 +14,27 @@
         <!-- Sidebar Menu -->
         {% load badge_filters %}
         {% url 'dashboard:dashboard' as dashboard_url %}
+        {% url 'dashboard:vehicle_dashboard' as vehicle_dashboard_url %}
         {% url 'dashboard:revision_history' as revision_url %}
+
+        <!-- Global Tear Sheet search (cross-project) -->
+        {% if '101' in user_page_codes or '1210' in user_page_codes %}
+        <div id="globalTearSheetWrap" class="px-3 py-2.5 border-b border-gray-200">
+            <label for="globalTearSheetSearch" class="block text-[11px] font-semibold text-gray-500 mb-1 tracking-wide uppercase gts-label">Open Tear Sheet</label>
+            <div class="relative">
+                <i data-lucide="search" class="w-4 h-4 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input type="text" id="globalTearSheetSearch" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"
+                       placeholder="Vehicle number…"
+                       class="w-full border border-gray-300 rounded-md pl-8 pr-2 py-1.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <div id="globalTearSheetDropdown" class="hidden absolute left-0 right-0 mt-1 bg-white border border-gray-200 rounded-md shadow-lg z-50 max-h-72 overflow-y-auto"></div>
+            </div>
+        </div>
+        {% endif %}
+
         <nav class="flex-1 overflow-y-auto p-2">
             <ul class="space-y-1 pb-20">
                 <!-- Dashboard (Page Code: 101) -->
-                {% if '101' in user_page_codes and selected_project in user_project_codes %}
+                {% if '101' in user_page_codes or '1210' in user_page_codes  and selected_project in user_project_codes %}
                 <li>
                     <a href="{{ dashboard_url }}" class="flex items-center px-2 py-2 text-sm rounded-md transition-colors {% if request.path == dashboard_url %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" {% if request.path == dashboard_url %}aria-current="page"{% endif %}>
                         <i data-lucide="layout-dashboard" class="w-4 h-4 mr-3"></i>
@@ -28,16 +44,16 @@
                 {% endif %}
                 <!-- Battery (Page Codes: 201, 202, 204, 205, 206, 207, 302, 304, 406) -->
                 {% if selected_project in user_project_codes %}
-                {% if '201' in user_page_codes or '202' in user_page_codes or '204' in user_page_codes or '205' in user_page_codes or '206' in user_page_codes or '207' in user_page_codes or '302' in user_page_codes or '304' in user_page_codes or '406' in user_page_codes %}
+                {% if '201' in user_page_codes or '202' in user_page_codes or '204' in user_page_codes or '205' in user_page_codes or '206' in user_page_codes or '207' in user_page_codes or '302' in user_page_codes or '304' in user_page_codes or '406' in user_page_codes or '409' in user_page_codes %}
                 <li>
-                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'battery' in request.path and 'fleet-mileage' not in request.path or 'fleet-high-temperature' in request.path or 'fleet-motor-temperature' in request.path or 'min-max-voltage' in request.path or 'soc-jumps-drops' in request.path %}text-gray-700{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="battery-menu">
+                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'battery' in request.path and 'fleet-mileage' not in request.path or 'fleet-high-temperature' in request.path or 'fleet-motor-temperature' in request.path or 'min-max-voltage' in request.path or 'soc-jumps-drops' in request.path or 'voltage-differential' in request.path %}text-gray-700{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="battery-menu">
                         <div class="flex items-center">
                             <i data-lucide="battery" class="w-4 h-4 mr-3"></i>
                             <span class="truncate">Battery</span>
                         </div>
                         <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'battery' in request.path and 'fleet-mileage' not in request.path or 'fleet-high-temperature' in request.path or 'fleet-motor-temperature' in request.path or 'min-max-voltage' in request.path or 'soc-jumps-drops' in request.path %}rotate-90{% endif %}"></i>
                     </button>
-                    <ul id="battery-menu" class="{% if 'battery' in request.path and 'fleet-mileage' not in request.path or 'fleet-high-temperature' in request.path or 'fleet-motor-temperature' in request.path or 'min-max-voltage' in request.path or 'soc-jumps-drops' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
+                    <ul id="battery-menu" class="{% if 'battery' in request.path and 'fleet-mileage' not in request.path or 'alerts' in request.path or 'fleet-high-temperature' in request.path or 'fleet-motor-temperature' in request.path or 'min-max-voltage' in request.path or 'soc-jumps-drops' in request.path or 'voltage-differential' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
                         <!-- Battery Health Overview (Page Code: 201) -->
                         {% if '201' in user_page_codes %}
                         <li><a href="{% url 'battery:health_overview' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'health-overview' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="activity" class="w-3.5 h-3.5 mr-2"></i><span>Health Overview</span></a></li>
@@ -47,7 +63,6 @@
                         {% if '202' in user_page_codes %}
                         {% is_new '2026-02-25' as show_energy_consumption_badge %}
                         <li><a href="{% url 'battery:energy_consumption' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'energy-consumption' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="zap" class="w-3.5 h-3.5 mr-2"></i><span>Energy Consumption</span>{% if show_energy_consumption_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}</a></li>
-                        <!-- <li><a href="{% url 'battery:battery_fleet_motor_temperature' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'fleet-motor-temperature' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="thermometer" class="w-3.5 h-3.5 mr-2"></i><span>Fleet Motor Temperature</span></a></li> -->
                         {% endif %}
                         
                         
@@ -57,6 +72,22 @@
                         <li><a href="{% url 'reports:soc_jumps_drops_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'soc-jumps-drops' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="zap-off" class="w-3.5 h-3.5 mr-2"></i><span>SOC Jumps & Drops</span></a></li>
                         {% endif %}
 
+                        <!-- Battery Alerts (Page Code: 301) -->
+{% if '301' in user_page_codes %}
+<li>
+    <a href="{% url 'vehicle:vehicle_alerts' %}"
+       class="flex items-center px-2 py-1 text-xs rounded-md transition-colors
+       {% if 'alerts' in request.path and 'all-alerts' not in request.path %}
+           bg-blue-100 text-blue-700 font-semibold
+       {% else %}
+           text-gray-600 hover:bg-blue-50 hover:text-blue-600
+       {% endif %}">
+        <i data-lucide="bell" class="w-3.5 h-3.5 mr-2"></i>
+        <span>DTC Alarms</span>
+    </a>
+</li>
+{% endif %}
+
                         <!-- Fleet High Temperature (Page Code: 302) -->
                         {% if '302' in user_page_codes %}
                         <li><a href="{% url 'vehicle:vehicle_fleet_high_temperature' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'fleet-high-temperature' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="thermometer" class="w-3.5 h-3.5 mr-2"></i><span>Fleet High Temperature</span></a></li>
@@ -65,26 +96,26 @@
 
                         <!-- Temperature & SOC vs Time (Page Code: 206) -->
                         {% if '206' in user_page_codes %}
-                        <li><a href="{% url 'battery:temp_vs_soc' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'temp-vs-soc' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="thermometer" class="w-3.5 h-3.5 mr-2"></i><span>Temperature & SOC vs Time</span></a></li>
+                        <li><a href="{% url 'battery:temp_vs_soc' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'temp-vs-soc' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="chart-spline" class="w-3.5 h-3.5 mr-2"></i><span>Temperature & SOC vs Time</span></a></li>
                         {% endif %}
 
 
-                         <!-- Temperature & SOC vs Time (Page Code: 206) -->
-                        {% if '208' in user_page_codes %}
-                        <li><a href="{% url 'battery:battery_mcu_analytics' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'mcu-analytics' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="cpu" class="w-3.5 h-3.5 mr-2"></i><span>MCU Analytics</span></a></li>
-                        {% endif %}
-                        
-                        
                         <!-- SoC Jumps & Drops (Page Code: 303) -->
                         <!-- {% if '303' in user_page_codes %}
                         {% is_new '2026-02-23' as show_soc_jumps_badge %}
                         <li><a href="{% url 'vehicle:vehicle_soc_jumps_and_drops' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'soc-jumps-and-drops' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="zap-off" class="w-3.5 h-3.5 mr-2"></i><span>SoC Jumps &amp; Drops</span>{% if show_soc_jumps_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}</a></li>
                         {% endif %} -->
+
                         
                         <!-- Min Max Voltage (Page Code: 304) -->
                         {% if '304' in user_page_codes %}
                         {% is_new '2026-02-25' as show_min_max_voltage_badge %}
-                        <li><a href="{% url 'vehicle:vehicle_min_max_voltage' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'min-max-voltage' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="battery" class="w-3.5 h-3.5 mr-2"></i><span>Voltage Range Report</span></a></li>
+                        <li><a href="{% url 'vehicle:vehicle_min_max_voltage' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'min-max-voltage' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="battery" class="w-3.5 h-3.5 mr-2"></i><span>Battery Voltage Range Report</span></a></li>
+                        {% endif %}
+
+                        <!-- Voltage Differential Report (Page Code: 409) -->
+                        {% if '409' in user_page_codes %}
+                        <li><a href="{% url 'reports:voltage_differential_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'voltage-differential' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="zap" class="w-3.5 h-3.5 mr-2"></i><span>Cell Voltage Imbalance</span></a></li>
                         {% endif %}
                         
                         <!-- Battery Intervention Logs (Page Code: 207) -->
@@ -92,6 +123,8 @@
                         {% is_new '2026-04-30' as show_battery_intervention_badge %}
                         <li><a href="{% url 'vehicle:battery_intervention_logs' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'battery-intervention-logs' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="list" class="w-3.5 h-3.5 mr-2"></i><span>Battery Intervention Logs</span>{% if show_battery_intervention_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}</a></li>
                         {% endif %}
+
+
                         
                         <!-- Admin Only Battery Pages -->
                         {% if user.is_superuser %}
@@ -108,6 +141,21 @@
                             </a>
                         </li>
                         {% endif %}
+
+                        <!-- BFI Core Battery Pages (group: BFI CORE, page section: BFI CORE) -->
+                        {% if user_group.name == 'BFI CORE' %}
+                        <li class="mt-2 pt-2 border-t border-gray-200">
+                            <span class="px-2 block text-[10px] font-bold text-indigo-400 uppercase tracking-wider mb-1">BFI Core</span>
+                        </li>
+                        {% for page in user_pages %}{% if page.section == 'BFI CORE' %}
+                        <li>
+                            <a href="#" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors text-gray-600 hover:bg-indigo-50 hover:text-indigo-600">
+                                <i data-lucide="flask-conical" class="w-3.5 h-3.5 mr-2"></i>
+                                <span>{{ page.name }}</span>
+                            </a>
+                        </li>
+                        {% endif %}{% endfor %}
+                        {% endif %}
                     </ul>
                 </li>
                 {% endif %}
@@ -117,20 +165,37 @@
                 {% if selected_project in user_project_codes %}
                 {% if '203' in user_page_codes %}
                 <li>
-                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'fleet-mileage' in request.path %}text-gray-700{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="vehicles-menu">
+                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'fleet-mileage' in request.path or 'fleet-high-motor-temperature' in request.path or 'motor-temp-vs-time' in request.path or 'timestamps' in request.path %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="vehicles-menu">
                         <div class="flex items-center">
                             <i data-lucide="truck" class="w-4 h-4 mr-3"></i>
                             <span class="truncate">Vehicles</span>
                         </div>
-                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'fleet-mileage' in request.path %}rotate-90{% endif %}"></i>
+                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'fleet-mileage' in request.path or 'fleet-high-motor-temperature' in request.path or 'motor-temp-vs-time' in request.path or 'timestamps' in request.path %}rotate-90{% endif %}"></i>
                     </button>
-                    <ul id="vehicles-menu" class="{% if 'fleet-mileage' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
+                    <ul id="vehicles-menu" class="{% if 'fleet-mileage' in request.path or 'fleet-high-motor-temperature' in request.path or 'motor-temp-vs-time' in request.path or 'timestamps' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
                         <!-- Battery Fleet Mileage (Page Code: 203) -->
                         {% if '203' in user_page_codes %}
                         {% is_new '2026-02-25' as show_fleet_mileage_badge %}
                         <li><a href="{% url 'battery:fleet_mileage' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'fleet-mileage' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="map" class="w-3.5 h-3.5 mr-2"></i><span>Fleet Mileage</span>{% if show_fleet_mileage_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}</a></li>
                         {% endif %}
-                        
+
+                        {% if '310' in user_page_codes %}
+                        {% is_new '2026-06-29' as vehicle_fleet_high_motor_temperature_badge %}
+                        <!-- Fleet High Motor Temperature -->
+                        <li><a href="{% url 'vehicle:vehicle_fleet_high_motor_temperature' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'fleet-high-motor-temperature' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="thermometer" class="w-3.5 h-3.5 mr-2"></i><span>Fleet High Motor Temperature</span></a></li>
+                        {% endif %}
+
+                        {% if '309' in user_page_codes %}
+                        {% is_new '2026-06-29' as motor_temp_vs_time_badge %}
+                        <!-- Motor Temp vs Time -->
+                        <li><a href="{% url 'vehicle:motor_temp_vs_time' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'motor-temp-vs-time' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="cpu" class="w-3.5 h-3.5 mr-2"></i><span>Motor Temperature vs Time</span></a></li>
+                        {% endif %}
+
+                        {% if '308' in user_page_codes %}
+                        {% is_new '2026-06-29' as vehicle_timestamps_badge %}
+                        <!-- Vehicle Timestamps -->
+                        <li><a href="{% url 'vehicle:vehicle_timestamps' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'timestamps' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="clock" class="w-3.5 h-3.5 mr-2"></i><span>Vehicle Timestamps</span></a></li>
+                        {% endif %}
                     </ul>
                 </li>
                 {% endif %}
@@ -138,16 +203,16 @@
 
                 <!-- Reports (Page Codes: 401-409) -->
                 {% if selected_project in user_project_codes %}
-                {% if '401' in user_page_codes or '402' in user_page_codes or '403' in user_page_codes or '404' in user_page_codes or '405' in user_page_codes or '406' in user_page_codes or '407' in user_page_codes or '408' in user_page_codes or '409' in user_page_codes %}
+                {% if '401' in user_page_codes or '402' in user_page_codes or '403' in user_page_codes or '404' in user_page_codes or '405' in user_page_codes or '406' in user_page_codes or '407' in user_page_codes or '408' in user_page_codes or '411' in user_page_codes%}
                 <li>
-                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'reports' in request.path and 'soc-jumps-drops' not in request.path or 'active_drivers_report' in request.resolver_match.url_name or 'active_vehicles_report' in request.resolver_match.url_name or 'timebox_delay_reasons_report' in request.resolver_match.url_name %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="reports-menu">
+                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'reports' in request.path and 'soc-jumps-drops' not in request.path and 'voltage-differential' not in request.path or 'active_drivers_report' in request.resolver_match.url_name or 'active_vehicles_report' in request.resolver_match.url_name or 'timebox_delay_reasons_report' in request.resolver_match.url_name %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="reports-menu">
                         <div class="flex items-center">
                             <i data-lucide="file-chart-column-increasing" class="w-4 h-4 mr-3"></i>
                             <span class="truncate">Reports</span>
                         </div>
                         <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon"></i>
                     </button>
-                    <ul id="reports-menu" class="{% if 'reports' in request.path and 'soc-jumps-drops' not in request.path or 'active_drivers_report' in request.resolver_match.url_name or 'active_vehicles_report' in request.resolver_match.url_name or 'timebox_delay_reasons_report' in request.resolver_match.url_name %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu max-h-96 overflow-y-auto">
+                    <ul id="reports-menu" class="{% if 'reports' in request.path and 'soc-jumps-drops' not in request.path and 'voltage-differential' not in request.path or 'active_drivers_report' in request.resolver_match.url_name or 'active_vehicles_report' in request.resolver_match.url_name or 'timebox_delay_reasons_report' in request.resolver_match.url_name %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu max-h-96 overflow-y-auto">
                         <!-- Active Drivers Report (Page Code: 401) -->
                         {% if '401' in user_page_codes and show_iplt_links %}
                         {% is_new '2026-01-16' as show_active_drivers_badge %}
@@ -191,10 +256,12 @@
                         <li><a href="{% url 'reports:high_temperature_events_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'high-temperature-events' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="flame" class="w-3.5 h-3.5 mr-2"></i><span>High Temperature Events</span></a></li>
                         {% endif %}
 
-                        <!-- Voltage Differential Report (Page Code: 409) -->
-                        {% if '409' in user_page_codes %}
-                        <li><a href="{% url 'reports:voltage_differential_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'voltage-differential' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="zap" class="w-3.5 h-3.5 mr-2"></i><span>Voltage Differential</span></a></li>
+                        <!-- Battery Intervention Report (Page Code: 411) -->
+                        {% if '411' in user_page_codes %}
+                        <li><a href="{% url 'reports:battery_intervention_report' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'reports/battery-intervention' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="battery-charging" class="w-3.5 h-3.5 mr-2"></i><span>Battery Intervention Report</span></a></li>
                         {% endif %}
+
+                      
                     </ul>
                 </li>
                 {% endif %}
@@ -204,18 +271,14 @@
                 {% if selected_project in user_project_codes %}
                 {% if '301' in user_page_codes or '307' in user_page_codes or '1101' in user_page_codes or '1102' in user_page_codes or '1103' in user_page_codes %}
                 <li>
-                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'alarms' in request.path or 'all-alerts' in request.path or 'alerts' in request.path and 'all-alerts' not in request.path %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="alarms-menu">
+                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'alarms' in request.path or 'all-alerts' in request.path and 'all-alerts' not in request.path %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}" data-menu="alarms-menu">
                         <div class="flex items-center">
                             <i data-lucide="alert-circle" class="w-4 h-4 mr-3"></i>
                             <span class="truncate">Notifications</span>
                         </div>
                         <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'alarms' in request.path or 'all-alerts' in request.path or 'alerts' in request.path and 'all-alerts' not in request.path %}rotate-90{% endif %}"></i>
                     </button>
-                    <ul id="alarms-menu" class="{% if 'alarms' in request.path or 'all-alerts' in request.path or 'alerts' in request.path and 'all-alerts' not in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
-                        <!-- Vehicle Alerts (Page Code: 301) -->
-                        {% if '301' in user_page_codes %}
-                        <li><a href="{% url 'vehicle:vehicle_alerts' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'alerts' in request.path and 'all-alerts' not in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="bell" class="w-3.5 h-3.5 mr-2"></i><span>Alerts</span></a></li>
-                        {% endif %}
+                    <ul id="alarms-menu" class="{% if 'all-alerts' in request.path and 'all-alerts' not in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
 
                         {% if '307' in user_page_codes %}
                         <li><a href="{% url 'vehicle:vehicle_all_alerts' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'all-alerts' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="list" class="w-3.5 h-3.5 mr-2"></i><span>All Notifications</span></a></li>
@@ -348,7 +411,7 @@
                         {% endif %}
                         <!-- Charger Master (Page Code: 4002) -->
                         {% if '4002' in user_page_codes %}
-                        <li><a href="#" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'charger-master' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="zap" class="w-3.5 h-3.5 mr-2"></i><span>Charger Master</span></a></li>
+                        <li><a href="{% url 'battery:charger_master_list' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'charger-master' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="zap" class="w-3.5 h-3.5 mr-2"></i><span>Charger Master</span></a></li>
                         {% endif %}
                     </ul>
                 </li>
@@ -386,6 +449,52 @@
                         {% if '2004' in user_page_codes %}
                         <li><a href="{% url 'dashboard:manage_group_access' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'manage-group-access' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i data-lucide="users" class="w-3.5 h-3.5 mr-2"></i><span>Manage Group Access</span></a></li>
                         {% endif %}
+                    </ul>
+                </li>
+                {% endif %}
+
+                <!-- BFI Lab (group: BFI CORE, page section: BFI LAB) -->
+                {% if user_group.name == 'BFI CORE' %}
+                <li>
+                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'bfi-lab' in request.path %}bg-indigo-50 text-indigo-700 font-semibold{% else %}text-gray-700 hover:bg-indigo-50 hover:text-indigo-700{% endif %}" data-menu="bfi-lab-menu">
+                        <div class="flex items-center">
+                            <i data-lucide="flask-conical" class="w-4 h-4 mr-3"></i>
+                            <span class="truncate">BFI Lab</span>
+                        </div>
+                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'bfi-lab' in request.path %}rotate-90{% endif %}"></i>
+                    </button>
+                    <ul id="bfi-lab-menu" class="{% if 'bfi-lab' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
+                        {% for page in user_pages %}{% if page.section == 'BFI LAB' %}
+                        <li>
+                            <a href="#" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors text-gray-600 hover:bg-indigo-50 hover:text-indigo-600">
+                                <i data-lucide="beaker" class="w-3.5 h-3.5 mr-2"></i>
+                                <span>{{ page.name }}</span>
+                            </a>
+                        </li>
+                        {% endif %}{% endfor %}
+                    </ul>
+                </li>
+                {% endif %}
+
+                <!-- BFI Admin (group: BFI CORE + superuser, page section: BFI ADMIN) -->
+                {% if user_group.name == 'BFI CORE' and user.is_superuser %}
+                <li>
+                    <button type="button" class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'bfi-admin' in request.path %}bg-indigo-50 text-indigo-700 font-semibold{% else %}text-gray-700 hover:bg-indigo-50 hover:text-indigo-700{% endif %}" data-menu="bfi-admin-menu">
+                        <div class="flex items-center">
+                            <i data-lucide="shield-check" class="w-4 h-4 mr-3"></i>
+                            <span class="truncate">BFI Admin</span>
+                        </div>
+                        <i data-lucide="chevron-right" class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'bfi-admin' in request.path %}rotate-90{% endif %}"></i>
+                    </button>
+                    <ul id="bfi-admin-menu" class="{% if 'bfi-admin' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
+                        {% for page in user_pages %}{% if page.section == 'BFI ADMIN' %}
+                        <li>
+                            <a href="#" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors text-gray-600 hover:bg-indigo-50 hover:text-indigo-600">
+                                <i data-lucide="settings" class="w-3.5 h-3.5 mr-2"></i>
+                                <span>{{ page.name }}</span>
+                            </a>
+                        </li>
+                        {% endif %}{% endfor %}
                     </ul>
                 </li>
                 {% endif %}
@@ -556,6 +665,121 @@ body.theme-dark #reports-menu::-webkit-scrollbar-thumb:hover {
 body.theme-dark #reports-menu {
     scrollbar-color: #475569 transparent;
 }
+
+/* Global tear-sheet search */
+body.theme-dark #globalTearSheetSearch {
+    background-color: #0f172a;
+    border-color: #334155;
+    color: #e2e8f0;
+}
+body.theme-dark #globalTearSheetSearch::placeholder { color: #64748b; }
+body.theme-dark #globalTearSheetDropdown {
+    background-color: #0f172a;
+    border-color: #334155;
+}
+body.theme-dark #globalTearSheetDropdown .gts-item { color: #e2e8f0; }
+body.theme-dark #globalTearSheetDropdown .gts-item:hover,
+body.theme-dark #globalTearSheetDropdown .gts-item.gts-active { background-color: #1e293b !important; }
+/* Hide the search box when the sidebar is collapsed to icons */
+#sidebar.sidebar-collapsed #globalTearSheetWrap { display: none !important; }
 </style>
 
 {% load static %}
+
+<!-- Global Tear Sheet search behaviour (cross-project) -->
+<script>
+(function () {
+    const input = document.getElementById('globalTearSheetSearch');
+    const dd = document.getElementById('globalTearSheetDropdown');
+    if (!input || !dd) return;
+
+    const ENDPOINT = "{% url 'dashboard:vehicle_dashboard_global_search_api' %}";
+    let timer = null, results = [], active = -1;
+
+    function hide() { dd.classList.add('hidden'); dd.innerHTML = ''; active = -1; }
+
+    function render(data) {
+        results = (data && data.results) || [];
+        active = -1;
+        if (!results.length) {
+            if (data && data.restricted) {
+                dd.innerHTML = '<div class="px-3 py-2.5 text-xs text-red-500 leading-snug">'
+                    + 'You don\'t have permission to that project and its vehicles.'
+                    + '</div>';
+            } else {
+                dd.innerHTML = '<div class="px-3 py-2 text-xs text-gray-400">No vehicles found</div>';
+            }
+            dd.classList.remove('hidden');
+            return;
+        }
+        dd.innerHTML = results.map((r, i) =>
+            '<button type="button" data-i="' + i + '" class="gts-item w-full text-left px-3 py-2 text-sm hover:bg-blue-50 flex items-center justify-between gap-2">'
+            + '<span class="font-medium text-gray-800">' + (r.registration_number || '') + '</span>'
+            + '<span class="text-[10px] text-gray-400 shrink-0">' + (r.project_name || '') + '</span>'
+            + '</button>'
+        ).join('');
+        dd.classList.remove('hidden');
+    }
+
+    function go(i) {
+        const r = results[i];
+        if (r && r.url) window.location.href = r.url;
+    }
+
+    async function fetchMatches(q) {
+        try {
+            const resp = await fetch(ENDPOINT + '?q=' + encodeURIComponent(q) + '&limit=10', { credentials: 'same-origin' });
+            return await resp.json();
+        } catch (e) { return { results: [] }; }
+    }
+
+    function updateActive(btns) {
+        btns.forEach((b, i) => b.classList.toggle('gts-active', i === active));
+        if (active >= 0 && btns[active]) btns[active].classList.add('bg-blue-50');
+    }
+
+    input.addEventListener('input', function () {
+        const pos = input.selectionStart;
+        input.value = input.value.toUpperCase();
+        try { input.setSelectionRange(pos, pos); } catch (e) {}
+        const q = input.value.trim();
+        clearTimeout(timer);
+        if (q.length < 1) { hide(); return; }
+        timer = setTimeout(async function () {
+            const data = await fetchMatches(q);
+            if (input.value.trim() === q) render(data);
+        }, 200);
+    });
+
+    // pointerdown fires before blur, so the dropdown is still open when clicked.
+    dd.addEventListener('pointerdown', function (e) {
+        const btn = e.target.closest('.gts-item');
+        if (!btn) return;
+        e.preventDefault();
+        go(parseInt(btn.dataset.i, 10));
+    });
+
+    input.addEventListener('keydown', function (e) {
+        const btns = dd.querySelectorAll('.gts-item');
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            if (active >= 0) go(active);
+            else if (results.length === 1) go(0);   // single match → open it
+        } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (btns.length) { active = Math.min(active + 1, btns.length - 1); updateActive(btns); }
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (btns.length) { active = Math.max(active - 1, 0); updateActive(btns); }
+        } else if (e.key === 'Escape') {
+            hide();
+        }
+    });
+
+    document.addEventListener('click', function (e) {
+        if (!input.contains(e.target) && !dd.contains(e.target)) hide();
+    });
+
+    if (window.lucide) lucide.createIcons();
+})();
+</script>

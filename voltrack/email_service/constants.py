@@ -1,6 +1,29 @@
-FEEDBACK_TO_RECIPIENTS = ['dataintern01@transvolt.in','']
+FEEDBACK_TO_RECIPIENTS = ['parth.d@transvolt.in','anshit.u@transvolt.in']
 FEEDBACK_CC_RECIPIENTS = ['']
-USER_SECURITY_ALERT_RECIPIENTS = ["divyansh.p@transvolt.in", "dataintern01@transvolt.in"]
+USER_SECURITY_ALERT_RECIPIENTS = ["divyansh.p@transvolt.in", "parth.d@transvolt.in"]
+
+BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT = {
+    'NAGPUR': ['devashish.u@transvolt.in', 'prateek.f@transvolt.in'],
+    'STAR_CEMENT': ['parth.d@transvolt.in'],
+    'VECV': ['parth.d@transvolt.in'],
+    'MBMT': ['krishna.d@transvolt.in'],
+    'UMT': ['parth.d@transvolt.in'],
+    'ULTRATECH': ['himanshu.m@transvolt.in','rohit.c@transvolt.in', 'ranjeet.s@transvolt.in'],
+    'test': ['parth.d@transvolt.in'],
+}
+
+# BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT = {
+#     'NAGPUR': ['parth.d@transvolt.in'],
+#     'STAR_CEMENT': ['parth.d@transvolt.in'],
+#     'VECV': ['parth.d@transvolt.in'],
+#     'MBMT': ['krishna.d@transvolt.in'],
+#     'UMT': ['parth.d@transvolt.in'],
+#     'ULTRATECH': ['himanshu.m@transvolt.in','rohit.c@transvolt.in', 'ranjeet.s@transvolt.in'],
+#     'test': ['parth.d@transvolt.in'],
+# }
+
+# CC is the same for all projects
+BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_CC = ['parth.d@transvolt.in']
 
 USER_JIRA_ID_MAPPING={
 "Neha Sultan": "712020:a249e93e-45c6-4a79-abe1-22644ea4bd33",

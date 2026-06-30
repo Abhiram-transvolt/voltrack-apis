@@ -15,6 +15,7 @@ from vehicle.vendor_spv_list import SPV_VENDOR_MAP
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
 
 HIGH_TEMP_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/high-temperature"
+LIVE_ALERTS_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/livealerts"
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -145,6 +146,11 @@ def vehicle_fleet_high_temperature(request):
     vendor = SPV_VENDOR_MAP.get(spv, 'intangles')  # Get vendor from SPV mapping
     export_csv = request.GET.get("export_csv", "")
 
+    # Default to yesterday's data when no date is chosen; the Live Events dropdown
+    # is the only place that shows last-24h / live data.
+    yesterday = (datetime.now(IST) - timedelta(days=1)).date().strftime("%Y-%m-%d")
+    query_date = date_filter or yesterday
+
     # Resolve battery detail URL - derive from current path (most reliable)
     # e.g. /nagpur/vehicle/fleet-high-temperature/ → /nagpur/battery/temp-vs-soc/
     current_path = request.path
@@ -153,6 +159,7 @@ def vehicle_fleet_high_temperature(request):
     context = {
         "vendor": vendor,
         "date_filter": date_filter,
+        "effective_date": query_date,
         "spv": spv,
         "data": [],
         "total": 0,
@@ -171,17 +178,14 @@ def vehicle_fleet_high_temperature(request):
     }
 
     try:
-        params = {"vendor": vendor, "spv": spv}
-        if date_filter:
-            params["start_date"] = date_filter
-            params["end_date"] = date_filter
-
         headers = {"x-api-key": settings.PROCESSED_API_TOKEN}
 
-        print(f"DEBUG: Fetching high temperature data with params: {params}")  # Debug log
+        # Main page always uses the high-temperature API (all vehicles) for a single
+        # day — the chosen date, or yesterday by default. Only the Live Events
+        # dropdown (separate endpoint) uses the livealerts feed.
+        params = {"vendor": vendor, "spv": spv, "start_date": query_date, "end_date": query_date}
 
         response = requests.get(HIGH_TEMP_API_URL, params=params, headers=headers, timeout=15)
-
         response.raise_for_status()
         api_data = response.json()
 
@@ -274,6 +278,7 @@ def vehicle_fleet_high_temperature(request):
         context.update({
             "data": enriched,
             "total": total_vehicles,
+            "effective_date": query_date,
             "stats": {
                 "total_vehicles": total_vehicles,
                 "max_temp": f"{overall_max} °C" if overall_max is not None else "--",
@@ -310,6 +315,146 @@ def vehicle_fleet_high_temperature(request):
     return render(request, "vehicle/vehicle_fleet_high_temperature.html", context)
 
 
+def _epoch_ms_to_ist_str(ts):
+    """Convert epoch milliseconds to a human-readable IST string."""
+    try:
+        if ts is None:
+            return None
+        return datetime.fromtimestamp(int(ts) / 1000, IST).strftime("%d %b %Y, %I:%M %p")
+    except (ValueError, TypeError, OSError):
+        return None
+
+
+def _format_span(first_ms, last_ms):
+    """Format the span between two epoch-ms timestamps as e.g. '1h 30m' / '12m'."""
+    try:
+        if first_ms is None or last_ms is None:
+            return "-"
+        secs = max(0, int((int(last_ms) - int(first_ms)) / 1000))
+        if secs < 60:
+            return f"{secs}s"
+        mins = secs // 60
+        if mins < 60:
+            return f"{mins}m"
+        hours = mins // 60
+        rem = mins % 60
+        return f"{hours}h {rem}m" if rem else f"{hours}h"
+    except (ValueError, TypeError):
+        return "-"
+
+
+@login_required
+def vehicle_live_high_temp_api(request):
+    """
+    Aggregate live OverTemperature alerts (last 24h) per vehicle.
+
+    The livealerts feed emits one record when an event triggers and then repeats
+    every ~30 min while still active, so a vehicle can appear multiple times. We
+    collapse to one entry per vehicle holding the max temperature, an alert count,
+    and a time-ordered timeline of every individual event.
+    """
+    spv = request.GET.get("spv", "").strip() or request.session.get("selected_project", "ULTRATECH")
+    vendor = SPV_VENDOR_MAP.get(spv, "intangles")
+
+    try:
+        params = {"vendor": vendor, "spv": spv, "rule": "OverTemperature"}
+        headers = {"x-api-key": settings.PROCESSED_API_TOKEN}
+        resp = requests.get(LIVE_ALERTS_API_URL, params=params, headers=headers, timeout=15)
+        resp.raise_for_status()
+        raw_rows = resp.json().get("data", [])
+
+        vehicles = {}
+        for item in raw_rows:
+            reg = item.get("registration_number")
+            if not reg:
+                continue
+            inner = item.get("data") or {}
+            telemetry = inner.get("data") or {}
+
+            temp = telemetry.get("temperature")
+            if temp is None:
+                # Fall back to highest cell temperature across battery packs
+                packs = telemetry.get("battery_packs") or {}
+                pack_temps = []
+                for pack in packs.values():
+                    if isinstance(pack, dict):
+                        v = pack.get("cell_temperature_highest")
+                        if v is not None:
+                            try:
+                                pack_temps.append(float(v))
+                            except (ValueError, TypeError):
+                                pass
+                temp = max(pack_temps) if pack_temps else None
+            try:
+                temp = round(float(temp), 1) if temp is not None else None
+            except (ValueError, TypeError):
+                temp = None
+
+            ts = telemetry.get("timestamp") or item.get("triggered_at") or item.get("received_at")
+            try:
+                ts = int(ts) if ts is not None else None
+            except (ValueError, TypeError):
+                ts = None
+
+            entry = vehicles.setdefault(reg, {
+                "registration_number": reg,
+                "spv": item.get("spv") or spv,
+                "count": 0,
+                "value": None,
+                "_first_ms": None,
+                "_last_ms": None,
+                "events": [],
+            })
+            entry["count"] += 1
+            if temp is not None and (entry["value"] is None or temp > entry["value"]):
+                entry["value"] = temp
+            if ts is not None:
+                entry["_first_ms"] = ts if entry["_first_ms"] is None else min(entry["_first_ms"], ts)
+                entry["_last_ms"] = ts if entry["_last_ms"] is None else max(entry["_last_ms"], ts)
+            entry["events"].append({
+                "ts": ts,
+                "time": _epoch_ms_to_ist_str(ts),
+                "value": temp,
+                "message": inner.get("message") or "",
+            })
+
+        result = []
+        for entry in vehicles.values():
+            entry["events"].sort(key=lambda e: e["ts"] if e["ts"] is not None else 0)
+            val = entry["value"]
+            severity = "critical" if (val is not None and val >= 40) else ("warning" if (val is not None and val >= 35) else "normal")
+            result.append({
+                "registration_number": entry["registration_number"],
+                "spv": entry["spv"],
+                "count": entry["count"],
+                "value": val,
+                "severity": severity,
+                "first_time": _epoch_ms_to_ist_str(entry["_first_ms"]),
+                "last_time": _epoch_ms_to_ist_str(entry["_last_ms"]),
+                "duration": _format_span(entry["_first_ms"], entry["_last_ms"]),
+                "events": [{"time": e["time"], "value": e["value"], "message": e["message"]} for e in entry["events"]],
+            })
+
+        # Highest max-temp first
+        result.sort(key=lambda r: r["value"] if r["value"] is not None else -1, reverse=True)
+
+        temps = [r["value"] for r in result if r["value"] is not None]
+        return JsonResponse({
+            "success": True,
+            "metric": "temp",
+            "vehicles": result,
+            "critical_count": sum(1 for r in result if r["severity"] == "critical"),
+            "fleet_value": max(temps) if temps else None,
+            "total_vehicles": len(result),
+            "total_events": sum(r["count"] for r in result),
+        })
+
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"success": False, "error": f"Live alerts API error: {str(e)[:200]}"}, status=502)
+    except Exception as e:
+        return JsonResponse({"success": False, "error": f"Unexpected error: {str(e)[:200]}"}, status=500)
+
+
 @login_required
 def vehicle_temp_history_api(request):
     """
@@ -322,9 +467,17 @@ def vehicle_temp_history_api(request):
     if not reg:
         return JsonResponse({"error": "Missing registration_number"}, status=400)
 
-    # Calculate date range (last 30 days)
+    # Calculate date range (default last 30 days; `days` overrides for the
+    # tear-sheet time filter, kept backward-compatible for existing callers).
+    lookback_days = 30
+    days_param = request.GET.get("days", "").strip()
+    if days_param:
+        try:
+            lookback_days = max(1, min(int(float(days_param)), 1825))
+        except (ValueError, TypeError):
+            pass
     end_date = datetime.now(IST).date()
-    start_date = end_date - timedelta(days=30)
+    start_date = end_date - timedelta(days=lookback_days)
 
     try:
         params = {

@@ -9,6 +9,28 @@
         background-color: #0f172a !important;
     }
 
+    /* Live blinker */
+    .live-blinker {
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        border-radius: 9999px;
+        background: #ef4444;
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+        animation: live-pulse 1.6s infinite;
+    }
+
+    @keyframes live-pulse {
+        0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.6); }
+        70% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+    }
+
+    #liveToggleIcon { transition: transform 0.2s ease; }
+
+    body.theme-dark #liveSection .bg-gray-50 { background-color: #111827 !important; }
+    body.theme-dark #liveSection table tbody tr:hover { background-color: #1e293b !important; }
+
     body.theme-dark .border,
     body.theme-dark .border-b,
     body.theme-dark .border-gray-100,
@@ -200,6 +222,71 @@
         {{ error }}
     </div>
     {% endif %}
+
+    <!-- Live Low SOC Events (last 24h) — collapsible -->
+    <div class="bg-white p-3 rounded-lg border shadow-sm" id="liveSocCard">
+        <div class="flex items-center justify-between">
+            <button id="liveToggleBtn" type="button" class="flex items-center gap-2 text-left"
+                aria-controls="liveSection" aria-expanded="false">
+                <span id="liveToggleIcon" class="inline-flex">
+                    <svg class="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                    </svg>
+                </span>
+                <span class="live-blinker"></span>
+                <h2 class="text-base font-semibold text-gray-800">Live Low SOC Events (last 24 hrs)</h2>
+                <span id="liveTitleStats" class="hidden flex items-center gap-2">
+                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800"
+                        id="liveCriticalBadge">0 critical</span>
+                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800"
+                        id="liveMinBadge">Lowest --%</span>
+                </span>
+            </button>
+            <button id="liveRefreshBtn" type="button" title="Refresh live data"
+                class="hidden p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+            </button>
+        </div>
+
+        <div id="liveSection" class="mt-3" style="display: none;">
+            <div id="liveLoading" class="flex items-center justify-center py-10">
+                <div class="w-8 h-8 border-4 border-yellow-200 border-t-yellow-600 rounded-full animate-spin"></div>
+                <span class="ml-3 text-sm text-gray-500">Fetching live alerts…</span>
+            </div>
+            <div id="liveError" class="hidden bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm"></div>
+            <div id="liveEmpty" class="hidden py-10 text-center text-gray-400 text-sm">
+                No low SOC events in the last 24 hours.
+            </div>
+
+            <div id="liveContent" class="hidden">
+                <div class="bg-white rounded-lg border shadow-sm p-3">
+                    <h3 class="text-sm font-semibold text-gray-700 mb-2">Minimum SOC per Vehicle (live)</h3>
+                    <div style="overflow-x:auto;">
+                        <div id="liveChartWrap"><canvas id="liveSocChart"></canvas></div>
+                    </div>
+                </div>
+
+                <div class="mt-4 overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200 text-sm">
+                        <thead class="bg-gray-50">
+                            <tr class="text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                <th class="px-3 py-2 text-left">Alerts</th>
+                                <th class="px-3 py-2 text-left">Registration</th>
+                                <th class="px-3 py-2 text-left">Min SOC</th>
+                                <th class="px-3 py-2 text-left">First Seen</th>
+                                <th class="px-3 py-2 text-left">Last Seen</th>
+                                <th class="px-3 py-2 text-left">Active Duration</th>
+                            </tr>
+                        </thead>
+                        <tbody id="liveTableBody" class="bg-white divide-y divide-gray-100"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
 
     {% if data %}
     <!-- Summary Cards -->
@@ -585,21 +672,19 @@
         // Check if we've already auto-submitted (prevent infinite loop)
         const hasAutoSubmitted = sessionStorage.getItem('lowSocReportAutoSubmitted');
 
-        // Set default date range (1st of current month to yesterday) and auto-submit on first page load
+        // Default to yesterday's data (both start and end) and auto-submit on first
+        // page load. Live / last-24h data lives only in the Live Events dropdown.
         if (startDateInput && endDateInput && !hasAutoSubmitted) {
-            // Calculate 1st of current month
             const today = new Date();
-            const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
-            
+
             // Calculate yesterday
             const yesterday = new Date(today);
             yesterday.setDate(yesterday.getDate() - 1);
-            
-            const formattedFirstDay = formatDateString(firstDay);
+
             const formattedYesterday = formatDateString(yesterday);
-            
-            // Set the dates
-            startDateInput.value = formattedFirstDay;
+
+            // Set both ends to yesterday
+            startDateInput.value = formattedYesterday;
             endDateInput.value = formattedYesterday;
             
             // Mark that we've auto-submitted
@@ -1063,7 +1148,7 @@
     let socModalChart = null;
     let freqModalChart = null;
 
-    function openModal(id) {
+    openModal = function(id) {
         const modal = document.getElementById(id);
         modal.classList.remove('hidden');
         modal.classList.add('flex');
@@ -1079,14 +1164,14 @@
             freqModalChart = new Chart(document.getElementById('freqChartModal').getContext('2d'), makeFreqConfig(freqLabels, freqValues, freqModalScrollView));
             bindViewportRedraw(freqModalChart, freqModalScrollView);
         }
-    }
+    };
 
-    function closeModal(id) {
+    closeModal = function(id) {
         const modal = document.getElementById(id);
         modal.classList.add('hidden');
         modal.classList.remove('flex');
         document.body.style.overflow = '';
-    }
+    };
 
     document.querySelectorAll('[id$="Modal"]').forEach(m => {
         m.addEventListener('click', e => { if (e.target === m) closeModal(m.id); });
@@ -1097,5 +1182,196 @@
     });
 </script>
 {% endif %}
+
+<!-- Live Low SOC Events dropdown (self-contained; works with or without report data) -->
+<script>
+(function () {
+    const toggleBtn = document.getElementById('liveToggleBtn');
+    const toggleIcon = document.getElementById('liveToggleIcon');
+    const section = document.getElementById('liveSection');
+    const refreshBtn = document.getElementById('liveRefreshBtn');
+    if (!toggleBtn || !section) return;
+
+    const LIVE_API_URL = window.location.pathname.replace(/low-soc\/?$/, 'low-soc/api/live/');
+    let liveLoaded = false;
+    let liveChart = null;
+
+    function isDark() { return document.body.classList.contains('theme-dark'); }
+    function theme() {
+        const dark = isDark();
+        return {
+            axisText: dark ? '#cbd5e1' : '#4b5563',
+            gridColor: dark ? 'rgba(148,163,184,0.22)' : 'rgba(0,0,0,0.08)',
+            tooltipBg: dark ? '#0b1220' : '#111827',
+            tooltipText: '#f8fafc',
+        };
+    }
+    function escHtml(val) {
+        return String(val ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function socColor(s, alpha) {
+        alpha = alpha === undefined ? 0.8 : alpha;
+        if (s === null || s === undefined) return `rgba(156,163,175,${alpha})`;
+        if (s <= 10) return `rgba(220,38,38,${alpha})`;
+        if (s <= 20) return `rgba(217,119,6,${alpha})`;
+        return `rgba(34,197,94,${alpha})`;
+    }
+    function badgeClass(sev) {
+        if (sev === 'critical') return 'bg-red-100 text-red-800';
+        if (sev === 'warning') return 'bg-yellow-100 text-yellow-800';
+        return 'bg-green-100 text-green-800';
+    }
+    function show(id) { document.getElementById(id)?.classList.remove('hidden'); }
+    function hide(id) { document.getElementById(id)?.classList.add('hidden'); }
+
+    function updateTitleStats(critical, minSoc) {
+        const wrap = document.getElementById('liveTitleStats');
+        const critBadge = document.getElementById('liveCriticalBadge');
+        const minBadge = document.getElementById('liveMinBadge');
+        if (critBadge) critBadge.textContent = critical + ' critical';
+        if (minBadge) minBadge.textContent = 'Lowest ' + (minSoc !== null && minSoc !== undefined ? minSoc + '%' : '--');
+        wrap?.classList.remove('hidden');
+    }
+
+    function ensureChart(cb) {
+        if (window.Chart) { cb(); return; }
+        const existing = document.getElementById('liveChartJsLoader');
+        if (existing) { existing.addEventListener('load', cb); return; }
+        const s = document.createElement('script');
+        s.id = 'liveChartJsLoader';
+        s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
+        s.onload = cb;
+        document.head.appendChild(s);
+    }
+
+    function renderTable(vehicles) {
+        const body = document.getElementById('liveTableBody');
+        body.innerHTML = '';
+        vehicles.forEach(v => {
+            const tr = document.createElement('tr');
+            tr.className = 'hover:bg-gray-50 transition-colors cursor-pointer';
+            tr.innerHTML = `
+                <td class="px-3 py-2">
+                    <span class="inline-flex items-center gap-1 font-semibold text-gray-700">
+                        <svg class="live-caret w-3.5 h-3.5 text-gray-400 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                        <span class="inline-flex items-center justify-center min-w-[1.5rem] px-1.5 py-0.5 rounded-full text-xs bg-blue-100 text-blue-700">${v.count}</span>
+                    </span>
+                </td>
+                <td class="px-3 py-2 font-mono font-semibold text-gray-900">${escHtml(v.registration_number)}</td>
+                <td class="px-3 py-2"><span class="font-semibold inline-flex items-center px-2 py-0.5 rounded-full text-xs ${badgeClass(v.severity)}">${v.value !== null ? v.value + '%' : '—'}</span></td>
+                <td class="px-3 py-2 text-gray-600 whitespace-nowrap">${escHtml(v.first_time || '—')}</td>
+                <td class="px-3 py-2 text-gray-600 whitespace-nowrap">${escHtml(v.last_time || '—')}</td>
+                <td class="px-3 py-2 text-gray-600 whitespace-nowrap">${escHtml(v.duration || '—')}</td>`;
+
+            const detail = document.createElement('tr');
+            detail.style.display = 'none';
+            const eventsHtml = (v.events || []).map(e => `
+                <div class="flex items-start gap-3 py-1.5">
+                    <div class="mt-1 w-2 h-2 rounded-full flex-shrink-0" style="background:${socColor(e.value, 1)}"></div>
+                    <div class="flex-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-xs font-mono text-gray-700">${escHtml(e.time || '—')}</span>
+                            <span class="text-xs font-semibold ${e.value <= 10 ? 'text-red-700' : e.value <= 20 ? 'text-yellow-600' : 'text-green-700'}">${e.value !== null ? e.value + '%' : '—'}</span>
+                        </div>
+                        <p class="text-xs text-gray-500">${escHtml(e.message || '')}</p>
+                    </div>
+                </div>`).join('');
+            detail.innerHTML = `
+                <td colspan="6" class="px-3 py-0 bg-gray-50">
+                    <div class="pl-6 py-3 border-l-2 border-yellow-200 ml-2">
+                        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Event timeline (${(v.events || []).length})</p>
+                        ${eventsHtml || '<p class="text-xs text-gray-400">No individual events.</p>'}
+                    </div>
+                </td>`;
+
+            tr.addEventListener('click', () => {
+                const open = detail.style.display === 'none';
+                detail.style.display = open ? '' : 'none';
+                const caret = tr.querySelector('.live-caret');
+                if (caret) caret.style.transform = open ? 'rotate(90deg)' : 'rotate(0deg)';
+            });
+
+            body.appendChild(tr);
+            body.appendChild(detail);
+        });
+    }
+
+    function renderChart(vehicles) {
+        ensureChart(() => {
+            const labels = vehicles.map(v => v.registration_number);
+            const values = vehicles.map(v => v.value);
+            const colors = values.map(v => socColor(v, 0.8));
+            const c = document.getElementById('liveSocChart');
+            if (!c) return;
+            if (liveChart) { try { liveChart.destroy(); } catch (e) {} liveChart = null; }
+            const w = Math.max(400, labels.length * 44);
+            c.width = w; c.style.width = w + 'px'; c.height = 300; c.style.height = '300px';
+            const t = theme();
+            liveChart = new Chart(c.getContext('2d'), {
+                type: 'bar',
+                data: { labels, datasets: [{ label: 'Min SOC (%)', data: values, backgroundColor: colors, borderColor: values.map(v => socColor(v, 1)), borderWidth: 1, borderRadius: 4 }] },
+                options: {
+                    responsive: false, maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: t.tooltipBg, titleColor: t.tooltipText, bodyColor: t.tooltipText,
+                            callbacks: {
+                                label: ctx => 'Min SOC: ' + ctx.parsed.y + '%',
+                                afterLabel: ctx => 'Alerts: ' + (vehicles[ctx.dataIndex]?.count ?? 0)
+                            }
+                        }
+                    },
+                    scales: {
+                        y: { beginAtZero: true, max: 100, title: { display: true, text: 'SOC (%)', color: t.axisText }, ticks: { callback: v => v + '%', color: t.axisText }, grid: { color: t.gridColor } },
+                        x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false, color: t.axisText, font: { size: 9 } }, grid: { color: t.gridColor } }
+                    }
+                }
+            });
+        });
+    }
+
+    function loadLive() {
+        hide('liveError'); hide('liveEmpty'); hide('liveContent');
+        show('liveLoading');
+        fetch(LIVE_API_URL)
+            .then(r => r.json())
+            .then(data => {
+                hide('liveLoading');
+                if (!data.success) {
+                    const el = document.getElementById('liveError');
+                    el.textContent = data.error || 'Unable to load live alerts.';
+                    el.classList.remove('hidden');
+                    return;
+                }
+                const vehicles = data.vehicles || [];
+                updateTitleStats(data.critical_count ?? 0, data.fleet_value);
+                if (!vehicles.length) { show('liveEmpty'); return; }
+                show('liveContent');
+                renderChart(vehicles);
+                renderTable(vehicles);
+                liveLoaded = true;
+            })
+            .catch(() => {
+                hide('liveLoading');
+                const el = document.getElementById('liveError');
+                el.textContent = 'Unable to load live alerts right now. Please try again.';
+                el.classList.remove('hidden');
+            });
+    }
+
+    function setOpen(isOpen) {
+        section.style.display = isOpen ? '' : 'none';
+        toggleBtn.setAttribute('aria-expanded', String(isOpen));
+        if (toggleIcon) toggleIcon.style.transform = isOpen ? 'rotate(90deg)' : 'rotate(0deg)';
+        refreshBtn?.classList.toggle('hidden', !isOpen);
+        if (isOpen && !liveLoaded) loadLive();
+    }
+
+    toggleBtn.addEventListener('click', () => setOpen(toggleBtn.getAttribute('aria-expanded') !== 'true'));
+    refreshBtn?.addEventListener('click', (e) => { e.stopPropagation(); loadLive(); });
+})();
+</script>
 
 {% endblock %}

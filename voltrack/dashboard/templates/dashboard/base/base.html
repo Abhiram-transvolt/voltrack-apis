@@ -24,6 +24,52 @@
     <!-- Toastr notifications CSS -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.css">
 
+    <!-- Expanded Chart View CSS -->
+    <style>
+        body.expanded-chart-active {
+            background-color: #ffffff !important;
+            overflow: auto !important;
+        }
+        body.expanded-chart-active.theme-dark {
+            background-color: #0f172a !important;
+        }
+        body.expanded-chart-active > nav,
+        body.expanded-chart-active > header,
+        body.expanded-chart-active > aside,
+        body.expanded-chart-active > main,
+        body.expanded-chart-active > button#globalFeedbackBtn,
+        body.expanded-chart-active > div#mobileAnalyticsOverlay,
+        body.expanded-chart-active > div#analyticsDockPanel {
+            display: none !important;
+        }
+        body.expanded-chart-active > div[id$="Modal"],
+        body.expanded-chart-active > div[id$="modal"] {
+            display: flex !important;
+            position: relative !important;
+            width: 100% !important;
+            height: 100vh !important;
+            max-width: none !important;
+            max-height: none !important;
+            background: transparent !important;
+            backdrop-filter: none !important;
+            padding: 1.5rem !important;
+            z-index: 1 !important;
+            box-shadow: none !important;
+            overflow: auto !important;
+        }
+        body.expanded-chart-active > div[id$="Modal"] > div,
+        body.expanded-chart-active > div[id$="modal"] > div {
+            width: 100% !important;
+            max-width: none !important;
+            height: 100% !important;
+            max-height: none !important;
+            margin: 0 !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+            border: none !important;
+        }
+    </style>
+
     {% block extra_head %}{% endblock %}
 </head>
 
@@ -196,6 +242,117 @@
             {% endif %}
         });
     </script>
+    
+    <!-- Expanded Chart Tab Support -->
+    <script>
+        (function() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const expandedChartId = urlParams.get('expanded_chart');
+
+            if (expandedChartId) {
+                // Add class to body to trigger CSS layout overrides immediately
+                document.body.classList.add('expanded-chart-active');
+
+                // Move modal to body on DOMContentLoaded so it stays visible and can be styled easily
+                document.addEventListener('DOMContentLoaded', function() {
+                    const modal = document.getElementById(expandedChartId);
+                    if (modal) {
+                        document.body.appendChild(modal);
+                        // Trigger modal open
+                        setTimeout(function() {
+                            if (typeof window.openModal === 'function') {
+                                window.openModal(expandedChartId);
+                            } else {
+                                // Fallback if openModal is not defined
+                                modal.classList.remove('hidden');
+                                modal.classList.add('flex');
+                            }
+                        }, 200);
+                    }
+                });
+
+                // Listen for Escape key to close the tab
+                document.addEventListener('keydown', function(e) {
+                    if (e.key === 'Escape') {
+                        window.close();
+                    }
+                });
+            }
+
+            // Define getters and setters to intercept child template modal functions immediately and robustly
+            let localOpenModal = window.openModal || null;
+            Object.defineProperty(window, 'openModal', {
+                get() {
+                    return function(id) {
+                        if (expandedChartId === id) {
+                            if (localOpenModal) {
+                                localOpenModal(id);
+                            } else {
+                                const modal = document.getElementById(id);
+                                if (modal) {
+                                    modal.classList.remove('hidden');
+                                    modal.classList.add('flex');
+                                }
+                            }
+                        } else {
+                            const newUrl = new URL(window.location.href);
+                            newUrl.searchParams.set('expanded_chart', id);
+                            window.open(newUrl.toString(), '_blank');
+                        }
+                    };
+                },
+                set(fn) {
+                    localOpenModal = fn;
+                },
+                configurable: true
+            });
+
+            let localCloseModal = window.closeModal || null;
+            Object.defineProperty(window, 'closeModal', {
+                get() {
+                    return function(id) {
+                        if (expandedChartId === id) {
+                            window.close();
+                        } else if (localCloseModal) {
+                            localCloseModal(id);
+                        } else {
+                            const modal = document.getElementById(id);
+                            if (modal) {
+                                modal.classList.add('hidden');
+                                modal.classList.remove('flex');
+                            }
+                        }
+                    };
+                },
+                set(fn) {
+                    localCloseModal = fn;
+                },
+                configurable: true
+            });
+            
+            // Also handle special close functions if defined on window
+            const closeSpecialModals = ['closeVehicleModal', 'closeBatteryModal'];
+            closeSpecialModals.forEach(function(fnName) {
+                let localSpecialClose = window[fnName] || null;
+                Object.defineProperty(window, fnName, {
+                    get() {
+                        return function() {
+                            if (expandedChartId) {
+                                window.close();
+                            } else if (localSpecialClose) {
+                                localSpecialClose();
+                            }
+                        };
+                    },
+                    set(fn) {
+                        localSpecialClose = fn;
+                    },
+                    configurable: true
+                });
+            });
+        })();
+    </script>
+    
     {% block extra_js %}{% endblock %}
 </body>
 

@@ -1,0 +1,215 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}Charger Master - Voltrack{% endblock %}
+
+{% block content %}
+<style>
+	body.theme-dark h1,
+	body.theme-dark h2 {
+		color: #f8fafc;
+	}
+
+	body.theme-dark p,
+	body.theme-dark .text-gray-600,
+	body.theme-dark .text-gray-700,
+	body.theme-dark .text-gray-500,
+	body.theme-dark .text-gray-400,
+	body.theme-dark .text-gray-900 {
+		color: #cbd5e1 !important;
+	}
+
+	body.theme-dark .bg-white {
+		background-color: #0f172a !important;
+	}
+
+	body.theme-dark .border,
+	body.theme-dark .border-b,
+	body.theme-dark .divide-y > :not([hidden]) ~ :not([hidden]) {
+		border-color: #334155 !important;
+	}
+
+	body.theme-dark input[type="text"],
+	body.theme-dark select {
+		background-color: #111827 !important;
+		color: #e2e8f0 !important;
+		border-color: #475569 !important;
+	}
+
+	body.theme-dark input[type="text"]::placeholder {
+		color: #94a3b8 !important;
+	}
+
+	body.theme-dark thead.bg-gray-50,
+	body.theme-dark thead.bg-gray-50 th {
+		background-color: #111827 !important;
+		color: #cbd5e1 !important;
+	}
+
+	body.theme-dark tbody tr:hover,
+	body.theme-dark .hover\:bg-gray-50:hover,
+	body.theme-dark .hover\:bg-gray-200:hover {
+		background-color: #1e293b !important;
+	}
+
+	body.theme-dark .bg-blue-100.text-blue-700 {
+		background-color: #1e3a8a !important;
+		color: #dbeafe !important;
+	}
+
+	body.theme-dark .text-green-700 {
+		color: #86efac !important;
+	}
+
+	body.theme-dark .text-gray-500.text-xl {
+		color: #94a3b8 !important;
+	}
+
+	body.theme-dark .bg-gray-100.text-gray-700 {
+		background-color: #1e293b !important;
+		color: #cbd5e1 !important;
+	}
+
+	body.theme-dark .bg-gray-100.text-gray-700:hover {
+		background-color: #334155 !important;
+	}
+</style>
+
+<div class="space-y-6">
+	<div class="flex justify-between items-start">
+		<div>
+			<h1 class="text-2xl font-bold">Charger Master</h1>
+			<p class="text-gray-600">Charger inventory, warranty, AMC, and insurance details</p>
+		</div>
+	</div>
+
+	<div class="grid grid-cols-1 md:grid-cols-7 gap-4">
+		<div class="bg-white p-6 rounded-lg border shadow-sm">
+			<p class="text-sm text-gray-500">Total Chargers</p>
+			<p class="text-2xl font-bold text-blue-600 text-right">{{ total_count }}</p>
+		</div>
+		<div class="bg-white p-6 rounded-lg border shadow-sm">
+			<p class="text-sm text-gray-500">Filtered Results</p>
+			<p class="text-2xl font-bold text-green-600 text-right">{{ filtered_count }}</p>
+		</div>
+		<div class="bg-white p-6 rounded-lg border shadow-sm">
+			<p class="text-sm text-gray-500">OEMs</p>
+			<p class="text-2xl font-bold text-orange-600 text-right">{{ oems|length }}</p>
+		</div>
+	</div>
+
+	<div class="bg-white rounded-lg border shadow-sm">
+		<div class="p-4 border-b border-gray-200">
+			<h2 class="text-base font-semibold mb-3">Charger Records</h2>
+
+			<form method="get" class="flex items-center gap-2 flex-wrap">
+				<input type="text"
+					   name="search"
+					   value="{{ search_query }}"
+					   placeholder="Search serial, OEM, billing entity..."
+					   class="px-3 py-1.5 border rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 w-60">
+
+				<select name="oem"
+						class="px-3 py-1.5 border rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 w-48">
+					<option value="all">All OEMs</option>
+					{% for oem in oems %}
+						<option value="{{ oem }}" {% if oem_filter == oem %}selected{% endif %}>{{ oem }}</option>
+					{% endfor %}
+				</select>
+
+				<select name="depot"
+						class="px-3 py-1.5 border rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 w-48">
+					<option value="all">All Depots</option>
+					{% for depot in depots %}
+						<option value="{{ depot }}" {% if depot_filter == depot %}selected{% endif %}>{{ depot }}</option>
+					{% endfor %}
+				</select>
+
+				<button type="submit"
+						class="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded transition">
+					Apply
+				</button>
+
+				{% if search_query or depot_filter != 'all' or oem_filter != 'all' %}
+				<a href="{% url 'battery:charger_master_list' %}"
+				   class="px-4 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm rounded transition flex items-center gap-1">
+					<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+					</svg>
+					Clear
+				</a>
+				{% endif %}
+			</form>
+		</div>
+
+		<div class="overflow-x-auto">
+			<table class="w-full">
+				<thead class="bg-gray-50 border-b">
+					<tr>
+						<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Serial</th>
+						<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Project</th>
+						<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">OEM</th>
+						<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Billing Entity</th>
+						<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Capacity</th>
+						<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Cost</th>
+						<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Purchase Date</th>
+						<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Warranty End</th>
+						<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">AMC Status</th>
+						<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Insurance Status</th>
+						<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Depot</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y">
+					{% if records %}
+						{% for record in records %}
+						<tr class="hover:bg-gray-50">
+							<td class="px-6 py-4 text-sm font-medium text-gray-900">
+								{{ record.charger_serial_number|default:"--" }}
+							</td>
+							<td class="px-6 py-4 text-sm text-gray-700">
+								{{ record.project_name|default:"--" }}
+							</td>
+							<td class="px-6 py-4 text-sm text-gray-700">
+								{{ record.charger_oem|default:"--" }}
+							</td>
+							<td class="px-6 py-4 text-sm text-gray-700">
+								{{ record.billing_entity|default:"--" }}
+							</td>
+							<td class="px-6 py-4 text-sm text-gray-700">
+								{{ record.charger_capacity|floatformat:"0"|default:"--" }} KW
+							</td>
+							<td class="px-6 py-4 text-sm text-gray-700">
+								{{ record.charger_cost|default:"--" }}
+							</td>
+							<td class="px-6 py-4 text-sm text-gray-700">
+								{{ record.date_of_purchase|date:'Y-m-d'|default:"--" }}
+							</td>
+							<td class="px-6 py-4 text-sm text-gray-700">
+								{{ record.warranty_end_date|date:'Y-m-d'|default:"--" }}
+							</td>
+							<td class="px-6 py-4 text-sm text-gray-700">
+								{{ record.amc_status|default:"--" }}
+							</td>
+							<td class="px-6 py-4 text-sm text-gray-700">
+								{{ record.insurance_status|default:"--" }}
+							</td>
+							<td class="px-6 py-4 text-sm text-gray-700">
+								<span class="px-2 py-1 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold">
+									{{ record.depot|default:"--" }}
+								</span>
+							</td>
+						</tr>
+						{% endfor %}
+					{% else %}
+						<tr>
+							<td colspan="10" class="px-6 py-8 text-xl text-center text-gray-500">
+								No records found. Try changing filters.
+							</td>
+						</tr>
+					{% endif %}
+				</tbody>
+			</table>
+		</div>
+	</div>
+</div>
+{% endblock %}

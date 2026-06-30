@@ -1,0 +1,2658 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}Tear Sheet - Voltrack{% endblock %}
+
+{% block content %}
+<style>
+    /* ── dark-mode overrides ── */
+    body.theme-dark .vd-page h1,
+    body.theme-dark .vd-page h2,
+    body.theme-dark .vd-page h3 {
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark .vd-page .text-gray-600,
+    body.theme-dark .vd-page .text-gray-500,
+    body.theme-dark .vd-page .text-gray-700 {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .vd-page .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark .vd-page .bg-gray-50 {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark .vd-page .border,
+    body.theme-dark .vd-page .border-b,
+    body.theme-dark .vd-page .border-gray-100,
+    body.theme-dark .vd-page .border-gray-200,
+    body.theme-dark .vd-page .border-gray-300 {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .vd-page input[type=text] {
+        background: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .vd-page .divide-gray-200>* {
+        border-color: #1e293b !important;
+    }
+
+    /* ── tiles ── */
+    .vd-tile {
+        transition: transform .15s, box-shadow .15s, border-color .15s;
+    }
+
+    .vd-tile:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(0, 0, 0, .10);
+        border-color: #93c5fd;
+    }
+
+    /* ── severity badges ── */
+    .vd-sev-critical {
+        background: #fee2e2;
+        color: #b91c1c;
+    }
+
+    .vd-sev-major {
+        background: #ffedd5;
+        color: #c2410c;
+    }
+
+    .vd-sev-minor {
+        background: #fef9c3;
+        color: #a16207;
+    }
+
+    .vd-sev-low {
+        background: #dcfce7;
+        color: #166534;
+    }
+
+    .vd-sev-unknown {
+        background: #f1f5f9;
+        color: #475569;
+    }
+
+    /* ── chart card loading spinner ── */
+    .chart-loader {
+        animation: spin .7s linear infinite;
+        border-top-color: transparent;
+    }
+
+    /* ── inline tile spinner ── */
+    .tile-spin {
+        display: inline-block;
+        width: 14px;
+        height: 14px;
+        border: 2px solid #e2e8f0;
+        border-top-color: #3b82f6;
+        border-radius: 50%;
+        animation: spin .6s linear infinite;
+        vertical-align: middle;
+    }
+
+    @keyframes spin {
+        to {
+            transform: rotate(360deg);
+        }
+    }
+
+    /* ── live indicator dot (slow blink) ── */
+    .vd-live-dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 9999px;
+        background: #ef4444;
+        margin-right: 5px;
+        vertical-align: middle;
+        animation: vdLiveBlink 1.6s ease-in-out infinite;
+    }
+
+    @keyframes vdLiveBlink {
+        0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); }
+        50%      { opacity: 0.25; box-shadow: 0 0 0 4px rgba(239, 68, 68, 0); }
+    }
+
+    /* ── activity pill size ── */
+    .activity-pill {
+        font-size: .8rem;
+        font-weight: 700;
+        padding: .25rem .75rem;
+        border-radius: 9999px;
+        display: inline-flex;
+        align-items: center;
+        gap: .35rem;
+    }
+
+    .activity-charging {
+        background: #dbeafe;
+        color: #1d4ed8;
+    }
+
+    .activity-running {
+        background: #dcfce7;
+        color: #15803d;
+    }
+
+    .activity-idle {
+        background: #f1f5f9;
+        color: #475569;
+    }
+
+    body.theme-dark .activity-charging {
+        background: #1e3a5f;
+        color: #93c5fd;
+    }
+
+    body.theme-dark .activity-running {
+        background: #14532d;
+        color: #86efac;
+    }
+
+    body.theme-dark .activity-idle {
+        background: #1e293b;
+        color: #94a3b8;
+    }
+
+    /* ── live SOC ring ── */
+    .soc-ring {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .soc-ring svg {
+        transform: rotate(-90deg);
+    }
+
+    .soc-ring .soc-text {
+        position: absolute;
+        text-align: center;
+    }
+
+    /* ── enriched search dropdown ── */
+    .vd-sg-item {
+        padding: .5rem .75rem;
+        cursor: pointer;
+        border-bottom: 1px solid #f1f5f9;
+    }
+
+    .vd-sg-item:last-child {
+        border-bottom: none;
+    }
+
+    .vd-sg-item:hover,
+    .vd-sg-item.active {
+        background: #eff6ff;
+    }
+
+    body.theme-dark #vdSearchDrop {
+        background: #0f172a !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .vd-sg-item {
+        border-color: #1e293b;
+    }
+
+    body.theme-dark .vd-sg-item:hover,
+    body.theme-dark .vd-sg-item.active {
+        background: #1e293b;
+    }
+
+    .vd-sg-head {
+        padding: .35rem .75rem;
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: .06em;
+        color: #94a3b8;
+        background: #f8fafc;
+    }
+
+    body.theme-dark .vd-sg-head {
+        background: #0b1220;
+    }
+
+    /* ── time-filter pills ── */
+    .vd-pill {
+        font-size: 12px;
+        padding: .25rem .7rem;
+        border-radius: 9999px;
+        border: 1px solid #e2e8f0;
+        color: #475569;
+        cursor: pointer;
+        background: transparent;
+        transition: all .15s;
+    }
+
+    .vd-pill:hover {
+        border-color: #94a3b8;
+        color: #1e293b;
+    }
+
+    .vd-pill.active {
+        background: #1d4ed8;
+        color: #fff;
+        border-color: #1d4ed8;
+    }
+
+    body.theme-dark .vd-pill {
+        border-color: #334155;
+        color: #94a3b8;
+    }
+
+    body.theme-dark .vd-pill.active {
+        background: #1d4ed8;
+        color: #fff;
+        border-color: #1d4ed8;
+    }
+
+    /* ── DTC grouped table ── */
+    .vd-dtc-group-row { cursor: pointer; transition: background .12s; }
+    .vd-dtc-group-row:hover td { background: #f0f9ff !important; }
+    body.theme-dark .vd-dtc-group-row:hover td { background: #1e293b !important; }
+    .vd-dtc-sub td { background: #f8fafc; font-size: .8rem; }
+    body.theme-dark .vd-dtc-sub td { background: #0c1526 !important; }
+    .vd-dtc-sub { border-left: 3px solid #3b82f6 !important; }
+    body.theme-dark .vd-dtc-sub { border-left-color: #1d4ed8 !important; }
+    .vd-dtc-expand { display: inline-flex; align-items: center; gap: 4px; font-size: .7rem;
+        padding: 3px 8px; border-radius: 9999px; background: #dbeafe; color: #1d4ed8;
+        border: none; cursor: pointer; font-weight: 700; transition: background .15s; }
+    .vd-dtc-expand:hover { background: #bfdbfe; }
+    body.theme-dark .vd-dtc-expand { background: rgba(29,78,216,.25); color: #93c5fd; }
+    body.theme-dark .vd-dtc-expand:hover { background: rgba(29,78,216,.4); }
+
+    /* ── volt + cell imbalance side-by-side grid ── */
+    @media (min-width: 1024px) {
+        .vd-volt-2col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    /* ── print ── */
+    @media print {
+        .no-print {
+            display: none !important;
+        }
+
+        .vd-tile:hover {
+            transform: none;
+            box-shadow: none;
+        }
+
+        body {
+            background: #fff !important;
+        }
+    }
+</style>
+
+<div class="space-y-5 vd-page">
+
+    <!-- ── Page Header ── -->
+    <div class="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900">Vehicle Tear Sheet</h1>
+        </div>
+    </div>
+
+    <!-- ── Search Bar (compact inline) ── -->
+    <div class="bg-white rounded-lg border border-gray-200 shadow-sm px-4 py-2.5 no-print">
+        <div class="flex items-center gap-2">
+            <div class="relative flex-1" style="max-width: 340px;">
+                <input type="text" id="vdSearch" data-vehicle-suggester autocomplete="off" autocorrect="off"
+                    autocapitalize="none" spellcheck="false" placeholder="Registration / VIN / Fleet…"
+                    class="w-[300px] border border-gray-300 rounded-md px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 pr-8">
+            </div>
+            <button type="button" id="vdSearchBtn"
+                class="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-1.5 rounded-md flex items-center gap-1.5 font-medium transition shrink-0">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                Search
+            </button>
+        </div>
+    </div>
+
+    <!-- ── Error banner ── -->
+    <div id="vdError" class="hidden bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm"></div>
+
+    <!-- ── Empty state ── -->
+    <div id="vdEmpty" class="bg-white p-10 rounded-lg border shadow-sm text-center">
+        <i data-lucide="truck" class="w-12 h-12 text-gray-300 mx-auto mb-3"></i>
+        <p class="text-gray-500 text-sm">Search and select a vehicle to view its full analytics.</p>
+    </div>
+
+    <!-- ── Global loader ── -->
+    <div id="vdLoader" class="hidden bg-white p-10 rounded-lg border shadow-sm text-center">
+        <div class="inline-flex flex-col items-center gap-3">
+            <div class="w-10 h-10 rounded-full border-4 border-blue-600 chart-loader"></div>
+            <p class="text-gray-500 text-sm">Loading vehicle data…</p>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════ VEHICLE PANEL ════════════════════════════ -->
+    <div id="vdPanel" class="hidden space-y-4">
+        <!-- ── Two-column layout: main (charts + tables) | right rail (live + dtc) ── -->
+        <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
+
+            <!-- ════════ MAIN COLUMN ════════ -->
+            <div class="space-y-4 min-w-0">
+
+                <!-- 1 · Identity card (compact) -->
+                <div class="bg-white rounded-lg border shadow-sm px-4 py-3">
+                    <!-- Compact header: reg | meta pills | activity | buttons -->
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <a id="vdRegLink" href="#" target="_blank"
+                            class="text-xl font-bold text-gray-900 hover:text-blue-600 hover:underline shrink-0">--</a>
+
+                        <span class="text-gray-300 select-none hidden sm:inline">|</span>
+
+                        <!-- Meta pills inline -->
+                        <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+                            <span class="text-xs bg-gray-100 text-gray-700 px-2 py-0.5 rounded font-medium" id="idDepot"><span class="tile-spin"></span></span>
+                            <span class="text-gray-300 text-xs">·</span>
+                            <span class="text-xs bg-gray-100 text-gray-700 px-2 py-0.5 rounded font-medium" id="idProject"><span class="tile-spin"></span></span>
+                            <span class="text-gray-300 text-xs">·</span>
+                            <span class="text-xs bg-gray-100 text-gray-700 px-2 py-0.5 rounded font-medium" id="vdBatterySpec">--</span>
+                            <span id="idBusTypeSep" class="text-gray-300 text-xs hidden">·</span>
+                            <span class="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-semibold hidden" id="idBusType"></span>
+                             <span class="text-xs text-gray-500 font-medium" id="vdMeta"></span>
+                        </div>
+
+                        <!-- Right side: activity + action buttons -->
+                        <div class="flex items-center gap-2 ml-auto shrink-0">
+                            <span id="vdActivityPill" class="activity-pill activity-idle">
+                                <span id="vdActivityLabel"><span class="tile-spin"></span></span>
+                            </span>
+                            <button type="button" id="vdRefresh"
+                                class="no-print inline-flex items-center gap-1 px-2.5 py-1.5 text-xs border border-gray-300 rounded-md text-gray-600 hover:bg-gray-50 transition">
+                                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh
+                            </button>
+                            <a id="vdDetailLink" href="#" target="_blank"
+                                class="no-print inline-flex items-center gap-1 px-2.5 py-1.5 text-xs bg-blue-600 text-white rounded-md hover:bg-blue-700 transition">
+                                <i data-lucide="external-link" class="w-3.5 h-3.5"></i> View Detail
+                            </a>
+                        </div>
+                    </div>
+
+                    <!-- Stats grid -->
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2 mt-3 pt-3 border-t border-gray-100">
+                        <div>
+                            <p class="text-[10px] uppercase tracking-wide text-gray-400">SOH</p>
+                            <p class="text-base font-bold" id="vdSohValue"><span class="tile-spin"></span></p>
+                        </div>
+                        <div>
+                            <p class="text-[10px] uppercase tracking-wide text-gray-400">Avg efficiency</p>
+                            <p class="text-base font-bold text-gray-800" id="tileEffVal"><span class="tile-spin"></span></p>
+                        </div>
+                        <div>
+                            <p class="text-[10px] uppercase tracking-wide text-gray-400">Odometer</p>
+                            <p class="text-base font-bold text-gray-800" id="vdOdometer"><span class="tile-spin"></span></p>
+                        </div>
+                        
+                    </div>
+                   
+                </div>
+
+                <!-- 2 · Live Data card (hidden until live data / running) -->
+                <div id="vdLiveSection" class="hidden bg-white rounded-lg border shadow-sm overflow-hidden">
+                    <div class="px-4 py-2.5 border-b flex justify-between items-center">
+                        <h3 class="text-sm font-semibold text-gray-700"><span class="vd-live-dot"></span>Live Data</h3>
+                        <span id="vdLocation" class="text-xs text-gray-400"></span>
+                    </div>
+
+                    <div id="vdLiveSectionLoader" class="px-4 py-10 flex items-center justify-center">
+                        <div class="inline-flex flex-col items-center gap-3">
+                            <div class="w-8 h-8 rounded-full border-[3px] border-blue-500 chart-loader"></div>
+                            <p class="text-xs text-gray-500">Loading live data…</p>
+                        </div>
+                    </div>
+
+                    <div id="vdLiveSectionContent" class="hidden">
+                        <div class="p-4 flex items-center gap-4 border-b border-gray-100">
+                            <div class="soc-ring" style="width:72px;height:72px;">
+                                <svg width="72" height="72" viewBox="0 0 72 72">
+                                    <circle cx="36" cy="36" r="28" fill="none" stroke="#e2e8f0" stroke-width="8" />
+                                    <circle id="vdSocRing" cx="36" cy="36" r="28" fill="none" stroke="#16a34a"
+                                        stroke-width="8" stroke-dasharray="175.9" stroke-dashoffset="175.9"
+                                        stroke-linecap="round" />
+                                </svg>
+                                <div class="soc-text">
+                                    <p id="vdSocPct" class="text-sm font-bold text-gray-800 leading-none">--</p>
+                                    <p class="text-[9px] text-gray-400">SOC</p>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-1.5 flex-1 min-w-0">
+                               
+                                <div>
+                                    <p class="text-[10px] uppercase text-gray-400">Voltage</p>
+                                    <p class="text-base font-bold text-gray-700" id="vdVoltage">--</p>
+                                </div>
+                                <div>
+                                    <p class="text-[10px] uppercase text-gray-400">Max Temp</p>
+                                    <p class="text-base font-bold" id="vdTempHigh">--</p>
+                                </div>
+                                <div>
+                                    <p class="text-[10px] uppercase text-gray-400">Min Temp</p>
+                                    <p class="text-base font-bold text-gray-700" id="vdTempLow">--</p>
+                                </div>
+                                <div>
+                                    <p class="text-[10px] uppercase text-gray-400">Speed km/h</p>
+                                    <p class="text-base font-bold text-gray-700" id="vdSpeed">--</p>
+                                </div>
+                                <div>
+                                    <p class="text-[10px] uppercase text-gray-400">Current A</p>
+                                    <p class="text-base font-bold text-gray-700" id="vdCurrent">--</p>
+                                </div>
+                                <div>
+                                    <p class="text-[10px] uppercase text-gray-400">Cell Δ</p>
+                                    <p class="text-base font-bold" id="vdCellDelta">--</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-gray-100 text-sm">
+                                <thead class="bg-gray-50 text-xs text-gray-500 uppercase tracking-wider">
+                                    <tr>
+                                        <th class="px-3 py-2 text-left">Pack</th>
+                                        <th class="px-3 py-2 text-right">SOC %</th>
+                                        <th class="px-3 py-2 text-right">T.Hi °C</th>
+                                        <th class="px-3 py-2 text-right">T.Lo °C</th>
+                                        <th class="px-3 py-2 text-right">V</th>
+                                        <th class="px-3 py-2 text-right">A</th>
+                                        <th class="px-3 py-2 text-right">Cell V min/max</th>
+                                        <th class="px-3 py-2 text-right">Cell Δ (mV)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="vdPackBody" class="divide-y divide-gray-100"></tbody>
+                            </table>
+                        </div>
+                        <div class="px-4 py-2 text-[11px] text-gray-400 border-t border-gray-100">
+                            Last update: <span id="vdUpdated">--</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3 · Temperature | Energy charts -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+                    <!-- Max Temperature Trend -->
+                    <div id="vdTempCard" class="vd-tile block bg-white rounded-lg border shadow-sm p-4"
+                        style="cursor:pointer;">
+                        <div class="flex justify-between items-center mb-3 gap-2 flex-wrap">
+                            <h3 class="text-sm font-semibold text-gray-700"><span id="vdTempTitle">Max Temperature Trend</span></h3>
+                            <div class="flex items-center gap-1 no-print" data-chart-pills="temp">
+                                <button type="button" class="vd-pill" data-chart="temp" data-range="7d">7d</button>
+                                <button type="button" class="vd-pill active" data-chart="temp" data-range="15d">15d</button>
+                                <button type="button" class="vd-pill" data-chart="temp" data-range="30d">30d</button>
+                            </div>
+                        </div>
+                        <div class="relative" style="height:220px;">
+                            <canvas id="vdTempChart"></canvas>
+                            <div id="vdTempLoader" class="absolute inset-0 flex items-center justify-center">
+                                <div class="w-7 h-7 rounded-full border-[3px] border-orange-500 chart-loader"></div>
+                            </div>
+                            <div id="vdTempEmpty"
+                                class="hidden absolute inset-0 flex flex-col items-center justify-center text-gray-400 text-sm gap-1">
+                                <i data-lucide="bar-chart-2" class="w-8 h-8 text-gray-300"></i>
+                                <span>No temperature history — click to open</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Energy Consumption -->
+                    <a id="vdEffCard" href="#" target="_blank"
+                        class="vd-tile block bg-white rounded-lg border shadow-sm p-4">
+                        <div class="flex justify-between items-center mb-3 gap-2 flex-wrap">
+                            <h3 class="text-sm font-semibold text-gray-700">Energy Consumption</h3>
+                            <div class="flex items-center gap-1 no-print" data-chart-pills="eff">
+                                <button type="button" class="vd-pill" data-chart="eff" data-range="7d">7d</button>
+                                <button type="button" class="vd-pill active" data-chart="eff" data-range="15d">15d</button>
+                                <button type="button" class="vd-pill" data-chart="eff" data-range="30d">30d</button>
+                            </div>
+                        </div>
+                        <div class="relative" style="height:220px;">
+                            <canvas id="vdEffChart"></canvas>
+                            <div id="vdEffLoader" class="absolute inset-0 flex items-center justify-center">
+                                <div class="w-7 h-7 rounded-full border-[3px] border-purple-500 chart-loader"></div>
+                            </div>
+                            <div id="vdEffEmpty"
+                                class="hidden absolute inset-0 flex flex-col items-center justify-center text-gray-400 text-sm gap-1">
+                                <i data-lucide="bar-chart-2" class="w-8 h-8 text-gray-300"></i>
+                                <span>No efficiency history — click to open page</span>
+                            </div>
+                        </div>
+                    </a>
+
+                </div>
+
+                <!-- 4 · SoC Jumps & Drops | Fleet Mileage charts -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+                    <!-- SoC Jumps & Drops -->
+                    <a id="vdSocJdCard" href="#" target="_blank"
+                        class="vd-tile block bg-white rounded-lg border shadow-sm p-4">
+                        <div class="flex justify-between items-center mb-3 gap-2 flex-wrap">
+                            <h3 class="text-sm font-semibold text-gray-700">SoC Jumps &amp; Drops</h3>
+                            <div class="flex items-center gap-1 no-print" data-chart-pills="socjd">
+                                <button type="button" class="vd-pill" data-chart="socjd" data-range="7d">7d</button>
+                                <button type="button" class="vd-pill active" data-chart="socjd" data-range="15d">15d</button>
+                                <button type="button" class="vd-pill" data-chart="socjd" data-range="30d">30d</button>
+                            </div>
+                        </div>
+                        <div class="relative" style="height:220px;">
+                            <canvas id="vdSocJdChart"></canvas>
+                            <div id="vdSocJdLoader" class="absolute inset-0 flex items-center justify-center">
+                                <div class="w-7 h-7 rounded-full border-[3px] border-rose-500 chart-loader"></div>
+                            </div>
+                            <div id="vdSocJdEmpty"
+                                class="hidden absolute inset-0 flex flex-col items-center justify-center text-gray-400 text-sm gap-1">
+                                <i data-lucide="bar-chart-2" class="w-8 h-8 text-gray-300"></i>
+                                <span>No SoC jump/drop events</span>
+                            </div>
+                        </div>
+                    </a>
+
+                    <!-- Fleet Mileage (distance per day · median + 200 km threshold) -->
+                    <a id="vdMileageCard" href="#" target="_blank"
+                        class="vd-tile block bg-white rounded-lg border shadow-sm p-4">
+                        <div class="flex justify-between items-center mb-3 gap-2 flex-wrap">
+                            <h3 class="text-sm font-semibold text-gray-700">Fleet Mileage
+                                <span class="font-normal text-gray-400 text-xs">· distance / day</span>
+                            </h3>
+                            <div class="flex items-center gap-1 no-print" data-chart-pills="mileage">
+                                <button type="button" class="vd-pill" data-chart="mileage" data-range="7d">7d</button>
+                                <button type="button" class="vd-pill active" data-chart="mileage" data-range="15d">15d</button>
+                                <button type="button" class="vd-pill" data-chart="mileage" data-range="30d">30d</button>
+                            </div>
+                        </div>
+                        <div class="relative" style="height:220px;">
+                            <canvas id="vdMileageChart"></canvas>
+                            <div id="vdMileageLoader" class="absolute inset-0 flex items-center justify-center">
+                                <div class="w-7 h-7 rounded-full border-[3px] border-sky-500 chart-loader"></div>
+                            </div>
+                            <div id="vdMileageEmpty"
+                                class="hidden absolute inset-0 flex flex-col items-center justify-center text-gray-400 text-sm gap-1">
+                                <i data-lucide="bar-chart-2" class="w-8 h-8 text-gray-300"></i>
+                                <span>No mileage data</span>
+                            </div>
+                        </div>
+                    </a>
+
+                </div>
+
+                <!-- 5 · Battery Voltage Range (spans full width) -->
+                <!-- 5 · Battery Voltage Range + Cell Imbalance grid
+                     When imbalance data is present JS adds .vd-volt-2col which
+                     splits into two columns on lg+ screens.  Without data the
+                     volt card spans full width as before. -->
+                <div id="vdVoltImbalGrid" class="grid grid-cols-1 gap-4">
+
+                    <!-- Battery Voltage Range -->
+                    <div id="vdVoltCard" class="vd-tile block bg-white rounded-lg border shadow-sm p-4"
+                        style="cursor:default;">
+                        <div class="flex justify-between items-center mb-3 gap-2 flex-wrap">
+                            <h3 class="text-sm font-semibold text-gray-700">Battery Voltage Range
+                                <span class="font-normal text-gray-400 text-xs">· min / max per day · click a day for detail</span>
+                            </h3>
+                            <div class="flex items-center gap-1 no-print" data-chart-pills="volt">
+                                <button type="button" class="vd-pill" data-chart="volt" data-range="7d">7d</button>
+                                <button type="button" class="vd-pill active" data-chart="volt" data-range="15d">15d</button>
+                                <button type="button" class="vd-pill" data-chart="volt" data-range="30d">30d</button>
+                            </div>
+                        </div>
+                        <div class="relative" style="height:260px;">
+                            <canvas id="vdVoltChart"></canvas>
+                            <div id="vdVoltLoader" class="absolute inset-0 flex items-center justify-center">
+                                <div class="w-7 h-7 rounded-full border-[3px] border-amber-500 chart-loader"></div>
+                            </div>
+                            <div id="vdVoltEmpty"
+                                class="hidden absolute inset-0 flex flex-col items-center justify-center text-gray-400 text-sm gap-1">
+                                <i data-lucide="bar-chart-2" class="w-8 h-8 text-gray-300"></i>
+                                <span>No voltage history available</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Cell Voltage Imbalance (shown only when per-pack diff data is present) -->
+                    <div id="vdCellImbalCard" class="hidden bg-white rounded-lg border shadow-sm p-4">
+                        <div class="flex justify-between items-center mb-2 gap-2 flex-wrap">
+                            <div>
+                                <h3 class="text-sm font-semibold text-gray-700">Cell Voltage Imbalance
+                                    <span class="font-normal text-gray-400 text-xs">· pack cell Δ (max−min) per day</span>
+                                </h3>
+                                <p class="text-xs text-gray-400 mt-0.5 flex items-center gap-2 flex-wrap">
+                                    <span class="flex items-center gap-1"><span class="inline-block w-2 h-2 rounded-full bg-green-500"></span>&lt;0.1 V OK</span>
+                                    <span class="flex items-center gap-1"><span class="inline-block w-2 h-2 rounded-full bg-amber-400"></span>0.1–0.2 V Warn</span>
+                                    <span class="flex items-center gap-1"><span class="inline-block w-2 h-2 rounded-full bg-red-500"></span>&gt;0.2 V High</span>
+                                </p>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0 no-print">
+                                <div class="flex items-center gap-1" data-chart-pills="imbal">
+                                    <button type="button" class="vd-pill active" data-chart="imbal" data-range="7d">7d</button>
+                                    <button type="button" class="vd-pill" data-chart="imbal" data-range="15d">15d</button>
+                                    <button type="button" class="vd-pill" data-chart="imbal" data-range="30d">30d</button>
+                                </div>
+                                <a id="vdCellImbalLink" href="#" target="_blank"
+                                    class="text-xs text-blue-500 flex items-center gap-1">
+                                    Open report <i data-lucide="arrow-up-right" class="w-3 h-3"></i>
+                                </a>
+                            </div>
+                        </div>
+                        <div class="relative" style="height:260px;">
+                            <canvas id="vdCellImbalChart"></canvas>
+                            <div id="vdCellImbalLoader" class="absolute inset-0 flex items-center justify-center">
+                                <div class="w-7 h-7 rounded-full border-[3px] border-blue-500 chart-loader"></div>
+                            </div>
+                            <div id="vdCellImbalEmpty"
+                                class="hidden absolute inset-0 flex flex-col items-center justify-center text-gray-400 text-sm gap-1">
+                                <i data-lucide="bar-chart-2" class="w-8 h-8 text-gray-300"></i>
+                                <span>No cell imbalance data</span>
+                            </div>
+                        </div>
+                    </div>
+
+                </div><!-- /vdVoltImbalGrid -->
+
+                <!-- 6 · Low SOC events (last 10) — rendered only when events exist -->
+                <div id="vdLowSocSection" class="hidden bg-white rounded-lg border shadow-sm overflow-hidden">
+                    <div class="px-4 py-3 border-b flex justify-between items-center">
+                        <h3 class="text-sm font-semibold text-gray-700">Low SOC Events
+                            <span class="font-normal text-gray-400 text-xs">· last 10</span></h3>
+                        <a id="vdLowSocLink2" href="#" target="_blank"
+                            class="text-xs text-blue-500 flex items-center gap-1 no-print">
+                            Open report <i data-lucide="arrow-up-right" class="w-3 h-3"></i>
+                        </a>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-gray-100 text-sm">
+                            <thead class="bg-gray-50 text-xs text-gray-500 uppercase tracking-wider">
+                                <tr>
+                                    <th class="px-3 py-2 text-left">Start (IST)</th>
+                                    <th class="px-3 py-2 text-left">End (IST)</th>
+                                    <th class="px-3 py-2 text-left">Duration</th>
+                                    <th class="px-3 py-2 text-right">Min SOC</th>
+                                    <th class="px-3 py-2 text-left">Lowest at</th>
+                                    <th class="px-3 py-2 text-right">Readings</th>
+                                </tr>
+                            </thead>
+                            <tbody id="vdLowSocBody" class="divide-y divide-gray-100"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 7 · DTC events table (grouped by DTC code, like DTC Alerts page) -->
+                <div id="vdDtcTableSection" class="hidden bg-white rounded-lg border shadow-sm overflow-hidden">
+                    <div class="px-4 py-3 border-b flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <div>
+                            <h3 class="text-sm font-semibold text-gray-700">DTC Events
+                                <span class="font-normal text-gray-400 text-xs">· last 7 days</span>
+                            </h3>
+                            <p class="text-xs text-gray-400 mt-0.5">
+                                <span id="vdDtcGroupCount">0</span> alarm types ·
+                                <span id="vdDtcOccCount">0</span> occurrences
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <div class="relative">
+                                <input type="text" id="vdDtcSearch" placeholder="Search code, desc…"
+                                    class="border border-gray-300 rounded-md px-2.5 py-1 pl-7 text-xs w-40 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                <svg class="w-3 h-3 absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                                </svg>
+                            </div>
+                            <a id="vdDtcTableLink" href="#" target="_blank"
+                                class="text-xs text-blue-500 flex items-center gap-1 no-print whitespace-nowrap">
+                                Open alerts <i data-lucide="arrow-up-right" class="w-3 h-3"></i>
+                            </a>
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full text-sm">
+                            <thead class="bg-gray-50 border-b">
+                                <tr>
+                                    <th class="px-3 py-2 w-10"></th>
+                                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none" onclick="vdDtcSort('dtc')">DTC Code <span class="opacity-30">⇅</span></th>
+                                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Description</th>
+                                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none" onclick="vdDtcSort('sev')">Severity <span class="opacity-30">⇅</span></th>
+                                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">System</th>
+                                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none" onclick="vdDtcSort('first')">First Occ. <span class="opacity-30">⇅</span></th>
+                                    <th class="px-3 py-2 text-center text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none" onclick="vdDtcSort('count')">Occurrences <span class="opacity-30">⇅</span></th>
+                                </tr>
+                            </thead>
+                            <tbody id="vdDtcTableBody" class="divide-y divide-gray-100"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 8 · Battery Intervention history -->
+                <div id="vdLogsSection" class="hidden bg-white rounded-lg border shadow-sm overflow-hidden">
+                    <div class="px-4 py-3 border-b flex justify-between items-center">
+                        <h3 class="text-sm font-semibold text-gray-700">Battery Intervention <span
+                                class="font-normal text-gray-400 text-xs">· last 7 days</span></h3>
+                        <a id="vdLogsLink" href="#" target="_blank"
+                            class="text-xs text-blue-500 flex items-center gap-1 no-print">
+                            Open Logs <i data-lucide="arrow-up-right" class="w-3 h-3"></i>
+                        </a>
+                    </div>
+                    <div id="vdLogsEmpty" class="hidden px-4 py-5 text-sm text-gray-400 italic">
+                        No battery intervention occurred for this vehicle
+                    </div>
+                    <div id="vdLogsWrap" class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-gray-100 text-sm">
+                            <thead class="bg-gray-50 text-xs text-gray-500 uppercase tracking-wider">
+                                <tr>
+                                    <th class="px-3 py-2 text-left">Reported</th>
+                                    <th class="px-3 py-2 text-left">Issue ID</th>
+                                    <th class="px-3 py-2 text-left">Issue</th>
+                                    <th class="px-3 py-2 text-left">Severity</th>
+                                    <th class="px-3 py-2 text-left">Status</th>
+                                    <th class="px-3 py-2 text-right">Downtime (h)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="vdLogsBody" class="divide-y divide-gray-100"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div><!-- /main column -->
+
+            <!-- ════════ RIGHT RAIL ════════ -->
+            <div class="space-y-4 lg:sticky lg:top-4">
+
+                <!-- DTCs card -->
+                <div id="vdDtcCard" class="bg-white rounded-lg border shadow-sm overflow-hidden">
+                    <div class="px-4 py-2.5 border-b flex justify-between items-center">
+                        <h3 class="text-sm font-semibold text-gray-700">DTCs</h3>
+                        <span id="vdDtcOpenBadge"
+                            class="hidden text-xs font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700"></span>
+                    </div>
+                    <div class="p-4">
+                        <div id="vdDtcLoader" class="py-6 flex justify-center">
+                            <div class="w-6 h-6 rounded-full border-[3px] border-rose-500 chart-loader"></div>
+                        </div>
+                        <div id="vdDtcContent" class="hidden">
+                            <div class="flex items-baseline gap-2 mb-3">
+                                <span id="vdDtcTotal" class="text-3xl font-bold text-gray-800">--</span>
+                                <span class="text-xs text-gray-400">DTCs · last 7d</span>
+                            </div>
+                            <div id="vdDtcEmpty" class="hidden text-sm text-gray-400 py-1">No DTCs reported in the last 7 days.</div>
+                            <div id="vdDtcCodes" class="space-y-1.5"></div>
+                        </div>
+
+                        <div class="mt-3 pt-3 border-t border-gray-100 grid grid-cols-2 gap-2 text-center">
+                            <a id="vdAlarmsLink" href="#" target="_blank" class="rounded hover:bg-gray-50 py-1 no-print">
+                                <p class="text-[10px] uppercase text-gray-400">Alarms (active)</p>
+                                <p class="text-lg font-bold text-red-600" id="vdAlertActiveVal">--</p>
+                            </a>
+                            <a id="vdAlertActive" href="#" target="_blank" class="rounded hover:bg-gray-50 py-1 no-print">
+                                <p class="text-[10px] uppercase text-gray-400">Alerts (hist.)</p>
+                                <p class="text-lg font-bold text-gray-700" id="vdAlertHistVal">--</p>
+                            </a>
+                        </div>
+
+                        <a id="vdLowSocLink" href="#" target="_blank"
+                            class="mt-3 flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-amber-50 hover:bg-amber-100 text-sm font-medium text-amber-700 no-print">
+                            <span class="flex items-center gap-2"><i data-lucide="battery-low" class="w-4 h-4"></i> Low SOC events</span>
+                            <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>
+                        </a>
+                        <a id="vdAlertsLink" href="#" target="_blank"
+                            class="block mt-2 text-xs text-blue-500 hover:underline text-center no-print">View all alerts →</a>
+                    </div>
+                </div>
+
+                <!-- SOH History (click to open all-points modal) -->
+                <div id="vdSohCard" class="vd-tile block bg-white rounded-lg border shadow-sm p-4"
+                    style="cursor:pointer;">
+                    <div class="flex justify-between items-center mb-3 gap-2 flex-wrap">
+                        <h3 class="text-sm font-semibold text-gray-700">SOH History
+                            <span class="font-normal text-blue-600 text-xs" id="vdSohSummary">--</span></h3>
+                        <div class="flex items-center gap-1 no-print" data-chart-pills="soh">
+                            <button type="button" class="vd-pill" data-chart="soh" data-range="1m">1m</button>
+                            <button type="button" class="vd-pill active" data-chart="soh" data-range="6m">6m</button>
+                            <button type="button" class="vd-pill" data-chart="soh" data-range="lifetime">Life</button>
+                        </div>
+                    </div>
+                    <div class="relative" style="height:200px;">
+                        <canvas id="vdSohChart"></canvas>
+                        <div id="vdSohLoader" class="absolute inset-0 flex items-center justify-center">
+                            <div class="w-7 h-7 rounded-full border-[3px] border-green-500 chart-loader"></div>
+                        </div>
+                        <div id="vdSohEmpty"
+                            class="hidden absolute inset-0 flex flex-col items-center justify-center text-gray-400 text-sm gap-1">
+                            <i data-lucide="bar-chart-2" class="w-8 h-8 text-gray-300"></i>
+                            <span>No SOH data</span>
+                        </div>
+                    </div>
+                    <p class="text-[10px] text-gray-400 mt-1 flex items-center justify-between">
+                        <span>as of <span id="vdHealthUpdated">--</span></span>
+                        <span class="text-blue-500 no-print">click to expand →</span>
+                    </p>
+                </div>
+
+                <!-- Quick Links panel -->
+                <div class="bg-white rounded-lg border shadow-sm overflow-hidden">
+                    <div class="px-4 py-2.5 border-b">
+                        <h3 class="text-sm font-semibold text-gray-700">Quick Links</h3>
+                    </div>
+                    <div class="p-2 space-y-1" id="vdQuickLinks">
+                        <a id="qlTempVsSoc" href="#" target="_blank"
+                            class="flex items-center gap-2.5 px-3 py-2 rounded-md text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 transition-colors group">
+                            <i data-lucide="chart-spline" class="w-4 h-4 text-gray-400 group-hover:text-blue-600 shrink-0"></i>
+                            <span>Temperature &amp; SOC vs Time</span>
+                            <i data-lucide="arrow-up-right" class="w-3 h-3 ml-auto text-gray-300 group-hover:text-blue-500 shrink-0"></i>
+                        </a>
+                        <a id="qlMcu" href="#" target="_blank"
+                            class="flex items-center gap-2.5 px-3 py-2 rounded-md text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 transition-colors group">
+                            <i data-lucide="cpu" class="w-4 h-4 text-gray-400 group-hover:text-blue-600 shrink-0"></i>
+                            <span>MCU Analytics</span>
+                            <i data-lucide="arrow-up-right" class="w-3 h-3 ml-auto text-gray-300 group-hover:text-blue-500 shrink-0"></i>
+                        </a>
+                        <a id="qlVoltRange" href="#" target="_blank"
+                            class="flex items-center gap-2.5 px-3 py-2 rounded-md text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 transition-colors group">
+                            <i data-lucide="zap" class="w-4 h-4 text-gray-400 group-hover:text-blue-600 shrink-0"></i>
+                            <span>Cell Voltage Imbalance</span>
+                            <i data-lucide="arrow-up-right" class="w-3 h-3 ml-auto text-gray-300 group-hover:text-blue-500 shrink-0"></i>
+                        </a>
+                        <a id="qlIntervention" href="#" target="_blank"
+                            class="flex items-center gap-2.5 px-3 py-2 rounded-md text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 transition-colors group">
+                            <i data-lucide="list" class="w-4 h-4 text-gray-400 group-hover:text-blue-600 shrink-0"></i>
+                            <span>Intervention Logs</span>
+                            <i data-lucide="arrow-up-right" class="w-3 h-3 ml-auto text-gray-300 group-hover:text-blue-500 shrink-0"></i>
+                        </a>
+                        <a id="qlSpeedViolation" href="#" target="_blank"
+                            class="flex items-center gap-2.5 px-3 py-2 rounded-md text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 transition-colors group">
+                            <i data-lucide="alert-triangle" class="w-4 h-4 text-gray-400 group-hover:text-blue-600 shrink-0"></i>
+                            <span>Speed Violation Report</span>
+                            <i data-lucide="arrow-up-right" class="w-3 h-3 ml-auto text-gray-300 group-hover:text-blue-500 shrink-0"></i>
+                        </a>
+                    </div>
+                </div>
+
+            </div><!-- /right rail -->
+        </div>
+
+        </div><!-- /vdPanel -->
+</div><!-- /vd-page -->
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+<script src="{% static 'js/vehicle-suggester.js' %}"></script>
+<script>
+    (function () {
+        "use strict";
+
+        const CFG = {
+            liveUrl: "{{ live_api_url|escapejs }}",
+            extrasUrl: "{{ extras_url|escapejs }}",
+            searchUrl: "{{ search_api_url|escapejs }}",
+            alertsSummaryUrl: "{{ alerts_summary_url|escapejs }}",
+            sohUrl: "{{ soh_history_url|escapejs }}",
+            tempUrl: "{{ temp_history_url|escapejs }}",
+            vehicleDetailBase: "{{ vehicle_detail_base_url|escapejs }}",
+            tempVsSocUrl: "{{ temp_vs_soc_url|escapejs }}",
+            healthOverviewUrl: "{{ health_overview_url|escapejs }}",
+            energyConsumptionUrl: "{{ energy_consumption_url|escapejs }}",
+            voltageRangeUrl: "{{ voltage_range_url|escapejs }}",
+            voltageDifferentialUrl: "{{ voltage_differential_url|escapejs }}",
+            cellImbalUrl: "{{ cell_imbal_url|escapejs }}",
+            interventionLogsUrl: "{{ intervention_logs_url|escapejs }}",
+            mcuUrl: "{{ mcu_analytics_url|escapejs }}",
+            speedViolationUrl: "{{ speed_violation_url|escapejs }}",
+            alertsUrl: "{{ alerts_url|escapejs }}",
+            fleetTempUrl: "{{ fleet_high_temp_url|escapejs }}",
+            socJumpsDropsUrl: "{{ soc_jumps_drops_url|escapejs }}",
+            validateUrl: "{{ validate_api_url|escapejs }}",
+            initialReg: "{{ initial_reg|escapejs }}",
+            dtcSummaryUrl: "{{ dtc_summary_url|escapejs }}",
+            lowSocReportUrl: "{{ low_soc_report_url|escapejs }}",
+            fleetMileageUrl: "{{ fleet_mileage_url|escapejs }}",
+            spv: "{{ selected_project|escapejs }}",
+        };
+
+        const HISTORY_DAYS = 15;
+        const RECENT_KEY = "vd_recent_searches";
+        const RECENT_MAX = 6;
+        const $ = (id) => document.getElementById(id);
+
+        let currentReg = null;
+        let sohChart = null, tempChart = null, effChart = null, voltChart = null, socJdChart = null, mileageChart = null, cellImbalChart = null;
+
+        // Per-chart time-range state. Each chart card carries its own pills.
+        // temp/eff/socjd/volt/mileage use day windows; soh uses month/lifetime windows.
+        const chartRanges = { temp: "15d", soh: "6m", eff: "15d", socjd: "15d", volt: "15d", mileage: "15d", imbal: "7d" };
+
+        // Map a named range to the `days` param the history APIs understand.
+        const RANGE_TO_DAYS = { "7d": 7, "15d": 15, "30d": 30, "1m": 30, "6m": 180, "lifetime": 1825 };
+        function daysFor(chart) { return RANGE_TO_DAYS[chartRanges[chart]] || 15; }
+
+        // ── Helpers ──────────────────────────────────────────────────────────
+        function showError(msg) { const e = $("vdError"); e.textContent = msg; e.classList.remove("hidden"); }
+        function hideError() { $("vdError").classList.add("hidden"); }
+
+        function tempColor(t) {
+            if (t == null) return "#6b7280";
+            if (t >= 45) return "#7f1d1d";
+            if (t >= 40) return "#b91c1c";
+            if (t >= 35) return "#ea580c";
+            if (t >= 30) return "#ca8a04";
+            return "#2563eb";
+        }
+        function socColor(s) {
+            if (s == null) return "#6b7280";
+            if (s >= 50) return "#16a34a";
+            if (s >= 20) return "#ca8a04";
+            return "#dc2626";
+        }
+        function sohColor(s) {
+            if (s == null) return "#6b7280";
+            if (s >= 80) return "#16a34a";
+            if (s >= 60) return "#2563eb";
+            if (s >= 50) return "#ca8a04";
+            return "#dc2626";
+        }
+        function severityClass(s) {
+            const k = (s || "").toLowerCase();
+            if (k.includes("crit")) return "vd-sev-critical";
+            if (k.includes("major") || k.includes("high")) return "vd-sev-major";
+            if (k.includes("minor") || k.includes("med")) return "vd-sev-minor";
+            if (k.includes("low")) return "vd-sev-low";
+            return "vd-sev-unknown";
+        }
+        function todayISO() {
+            return new Date().toISOString().slice(0, 10);
+        }
+        function withQS(base, params) {
+            const qs = Object.entries(params)
+                .filter(([, v]) => v != null && v !== "")
+                .map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+            return qs ? `${base}${base.includes("?") ? "&" : "?"}${qs}` : base;
+        }
+        function lastN(arr, n) {
+            return arr.length > n ? arr.slice(arr.length - n) : arr;
+        }
+        function gradFill(ctx, h, color) {
+            const g = ctx.createLinearGradient(0, 0, 0, h);
+            g.addColorStop(0, color.replace("1)", "0.35)").replace(")", ",0.35)"));
+            g.addColorStop(1, color.replace("1)", "0.0)").replace(")", ",0.0)"));
+            return g;
+        }
+        function hideChartLoader(id) { $(id) && $(id).classList.add("hidden"); }
+        function showChartEmpty(id) { $(id) && $(id).classList.remove("hidden"); }
+        function hideChartEmpty(id) { $(id) && $(id).classList.add("hidden"); }
+
+        // ── Vehicle selector (using global VehicleSuggester) ─────────────────
+        const searchInput = $("vdSearch");
+        const searchBtn = $("vdSearchBtn");
+        let autoRefreshTimer = null;
+        const SPIN = '<span class="tile-spin"></span>';
+
+        async function triggerSearch() {
+            const val = (searchInput.value || "").trim().toUpperCase();
+            if (!val) {
+                showError("Please enter a vehicle registration number");
+                return;
+            }
+
+            // Look up vehicles matching what was typed. This lets a partial
+            // entry (e.g. "3112") resolve to its single full registration number.
+            try {
+                const resp = await fetch(withQS(CFG.searchUrl, {
+                    q: val, spv: CFG.spv, limit: 10
+                }), { credentials: "same-origin" });
+                const data = await resp.json();
+                const matches = (data.results || [])
+                    .map(r => (r.registration_number || "").toUpperCase())
+                    .filter(Boolean);
+
+                // Typed value is itself a full registration number — use it.
+                if (matches.includes(val)) {
+                    selectVehicle(val);
+                    return;
+                }
+
+                // Exactly one partial match — auto-complete to the full number.
+                if (matches.length === 1) {
+                    searchInput.value = matches[0];
+                    selectVehicle(matches[0]);
+                    return;
+                }
+
+                // Several candidates — make the user disambiguate.
+                if (matches.length > 1) {
+                    showError(`Multiple vehicles match "${val}". Please pick one from the suggestions.`);
+                    return;
+                }
+
+                // No matches at all.
+                showError(`Vehicle "${val}" not found in project ${CFG.spv}. Please select from suggestions.`);
+                searchInput.value = "";
+            } catch (e) {
+                // Lookup failed (network) — fall back to letting the load attempt.
+                selectVehicle(val);
+            }
+        }
+
+        searchBtn.addEventListener("click", triggerSearch);
+
+        // Hook into VehicleSuggester's change event (fired when user selects from dropdown)
+        searchInput.addEventListener("change", function (e) {
+            if (!e.isTrusted) {  // Synthetic event from VehicleSuggester
+                const val = (searchInput.value || "").trim().toUpperCase();
+                if (val) selectVehicle(val);
+            }
+        });
+
+        searchInput.addEventListener("keydown", function (e) {
+            if (e.key === "Enter") {
+                e.preventDefault();
+                triggerSearch();
+            }
+        });
+
+        // ── Selection orchestration ──────────────────────────────────────────
+        function selectVehicle(reg) {
+            currentReg = reg;
+            searchInput.value = reg;
+            hideError();
+            // Reset per-chart ranges + pill states to defaults for the new vehicle.
+            Object.assign(chartRanges, { temp: "15d", soh: "6m", eff: "15d", socjd: "15d", volt: "15d", mileage: "15d", imbal: "7d" });
+            document.querySelectorAll("[data-chart-pills]").forEach(group => {
+                const chart = group.getAttribute("data-chart-pills");
+                group.querySelectorAll(".vd-pill").forEach(p =>
+                    p.classList.toggle("active", p.dataset.range === chartRanges[chart]));
+            });
+            setText("vdTitleReg", reg);
+            setText("idProject", CFG.spv || "--");
+            setHtml("idDepot", SPIN);
+            const _btReset = $("idBusType"); if (_btReset) { _btReset.textContent = ""; _btReset.classList.add("hidden"); }
+            const _btsReset = $("idBusTypeSep"); if (_btsReset) _btsReset.classList.add("hidden");
+            setHtml("tileEffVal", SPIN);
+            setHtml("tileKmVal", SPIN);
+            setHtml("vdSohValue", SPIN);
+            setHtml("vdOdometer", SPIN);
+            $("vdEmpty").classList.add("hidden");
+            $("vdPanel").classList.add("hidden");
+            $("vdLoader").classList.remove("hidden");
+            // Show per-chart spinners (reset state)
+            ["vdSohLoader", "vdTempLoader", "vdEffLoader", "vdVoltLoader", "vdSocJdLoader", "vdMileageLoader"].forEach(id => {
+                const el = $(id); if (el) el.classList.remove("hidden");
+            });
+            ["vdSohEmpty", "vdTempEmpty", "vdEffEmpty", "vdVoltEmpty", "vdSocJdEmpty", "vdMileageEmpty"].forEach(id => {
+                const el = $(id); if (el) el.classList.add("hidden");
+            });
+            // Show live + DTC loaders
+            const liveLoader = $("vdLiveSectionLoader");
+            if (liveLoader) liveLoader.classList.remove("hidden");
+            const liveContent = $("vdLiveSectionContent");
+            if (liveContent) liveContent.classList.add("hidden");
+            const dtcLoader = $("vdDtcLoader");
+            if (dtcLoader) dtcLoader.classList.remove("hidden");
+            const dtcContent = $("vdDtcContent");
+            if (dtcContent) dtcContent.classList.add("hidden");
+            // Hide the conditional sections until data is known
+            $("vdLowSocSection") && $("vdLowSocSection").classList.add("hidden");
+            $("vdDtcTableSection") && $("vdDtcTableSection").classList.add("hidden");
+            $("vdLogsSection") && $("vdLogsSection").classList.add("hidden");
+            // Reset cell imbalance card — hide it and collapse the grid to single-column
+            const _imbalCard = $("vdCellImbalCard"); if (_imbalCard) _imbalCard.classList.add("hidden");
+            const _imbalGrid = $("vdVoltImbalGrid"); if (_imbalGrid) _imbalGrid.classList.remove("vd-volt-2col");
+
+            // Destroy old charts
+            [sohChart, tempChart, effChart, voltChart, socJdChart, mileageChart, cellImbalChart].forEach(c => { try { c && c.destroy(); } catch (_) { } });
+            sohChart = tempChart = effChart = voltChart = socJdChart = mileageChart = cellImbalChart = null;
+
+            // Clear previous auto-reload timer
+            if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+
+            wireDeepLinks();
+
+            // Show panel first (loadLive controls visibility), then kick off chart loads.
+            // loadExtras must run AFTER vdPanel is visible — Chart.js renders a 0-size
+            // canvas when the container is hidden, so charts appear blank until re-triggered.
+            loadLive().then(() => {
+                $("vdLoader").classList.add("hidden");
+                $("vdPanel").classList.remove("hidden");
+                if (window.lucide) lucide.createIcons();
+                loadExtras();
+                loadCellImbal();
+            }).catch(() => {
+                $("vdLoader").classList.add("hidden");
+                $("vdPanel").classList.remove("hidden");
+                loadExtras();
+                loadCellImbal();
+            });
+            loadSoh();
+            loadTemp();
+            loadAlerts();
+            loadDtc();
+
+            // Auto-reload live data every 2 minutes
+            autoRefreshTimer = setInterval(() => {
+                loadLive().catch(() => { });
+            }, 2 * 60 * 1000);  // 2 minutes
+        }
+
+        function vehicleDetailUrl(reg) {
+            return CFG.vehicleDetailBase + reg + '/';
+        }
+
+        // Null-safe DOM helpers.
+        function setText(id, val) { const el = $(id); if (el) el.textContent = val; }
+        function setHtml(id, html) { const el = $(id); if (el) el.innerHTML = html; }
+        function setHref(id, url) { const el = $(id); if (el) el.href = url; }
+
+        function wireDeepLinks() {
+            const reg = currentReg, spv = CFG.spv;
+            const detailUrl = vehicleDetailUrl(reg);
+            // Hero
+            setHref("vdRegLink", detailUrl);
+            setHref("vdDetailLink", detailUrl);
+            // SOH card opens an all-points modal via click handler — no href.
+            // Temp card opens the temp-vs-soc page inside a modal (not a new tab) —
+            // wired via a click handler, so no href needed here.
+            // Efficiency card: open with 14-day window ending today
+            const effEndDate = todayISO();
+            const effStartDate14 = (() => { const d = new Date(); d.setDate(d.getDate() - 13); return d.toISOString().slice(0,10); })();
+            setHref("vdEffCard", withQS(CFG.energyConsumptionUrl, { vehicle_search: reg, start_date: effStartDate14, end_date: effEndDate }));
+            // SoC Jumps & Drops card: open report filtered to this vehicle + range
+            const sjdEnd = todayISO();
+            const sjdStart = (() => { const d = new Date(); d.setDate(d.getDate() - (daysFor("socjd") - 1)); return d.toISOString().slice(0, 10); })();
+            setHref("vdSocJdCard", withQS(CFG.socJumpsDropsUrl, { registration_number: reg, start_date: sjdStart, end_date: sjdEnd }));
+            // Fleet Mileage card: open the fleet-mileage page for this vehicle + range
+            const milEnd = todayISO();
+            const milStart = (() => { const d = new Date(); d.setDate(d.getDate() - (daysFor("mileage") - 1)); return d.toISOString().slice(0, 10); })();
+            setHref("vdMileageCard", withQS(CFG.fleetMileageUrl, { vehicle_search: reg, start_date: milStart, end_date: milEnd }));
+            // Logs & related pages
+            setHref("vdLogsLink", withQS(CFG.interventionLogsUrl, { search: reg }));
+            setHref("vdDtcTableLink", withQS(CFG.alertsUrl, { vehicle_number: reg }));
+            // Quick links (pre-filtered to this vehicle)
+            setHref("qlTempVsSoc", withQS(CFG.tempVsSocUrl, { registration_number: reg }));
+            setHref("qlMcu", withQS(CFG.mcuUrl, { registration_number: reg }));
+            setHref("qlVoltRange", withQS(CFG.voltageDifferentialUrl, { vehicle_search: reg }));
+            setHref("vdCellImbalLink", withQS(CFG.voltageDifferentialUrl, { vehicle_search: reg }));
+            setHref("qlIntervention", withQS(CFG.interventionLogsUrl, { search: reg }));
+            setHref("qlSpeedViolation", withQS(CFG.speedViolationUrl, { vehicle_number: reg }));
+            // Low-SOC report (last 15 days)
+            const lowSocStart = (() => { const d = new Date(); d.setDate(d.getDate() - 14); return d.toISOString().slice(0, 10); })();
+            const lowSocHref = withQS(CFG.lowSocReportUrl, { registration_number: reg, start_date: lowSocStart, end_date: todayISO() });
+            setHref("vdLowSocLink", lowSocHref);
+            setHref("vdLowSocLink2", lowSocHref);
+            // Alerts / alarms drill-downs (right rail)
+            setHref("vdAlertsLink", withQS(CFG.alertsUrl, { vehicle_number: reg }));
+            setHref("vdAlertActive", withQS(CFG.alertsUrl, { vehicle_number: reg }));
+            setHref("vdAlarmsLink", withQS(CFG.alertsUrl, { vehicle_number: reg }));
+        }
+
+        // ── Activity state pill ──────────────────────────────────────────────
+        function setActivity(label, key) {
+            const pill = $("vdActivityPill");
+            const lbl = $("vdActivityLabel");
+            pill.className = "activity-pill activity-" + (key || "idle");
+            lbl.textContent = label || "--";
+        }
+
+// ── Live API ─────────────────────────────────────────────────────────
+async function loadLive() {
+    $("vdRegLink").textContent = currentReg;
+    try {
+        const resp = await fetch(
+            withQS(CFG.liveUrl, { registration_number: currentReg, spv: CFG.spv }),
+            { credentials: "same-origin" }
+        );
+        const data = await resp.json();
+        if (data.error) { showError(data.error); $("vdLiveSection").classList.add("hidden"); return; }
+        if (!data.found) {
+            $("vdLiveSection").classList.add("hidden");
+            setActivity("No live data", "idle");
+            $("vdUpdated").textContent = "--";
+            return;
+        }
+        $("vdLiveSection").classList.remove("hidden");
+        renderLive(data.data);
+    } catch (e) {
+        console.error('Live data load error:', e);
+        $("vdLiveSection").classList.add("hidden");
+        showError("Unable to load live data right now. Please try again later.");
+    }
+}
+
+        function renderLive(d) {
+            // Hide loaders and show content
+            const liveLoader = $("vdLiveSectionLoader");
+            const liveContent = $("vdLiveSectionContent");
+            const liveSection = $("vdLiveSection");
+
+            if (liveLoader) liveLoader.classList.add("hidden");
+            if (liveContent) liveContent.classList.remove("hidden");
+
+            // SOC ring
+            const soc = d.soc;
+            const socEl = $("vdSocPct");
+            if (socEl) { socEl.textContent = soc != null ? soc.toFixed(0) + "%" : "--"; socEl.style.color = socColor(soc); }
+            const ring = $("vdSocRing");
+            if (ring && soc != null) {
+                const circ = 2 * Math.PI * 28;
+                const offset = circ * (1 - soc / 100);
+                ring.setAttribute("stroke-dasharray", circ.toFixed(1));
+                ring.setAttribute("stroke-dashoffset", offset.toFixed(1));
+                ring.setAttribute("stroke", socColor(soc));
+            }
+
+            // KPI tiles
+            const th = $("vdTempHigh"); if (th) { th.textContent = d.temp_high != null ? d.temp_high.toFixed(1) : "--"; th.style.color = tempColor(d.temp_high); }
+            setText("vdTempLow", d.temp_low != null ? d.temp_low.toFixed(1) : "--");
+            setText("vdSpeed", d.speed != null ? d.speed.toFixed(1) : "--");
+            setText("vdVoltage", d.voltage != null ? d.voltage.toFixed(1) : "--");
+            setText("vdCurrent", d.current != null ? d.current.toFixed(1) : "--");
+
+            // Pack SOC + cell-delta summary in the live card
+            const socSumm = $("vdSocSummary");
+            if (socSumm) { socSumm.textContent = soc != null ? soc.toFixed(0) + "%" : "--"; socSumm.style.color = socColor(soc); }
+            const cd = $("vdCellDelta");
+            if (cd) {
+                cd.textContent = d.cell_volt_delta != null ? d.cell_volt_delta.toFixed(3) + " V" : "--";
+                cd.style.color = d.cell_volt_delta != null && d.cell_volt_delta > 0.05 ? "#dc2626" : "#16a34a";
+            }
+
+            // Odometer from live telemetry — fills the identity card tile whenever
+            // the SOH analytics snapshot has no data for this vehicle.
+            if (d.odometer != null) {
+                const odoEl = $("vdOdometer");
+                if (odoEl) odoEl.textContent = Math.round(d.odometer).toLocaleString("en-IN") + " km";
+            }
+
+            setActivity(d.activity_label, d.activity_key);
+            let updated = d.last_updated || "--";
+            if (d.data_age_minutes != null) updated += ` (${d.data_age_minutes} min ago)`;
+            $("vdUpdated").textContent = updated;
+            $("vdHealthUpdated").textContent = updated;
+
+            const loc = $("vdLocation");
+            if (d.latitude != null && d.longitude != null) {
+                loc.innerHTML = `<a class="text-blue-500 hover:underline" target="_blank" href="https://www.google.com/maps?q=${d.latitude},${d.longitude}">View on map ↗</a>`;
+            } else { loc.textContent = ""; }
+
+            // Live card stays visible whenever we have a live point (loadLive
+            // already hides it when there is no live data). A running vehicle
+            // therefore always shows it, even before pack data arrives.
+            const packs = d.packs || [];
+            const hasPackData = packs.length > 0;
+            if (liveSection) liveSection.classList.remove("hidden");
+
+            if (!hasPackData) {
+                $("vdPackBody").innerHTML = `<tr><td colspan="8" class="px-4 py-5 text-center text-gray-400">No pack-level data</td></tr>`;
+                renderCellDiff(packs);
+                return;
+            }
+
+            $("vdPackBody").innerHTML = packs.map(p => {
+                const cellV = (p.cell_volt_min != null || p.cell_volt_max != null)
+                    ? `${p.cell_volt_min != null ? p.cell_volt_min.toFixed(3) : "--"} / ${p.cell_volt_max != null ? p.cell_volt_max.toFixed(3) : "--"}`
+                    : "--";
+                const dmv = (p.cell_volt_min != null && p.cell_volt_max != null)
+                    ? (p.cell_volt_max - p.cell_volt_min) * 1000 : null;
+                const dmvCol = dmv != null && dmv > 50 ? "#dc2626" : "#16a34a";
+                return `<tr class="hover:bg-gray-50">
+            <td class="px-4 py-2 font-semibold">Pack ${p.name}</td>
+            <td class="px-4 py-2 text-right">${p.soc != null ? p.soc.toFixed(1) : "--"}</td>
+            <td class="px-4 py-2 text-right" style="color:${tempColor(p.temp_high)}">${p.temp_high != null ? p.temp_high.toFixed(1) : "--"}</td>
+            <td class="px-4 py-2 text-right text-gray-600">${p.temp_low != null ? p.temp_low.toFixed(1) : "--"}</td>
+            <td class="px-4 py-2 text-right text-gray-700">${p.voltage != null ? p.voltage.toFixed(1) : "--"}</td>
+            <td class="px-4 py-2 text-right text-gray-700">${p.current != null ? p.current.toFixed(1) : "--"}</td>
+            <td class="px-4 py-2 text-right text-gray-600 text-xs">${cellV}</td>
+            <td class="px-4 py-2 text-right text-xs font-medium" style="color:${dmvCol}">${dmv != null ? dmv.toFixed(0) : "--"}</td>
+        </tr>`;
+            }).join("");
+
+            renderCellDiff(packs);
+        }
+
+        // Per-pack cell min/max/Δ table (Cell Difference / Pack-wise Difference)
+        function renderCellDiff(packs) {
+            const body = $("vdCellDiffBody");
+            if (!body) return;
+
+            const cellDiffLoader = $("vdCellDiffLoader");
+            const cellDiffContent = $("vdCellDiffContent");
+
+            if (cellDiffLoader) cellDiffLoader.classList.add("hidden");
+            if (cellDiffContent) cellDiffContent.classList.remove("hidden");
+
+            const rows = (packs || []).filter(p => p.cell_volt_min != null || p.cell_volt_max != null);
+            if (!rows.length) {
+                body.innerHTML = `<tr><td colspan="4" class="px-4 py-5 text-center text-gray-400">No live pack data</td></tr>`;
+                return;
+            }
+            body.innerHTML = rows.map(p => {
+                const dmv = (p.cell_volt_min != null && p.cell_volt_max != null)
+                    ? ((p.cell_volt_max - p.cell_volt_min) * 1000) : null;
+                const col = dmv != null && dmv > 50 ? "#dc2626" : "#16a34a";
+                return `<tr class="hover:bg-gray-50">
+            <td class="px-4 py-2 font-semibold">Pack ${p.name}</td>
+            <td class="px-4 py-2 text-right text-gray-700">${p.cell_volt_min != null ? p.cell_volt_min.toFixed(3) : "--"}</td>
+            <td class="px-4 py-2 text-right text-gray-700">${p.cell_volt_max != null ? p.cell_volt_max.toFixed(3) : "--"}</td>
+            <td class="px-4 py-2 text-right font-medium" style="color:${col}">${dmv != null ? dmv.toFixed(0) : "--"}</td>
+        </tr>`;
+            }).join("");
+        }
+
+        function renderMeta(meta) {
+            if (!meta) {
+                setText("idProject", CFG.spv || "--");
+                setText("vdBatterySpec", "--");
+                setText("idDepot", "--");
+                const bt = $("idBusType"); if (bt) { bt.textContent = ""; bt.classList.add("hidden"); }
+                const bts = $("idBusTypeSep"); if (bts) bts.classList.add("hidden");
+                return;
+            }
+            const parts = [];
+            if (meta.model_name) parts.push(meta.model_name);
+            if (meta.vehicle_type) parts.push(meta.vehicle_type);
+            if (meta.registration_date) parts.push("Reg: " + meta.registration_date);
+            setText("vdMeta", parts.join(" · "));
+            // Battery spec pill
+            const bat = [];
+            if (meta.battery_type) bat.push(meta.battery_type);
+            if (meta.battery_capacity) bat.push(meta.battery_capacity);
+            setText("vdBatterySpec", bat.length ? bat.join(" · ") : "--");
+            // Depot
+            setText("idDepot", meta.depot || "--");
+            // Project
+            setText("idProject", meta.project_name || meta.company_name || CFG.spv || "--");
+            // Bus type (AC / NAC / etc.) from vehicle_category
+            const busTypeEl = $("idBusType");
+            const busTypeSepEl = $("idBusTypeSep");
+            if (busTypeEl && meta.vehicle_category) {
+                busTypeEl.textContent = meta.vehicle_category;
+                busTypeEl.classList.remove("hidden");
+                if (busTypeSepEl) busTypeSepEl.classList.remove("hidden");
+            } else if (busTypeEl) {
+                busTypeEl.textContent = "";
+                busTypeEl.classList.add("hidden");
+                if (busTypeSepEl) busTypeSepEl.classList.add("hidden");
+            }
+        }
+
+        // ── SOH + odometer snapshot (identity card) ───────────────────────────
+        function renderSnapshot(snap) {
+            const sohEl = $("vdSohValue");
+            if (sohEl) {
+                if (snap && snap.soh != null) {
+                    sohEl.textContent = snap.soh.toFixed(1) + "%";
+                    sohEl.style.color = sohColor(snap.soh);
+                } else if (sohEl.querySelector(".tile-spin")) {
+                    // Snapshot has no SOH — leave the spinner; loadSoh will fill it in
+                    // once the chart history is loaded (see loadSoh fallback below).
+                }
+                // else: a value already set by loadSoh or the SOH chart — keep it
+            }
+            const odo = $("vdOdometer");
+            if (odo) {
+                if (snap && snap.odometer != null) {
+                    odo.textContent = Math.round(snap.odometer).toLocaleString("en-IN") + " km";
+                } else if (odo.querySelector(".tile-spin")) {
+                    // Snapshot has no odometer — leave spinner; renderLive fills it in
+                    // from the TWINS live point's vcu_odometer / odometer field.
+                }
+                // else: already set by renderLive from the live telemetry — keep it
+            }
+            // Fall back to the snapshot depot if the master record had none.
+            if (snap && snap.depot) {
+                const dep = $("idDepot");
+                if (dep && (!dep.textContent || dep.textContent.trim() === "--" || dep.querySelector(".tile-spin"))) {
+                    dep.textContent = snap.depot;
+                }
+            }
+        }
+
+        // Downsample a date-sorted series to ~one point per week (keeps the last
+        // point) so long SOH windows (6m / lifetime) plot quickly.
+        function weeklySample(rows) {
+            if (rows.length <= 14) return rows;
+            const out = [];
+            let lastWeek = null;
+            rows.forEach((r, i) => {
+                const t = Date.parse((r.date || "") + "T00:00:00");
+                const wk = isNaN(t) ? i : Math.floor(t / (7 * 86400000));
+                if (wk !== lastWeek) { out.push(r); lastWeek = wk; }
+            });
+            const last = rows[rows.length - 1];
+            if (out[out.length - 1] !== last) out.push(last);
+            return out;
+        }
+
+        // ── SOH chart (1m / 6m / lifetime) ────────────────────────────────────
+        async function loadSoh() {
+            hideChartEmpty("vdSohEmpty");
+            $("vdSohLoader") && $("vdSohLoader").classList.remove("hidden");
+            try {
+                const resp = await fetch(
+                    withQS(CFG.sohUrl, { registration_number: currentReg, spv: CFG.spv, days: daysFor("soh") }),
+                    { credentials: "same-origin" }
+                );
+                const data = await resp.json();
+                if (data.error) throw new Error(data.error);
+                let rows = lastN(Array.isArray(data) ? data : [], 4000);
+                // Weekly sampling for the longer windows.
+                if (chartRanges.soh !== "1m") rows = weeklySample(rows);
+                const labels = rows.map(r => r.date);
+                const values = rows.map(r => r.soh);
+                renderSohChart(labels, values);
+                const latest = values.filter(v => v != null).pop();
+                const txt = latest != null ? latest.toFixed(1) + "%" : "--";
+                const summ = $("vdSohSummary");
+                if (summ) { summ.textContent = txt; summ.style.color = sohColor(latest); }
+                // Identity card SOH tile — fill in from chart when the SOH analytics
+                // snapshot returned no data (spinner still showing or already "--").
+                if (latest != null) {
+                    const cardSoh = $("vdSohValue");
+                    if (cardSoh && (cardSoh.querySelector(".tile-spin") || cardSoh.textContent.trim() === "--")) {
+                        cardSoh.textContent = latest.toFixed(1) + "%";
+                        cardSoh.style.color = sohColor(latest);
+                    }
+                }
+            } catch (_) {
+                hideChartLoader("vdSohLoader");
+                showChartEmpty("vdSohEmpty");
+            }
+        }
+
+        function renderSohChart(labels, values) {
+            hideChartLoader("vdSohLoader");
+            if (sohChart) { try { sohChart.destroy(); } catch (_) { } sohChart = null; }
+            const hasData = values.length > 0 && values.some(v => v != null);
+            if (!hasData) { showChartEmpty("vdSohEmpty"); return; }
+            const canvas = $("vdSohChart");
+            const ctx = canvas.getContext("2d");
+            const grad = ctx.createLinearGradient(0, 0, 0, 220);
+            grad.addColorStop(0, "rgba(22,163,74,0.35)");
+            grad.addColorStop(1, "rgba(22,163,74,0.0)");
+            sohChart = new Chart(ctx, {
+                type: "line",
+                data: {
+                    labels, datasets: [{
+                        label: "SOH %", data: values,
+                        borderColor: "#16a34a", backgroundColor: grad, fill: true,
+                        tension: 0.35, pointRadius: 3, pointHoverRadius: 5,
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { callbacks: { label: c => `SOH: ${c.parsed.y}%` } }
+                    },
+                    scales: {
+                        y: { min: 0, max: 100, ticks: { callback: v => v + "%" }, grid: { color: "rgba(0,0,0,0.05)" } },
+                        x: { ticks: { maxRotation: 45, minRotation: 30, maxTicksLimit: 12 } }
+                    }
+                }
+            });
+        }
+
+        // ── Temperature chart (7d / 15d / 30d) ────────────────────────────────
+        async function loadTemp() {
+            setText("vdTempTitle", daysFor("temp") + " Day Max Temperature Trend");
+            hideChartEmpty("vdTempEmpty");
+            $("vdTempLoader") && $("vdTempLoader").classList.remove("hidden");
+            try {
+                const resp = await fetch(
+                    withQS(CFG.tempUrl, { registration_number: currentReg, spv: CFG.spv, days: daysFor("temp") }),
+                    { credentials: "same-origin" }
+                );
+                const data = await resp.json();
+                const dates = lastN(data.dates || [], 400);
+                const temps = lastN(data.max_temps || [], 400);
+                renderTempChart(dates, temps);
+            } catch (_) {
+                hideChartLoader("vdTempLoader");
+                showChartEmpty("vdTempEmpty");
+            }
+        }
+
+        function renderTempChart(labels, values) {
+            hideChartLoader("vdTempLoader");
+            if (tempChart) { try { tempChart.destroy(); } catch (_) { } tempChart = null; }
+            const hasData = values.length > 0 && values.some(v => v != null);
+            if (!hasData) { showChartEmpty("vdTempEmpty"); return; }
+            tempChart = new Chart($("vdTempChart").getContext("2d"), {
+                type: "bar",
+                data: {
+                    labels, datasets: [{
+                        label: "Max Temp °C", data: values,
+                        backgroundColor: values.map(t => tempColor(t) + "cc"),
+                        borderColor: values.map(t => tempColor(t)),
+                        borderWidth: 1, borderRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    onClick: (evt, els) => {
+                        // Open the temp-vs-soc modal (not a new tab). Stop the click
+                        // from also bubbling to the card-level handler.
+                        if (evt.native) evt.native.stopPropagation();
+                        const d = els.length ? labels[els[0].index] : todayISO();
+                        openVdTempModal(currentReg, d);
+                    },
+                    onHover: (evt, els) => { evt.native.target.style.cursor = "pointer"; },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { callbacks: { label: c => `Max Temp: ${c.parsed.y}°C` } },
+                        annotation: {
+                            annotations: {
+                                warn: {
+                                    type: 'line', yMin: 35, yMax: 35,
+                                    borderColor: 'rgba(234,88,12,0.55)', borderWidth: 1.5, borderDash: [5, 4],
+                                    label: { display: true, content: '35°C', position: 'start', font: { size: 9 }, color: '#ea580c', backgroundColor: 'transparent' }
+                                },
+                                crit: {
+                                    type: 'line', yMin: 40, yMax: 40,
+                                    borderColor: 'rgba(220,38,38,0.6)', borderWidth: 1.5, borderDash: [5, 4],
+                                    label: { display: true, content: '40°C', position: 'start', font: { size: 9 }, color: '#dc2626', backgroundColor: 'transparent' }
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: { ticks: { callback: v => v + "°C" }, grid: { color: "rgba(0,0,0,0.05)" } },
+                        x: { ticks: { maxRotation: 45, minRotation: 30 } }
+                    }
+                }
+            });
+        }
+
+        // ── Extras (efficiency + voltage + soc-jumps + logs + meta) ───────────
+        // Single endpoint serves all three trend charts plus the snapshot, logs
+        // and low-SOC events. `days` selects the window for the trend charts.
+        function fetchExtras(days) {
+            return fetch(
+                withQS(CFG.extrasUrl, { registration_number: currentReg, spv: CFG.spv, days }),
+                { credentials: "same-origin" }
+            ).then(r => r.json());
+        }
+
+        // Initial load — eff / volt / socjd default to the same window, so one
+        // call renders all of them plus the range-independent pieces.
+        async function loadExtras() {
+            try {
+                const data = await fetchExtras(daysFor("eff"));
+                if (data.error) {
+                    console.warn(data.error);
+                    hideChartLoader("vdEffLoader"); hideChartLoader("vdVoltLoader"); hideChartLoader("vdSocJdLoader");
+                    renderEfficiency([], {}); renderVoltage([], {}); renderSocJd([]); renderLogs([], {});
+                    renderSnapshot(null); renderLowSoc([]);
+                    return;
+                }
+                renderMeta(data.meta);
+                renderSnapshot(data.soh_snapshot);
+                renderEfficiency(data.efficiency_history || [], data.summary || {});
+                renderVoltage(data.voltage_history || [], data.summary || {});
+                renderSocJd(data.soc_jump_drop_history || []);
+                renderMileage(data.mileage_history || []);
+                renderLogs(data.intervention_logs || [], data.summary || {});
+                renderLowSoc(data.low_soc_events || []);
+            } catch (e) {
+                console.warn("Extras load failed:", e);
+                hideChartLoader("vdEffLoader"); hideChartLoader("vdVoltLoader"); hideChartLoader("vdSocJdLoader"); hideChartLoader("vdMileageLoader");
+                showChartEmpty("vdEffEmpty"); showChartEmpty("vdVoltEmpty"); showChartEmpty("vdSocJdEmpty"); showChartEmpty("vdMileageEmpty");
+                renderLogs([], {}); renderSnapshot(null); renderLowSoc([]);
+            } finally {
+                // If no data source set SOH or odometer by the time extras resolves,
+                // clear the spinner to "--" so the tile doesn't spin forever.
+                const sohEl = $("vdSohValue");
+                if (sohEl && sohEl.querySelector(".tile-spin")) { sohEl.textContent = "--"; sohEl.style.color = ""; }
+                const odoEl = $("vdOdometer");
+                if (odoEl && odoEl.querySelector(".tile-spin")) odoEl.textContent = "--";
+            }
+        }
+
+        // Per-chart reloads (triggered by that chart's own range pills).
+        async function loadEff() {
+            hideChartEmpty("vdEffEmpty"); $("vdEffLoader") && $("vdEffLoader").classList.remove("hidden");
+            try { const d = await fetchExtras(daysFor("eff")); renderEfficiency(d.efficiency_history || [], d.summary || {}); }
+            catch (_) { hideChartLoader("vdEffLoader"); showChartEmpty("vdEffEmpty"); }
+        }
+        async function loadVolt() {
+            hideChartEmpty("vdVoltEmpty"); $("vdVoltLoader") && $("vdVoltLoader").classList.remove("hidden");
+            try { const d = await fetchExtras(daysFor("volt")); renderVoltage(d.voltage_history || [], d.summary || {}); }
+            catch (_) { hideChartLoader("vdVoltLoader"); showChartEmpty("vdVoltEmpty"); }
+        }
+        async function loadSocJdChart() {
+            hideChartEmpty("vdSocJdEmpty"); $("vdSocJdLoader") && $("vdSocJdLoader").classList.remove("hidden");
+            try { const d = await fetchExtras(daysFor("socjd")); renderSocJd(d.soc_jump_drop_history || []); }
+            catch (_) { hideChartLoader("vdSocJdLoader"); showChartEmpty("vdSocJdEmpty"); }
+        }
+        async function loadMileage() {
+            hideChartEmpty("vdMileageEmpty"); $("vdMileageLoader") && $("vdMileageLoader").classList.remove("hidden");
+            try { const d = await fetchExtras(daysFor("mileage")); renderMileage(d.mileage_history || []); }
+            catch (_) { hideChartLoader("vdMileageLoader"); showChartEmpty("vdMileageEmpty"); }
+        }
+        async function loadCellImbal() {
+            const loader = $("vdCellImbalLoader");
+            if (loader) loader.classList.remove("hidden");
+            hideChartEmpty("vdCellImbalEmpty");
+            try {
+                const resp = await fetch(
+                    withQS(CFG.cellImbalUrl, { registration_number: currentReg, spv: CFG.spv, days: daysFor("imbal") }),
+                    { credentials: "same-origin" }
+                );
+                const data = await resp.json();
+                if (data.error) throw new Error(data.error);
+                renderCellImbalance(data.cell_imbalance_history || []);
+            } catch (_) {
+                if (loader) loader.classList.add("hidden");
+                renderCellImbalance([]);
+            }
+        }
+
+        // ── Fleet Mileage chart (distance per day · median + 200 km threshold) ─
+        function renderMileage(rows) {
+            hideChartLoader("vdMileageLoader");
+            if (mileageChart) { try { mileageChart.destroy(); } catch (_) { } mileageChart = null; }
+            const labels = (rows || []).map(r => r.date);
+            const values = (rows || []).map(r => r.km);
+            const valid = values.filter(v => v != null);
+            const hasData = valid.length > 0;
+            if (!hasData) { showChartEmpty("vdMileageEmpty"); return; }
+            // Median of the valid daily distances.
+            const sorted = [...valid].sort((a, b) => a - b);
+            const mid = Math.floor(sorted.length / 2);
+            const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+            const THRESHOLD = 200;
+            mileageChart = new Chart($("vdMileageChart").getContext("2d"), {
+                type: "bar",
+                data: {
+                    labels, datasets: [{
+                        label: "Distance km", data: values,
+                        backgroundColor: values.map(v => (v != null && v >= THRESHOLD) ? "rgba(14,165,233,0.85)" : "rgba(14,165,233,0.55)"),
+                        borderColor: "#0ea5e9", borderWidth: 1, borderRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { callbacks: { label: c => `${c.parsed.y} km` } },
+                        annotation: {
+                            annotations: {
+                                median: {
+                                    type: 'line', yMin: median, yMax: median,
+                                    borderColor: 'rgba(22,163,74,0.8)', borderWidth: 1.5, borderDash: [5, 4],
+                                    label: { display: true, content: 'Median ' + median.toFixed(0), position: 'end', font: { size: 9 }, color: '#16a34a', backgroundColor: 'transparent' }
+                                },
+                                thr: {
+                                    type: 'line', yMin: THRESHOLD, yMax: THRESHOLD,
+                                    borderColor: 'rgba(220,38,38,0.65)', borderWidth: 1.5, borderDash: [5, 4],
+                                    label: { display: true, content: 'Threshold 200', position: 'end', font: { size: 9 }, color: '#dc2626', backgroundColor: 'transparent' }
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: { beginAtZero: true, title: { display: true, text: "km" }, grid: { color: "rgba(0,0,0,0.05)" } },
+                        x: { ticks: { maxRotation: 45, minRotation: 30 } }
+                    }
+                }
+            });
+        }
+
+        // ── Low SOC events table (rendered only when there are events) ─────────
+        function renderLowSoc(events) {
+            const section = $("vdLowSocSection");
+            const body = $("vdLowSocBody");
+            if (!section || !body) return;
+            if (!events || !events.length) {
+                section.classList.add("hidden");
+                body.innerHTML = "";
+                return;
+            }
+            section.classList.remove("hidden");
+            body.innerHTML = events.slice(0, 10).map(e => {
+                const soc = e.min_soc != null ? e.min_soc.toFixed(1) + "%" : "--";
+                const col = e.min_soc != null && e.min_soc < 15 ? "#dc2626" : "#ca8a04";
+                return `<tr class="hover:bg-gray-50">
+            <td class="px-3 py-2 text-gray-700 whitespace-nowrap">${e.start_time || "--"}</td>
+            <td class="px-3 py-2 text-gray-700 whitespace-nowrap">${e.end_time || "--"}</td>
+            <td class="px-3 py-2 text-gray-700">${e.duration || "--"}</td>
+            <td class="px-3 py-2 text-right font-semibold" style="color:${col}">${soc}</td>
+            <td class="px-3 py-2 text-gray-600 whitespace-nowrap">${e.lowest_soc_time || "--"}</td>
+            <td class="px-3 py-2 text-right text-gray-700">${e.readings_count != null ? e.readings_count : "--"}</td>
+        </tr>`;
+            }).join("");
+        }
+
+        // ── DTC overview card ─────────────────────────────────────────────────
+        async function loadDtc() {
+            const loader = $("vdDtcLoader"), content = $("vdDtcContent");
+            if (loader) loader.classList.remove("hidden");
+            if (content) content.classList.add("hidden");
+            try {
+                const resp = await fetch(
+                    withQS(CFG.dtcSummaryUrl, { registration_number: currentReg, spv: CFG.spv }),
+                    { credentials: "same-origin" }
+                );
+                const d = await resp.json();
+                renderDtc(d && d.success ? d : { total: 0, codes: [], events: [] });
+            } catch (_) {
+                renderDtc({ total: 0, codes: [], events: [] });
+            }
+        }
+
+        function renderDtc(d) {
+            const loader = $("vdDtcLoader"), content = $("vdDtcContent");
+            if (loader) loader.classList.add("hidden");
+            if (content) content.classList.remove("hidden");
+            const total = d.total || 0;
+            setText("vdDtcTotal", total);
+            const badge = $("vdDtcOpenBadge");
+            if (badge) {
+                if (total > 0) { badge.textContent = total + " open DTC" + (total === 1 ? "" : "s"); badge.classList.remove("hidden"); }
+                else { badge.classList.add("hidden"); }
+            }
+            const codes = d.codes || [];
+            const empty = $("vdDtcEmpty"), list = $("vdDtcCodes");
+            if (!codes.length) {
+                if (empty) empty.classList.remove("hidden");
+                if (list) list.innerHTML = "";
+            } else {
+                if (empty) empty.classList.add("hidden");
+                if (list) list.innerHTML = codes.map(c => `
+                <div class="flex items-center justify-between gap-2 text-sm">
+                    <span class="truncate text-gray-700" title="${(c.name || "").replace(/"/g, "&quot;")}">
+                        <span class="font-mono text-xs text-gray-500">${c.code || ""}</span>
+                        ${c.name ? " · " + c.name : ""}
+                    </span>
+                    <span class="font-semibold text-gray-800 shrink-0">${c.count}</span>
+                </div>`).join("");
+            }
+            renderDtcTable(d.events || []);
+        }
+
+        // ── DTC events table (grouped by DTC code, matching DTC Alerts page) ───
+        let _dtcEvents = [];
+        let _dtcSort = { key: "count", dir: "desc" };
+        let _dtcExpandedCodes = new Set();
+
+        window.vdDtcSort = function vdDtcSort(key) {
+            _dtcSort.dir = (_dtcSort.key === key && _dtcSort.dir === "desc") ? "asc" : "desc";
+            _dtcSort.key = key;
+            renderDtcTable(_dtcEvents);
+        };
+
+        window.vdDtcToggle = function vdDtcToggle(code, btn, evt) {
+            if (evt) evt.stopPropagation();
+            const isOpen = _dtcExpandedCodes.has(code);
+            document.querySelectorAll(`tr.vd-dtc-sub[data-code="${CSS.escape(code)}"]`).forEach(r => {
+                r.style.display = isOpen ? "none" : "";
+            });
+            const svg = btn.querySelector("svg");
+            if (svg) svg.style.transform = isOpen ? "" : "rotate(90deg)";
+            if (isOpen) _dtcExpandedCodes.delete(code); else _dtcExpandedCodes.add(code);
+        };
+
+        function fmtDtcTs(t) {
+            if (!t) return "--";
+            const dt = new Date(String(t).replace(" ", "T"));
+            if (isNaN(dt)) return String(t);
+            return dt.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+        }
+
+        function _escDtc(s) {
+            return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+        }
+
+        function renderDtcTable(events) {
+            _dtcEvents = events || [];
+            const section = $("vdDtcTableSection"), body = $("vdDtcTableBody");
+            if (!section || !body) return;
+            if (!_dtcEvents.length) {
+                section.classList.add("hidden");
+                body.innerHTML = "";
+                return;
+            }
+            section.classList.remove("hidden");
+
+            // Group by dtc_code
+            const groupMap = new Map();
+            _dtcEvents.forEach(e => {
+                const code = e.dtc_code || "?";
+                if (!groupMap.has(code)) {
+                    groupMap.set(code, {
+                        dtc_code: code,
+                        description: e.description || "",
+                        severity: e.severity || "",
+                        system: e.system || "",
+                        occurrences: [],
+                    });
+                }
+                groupMap.get(code).occurrences.push(e);
+            });
+
+            // Sort
+            let groups = [...groupMap.values()];
+            const sevOrd = { Critical: 1, High: 2, Medium: 3, Med: 3, Low: 4 };
+            if (_dtcSort.key === "count") {
+                groups.sort((a, b) => _dtcSort.dir === "asc" ? a.occurrences.length - b.occurrences.length : b.occurrences.length - a.occurrences.length);
+            } else if (_dtcSort.key === "dtc") {
+                groups.sort((a, b) => _dtcSort.dir === "asc" ? a.dtc_code.localeCompare(b.dtc_code) : b.dtc_code.localeCompare(a.dtc_code));
+            } else if (_dtcSort.key === "sev") {
+                groups.sort((a, b) => _dtcSort.dir === "asc" ? (sevOrd[a.severity] || 9) - (sevOrd[b.severity] || 9) : (sevOrd[b.severity] || 9) - (sevOrd[a.severity] || 9));
+            } else if (_dtcSort.key === "first") {
+                groups.sort((a, b) => {
+                    const fa = a.occurrences.reduce((m, o) => (o.timestamp && (!m || o.timestamp < m)) ? o.timestamp : m, "");
+                    const fb = b.occurrences.reduce((m, o) => (o.timestamp && (!m || o.timestamp < m)) ? o.timestamp : m, "");
+                    return _dtcSort.dir === "asc" ? fa.localeCompare(fb) : fb.localeCompare(fa);
+                });
+            }
+
+            // Apply search filter
+            const q = ($("vdDtcSearch")?.value || "").toLowerCase().trim();
+            if (q) groups = groups.filter(g =>
+                g.dtc_code.toLowerCase().includes(q) ||
+                g.description.toLowerCase().includes(q) ||
+                g.system.toLowerCase().includes(q)
+            );
+
+            // Update summary
+            setText("vdDtcGroupCount", groups.length);
+            setText("vdDtcOccCount", groups.reduce((s, g) => s + g.occurrences.length, 0));
+
+            body.innerHTML = "";
+            groups.forEach(grp => {
+                const code = grp.dtc_code;
+                const isExpanded = _dtcExpandedCodes.has(code);
+                const cnt = grp.occurrences.length;
+                const countBg = cnt >= 20 ? "bg-red-100 text-red-700" : cnt >= 10 ? "bg-orange-100 text-orange-700" : "bg-blue-50 text-blue-700";
+                const firstTs = grp.occurrences.reduce((m, o) => (o.timestamp && (!m || o.timestamp < m)) ? o.timestamp : m, "");
+
+                // Group row
+                const tr = document.createElement("tr");
+                tr.className = "vd-dtc-group-row";
+                tr.dataset.code = code;
+                tr.innerHTML = `
+                    <td class="px-3 py-2.5 text-center">
+                        <button class="vd-dtc-expand" onclick="vdDtcToggle('${_escDtc(code)}',this,event)">
+                            <svg style="transition:transform .22s;${isExpanded ? "transform:rotate(90deg)" : ""}" class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7"/>
+                            </svg>
+                            <span>${cnt}</span>
+                        </button>
+                    </td>
+                    <td class="px-3 py-2.5 font-mono font-semibold text-gray-900 whitespace-nowrap">${_escDtc(code)}</td>
+                    <td class="px-3 py-2.5 text-gray-700 max-w-xs truncate" title="${_escDtc(grp.description)}">${_escDtc(grp.description) || "--"}</td>
+                    <td class="px-3 py-2.5 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-xs font-semibold ${severityClass(grp.severity)}">${_escDtc(grp.severity) || "--"}</span></td>
+                    <td class="px-3 py-2.5 text-xs text-gray-500 capitalize whitespace-nowrap">${_escDtc((grp.system || "--").replace(/_/g, " "))}</td>
+                    <td class="px-3 py-2.5 text-xs text-gray-500 whitespace-nowrap">${firstTs ? fmtDtcTs(firstTs) : "--"}</td>
+                    <td class="px-3 py-2.5 text-center"><span class="px-2 py-0.5 rounded-md text-xs font-bold ${countBg}">${cnt}</span></td>`;
+                body.appendChild(tr);
+
+                // Sub-rows bucketed by minute
+                const buckets = new Map();
+                grp.occurrences.forEach(occ => {
+                    const ts = occ.timestamp || "";
+                    const bucket = ts ? ts.slice(0, 16) : "__none__";
+                    if (!buckets.has(bucket)) buckets.set(bucket, []);
+                    buckets.get(bucket).push(occ);
+                });
+                let rowIdx = 0;
+                buckets.forEach(occs => {
+                    const sub = document.createElement("tr");
+                    sub.className = "vd-dtc-sub";
+                    sub.dataset.code = code;
+                    sub.style.display = isExpanded ? "" : "none";
+                    const badge = occs.length > 1 ? `<span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold bg-indigo-100 text-indigo-700">×${occs.length}</span>` : "";
+                    sub.innerHTML = `
+                        <td class="px-3 py-2 text-center text-gray-300 text-xs">${++rowIdx}</td>
+                        <td class="px-3 py-2 text-gray-400 text-xs font-mono">↳</td>
+                        <td class="px-3 py-2 text-gray-500 text-xs" colspan="5">${fmtDtcTs(occs[0].timestamp)}${badge}</td>`;
+                    body.appendChild(sub);
+                });
+            });
+
+            // Wire search input once
+            const searchEl = $("vdDtcSearch");
+            if (searchEl && !searchEl._vdBound) {
+                searchEl._vdBound = true;
+                searchEl.addEventListener("input", () => renderDtcTable(_dtcEvents));
+            }
+        }
+
+        // ── SoC Jumps & Drops (stacked bar: drops stacked on top of jumps) ─────
+        function renderSocJd(rows) {
+            hideChartLoader("vdSocJdLoader");
+            if (socJdChart) { try { socJdChart.destroy(); } catch (_) { } socJdChart = null; }
+            const labels = (rows || []).map(r => r.date);
+            const jumps = (rows || []).map(r => r.jumps || 0);
+            const drops = (rows || []).map(r => r.drops || 0);
+            const hasData = labels.length > 0 && (jumps.some(v => v > 0) || drops.some(v => v > 0));
+            if (!hasData) { showChartEmpty("vdSocJdEmpty"); return; }
+            socJdChart = new Chart($("vdSocJdChart").getContext("2d"), {
+                type: "bar",
+                data: {
+                    labels, datasets: [
+                        { label: "Jumps", data: jumps, backgroundColor: "rgba(234,179,8,0.8)", borderColor: "#eab308", borderWidth: 1, stack: "events", maxBarThickness: 40 },
+                        { label: "Drops", data: drops, backgroundColor: "rgba(239,68,68,0.8)", borderColor: "#ef4444", borderWidth: 1, stack: "events", maxBarThickness: 40 }
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    onClick: (evt, els) => {
+                        if (evt.native) evt.native.stopPropagation();
+                        if (!els.length) return;
+                        const d = labels[els[0].index];
+                        window.open(withQS(CFG.socJumpsDropsUrl, { registration_number: currentReg, start_date: d, end_date: d }), "_blank");
+                    },
+                    onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? "pointer" : "default"; },
+                    plugins: {
+                        legend: { display: true, position: "top", labels: { boxWidth: 10, font: { size: 10 } } },
+                        tooltip: { mode: "index", intersect: false }
+                    },
+                    scales: {
+                        x: { stacked: true, ticks: { maxRotation: 45, minRotation: 30 } },
+                        y: { stacked: true, beginAtZero: true, ticks: { precision: 0 }, title: { display: true, text: "Events" }, grid: { color: "rgba(0,0,0,0.05)" } }
+                    }
+                }
+            });
+        }
+
+        function renderEfficiency(rows, summary) {
+            hideChartLoader("vdEffLoader");
+            if (effChart) { try { effChart.destroy(); } catch (_) { } effChart = null; }
+            const labels = rows.map(r => r.date);
+            const values = rows.map(r => r.kwh_per_km);
+            if (!values.length) { showChartEmpty("vdEffEmpty"); }
+            else {
+                const ctx = $("vdEffChart").getContext("2d");
+                // Threshold via the energy-consumption page's logic: mean + 2·std of
+                // the per-day efficiency values marks the upper-outlier bound. Bars
+                // above it are flagged red; a dashed line marks the threshold.
+                const valid = values.filter(v => v != null);
+                let threshold = null;
+                if (valid.length >= 2) {
+                    const mean = valid.reduce((a, b) => a + b, 0) / valid.length;
+                    const sd = Math.sqrt(valid.reduce((a, b) => a + (b - mean) * (b - mean), 0) / valid.length);
+                    threshold = Math.round((mean + 2 * sd) * 100) / 100;
+                }
+                const annotations = {};
+                if (threshold != null) {
+                    annotations.thr = {
+                        type: 'line', yMin: threshold, yMax: threshold,
+                        borderColor: 'rgba(220,38,38,0.6)', borderWidth: 1.5, borderDash: [5, 4],
+                        label: { display: true, content: 'Threshold ' + threshold, position: 'end', font: { size: 9 }, color: '#dc2626', backgroundColor: 'transparent' }
+                    };
+                }
+                effChart = new Chart(ctx, {
+                    type: "bar",
+                    data: {
+                        labels, datasets: [{
+                            label: "kWh/km", data: values,
+                            backgroundColor: values.map(v => (threshold != null && v != null && v > threshold) ? "rgba(239,68,68,0.75)" : "rgba(147,51,234,0.75)"),
+                            borderColor: values.map(v => (threshold != null && v != null && v > threshold) ? "#dc2626" : "#9333ea"),
+                            borderWidth: 1, borderRadius: 4
+                        }]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        onClick: (evt, els) => {
+                            if (evt.native) evt.native.stopPropagation();
+                            if (!els.length) return;
+                            // Open the energy-consumption page for the clicked day.
+                            const clickedDate = labels[els[0].index];
+                            window.open(withQS(CFG.energyConsumptionUrl, { vehicle_search: currentReg, start_date: clickedDate, end_date: clickedDate }), "_blank");
+                        },
+                        onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? "pointer" : "default"; },
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: { callbacks: { label: c => `${c.parsed.y} kWh/km` } },
+                            annotation: { annotations }
+                        },
+                        scales: {
+                            y: { title: { display: true, text: "kWh/km" }, grid: { color: "rgba(0,0,0,0.05)" } },
+                            x: { ticks: { maxRotation: 45, minRotation: 30 } }
+                        }
+                    }
+                });
+            }
+            $("tileEffVal").textContent = summary.avg_efficiency_15d != null ? summary.avg_efficiency_15d.toFixed(2) + " kWh/km" : "--";
+            $("tileKmVal").textContent = summary.total_km_15d != null ? summary.total_km_15d.toFixed(0) + " km" : "--";
+        }
+
+        function renderVoltage(rows, summary) {
+            hideChartLoader("vdVoltLoader");
+            if (voltChart) { try { voltChart.destroy(); } catch (_) { } voltChart = null; }
+            const labels = rows.map(r => r.date);
+            // Plot the min–max voltage range per date (floating bar) plus V Max /
+            // V Min dots — the same representation as the Voltage Range report.
+            const floatData = rows.map(r => (r.v_min != null && r.v_max != null) ? [r.v_min, r.v_max] : null);
+            const maxDots = rows.map(r => r.v_max);
+            const minDots = rows.map(r => r.v_min);
+            const hasData = rows.length > 0 && rows.some(r => r.v_min != null || r.v_max != null);
+            if (!hasData) { showChartEmpty("vdVoltEmpty"); }
+            else {
+                // Tight Y bounds from the actual values.
+                const allVals = rows.flatMap(r => [r.v_min, r.v_max]).filter(v => v != null);
+                const dMin = allVals.length ? Math.min(...allVals) : 0;
+                const dMax = allVals.length ? Math.max(...allVals) : 100;
+                const pad = Math.max((dMax - dMin) * 0.08, 1);
+                voltChart = new Chart($("vdVoltChart").getContext("2d"), {
+                    type: "bar",
+                    data: {
+                        labels,
+                        datasets: [
+                            {
+                                label: "Voltage Range", data: floatData,
+                                backgroundColor: "rgba(148,163,184,0.30)", borderColor: "rgba(100,116,139,0.8)",
+                                borderWidth: 0, barPercentage: 0.12, categoryPercentage: 1.0, order: 2
+                            },
+                            {
+                                label: "V Max", data: maxDots, type: "scatter",
+                                backgroundColor: "rgba(159,197,232,0.95)", borderColor: "#fff", borderWidth: 1.5,
+                                pointRadius: 5, pointHoverRadius: 7, pointStyle: "circle", order: 1
+                            },
+                            {
+                                label: "V Min", data: minDots, type: "scatter",
+                                backgroundColor: "rgba(206,126,0,0.95)", borderColor: "#fff", borderWidth: 1.5,
+                                pointRadius: 5, pointHoverRadius: 7, pointStyle: "circle", order: 1
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        interaction: { mode: "index", intersect: false },
+                        onClick: (evt, els) => {
+                            if (!els.length) return;
+                            // Open vehicle cell-voltage detail modal instead of navigating away
+                            openVdVoltModal(currentReg, labels[els[0].index]);
+                        },
+                        onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? "pointer" : "default"; },
+                        plugins: {
+                            legend: { display: true, position: "top", labels: { usePointStyle: true, filter: item => item.text !== "Voltage Range", font: { size: 10 } } },
+                            tooltip: {
+                                callbacks: {
+                                    label: c => {
+                                        if (c.dataset.label === "Voltage Range") {
+                                            const raw = c.raw;
+                                            return Array.isArray(raw) ? `Range: ${raw[0]} – ${raw[1]} V` : null;
+                                        }
+                                        return `${c.dataset.label}: ${c.parsed.y != null ? c.parsed.y + " V" : "N/A"}`;
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            y: { min: Math.floor((dMin - pad) * 10) / 10, max: Math.ceil((dMax + pad) * 10) / 10, title: { display: true, text: "Voltage (V)" }, grid: { color: "rgba(0,0,0,0.05)" } },
+                            x: { ticks: { maxRotation: 45, minRotation: 30 } }
+                        }
+                    }
+                });
+            }
+            setText("tileVoltVal", summary.latest_voltage_delta != null ? summary.latest_voltage_delta.toFixed(1) + " V" : "--");
+        }
+
+        // ── Cell Voltage Imbalance (pack-level max cell Δ per day) ────────────
+        // Thresholds match the voltage differential report: warn >0.1 V, high >0.2 V.
+        // Shown side-by-side with the voltage range card when data is present.
+        function renderCellImbalance(rows) {
+            const card = $("vdCellImbalCard");
+            const grid = $("vdVoltImbalGrid");
+            const loader = $("vdCellImbalLoader");
+            if (loader) loader.classList.add("hidden");
+            if (cellImbalChart) { try { cellImbalChart.destroy(); } catch (_) {} cellImbalChart = null; }
+
+            const hasData = rows.length > 0 && rows.some(r => (r.a_diff || 0) + (r.b_diff || 0) + (r.c_diff || 0) > 0);
+            if (!hasData) {
+                if (card) card.classList.add("hidden");
+                if (grid) grid.classList.remove("vd-volt-2col");
+                return;
+            }
+            if (card) card.classList.remove("hidden");
+            if (grid) grid.classList.add("vd-volt-2col");
+
+            const WARN = 0.1, HIGH = 0.2;
+            // RAG color per bar: green / amber / red based on diff value
+            const ragBg = (v, a) => v > HIGH ? `rgba(220,38,38,${a})` : v > WARN ? `rgba(217,119,6,${a})` : `rgba(22,163,74,${a})`;
+            const labels = rows.map(r => r.date);
+
+            // Pack colors: A = blue, B = amber, C = emerald — but intensity follows RAG
+            // Use pack-specific base hues for legend clarity; RAG applied to bar fill.
+            const makeDs = (key, packLabel, baseFill, baseBorder) => ({
+                label: packLabel,
+                data: rows.map(r => r[key] > 0 ? r[key] : null),
+                backgroundColor: rows.map(r => ragBg(r[key] || 0, 0.80)),
+                borderColor: rows.map(r => ragBg(r[key] || 0, 1.0)),
+                borderWidth: 1,
+                borderRadius: 2,
+            });
+
+            cellImbalChart = new Chart($("vdCellImbalChart").getContext("2d"), {
+                type: "bar",
+                data: {
+                    labels,
+                    datasets: [
+                        makeDs("a_diff", "Pack A"),
+                        makeDs("b_diff", "Pack B"),
+                        makeDs("c_diff", "Pack C"),
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    interaction: { mode: "index", intersect: false },
+                    plugins: {
+                        legend: { display: true, position: "top", labels: { usePointStyle: true, font: { size: 10 } } },
+                        tooltip: {
+                            callbacks: {
+                                label: c => c.parsed.y != null
+                                    ? `${c.dataset.label}: ${(c.parsed.y * 1000).toFixed(0)} mV`
+                                    : null
+                            }
+                        },
+                        annotation: {
+                            annotations: {
+                                highThreshold: {
+                                    type: "line", yMin: HIGH, yMax: HIGH,
+                                    borderColor: "rgba(220,38,38,0.7)", borderWidth: 1.5, borderDash: [5, 4],
+                                    label: {
+                                        display: true, content: "High 200mV",
+                                        position: "end", font: { size: 9 },
+                                        color: "#dc2626", backgroundColor: "transparent"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            min: 0,
+                            title: { display: true, text: "Cell Δ (V)" },
+                            ticks: { callback: v => v.toFixed(2) },
+                            grid: { color: "rgba(0,0,0,0.05)" }
+                        },
+                        x: { ticks: { maxRotation: 45, minRotation: 30 } }
+                    }
+                }
+            });
+        }
+
+        function renderLogs(logs, summary) {
+            const tile = $("tileLogsVal");
+            if (tile) {
+                tile.textContent = summary.recent_issues != null ? summary.recent_issues : "0";
+                tile.style.color = (summary.recent_issues || 0) > 0 ? "#b91c1c" : "#16a34a";
+            }
+            setText("tileLogsSub", `${summary.open_issues || 0} open · Intervention Logs →`);
+            const section = $("vdLogsSection"), body = $("vdLogsBody");
+            const wrap = $("vdLogsWrap"), empty = $("vdLogsEmpty");
+            if (section) section.classList.remove("hidden");
+            if (!logs.length) {
+                if (wrap) wrap.classList.add("hidden");
+                if (empty) empty.classList.remove("hidden");
+                if (body) body.innerHTML = "";
+                return;
+            }
+            if (wrap) wrap.classList.remove("hidden");
+            if (empty) empty.classList.add("hidden");
+            body.innerHTML = logs.map(l => `
+        <tr class="hover:bg-gray-50">
+            <td class="px-3 py-2 text-gray-700 whitespace-nowrap">${l.reported_date || "--"}</td>
+            <td class="px-3 py-2 font-medium text-gray-800">${l.issue_id || "--"}</td>
+            <td class="px-3 py-2 text-gray-700 max-w-xs truncate" title="${(l.issue || "").replace(/"/g, "&quot;")}">${l.issue || "--"}</td>
+            <td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-xs font-semibold ${severityClass(l.severity)}">${l.severity || "--"}</span></td>
+            <td class="px-3 py-2 text-gray-700">${l.status || "--"}</td>
+            <td class="px-3 py-2 text-right text-gray-700">${l.downtime_hours != null ? l.downtime_hours : "--"}</td>
+        </tr>`).join("");
+        }
+
+        // ── Alerts & alarms summary ───────────────────────────────────────────
+        async function loadAlerts() {
+            const set = (id, v) => { const el = $(id); if (el) el.textContent = (v == null ? "--" : v); };
+            set("vdAlertActiveVal", "…"); set("vdAlertAckVal", "…"); set("vdAlertHistVal", "…");
+            set("vdAlertCritVal", "…"); set("vdAlertMajVal", "…"); set("vdAlertMinVal", "…");
+            try {
+                const resp = await fetch(
+                    withQS(CFG.alertsSummaryUrl, { registration_number: currentReg, spv: CFG.spv }),
+                    { credentials: "same-origin" }
+                );
+                const d = await resp.json();
+                if (!d.success) throw new Error(d.error || "alerts error");
+                const sev = d.severity || {};
+                set("vdAlertActiveVal", d.active);
+                set("vdAlertAckVal", d.acknowledged);
+                set("vdAlertHistVal", d.historical);
+                set("vdAlertCritVal", (sev.critical || 0) + (sev.high || 0));
+                set("vdAlertMajVal", sev.major || 0);
+                set("vdAlertMinVal", sev.minor || 0);
+            } catch (_) {
+                ["vdAlertActiveVal", "vdAlertAckVal", "vdAlertHistVal", "vdAlertCritVal", "vdAlertMajVal", "vdAlertMinVal"]
+                    .forEach(id => set(id, "--"));
+            }
+        }
+
+        // ── Per-chart time-range pills ────────────────────────────────────────
+        // Each chart card carries its own `data-chart` pill group. A change
+        // reloads only that chart.
+        const CHART_RELOADERS = {
+            temp: loadTemp,
+            soh: loadSoh,
+            eff: loadEff,
+            socjd: loadSocJdChart,
+            volt: loadVolt,
+            mileage: loadMileage,
+            imbal: loadCellImbal,
+        };
+        document.addEventListener("click", function (e) {
+            const btn = e.target.closest(".vd-pill[data-chart]");
+            if (!btn) return;
+            // Pills live inside clickable cards/anchors. Capture phase + stop lets
+            // us intercept before the card's own click handler / anchor navigation.
+            e.preventDefault();
+            e.stopPropagation();
+            const chart = btn.dataset.chart, range = btn.dataset.range;
+            if (!chart || chartRanges[chart] === range) return;
+            chartRanges[chart] = range;
+            const group = btn.closest("[data-chart-pills]");
+            if (group) group.querySelectorAll(".vd-pill").forEach(p => p.classList.toggle("active", p === btn));
+            if (!currentReg) return;
+            const reload = CHART_RELOADERS[chart];
+            if (reload) reload();
+            // SoC J&D deep-link tracks its own range.
+            if (chart === "socjd") wireDeepLinks();
+        }, true);
+
+        // ── Refresh ───────────────────────────────────────────────────────────
+        $("vdRefresh").addEventListener("click", function () {
+            if (currentReg) selectVehicle(currentReg);
+        });
+
+        if (window.lucide) lucide.createIcons();
+
+        // ── Temperature vs SOC Modal (opened from the Max Temperature card) ──────
+        // Embeds the temp-vs-soc page (sidebar-free embed view) filtered to the
+        // current vehicle, instead of opening a new tab.
+        function openVdTempModal(reg, dateLabel) {
+            const modal = $("vdTempDetailModal");
+            if (!modal || !reg) return;
+            const d = dateLabel || todayISO();
+            setText("vdTempModalTitle", "Temperature vs SOC — " + reg);
+            setText("vdTempModalSubtitle", d);
+            const url = withQS(CFG.tempVsSocUrl, { registration_number: reg, date: d, spv: CFG.spv, embed: 1 });
+            const frame = $("vdTempModalFrame");
+            if (frame) frame.src = url;
+            modal.classList.remove("hidden");
+            modal.classList.add("flex");
+            document.body.style.overflow = "hidden";
+        }
+        window.closeVdTempModal = function () {
+            const modal = $("vdTempDetailModal");
+            if (!modal) return;
+            modal.classList.add("hidden");
+            modal.classList.remove("flex");
+            const frame = $("vdTempModalFrame");
+            if (frame) frame.src = "about:blank";
+            document.body.style.overflow = "";
+        };
+        // Card-level click (chart bars stopPropagation and pass their own date).
+        $("vdTempCard")?.addEventListener("click", function () {
+            if (currentReg) openVdTempModal(currentReg, todayISO());
+        });
+        const _vdTempModal = $("vdTempDetailModal");
+        if (_vdTempModal) {
+            _vdTempModal.addEventListener("click", e => { if (e.target === _vdTempModal) closeVdTempModal(); });
+        }
+        document.addEventListener("keydown", e => { if (e.key === "Escape") closeVdTempModal(); });
+
+        // ── SOH Modal (opened from the SOH card) — plots ALL SOH points ─────────
+        let vdSohModalChart = null;
+        function openVdSohModal(reg) {
+            const modal = $("vdSohDetailModal");
+            if (!modal || !reg) return;
+            setText("vdSohModalTitle", "SOH History — " + reg);
+            setText("vdSohModalSubtitle", "All recorded points");
+            $("vdSohModalSpinner").classList.remove("hidden");
+            $("vdSohModalEmpty").classList.add("hidden");
+            $("vdSohModalChartWrap").classList.add("hidden");
+            if (vdSohModalChart) { try { vdSohModalChart.destroy(); } catch (_) { } vdSohModalChart = null; }
+            modal.classList.remove("hidden");
+            modal.classList.add("flex");
+            document.body.style.overflow = "hidden";
+            fetch(withQS(CFG.sohUrl, { registration_number: reg, spv: CFG.spv, days: "lifetime" }), { credentials: "same-origin" })
+                .then(r => r.json())
+                .then(data => {
+                    $("vdSohModalSpinner").classList.add("hidden");
+                    const rows = Array.isArray(data) ? data : [];
+                    if (!rows.length) { $("vdSohModalEmpty").classList.remove("hidden"); return; }
+                    $("vdSohModalChartWrap").classList.remove("hidden");
+                    const labels = rows.map(r => r.date);
+                    const values = rows.map(r => r.soh);
+                    const ctx = $("vdSohModalChart").getContext("2d");
+                    const grad = ctx.createLinearGradient(0, 0, 0, 360);
+                    grad.addColorStop(0, "rgba(22,163,74,0.30)");
+                    grad.addColorStop(1, "rgba(22,163,74,0.0)");
+                    vdSohModalChart = new Chart(ctx, {
+                        type: "line",
+                        data: { labels, datasets: [{ label: "SOH %", data: values, borderColor: "#16a34a", backgroundColor: grad, fill: true, tension: 0.3, pointRadius: 2, pointHoverRadius: 5, borderWidth: 2, spanGaps: true }] },
+                        options: {
+                            responsive: true, maintainAspectRatio: false, animation: false,
+                            plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `SOH: ${c.parsed.y}%` } } },
+                            scales: {
+                                y: { min: 0, max: 100, ticks: { callback: v => v + "%" }, grid: { color: "rgba(0,0,0,0.05)" } },
+                                x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: true, maxTicksLimit: 16 } }
+                            }
+                        }
+                    });
+                })
+                .catch(() => { $("vdSohModalSpinner").classList.add("hidden"); $("vdSohModalEmpty").classList.remove("hidden"); });
+        }
+        window.closeVdSohModal = function () {
+            const modal = $("vdSohDetailModal");
+            if (!modal) return;
+            modal.classList.add("hidden");
+            modal.classList.remove("flex");
+            document.body.style.overflow = "";
+        };
+        $("vdSohCard")?.addEventListener("click", function () {
+            if (currentReg) openVdSohModal(currentReg);
+        });
+        const _vdSohModal = $("vdSohDetailModal");
+        if (_vdSohModal) {
+            _vdSohModal.addEventListener("click", e => { if (e.target === _vdSohModal) closeVdSohModal(); });
+        }
+        document.addEventListener("keydown", e => { if (e.key === "Escape") closeVdSohModal(); });
+
+        // ── Vehicle Voltage Detail Modal (opened from bar click on Voltage chart) ─
+        // Voltage vs time for the clicked day, sourced from the BMS APIs.
+        const VOLT_TS_API_DASH = "{% url 'vehicle:vehicle_voltage_timeseries_api' %}";
+        window.vdVoltModalChart = null;
+        let vdVoltModalChart = null;
+
+        const VD_VOLT_COL = "rgba(37,99,235,1)";   // overall voltage (blue)
+        const VD_PACK_COL = { a: "rgba(249,115,22,1)", b: "rgba(34,197,94,1)", c: "rgba(139,92,246,1)" };
+
+        // "2026-06-16T02:19:27" → "16 Jun, 02:19:27" (full label, used in tooltips)
+        function vdFmtTs(t) {
+            if (!t) return "";
+            const dt = new Date(String(t).replace(" ", "T"));
+            if (isNaN(dt)) return String(t);
+            return dt.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+        }
+
+        // "2026-06-16T02:19:27" → "02:19:27" (time only, for the single-day x-axis)
+        function vdFmtTime(t) {
+            if (!t) return "";
+            const dt = new Date(String(t).replace(" ", "T"));
+            if (isNaN(dt)) return String(t);
+            return dt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+        }
+
+        function openVdVoltModal(reg, dateLabel) {
+            const modal = $("vdVoltDetailModal");
+            if (!modal) return;
+            const day = dateLabel || todayISO();
+            // Header
+            $("vdVoltModalTitle").textContent = "Voltage vs Time — " + reg;
+            $("vdVoltModalSubtitle").textContent = day;
+            // Reset states
+            $("vdVoltModalSpinner").classList.remove("hidden");
+            $("vdVoltModalError").classList.add("hidden");
+            $("vdVoltModalNoData").classList.add("hidden");
+            $("vdVoltModalChartWrap").classList.add("hidden");
+            if (vdVoltModalChart) { vdVoltModalChart.destroy(); vdVoltModalChart = null; window.vdVoltModalChart = null; }
+            // Show modal
+            modal.classList.remove("hidden");
+            modal.classList.add("flex");
+            document.body.style.overflow = "hidden";
+            // Fetch the selected day's voltage vs time
+            const url = VOLT_TS_API_DASH
+                + "?registration_number=" + encodeURIComponent(reg)
+                + "&date=" + encodeURIComponent(day)
+                + "&spv=" + encodeURIComponent(CFG.spv || "");
+            fetch(url, { credentials: "same-origin" })
+                .then(r => r.json())
+                .then(json => {
+                    $("vdVoltModalSpinner").classList.add("hidden");
+                    if (json.error) {
+                        const el = $("vdVoltModalError"); el.textContent = json.error; el.classList.remove("hidden"); return;
+                    }
+                    renderVdVoltModalChart(json);
+                })
+                .catch(() => {
+                    $("vdVoltModalSpinner").classList.add("hidden");
+                    const el = $("vdVoltModalError"); el.textContent = "Failed to load voltage data."; el.classList.remove("hidden");
+                });
+        }
+
+        window.closeVdVoltModal = function() {
+            const modal = $("vdVoltDetailModal");
+            if (!modal) return;
+            modal.classList.add("hidden");
+            modal.classList.remove("flex");
+            document.body.style.overflow = "";
+        };
+
+        function renderVdVoltModalChart(json) {
+            const ts       = json.timestamps  || [];
+            const voltage  = json.voltage      || [];
+            const packA    = json.pack_volt_a  || [];
+            const packB    = json.pack_volt_b  || [];
+            const packC    = json.pack_volt_c  || [];
+            const hasPacks = !!json.has_pack_data;
+
+            const hasAny = [...voltage, ...packA, ...packB, ...packC].some(v => v != null);
+            if (!hasAny) { $("vdVoltModalNoData").classList.remove("hidden"); return; }
+            $("vdVoltModalChartWrap").classList.remove("hidden");
+
+            // Time only on the x-axis (single-day view).
+            const labels = ts.map(vdFmtTime);
+
+            // Voltage on by default. One toggle per pack (A/B/C), off by default,
+            // shown only when that pack has data.
+            const voltToggle = $("vdVoltToggleVoltage");
+            voltToggle.checked = true;
+            const packToggles = { a: $("vdVoltTogglePackA"), b: $("vdVoltTogglePackB"), c: $("vdVoltTogglePackC") };
+            const packWraps   = { a: $("vdVoltTogglePackAWrap"), b: $("vdVoltTogglePackBWrap"), c: $("vdVoltTogglePackCWrap") };
+
+            const datasets = [
+                {
+                    label: "Voltage", _series: "voltage",
+                    data: voltage, borderColor: VD_VOLT_COL, backgroundColor: "rgba(37,99,235,0.10)",
+                    fill: false, tension: 0.3, pointRadius: 0, pointHoverRadius: 5, spanGaps: true,
+                },
+            ];
+            [["a", packA], ["b", packB], ["c", packC]].forEach(([k, arr]) => {
+                const present = arr.some(v => v != null);
+                packToggles[k].checked = false;
+                packWraps[k].classList.toggle("hidden", !present);
+                if (present) datasets.push({
+                    label: "Pack " + k.toUpperCase(), _series: "pack", _pack: k,
+                    data: arr, borderColor: VD_PACK_COL[k], backgroundColor: "transparent",
+                    fill: false, tension: 0.3, pointRadius: 0, pointHoverRadius: 5, spanGaps: true,
+                    hidden: true,
+                });
+            });
+
+            vdVoltModalChart = new Chart($("vdVoltModalChart").getContext("2d"), {
+                type: "line",
+                data: { labels, datasets },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    animation: false,            // plot instantly — no draw animation
+                    interaction: { mode: "index", intersect: false },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { callbacks: {
+                            title: items => ts[items[0]?.dataIndex] ? vdFmtTs(ts[items[0].dataIndex]) : "",
+                            label: ctx => { const v = ctx.parsed.y; return `${ctx.dataset.label}: ${v != null ? v.toFixed(2) + " V" : "N/A"}`; }
+                        }}
+                    },
+                    scales: {
+                        y: {
+                            title: { display: true, text: "Voltage (V)" },
+                            grace: "15%",   // extra headroom so the line isn't cramped
+                            ticks: { callback: v => v.toFixed(0) + " V", maxTicksLimit: 8 },
+                            grid: { color: "rgba(0,0,0,0.05)" }
+                        },
+                        x: { title: { display: true, text: "Time" }, ticks: { maxRotation: 45, minRotation: 30, font: { size: 9 }, autoSkip: true, maxTicksLimit: 12 }, grid: { display: false } }
+                    }
+                }
+            });
+            window.vdVoltModalChart = vdVoltModalChart;
+
+            const applyToggles = () => {
+                if (!vdVoltModalChart) return;
+                vdVoltModalChart.data.datasets.forEach((ds, i) => {
+                    const on = ds._series === "voltage"
+                        ? voltToggle.checked
+                        : !!(packToggles[ds._pack] && packToggles[ds._pack].checked);
+                    vdVoltModalChart.setDatasetVisibility(i, on);
+                });
+                vdVoltModalChart.update();
+            };
+            voltToggle.onchange = applyToggles;
+            ["a", "b", "c"].forEach(k => { packToggles[k].onchange = applyToggles; });
+        }
+
+        // Close modal on backdrop click / Escape
+        const _vdVoltModal = $("vdVoltDetailModal");
+        if (_vdVoltModal) {
+            _vdVoltModal.addEventListener("click", e => { if (e.target === _vdVoltModal) closeVdVoltModal(); });
+        }
+        document.addEventListener("keydown", e => { if (e.key === "Escape") closeVdVoltModal(); });
+
+        if (window.lucide) lucide.createIcons();
+
+        // Auto-load a vehicle passed via ?registration_number=… (sidebar global search).
+        if (CFG.initialReg) {
+            selectVehicle(CFG.initialReg);
+        }
+    })();
+</script>
+
+<!-- Temperature vs SOC Modal (dashboard) — embeds the temp-vs-soc page, sidebar-free -->
+<div id="vdTempDetailModal" class="fixed inset-0 z-[70] hidden items-center justify-center bg-black bg-opacity-60 p-4">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-5xl flex flex-col" style="height:90vh;">
+        <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
+            <div>
+                <h3 class="text-lg font-semibold text-gray-800" id="vdTempModalTitle">Temperature vs SOC</h3>
+                <p class="text-xs text-gray-400 mt-0.5" id="vdTempModalSubtitle"></p>
+            </div>
+            <button onclick="closeVdTempModal()" class="text-gray-400 hover:text-gray-600 p-1 rounded-md hover:bg-gray-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </div>
+        <div class="flex-1 overflow-hidden">
+            <iframe id="vdTempModalFrame" src="about:blank" class="w-full h-full border-0" title="Temperature vs SOC"></iframe>
+        </div>
+    </div>
+</div>
+
+<!-- SOH History Modal (dashboard) — plots all recorded SOH points -->
+<div id="vdSohDetailModal" class="fixed inset-0 z-[70] hidden items-center justify-center bg-black bg-opacity-60 p-4">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-4xl flex flex-col max-h-[90vh]">
+        <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
+            <div>
+                <h3 class="text-lg font-semibold text-gray-800" id="vdSohModalTitle">SOH History</h3>
+                <p class="text-xs text-gray-400 mt-0.5" id="vdSohModalSubtitle">All recorded points</p>
+            </div>
+            <button onclick="closeVdSohModal()" class="text-gray-400 hover:text-gray-600 p-1 rounded-md hover:bg-gray-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </div>
+        <div class="p-6 overflow-y-auto flex-1">
+            <div id="vdSohModalSpinner" class="flex flex-col items-center justify-center py-12">
+                <div class="w-10 h-10 border-4 border-green-200 border-t-green-600 rounded-full animate-spin"></div>
+                <p class="text-sm text-gray-500 mt-3">Fetching SOH history…</p>
+            </div>
+            <div id="vdSohModalEmpty" class="hidden py-12 text-center text-gray-400">
+                <p class="text-sm font-medium text-gray-500">No SOH history available for this vehicle.</p>
+            </div>
+            <div id="vdSohModalChartWrap" class="hidden bg-white rounded-lg border p-4">
+                <div style="height: 360px;">
+                    <canvas id="vdSohModalChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Vehicle Voltage Detail Modal (dashboard) -->
+<div id="vdVoltDetailModal" class="fixed inset-0 z-[70] hidden items-center justify-center bg-black bg-opacity-60 p-4">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-4xl flex flex-col max-h-[90vh]">
+        <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
+            <div>
+                <h3 class="text-lg font-semibold text-gray-800" id="vdVoltModalTitle">Voltage vs Time</h3>
+                <p class="text-xs text-gray-400 mt-0.5" id="vdVoltModalSubtitle">Selected day</p>
+            </div>
+            <button onclick="closeVdVoltModal()" class="text-gray-400 hover:text-gray-600 p-1 rounded-md hover:bg-gray-100">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </div>
+        <div class="p-6 overflow-y-auto flex-1 space-y-4">
+            <!-- Spinner -->
+            <div id="vdVoltModalSpinner" class="flex flex-col items-center justify-center py-12">
+                <div class="w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+                <p class="text-sm text-gray-500 mt-3">Fetching voltage data…</p>
+            </div>
+            <!-- Error -->
+            <div id="vdVoltModalError" class="hidden bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm"></div>
+            <!-- No data -->
+            <div id="vdVoltModalNoData" class="hidden py-12 text-center text-gray-400">
+                <svg class="w-10 h-10 mx-auto mb-3 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+                <p class="text-sm font-medium text-gray-500">Voltage data unavailable for this vehicle.</p>
+                <p class="text-xs mt-1 text-gray-400">No records found for the selected day.</p>
+            </div>
+            <!-- Chart -->
+            <div id="vdVoltModalChartWrap" class="hidden bg-white rounded-lg border p-4">
+                <!-- Series filters — centered above the graph -->
+                <div class="flex flex-wrap justify-center items-center gap-4 mb-3">
+                    <label class="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer select-none">
+                        <input type="checkbox" id="vdVoltToggleVoltage" checked
+                            class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                        Voltage
+                    </label>
+                    <label id="vdVoltTogglePackAWrap" class="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer select-none">
+                        <input type="checkbox" id="vdVoltTogglePackA"
+                            class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                        Pack A
+                    </label>
+                    <label id="vdVoltTogglePackBWrap" class="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer select-none">
+                        <input type="checkbox" id="vdVoltTogglePackB"
+                            class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                        Pack B
+                    </label>
+                    <label id="vdVoltTogglePackCWrap" class="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer select-none">
+                        <input type="checkbox" id="vdVoltTogglePackC"
+                            class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                        Pack C
+                    </label>
+                    <button onclick="if(window.vdVoltModalChart && window.vdVoltModalChart.resetZoom) window.vdVoltModalChart.resetZoom()"
+                        class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">
+                        Reset zoom
+                    </button>
+                </div>
+                <div style="height: 320px;">
+                    <canvas id="vdVoltModalChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}

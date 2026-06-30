@@ -80,27 +80,76 @@ def vehicle_voltage_diff_api(request):
     # Filter to requested vehicle (API may return others)
     rows = [r for r in rows if r.get('registration_number') == reg]
 
-    # Build day-keyed lookup (latest row wins if duplicates)
+    # The API returns up to 3 rows per day for a vehicle — one for each pack
+    # being the most-imbalanced. Each row carries every pack's diff / min / max
+    # plus per-pack timestamps. We bucket each row under the pack that was the
+    # worst on that row. Some API builds include an explicit `max_imbalance_pack`
+    # field; when it's absent we derive it from whichever pack has the largest
+    # diff (argmax), which is equivalent.
+    #   by_date_pack[(date, pack)] → the row where that pack was the worst.
+    #   by_date[date]             → any row for the date (fallback for vendors
+    #                               that still emit a single row per day).
+    def _max_imbalance_pack(row):
+        explicit = (row.get('max_imbalance_pack') or '').strip().lower()
+        if explicit in ('a', 'b', 'c'):
+            return explicit
+        diffs = {}
+        for p in ('a', 'b', 'c'):
+            v = row.get(f'pack_{p}_diff')
+            if isinstance(v, (int, float)):
+                diffs[p] = v
+        return max(diffs, key=diffs.get) if diffs else None
+
     by_date = {}
+    by_date_pack = {}
     for r in rows:
         dt = r.get('dt', '')
-        if dt:
-            by_date[dt] = r
+        if not dt:
+            continue
+        by_date[dt] = r
+        mip = _max_imbalance_pack(r)
+        if mip in ('a', 'b', 'c'):
+            by_date_pack[(dt, mip)] = r
 
-    # Fill the full 30-day range (gaps stay None)
-    labels, pack_a, pack_b, pack_c = [], [], [], []
+    # For each pack build per-day arrays over the full 30-day window. Gaps
+    # stay None. Each pack carries:
+    #   diff / min / max → that pack's own values on its worst-imbalance row
+    #   a_diff/b_diff/c_diff → all three pack diffs from that same row (hover)
+    #   time             → timestamp of that row's peak imbalance
+    packs = {
+        p: {'diff': [], 'min': [], 'max': [],
+            'a_diff': [], 'b_diff': [], 'c_diff': [], 'time': []}
+        for p in ('a', 'b', 'c')
+    }
+
+    labels = []
     for i in range(30):
         d = (start_date + timedelta(days=i)).isoformat()
         labels.append(d)
-        row = by_date.get(d)
-        pack_a.append(row.get('pack_a_diff') if row else None)
-        pack_b.append(row.get('pack_b_diff') if row else None)
-        pack_c.append(row.get('pack_c_diff') if row else None)
+        for p in ('a', 'b', 'c'):
+            row = by_date_pack.get((d, p)) or by_date.get(d)
+            pk = packs[p]
+            if row:
+                pk['diff'].append(row.get(f'pack_{p}_diff'))
+                pk['min'].append(row.get(f'pack_{p}_min_cell_volt'))
+                pk['max'].append(row.get(f'pack_{p}_max_cell_volt'))
+                pk['a_diff'].append(row.get('pack_a_diff'))
+                pk['b_diff'].append(row.get('pack_b_diff'))
+                pk['c_diff'].append(row.get('pack_c_diff'))
+                # Prefer a single row-level `diff_time`; fall back to this
+                # pack's own `pack_<p>_diff_time` when the API splits it per pack.
+                pk['time'].append(row.get('diff_time') or row.get(f'pack_{p}_diff_time'))
+            else:
+                pk['diff'].append(None)
+                pk['min'].append(None)
+                pk['max'].append(None)
+                pk['a_diff'].append(None)
+                pk['b_diff'].append(None)
+                pk['c_diff'].append(None)
+                pk['time'].append(None)
 
     return JsonResponse({
         'registration_number': reg,
         'labels': labels,
-        'pack_a': pack_a,
-        'pack_b': pack_b,
-        'pack_c': pack_c,
+        'packs': packs,
     })
