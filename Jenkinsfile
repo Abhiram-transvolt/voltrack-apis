@@ -78,6 +78,50 @@ pipeline {
       }
     }
 
+    stage('Test') {
+      // Runs on every branch/build. A non-zero pytest exit code fails this
+      // stage and aborts the pipeline, so the Deploy stage below is never
+      // reached unless the full unit-test suite passes. This gate applies to
+      // dev, uat and prod alike.
+      steps {
+        sh '''#!/usr/bin/env bash
+set -euo pipefail
+
+# Prefer python3; fall back to python.
+PYTHON_BIN="$(command -v python3 || command -v python)"
+echo "Using Python: $PYTHON_BIN ($($PYTHON_BIN --version 2>&1))"
+
+# Isolated virtualenv so we never touch the agent's system site-packages.
+"$PYTHON_BIN" -m venv .ci-venv
+# shellcheck disable=SC1091
+. .ci-venv/bin/activate
+
+pip install --quiet --upgrade pip
+pip install --quiet -r requirements.txt
+pip install --quiet pytest pytest-cov httpx
+
+# The app validates a handful of DB URLs at import time (they build lazy
+# SQLAlchemy engines that never actually connect during unit tests, since the
+# test suite overrides the DB dependencies and mocks Athena). Provide dummy,
+# parseable values so `import main` succeeds in CI without real credentials.
+export AUTH_DB_URL="postgresql+psycopg2://ci:ci@localhost:5432/ci"
+export VOLTRACK_JOB_DB="postgresql+psycopg2://ci:ci@localhost:5432/ci"
+export VOLTRACK_RAW_DB_URL="postgresql+psycopg2://ci:ci@localhost:5432/ci"
+export VOLTRACK_JOBS_CLONE_URL="postgresql+psycopg2://ci:ci@localhost:5432/ci"
+
+# Unit + endpoint tests only. Integration tests (tests/integration) require a
+# live Postgres/Athena and are excluded from the deploy gate.
+python -m pytest tests/ --ignore=tests/integration \
+  -q --maxfail=1 --junitxml=test-results.xml
+'''
+      }
+      post {
+        always {
+          junit allowEmptyResults: true, testResults: 'test-results.xml'
+        }
+      }
+    }
+
     stage('Deploy') {
       when {
         expression { return env.DEPLOY_ENV?.trim() }

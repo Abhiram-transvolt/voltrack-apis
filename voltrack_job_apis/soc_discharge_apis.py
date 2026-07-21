@@ -7,7 +7,13 @@ import logging
 import time
 
 from aws_s3_service import AthenaService
-from .parameter_validator import validate_query_parameters
+from .parameter_validator import (
+    validate_query_parameters,
+    get_default_source_soc,
+    validate_source_regex,
+    validate_vendor_strict as validate_vendor,
+    validate_spv_strict as validate_spv
+)
 
 router = APIRouter()
 athena = AthenaService()
@@ -31,17 +37,7 @@ logger = logging.getLogger("soc_discharge_api")
 def sanitize(value: str) -> str:
     return value.replace("'", "")
 
-def validate_vendor(vendor: Optional[str]) -> Optional[str]:
-    """Normalize vendor name to uppercase. Accepts both lower and upper case."""
-    if vendor is None:
-        return None
-    return vendor.lower()
 
-def validate_spv(spv: Optional[str]) -> Optional[str]:
-    """Normalize SPV name to uppercase. Accepts both lower and upper case."""
-    if spv is None:
-        return None
-    return spv.upper()
 
 def default_date() -> date:
     return (datetime.now(IST) - timedelta(days=1)).date()
@@ -127,18 +123,10 @@ def convert_row_types(row: Dict[str, Any], numeric_fields: List[str], datetime_f
 # Vendor Mapping
 # ---------------------------------------------------------
 SPV_VENDOR_MAPPING = {
-    "intangles": [
-        "ULTRATECH",
-        "UMT",
-        "MBMT",
-        "VECV"
-    ],
-    "eka": [
-        "NAGPUR"
-    ],
-    "propel": [
-        "STAR_CEMENT"
-    ]
+    "intangles": ["ULTRATECH", "VECV", "MBMT", "UMT"],
+    "eka": ["NAGPUR", "UMT", "MBMT"],
+    "propel": ["STAR_CEMENT"],
+    "iplt": ["ULTRATECH"]
 }
 
 # Create reverse mapping from SPV to vendor (case-insensitive)
@@ -151,29 +139,10 @@ for vendor, spvs in SPV_VENDOR_MAPPING.items():
 # ---------------------------------------------------------
 # Source Default Mapping
 # ---------------------------------------------------------
-SOURCE_DEFAULTS = {
-    "eka": "raw_parsed",
-    "intangles": "translated",
-    "propel": "raw_parsed"
-}
 
-def get_default_source(vendor: Optional[str], spv: Optional[str]) -> Optional[str]:
-    """Get default source based on SPV or vendor. Returns None if neither is specified.
-    SPV takes precedence over vendor if both are provided."""
-    
-    # If SPV is specified, find its vendor and use that vendor's default source
-    if spv:
-        spv_normalized = spv.lower()
-        if spv_normalized in SPV_TO_VENDOR:
-            vendor_from_spv = SPV_TO_VENDOR[spv_normalized]
-            return SOURCE_DEFAULTS.get(vendor_from_spv)
-    
-    # If vendor is specified, use vendor's default source
-    if vendor:
-        vendor_normalized = vendor.lower()
-        return SOURCE_DEFAULTS.get(vendor_normalized)
-    
-    return None
+
+
+    # Only SPV provided
 
 
 
@@ -234,6 +203,7 @@ async def get_soc_discharge(
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
     cursor: Optional[str] = Query(None, description="Pagination cursor"),
+    source: Optional[str] = Query(None, description="Filter by source"),
     limit: int = Query(200, le=2000),
 ):
     start_api = time.time()
@@ -248,12 +218,18 @@ async def get_soc_discharge(
             "start_date": start_date,
             "end_date": end_date,
             "cursor": cursor,
+            "source": source,
             "limit": limit,
         }.items() if v is not None
     }
     validate_query_parameters(request, "soc-discharge", provided_params)
 
     filters = build_filters(registration_number, vendor, spv, start_date, end_date)
+    effective_source = source or get_default_source_soc(vendor, spv)
+    if effective_source:
+        effective_source = validate_source_regex(effective_source)
+        filters.append(f"source = '{effective_source}'")
+
 
     cursor_filter = ""
     if cursor:
@@ -283,6 +259,10 @@ async def get_soc_discharge(
         energy_consumed_kwh,
         efficiency_kwh_per_km,
         soc_efficiency_pct_per_km,
+        energy_consumed_kwh_soh,
+        efficiency_kwh_per_km_soh,
+        energy_idle_kwh,
+        energy_moving_kwh,
         start_time_ist,
         end_time_ist,
         battery_capacity_kwh,
@@ -304,14 +284,16 @@ async def get_soc_discharge(
 
         if len(rows) > limit:
             has_next = True
-            cursor_row = rows[limit]
+            cursor_row = rows[limit - 1]
             next_cursor = encode_cursor(str(cursor_row["start_time_ist"]), cursor_row["registration_number"])
             rows = rows[:limit]
 
         numeric_fields = [
             "total_discharge_pct", "first_soc", "last_soc", "avg_soc",
             "distance_km", "energy_consumed_kwh", "efficiency_kwh_per_km",
-            "soc_efficiency_pct_per_km", "battery_capacity_kwh"
+            "soc_efficiency_pct_per_km", "battery_capacity_kwh",
+            "energy_consumed_kwh_soh", "efficiency_kwh_per_km_soh",
+            "energy_idle_kwh", "energy_moving_kwh"
         ]
         datetime_fields = ["start_time_ist", "end_time_ist"]
         date_fields = ["dt"]
@@ -412,12 +394,16 @@ async def vehicle_summary(
     request: Request,
     registration_number: str,
     cursor: Optional[str] = Query(None),
+    source: Optional[str] = Query(None, description="Filter by source"),
     limit: int = Query(200, le=2000),
 ):
     start_api = time.time()
     logger.info(f"Request /vehicle-summary from {request.client.host} for {registration_number}")
 
     filters = [f"registration_number = '{sanitize(registration_number)}'"]
+    effective_source = validate_source_regex(source)
+    if effective_source:
+        filters.append(f"source = '{effective_source}'")
     cursor_filter = ""
     if cursor:
         cursor_dt = base64.b64decode(cursor).decode()
@@ -433,6 +419,10 @@ async def vehicle_summary(
         energy_consumed_kwh,
         efficiency_kwh_per_km,
         soc_efficiency_pct_per_km,
+        energy_consumed_kwh_soh,
+        efficiency_kwh_per_km_soh,
+        energy_idle_kwh,
+        energy_moving_kwh,
         start_time_ist,
         end_time_ist,
         source,
@@ -452,13 +442,15 @@ async def vehicle_summary(
         has_next = False
         if len(rows) > limit:
             has_next = True
-            cursor_row = rows[limit]
+            cursor_row = rows[limit - 1]
             next_cursor = base64.b64encode(str(cursor_row["dt"]).encode()).decode()
             rows = rows[:limit]
 
         numeric_fields = [
             "total_discharge_pct", "distance_km", "energy_consumed_kwh",
-            "efficiency_kwh_per_km", "soc_efficiency_pct_per_km"
+            "efficiency_kwh_per_km", "soc_efficiency_pct_per_km",
+            "energy_consumed_kwh_soh", "efficiency_kwh_per_km_soh",
+            "energy_idle_kwh", "energy_moving_kwh"
         ]
         datetime_fields = ["start_time_ist", "end_time_ist"]
         date_fields = ["dt"]

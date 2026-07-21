@@ -64,7 +64,7 @@ def _build_time_where(start_date: str, end_date: str) -> str:
 
     
     buffer_days = 1
-    start_dt_buffer = start_dt.strftime("%Y-%m-%d")
+    start_dt_buffer = (start_dt - timedelta(days=buffer_days)).strftime("%Y-%m-%d")
     end_dt_buffer = (end_dt + timedelta(days=buffer_days)).strftime("%Y-%m-%d")
 
 

@@ -8,7 +8,13 @@ import time
 
 from fastapi.concurrency import run_in_threadpool
 from aws_s3_service import AthenaService
-from .parameter_validator import validate_query_parameters, build_parameter_help
+from .parameter_validator import (
+    validate_query_parameters, 
+    build_parameter_help, 
+    get_default_source,
+    validate_vendor_strict as validate_vendor,
+    validate_spv_strict as validate_spv
+)
 
 router = APIRouter()
 athena = AthenaService()
@@ -30,7 +36,6 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # Validation Utilities
 # ---------------------------------------------------------
 REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
-SAFE_STRING_REGEX = re.compile(r"^[A-Za-z0-9_\-]+$")
 
 
 def validate_registration(reg: str) -> str:
@@ -40,42 +45,17 @@ def validate_registration(reg: str) -> str:
     return reg
 
 
-def validate_safe_string(value: str, field: str) -> str:
-    if not SAFE_STRING_REGEX.match(value):
-        raise HTTPException(status_code=400, detail=f"Invalid {field}")
-    return value
 
-
-def validate_vendor(vendor: Optional[str]) -> Optional[str]:
-    """Normalize vendor name to uppercase. Accepts both lower and upper case."""
-    if vendor is None:
-        return None
-    return vendor.lower()
-
-
-def validate_spv(spv: Optional[str]) -> Optional[str]:
-    """Normalize SPV name to uppercase. Accepts both lower and upper case."""
-    if spv is None:
-        return None
-    return spv.upper()
 
 
 # ---------------------------------------------------------
 # Vendor Mapping
 # ---------------------------------------------------------
 SPV_VENDOR_MAPPING = {
-    "intangles": [
-        "ULTRATECH",
-        "UMT",
-        "MBMT",
-        "VECV"
-    ],
-    "eka": [
-        "NAGPUR"
-    ],
-    "propel": [
-        "STAR_CEMENT"
-    ]
+    "intangles": ["ULTRATECH", "VECV", "MBMT", "UMT"],
+    "eka": ["NAGPUR", "UMT", "MBMT"],
+    "propel": ["STAR_CEMENT"],
+    "iplt": ["ULTRATECH"]
 }
 
 # Create reverse mapping from SPV to vendor (case-insensitive)
@@ -88,29 +68,10 @@ for vendor, spvs in SPV_VENDOR_MAPPING.items():
 # ---------------------------------------------------------
 # Source Default Mapping
 # ---------------------------------------------------------
-SOURCE_DEFAULTS = {
-    "eka": "raw_parsed",
-    "intangles": "translated",
-    "propel": "raw_parsed"
-}
 
-def get_default_source(vendor: Optional[str], spv: Optional[str]) -> Optional[str]:
-    """Get default source based on SPV or vendor. Returns None if neither is specified.
-    SPV takes precedence over vendor if both are provided."""
-    
-    # If SPV is specified, find its vendor and use that vendor's default source
-    if spv:
-        spv_normalized = spv.lower()
-        if spv_normalized in SPV_TO_VENDOR:
-            vendor_from_spv = SPV_TO_VENDOR[spv_normalized]
-            return SOURCE_DEFAULTS.get(vendor_from_spv)
-    
-    # If vendor is specified, use vendor's default source
-    if vendor:
-        vendor_normalized = vendor.lower()
-        return SOURCE_DEFAULTS.get(vendor_normalized)
-    
-    return None
+
+
+    # Only SPV provided
 
 
 # ---------------------------------------------------------
@@ -254,11 +215,11 @@ def build_filters(
         filters.append(f"registration_number = '{registration_number}'")
 
     if vendor:
-        vendor = validate_safe_string(vendor, "vendor")
+        vendor = validate_vendor(vendor)
         filters.append(f"vendor = '{vendor}'")
 
     if spv:
-        spv = validate_safe_string(spv, "spv")
+        spv = validate_spv(spv)
         filters.append(f"spv = '{spv}'")
 
     return filters
@@ -362,7 +323,7 @@ async def get_battery_voltage_temperature(
 
         if len(rows) > limit:
             has_next = True
-            cursor_row = rows[limit]
+            cursor_row = rows[limit - 1]
 
             next_cursor = encode_cursor(
                 str(cursor_row["dt"]),
@@ -389,6 +350,8 @@ async def get_battery_voltage_temperature(
             }
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error({
             "event": "battery_voltage_error",

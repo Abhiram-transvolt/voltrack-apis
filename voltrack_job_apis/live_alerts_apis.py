@@ -4,6 +4,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from typing import Optional
 from datetime import datetime, timedelta, timezone
+from .parameter_validator import (
+    validate_vendor_strict as validate_vendor,
+    validate_spv_strict as validate_spv
+)
 import logging
 import time
 
@@ -17,15 +21,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 def sanitize(value: str) -> str:
     return value.replace("'", "") if value else value
 
-def validate_vendor(vendor: Optional[str]) -> Optional[str]:
-    if vendor is None:
-        return None
-    return vendor.lower()
 
-def validate_spv(spv: Optional[str]) -> Optional[str]:
-    if spv is None:
-        return None
-    return spv.upper()
 
 @router.get("/livealerts")
 async def get_live_alerts(

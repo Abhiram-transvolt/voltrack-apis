@@ -26,6 +26,7 @@ from voltrack_job_apis.motor_temperature_apis import router as motor_temperature
 from voltrack_job_apis.live_alerts_apis import router as live_alerts_router
 from voltrack_job_apis.pack_voltage_differential_apis import router as pack_voltage_differential_router
 from voltrack_job_apis.soc_differential_apis import router as soc_differential_router
+from voltrack_job_apis.daily_bms_charging_session_apis import router as daily_bms_charging_session_router
 
 app = FastAPI(
     title="Voltrack APIs",
@@ -60,6 +61,7 @@ app.include_router(live_alerts_router, prefix="/api/v1/analytics", tags=["Live A
 app.include_router(motor_temperature_router,prefix="/api/v1/analytics",tags=["Motor Temperature Analytics"])
 app.include_router(pack_voltage_differential_router, prefix="/api/v1/analytics", tags=["Pack Voltage Analytics"])
 app.include_router(soc_differential_router, prefix="/api/v1/analytics", tags=["SOC Differential Analytics"])
+app.include_router(daily_bms_charging_session_router, prefix="/api/v1/analytics", tags=["Daily BMS Charging Session Analytics"])
 
 
 @app.get("/")

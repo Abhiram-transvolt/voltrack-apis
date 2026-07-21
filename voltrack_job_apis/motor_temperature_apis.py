@@ -28,13 +28,7 @@ REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
 SAFE_STRING_REGEX = re.compile(r"^[A-Za-z0-9_\-]+$")
 SAFE_WORD_REGEX = re.compile(r"^[A-Za-z0-9_\-\s]+$")
 
-# ---------------------------------------------------------
-# Source Mapping
-# ---------------------------------------------------------
-SOURCE_MAPPING = {
-    "eka": ["mcu_raw_parsed"],
-    "intangles": ["mcu", "mcu_raw_parsed"]
-}
+
 
 # ---------------------------------------------------------
 # Validation Utilities
@@ -103,31 +97,34 @@ def validate_safe_word(
     return value
 
 
+SOURCE_MAPPING = {
+    "eka": ["mcu_raw_parsed"],
+    "intangles": ["mcu", "mcu_raw_parsed"]
+}
+
+
+def get_motor_temperature_default_source(vendor: Optional[str]) -> Optional[str]:
+    """
+    Only auto-default when the vendor has exactly one valid source value;
+    the generic cross-endpoint source mapping ("raw_parsed"/"translated")
+    doesn't match this table's source vocabulary ("mcu"/"mcu_raw_parsed").
+    """
+    if not vendor:
+        return None
+    allowed = SOURCE_MAPPING.get(vendor.lower(), [])
+    return allowed[0] if len(allowed) == 1 else None
+
+
 def validate_vendor(vendor: str) -> str:
-
-    vendor = validate_safe_word(
-        vendor,
-        "vendor"
-    ).lower()
-
-    allowed_vendors = list(
-        SOURCE_MAPPING.keys()
-    )
-
-    if vendor not in allowed_vendors:
-
+    vendor = validate_safe_word(vendor, "vendor").lower()
+    if vendor not in SOURCE_MAPPING:
         raise HTTPException(
             status_code=400,
             detail={
                 "error": "INVALID_VENDOR",
-                "message": (
-                    f"Invalid vendor '{vendor}'. "
-                    f"Allowed values: "
-                    f"{allowed_vendors}"
-                )
+                "message": f"vendor '{vendor}' is not supported"
             }
         )
-
     return vendor
 
 
@@ -135,47 +132,30 @@ def validate_source(
     vendor: Optional[str],
     source: str
 ) -> str:
-
-    source = validate_safe_string(
-        source,
-        "source"
-    )
-
     if not vendor:
-
         raise HTTPException(
             status_code=400,
             detail={
                 "error": "VENDOR_REQUIRED",
-                "message": (
-                    "vendor is required "
-                    "when source is provided"
-                )
+                "message": "vendor is required to validate source"
             }
         )
-
-    vendor_lower = vendor.lower()
-
-    allowed_sources = SOURCE_MAPPING.get(
-        vendor_lower,
-        []
-    )
-
+        
+    vendor = vendor.lower()
+    source = validate_safe_string(source, "source")
+    
+    allowed_sources = SOURCE_MAPPING.get(vendor, [])
     if source not in allowed_sources:
-
         raise HTTPException(
             status_code=400,
             detail={
                 "error": "INVALID_SOURCE",
                 "message": (
-                    f"Invalid source '{source}' "
-                    f"for vendor '{vendor}'. "
-                    f"Allowed values: "
-                    f"{allowed_sources}"
+                    f"source '{source}' is not allowed for "
+                    f"vendor '{vendor}'. Allowed: {', '.join(allowed_sources)}"
                 )
             }
         )
-
     return source
 
 
@@ -414,16 +394,10 @@ def build_filters(
     # ---------------------------------------------------------
     # source
     # ---------------------------------------------------------
-    if source:
-
-        source = validate_source(
-            vendor,
-            source
-        )
-
-        filters.append(
-            f"source = '{source}'"
-        )
+    actual_source = source or get_motor_temperature_default_source(vendor)
+    if actual_source:
+        actual_source = validate_source(vendor, actual_source) if source else actual_source
+        filters.append(f"source = '{actual_source}'")
 
     return filters
 
@@ -618,7 +592,7 @@ async def get_motor_temperature(
 
             has_next = True
 
-            cursor_row = rows[limit]
+            cursor_row = rows[limit - 1]
 
             next_cursor = encode_cursor(
                 str(cursor_row["dt"]),

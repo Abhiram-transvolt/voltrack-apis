@@ -7,7 +7,13 @@ import time
 import logging
 
 from aws_s3_service import AthenaService
-from voltrack_job_apis.parameter_validator import validate_query_parameters
+from voltrack_job_apis.parameter_validator import (
+    validate_query_parameters, 
+    get_default_source, 
+    validate_source_regex,
+    validate_vendor_strict as validate_vendor,
+    validate_spv_strict as validate_spv
+)
 
 router = APIRouter()
 athena = AthenaService()
@@ -38,23 +44,7 @@ def validate_registration(reg: str) -> str:
         raise HTTPException(status_code=400, detail="Invalid registration_number")
     return reg
 
-def validate_vendor(vendor: Optional[str]) -> Optional[str]:
-    """Normalize vendor name to uppercase."""
-    if vendor is None:
-        return None
-    vendor = vendor.upper()
-    if not re.match(r"^[A-Z0-9_\-]+$", vendor):
-        raise HTTPException(status_code=400, detail="Invalid vendor format")
-    return vendor
 
-def validate_spv(spv: Optional[str]) -> Optional[str]:
-    """Normalize SPV name to uppercase."""
-    if spv is None:
-        return None
-    spv = spv.upper()
-    if not re.match(r"^[A-Z0-9_\-]+$", spv):
-        raise HTTPException(status_code=400, detail="Invalid SPV format")
-    return spv
 
 def validate_status(status: Optional[str]) -> Optional[str]:
     """Normalize status name."""
@@ -64,6 +54,58 @@ def validate_status(status: Optional[str]) -> Optional[str]:
     if not re.match(r"^[A-Z0-9_\-]+$", status):
         raise HTTPException(status_code=400, detail="Invalid status format")
     return status
+
+
+# ----------------------
+# Date Utilities
+# ----------------------
+def yesterday_ist() -> date:
+    return (datetime.now(IST) - timedelta(days=1)).date()
+
+
+def validate_date_range(start_date: Optional[date], end_date: Optional[date]) -> tuple:
+    """
+    Validate start and end dates with strict checking.
+    Returns: (start_date, end_date, use_default)
+
+    Rules:
+    - Both dates must be provided together or neither
+    - Neither date can be in the future
+    - start_date cannot be greater than end_date
+    - If neither provided, defaults to yesterday
+    """
+    today_ist = datetime.now(IST).date()
+
+    if not start_date and not end_date:
+        y = yesterday_ist()
+        return y, y, True
+
+    if not start_date or not end_date:
+        raise HTTPException(
+            status_code=400,
+            detail="Both start_date and end_date must be provided together"
+        )
+
+    if start_date > today_ist:
+        raise HTTPException(
+            status_code=400,
+            detail=f"start_date cannot be in the future (today is {today_ist})"
+        )
+
+    if end_date > today_ist:
+        raise HTTPException(
+            status_code=400,
+            detail=f"end_date cannot be in the future (today is {today_ist})"
+        )
+
+    if start_date > end_date:
+        raise HTTPException(
+            status_code=400,
+            detail="start_date cannot be greater than end_date"
+        )
+
+    return start_date, end_date, False
+
 
 # ----------------------
 # Cursor Helpers
@@ -96,9 +138,17 @@ def build_filters(
     vendor: Optional[str],
     spv: Optional[str],
     status: Optional[str],
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
 ) -> List[str]:
     filters = []
-    
+
+    validated_start, validated_end, use_default = validate_date_range(start_date, end_date)
+    if use_default:
+        filters.append(f"dt = DATE '{validated_start}'")
+    else:
+        filters.append(f"dt BETWEEN DATE '{validated_start}' AND DATE '{validated_end}'")
+
     if registration_number:
         # Since it says prefix in image, we use LIKE
         reg_val = validate_registration(registration_number)
@@ -109,7 +159,7 @@ def build_filters(
         filters.append(f"spv = '{validate_spv(spv)}'")
     if status:
         filters.append(f"status = '{validate_status(status)}'")
-        
+
     return filters
 
 # ----------------------
@@ -159,19 +209,22 @@ def convert_row_types(row: Dict[str, Any]) -> Dict[str, Any]:
 # ----------------------
 # Voltage Differential Endpoint
 # ----------------------
-@router.get("/pack-voltage-differential")
-async def get_pack_voltage_differential(
+@router.get("/pack-voltage-imbalance")
+async def get_pack_voltage_imbalance(
     request: Request,
     registration_number: Optional[str] = Query(None, description="Filter by registration number prefix (case-insensitive)"),
     vendor: Optional[str] = Query(None, description="Filter by vendor (case-insensitive)"),
     spv: Optional[str] = Query(None, description="Filter by SPV/service provider vehicle (case-insensitive)"),
     status: Optional[str] = Query(None, description="Filter by status (case-insensitive)"),
+    start_date: Optional[date] = Query(None, description="Start date in format YYYY-MM-DD (defaults to yesterday if omitted)"),
+    end_date: Optional[date] = Query(None, description="End date in format YYYY-MM-DD (defaults to yesterday if omitted)"),
     cursor: Optional[str] = Query(None, description="Pagination cursor from previous response (base64-encoded)"),
+    source: Optional[str] = Query(None, description="Filter by source"),
     limit: int = Query(500, ge=1, le=2000, description="Items per page (max 2000)"),
 ) -> Dict[str, Any]:
 
     start_api = time.time()
-    logger.info(f"Request /pack-voltage-differential from {request.client.host}")
+    logger.info(f"Request /pack-voltage-imbalance from {request.client.host}")
 
     # Validate query parameters
     provided_params = {
@@ -180,13 +233,21 @@ async def get_pack_voltage_differential(
             "vendor": vendor,
             "spv": spv,
             "status": status,
+            "start_date": start_date,
+            "end_date": end_date,
             "cursor": cursor,
+            "source": source,
             "limit": limit,
         }.items() if v is not None
     }
     validate_query_parameters(request, "pack-voltage-differential", provided_params)
 
-    filters = build_filters(registration_number, vendor, spv, status)
+    filters = build_filters(registration_number, vendor, spv, status, start_date, end_date)
+    effective_source = source or get_default_source(vendor, spv)
+    if effective_source:
+        effective_source = validate_source_regex(effective_source)
+        filters.append(f"source = '{effective_source}'")
+
 
     cursor_filter = ""
     if cursor:

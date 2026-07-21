@@ -11,7 +11,14 @@ from sqlalchemy import text
 from fastapi import Depends
 from aws_s3_service import AthenaService
 from api_auth_service import get_db
-from .parameter_validator import validate_query_parameters, build_parameter_help
+from .parameter_validator import (
+    validate_query_parameters,
+    build_parameter_help,
+    get_default_source,
+    validate_source_regex,
+    validate_vendor_strict as validate_vendor,
+    validate_spv_strict as validate_spv
+)
 
 
 router = APIRouter()
@@ -47,18 +54,7 @@ def validate_registration(reg: str) -> str:
     return reg
 
 
-def validate_vendor(vendor: Optional[str]) -> Optional[str]:
-    """Normalize vendor name to uppercase. Accepts both lower and upper case."""
-    if vendor is None:
-        return None
-    return vendor.lower()
 
-
-def validate_spv(spv: Optional[str]) -> Optional[str]:
-    """Normalize SPV name to uppercase. Accepts both lower and upper case."""
-    if spv is None:
-        return None
-    return spv.upper()
 
 
 # ---------------------------------------------------------
@@ -140,9 +136,10 @@ def decode_cursor(cursor: str) -> List[str]:
 # ---------------------------------------------------------
 
 SPV_VENDOR_MAPPING = {
-    "intangles": ["ULTRATECH", "UMT", "MBMT", "VECV"],
-    "eka": ["NAGPUR"],
-    "propel": ["STAR_CEMENT"]
+    "intangles": ["ULTRATECH", "VECV", "MBMT", "UMT"],
+    "eka": ["NAGPUR", "UMT", "MBMT"],
+    "propel": ["STAR_CEMENT"],
+    "iplt": ["ULTRATECH"]
 }
 
 # Create reverse mapping from SPV to vendor (case-insensitive)
@@ -168,29 +165,10 @@ def build_spv_vendor_filter():
 # ---------------------------------------------------------
 # Source Default Mapping
 # ---------------------------------------------------------
-SOURCE_DEFAULTS = {
-    "eka": "raw_parsed",
-    "intangles": "translated",
-    "propel": "raw_parsed"
-}
 
-def get_default_source(vendor: Optional[str], spv: Optional[str]) -> Optional[str]:
-    """Get default source based on SPV or vendor. Returns None if neither is specified.
-    SPV takes precedence over vendor if both are provided."""
 
-    # If SPV is specified, find its vendor and use that vendor's default source
-    if spv:
-        spv_normalized = spv.upper()
-        if spv_normalized in SPV_TO_VENDOR:
-            vendor_from_spv = SPV_TO_VENDOR[spv_normalized]
-            return SOURCE_DEFAULTS.get(vendor_from_spv)
 
-    # If vendor is specified, use vendor's default source
-    if vendor:
-        vendor_normalized = vendor.lower()
-        return SOURCE_DEFAULTS.get(vendor_normalized)
-
-    return None
+    # Only SPV provided
 
 # ==========================================================
 # COMMON DEPOT FETCH FUNCTION
@@ -288,6 +266,8 @@ async def get_high_temperature(
                 "registration_number": registration_number,
                 "vendor": vendor,
                 "spv": spv,
+                "source": source,
+                "status": status,
                 "start_date": start_date,
                 "end_date": end_date,
                 "cursor": cursor,
@@ -295,12 +275,13 @@ async def get_high_temperature(
             }.items() if v is not None
         }
         validate_query_parameters(request, "high-temperature", provided_params)
-        
+
         filters = build_filters(registration_number, vendor, spv, status, start_date, end_date)
-        
+
         # Apply default source based on vendor if not explicitly provided
         effective_source = source or get_default_source(vendor, spv)
         if effective_source:
+            effective_source = validate_source_regex(effective_source)
             filters.append(f"source = '{effective_source}'")
 
         cursor_filter = ""
@@ -349,7 +330,7 @@ async def get_high_temperature(
         has_next = False
         if len(rows) > limit:
             has_next = True
-            cursor_row = rows[limit]
+            cursor_row = rows[limit - 1]
             next_cursor = encode_cursor(str(cursor_row.get("max_temp_time", "")),
                                         cursor_row.get("registration_number", ""))
             rows = rows[:limit]
@@ -360,6 +341,8 @@ async def get_high_temperature(
             "metrics": {"execution_time_seconds": round(time.time() - start_time_api, 3)}
         })
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"{client_host} - Error: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -385,12 +368,15 @@ async def vehicle_temperature_trend(
         registration_number = validate_registration(registration_number)
         filters = [f"registration_number = '{registration_number}'"]
         if vendor:
+            vendor = validate_vendor(vendor)
             filters.append(f"vendor = '{vendor}'")
         if spv:
+            spv = validate_spv(spv)
             filters.append(f"spv = '{spv}'")
         # Apply default source based on vendor if not explicitly provided
         effective_source = source or get_default_source(vendor, spv)
         if effective_source:
+            effective_source = validate_source_regex(effective_source)
             filters.append(f"source = '{effective_source}'")
         if start_date:
             filters.append(f"dt >= DATE '{start_date}'")
@@ -445,10 +431,11 @@ async def top_temperature_events(
                 filters.append(f"dt <= DATE '{end_date}'")
 
         if spv:
+            spv = validate_spv(spv)
             filters.append(f"spv = '{spv}'")
-        
-        # Apply default source based on vendor if not explicitly provided
+
         if source:
+            source = validate_source_regex(source)
             filters.append(f"source = '{source}'")
 
         # ==========================================================
@@ -500,7 +487,7 @@ async def top_temperature_events(
 
         if len(rows) > limit:
             has_next = True
-            cursor_row = rows[limit]
+            cursor_row = rows[limit - 1]
 
             next_cursor = encode_cursor(
                 str(cursor_row.get("max_temperature", "")),
@@ -523,6 +510,8 @@ async def top_temperature_events(
             }
         })
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"{client_host} - Unexpected error: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -551,6 +540,7 @@ async def high_temp_summary_per_spv(
         
         # Apply source filter if provided
         if source:
+            source = validate_source_regex(source)
             filters.append(f"source = '{source}'")
 
         spv_vendor_filter = build_spv_vendor_filter()
@@ -593,6 +583,8 @@ async def high_temp_summary_per_spv(
             }
         })
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"{client_host} - Error: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -629,6 +621,7 @@ async def vehicles_high_temp_count_per_spv(
         
         # Apply source filter if provided
         if source:
+            source = validate_source_regex(source)
             filters.append(f"source = '{source}'")
 
         where_clause = "WHERE " + " AND ".join(filters)
@@ -683,7 +676,7 @@ async def vehicles_high_temp_count_per_spv(
         # ==========================================================
         next_cursor = None
         if limit and len(rows) > limit:
-            last_row = rows[limit]
+            last_row = rows[limit - 1]
             next_cursor = base64.b64encode(
                 f"{last_row['spv']}|{last_row['registration_number']}".encode()
             ).decode()
@@ -726,6 +719,8 @@ async def vehicles_high_temp_count_per_spv(
             }
         })
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"{client_host} - Error: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -838,7 +833,7 @@ async def get_min_max_temperature(
 
         if len(rows) > limit:
             has_next = True
-            cursor_row = rows[limit]
+            cursor_row = rows[limit - 1]
 
             next_cursor = encode_cursor(
                 str(cursor_row.get("max_temp_time", "")),
@@ -862,6 +857,8 @@ async def get_min_max_temperature(
             }
         })
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"{client_host} - Error: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error")

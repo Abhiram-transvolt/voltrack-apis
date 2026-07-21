@@ -8,8 +8,15 @@ __pycache__/
 # Virtual environments
 venv/
 .venv/
+.ci-venv/
 env/
 ENV/
+
+# Test / CI artifacts
+test-results.xml
+.pytest_cache/
+.coverage
+htmlcov/
 
 # ================================
 # Environment / Secrets

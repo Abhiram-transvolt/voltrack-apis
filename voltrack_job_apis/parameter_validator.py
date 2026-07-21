@@ -12,6 +12,7 @@ from fastapi import HTTPException, Request
 from typing import Set, Optional, List, Dict, Any, Callable
 from datetime import date
 from functools import wraps
+import re
 
 
 # Define allowed parameters for each endpoint
@@ -31,13 +32,13 @@ ENDPOINT_PARAMETERS = {
     # Charging Sessions APIs
     "charging-sessions": {
         "required": set(),
-        "optional": {"registration_number", "vendor", "spv", "start_date", "end_date", "cursor", "limit"},
+        "optional": {"registration_number", "vendor", "spv", "source", "start_date", "end_date", "cursor", "limit"},
     },
     
     # High Temperature APIs
     "high-temperature": {
         "required": set(),
-        "optional": {"registration_number", "vendor", "spv", "start_date", "end_date", "cursor", "limit"},
+        "optional": {"registration_number", "vendor", "spv", "source", "status", "start_date", "end_date", "cursor", "limit"},
     },
     
     # High Temperature Range APIs
@@ -55,49 +56,49 @@ ENDPOINT_PARAMETERS = {
     # Low SOC Sessions APIs
     "low-soc-sessions": {
         "required": set(),
-        "optional": {"registration_number", "vendor", "spv", "start_date", "end_date", "cursor", "limit"},
+        "optional": {"registration_number", "vendor", "spv", "source", "start_date", "end_date", "cursor", "limit"},
     },
     
     # SOC Discharge APIs
     "soc-discharge": {
         "required": set(),
-        "optional": {"registration_number", "vendor", "spv", "start_date", "end_date", "cursor", "limit"},
+        "optional": {"registration_number", "vendor", "spv", "source", "start_date", "end_date", "cursor", "limit"},
     },
     
     # SOC Jump Drop APIs
     "soc-jump-drop": {
         "required": set(),
-        "optional": {"registration_number", "vendor", "spv", "event_type", "start_date", "end_date", "cursor", "limit"},
+        "optional": {"registration_number", "vendor", "spv", "source", "event_type", "start_date", "end_date", "cursor", "limit"},
     },
     
     # Temperature Differential APIs
     "temperature-differential": {
         "required": set(),
-        "optional": {"registration_number", "vendor", "spv", "start_date", "end_date", "cursor", "limit"},
+        "optional": {"registration_number", "vendor", "spv", "source", "start_date", "end_date", "cursor", "limit"},
     },
     
     # Voltage Differential APIs
     "voltage-differential": {
         "required": set(),
-        "optional": {"registration_number", "vendor", "spv", "start_date", "end_date", "cursor", "limit"},
+        "optional": {"registration_number", "vendor", "spv", "source", "start_date", "end_date", "cursor", "limit"},
     },
     
     # Pack Voltage Differential APIs
     "pack-voltage-differential": {
         "required": set(),
-        "optional": {"registration_number", "vendor", "spv", "status", "cursor", "limit"},
+        "optional": {"registration_number", "vendor", "spv", "source", "status", "start_date", "end_date", "cursor", "limit"},
     },
-    
+
     # SOC Differential APIs
     "soc-differential": {
         "required": set(),
-        "optional": {"registration_number", "vendor", "spv", "status", "cursor", "limit"},
+        "optional": {"registration_number", "vendor", "spv", "source", "status", "start_date", "end_date", "cursor", "limit"},
     },
     
     # Speed Violations APIs
     "speed-violations-summary": {
         "required": set(),
-        "optional": {"registration_number", "vendor", "spv", "start_date", "end_date", "cursor", "limit"},
+        "optional": {"registration_number", "vendor", "spv", "source", "start_date", "end_date", "cursor", "limit"},
     },
     
     # Voltrack Processed APIs
@@ -359,10 +360,6 @@ def build_allowed_params_message(endpoint_name: str) -> str:
     return message
 
 
-# Alias for backward compatibility
-build_parameter_help = build_allowed_params_message
-
-
 def validate_common_filters(
     registration_number: Optional[str] = None,
     vendor: Optional[str] = None,
@@ -387,7 +384,7 @@ def validate_common_filters(
     if vendor and not vendor.strip():
         errors.append("vendor cannot be empty")
     
-    if spv and not vendor.strip():
+    if spv and not spv.strip():
         errors.append("spv cannot be empty")
     
     if errors:
@@ -429,3 +426,115 @@ def build_parameter_help(endpoint_name: str) -> str:
             help_text += f"  • {param}\n"
     
     return help_text
+
+VENDOR_SPV_SOURCE_MAPPING = {
+    ("eka", "nagpur"): "raw_parsed",
+    ("eka", "mbmt"): "raw_parsed",
+    ("eka", "umt"): "raw_parsed",
+    ("intangles", "ultratech"): "raw_parsed",
+    ("intangles", "vecv"): "translated",
+    ("intangles", "mbmt"): "translated",
+    ("intangles", "umt"): "translated",
+    ("propel", "star_cement"): "translated",
+    ("iplt", "ultratech"): "translated",
+    ("eim", "jm_baxi"): "translated",
+    ("eim", "gti"): "translated",
+}
+VENDOR_SPV_SOURCE_MAPPING_soc = {
+    ("eka", "nagpur"): "raw_parsed",
+    ("eka", "mbmt"): "raw_parsed",
+    ("eka", "umt"): "raw_parsed",
+    ("intangles", "ultratech"): "translated",
+    ("intangles", "vecv"): "translated",
+    ("intangles", "mbmt"): "translated",
+    ("intangles", "umt"): "translated",
+    ("propel", "star_cement"): "translated",
+    ("iplt", "ultratech"): "translated",
+    ("eim", "jm_baxi"): "translated",
+    ("eim", "gti"): "translated",
+}
+SPV_SOURCE_MAPPING = {
+    "jm_baxi": "translated",
+    "gti": "translated",
+    "ultratech": "raw_parsed",
+    "mbmt": "translated",
+    "umt": "translated",
+    "vecv": "translated",
+    "nagpur": "raw_parsed",
+    "star_cement": "translated",
+}
+
+SPV_SOURCE_MAPPING_soc = {
+    "jm_baxi": "translated",
+    "gti": "translated",
+    "ultratech": "translated",
+    "mbmt": "translated",
+    "umt": "translated",
+    "vecv": "translated",
+    "nagpur": "raw_parsed",
+    "star_cement": "translated",
+}
+
+
+def get_default_source(vendor: Optional[str] = None, spv: Optional[str] = None) -> Optional[str]:
+    v_norm = vendor.lower() if vendor else None
+    s_norm = spv.lower() if spv else None
+    if v_norm and s_norm:
+        return VENDOR_SPV_SOURCE_MAPPING.get((v_norm, s_norm))
+    if s_norm and not v_norm:
+        return SPV_SOURCE_MAPPING.get(s_norm)
+    return None
+
+def get_default_source_soc(vendor: Optional[str] = None, spv: Optional[str] = None) -> Optional[str]:
+    v_norm = vendor.lower() if vendor else None
+    s_norm = spv.lower() if spv else None
+    if v_norm and s_norm:
+        return VENDOR_SPV_SOURCE_MAPPING_soc.get((v_norm, s_norm))
+    if s_norm and not v_norm:
+        return SPV_SOURCE_MAPPING_soc.get(s_norm)
+    return None
+
+
+SAFE_STRING_REGEX = re.compile(r"^[A-Za-z0-9_\-]+$")
+
+def validate_source_regex(source: Optional[str]) -> Optional[str]:
+    """Validate source parameter against safe characters."""
+    if source is None:
+        return None
+    source = source.strip()
+    if not SAFE_STRING_REGEX.match(source):
+        raise HTTPException(
+            status_code=400,
+            detail="source contains invalid characters"
+        )
+    return source
+
+
+VALID_VENDORS = {"eka", "intangles", "propel", "iplt", "eim"}
+VALID_SPVS = {"nagpur", "mbmt", "umt", "ultratech", "vecv", "star_cement", "jm_baxi", "gti"}
+
+def validate_vendor_strict(vendor: Optional[str]) -> Optional[str]:
+    if vendor is None:
+        return None
+    vendor = vendor.strip().lower()
+    if not SAFE_STRING_REGEX.match(vendor):
+        raise HTTPException(status_code=400, detail="Invalid vendor format")
+    if vendor not in VALID_VENDORS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"vendor '{vendor}' is not supported"
+        )
+    return vendor
+
+def validate_spv_strict(spv: Optional[str]) -> Optional[str]:
+    if spv is None:
+        return None
+    spv = spv.strip().lower()
+    if not SAFE_STRING_REGEX.match(spv):
+        raise HTTPException(status_code=400, detail="Invalid SPV format")
+    if spv not in VALID_SPVS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"spv '{spv.upper()}' is not supported"
+        )
+    return spv.upper()

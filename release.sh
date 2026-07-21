@@ -347,4 +347,4 @@ $KUBECTL get ingress -n "$NAMESPACE"
 
 echo ""
 echo "TLS Secret:"
-$KUBECTL get secret "$TLS_SECRET_NAME" -n "$NAMESPACE"
+$KUBECTL get secret "$TLS_SECRET_NAME" -n "$NAMESPACE" || echo "TLS secret '$TLS_SECRET_NAME' not found in $NAMESPACE."

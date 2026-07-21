@@ -11,7 +11,13 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from api_auth_service import get_db
 from aws_s3_service import AthenaService
-from .parameter_validator import validate_query_parameters, build_parameter_help
+from .parameter_validator import (
+    validate_query_parameters, 
+    build_parameter_help, 
+    get_default_source,
+    validate_vendor_strict as validate_vendor,
+    validate_spv_strict as validate_spv
+)
 
 router = APIRouter()
 athena = AthenaService()
@@ -42,9 +48,10 @@ logger.addHandler(handler)
 REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
 
 SPV_VENDOR_MAPPING = {
-    "intangles": ["ULTRATECH", "UMT", "MBMT", "VECV"],
-    "eka": ["NAGPUR"],
-    "propel": ["STAR_CEMENT"]
+    "intangles": ["ULTRATECH", "VECV", "MBMT", "UMT"],
+    "eka": ["NAGPUR", "UMT", "MBMT"],
+    "propel": ["STAR_CEMENT"],
+    "iplt": ["ULTRATECH"]
 }
 
 # Create reverse mapping from SPV to vendor for case-insensitive lookups
@@ -61,46 +68,16 @@ def validate_registration(reg: str) -> str:
     return reg
 
 
-def validate_vendor(vendor: Optional[str]) -> Optional[str]:
-    """Normalize vendor name to uppercase. Accepts both lower and upper case."""
-    if vendor is None:
-        return None
-    return vendor.lower()
 
-
-def validate_spv(spv: Optional[str]) -> Optional[str]:
-    """Normalize SPV name to uppercase. Accepts both lower and upper case."""
-    if spv is None:
-        return None
-    return spv.upper()
 
 
 # ---------------------------------------------------------
 # Source Default Mapping
 # ---------------------------------------------------------
-SOURCE_DEFAULTS = {
-    "eka": "raw_parsed",
-    "intangles": "translated",
-    "propel": "raw_parsed"
-}
 
-def get_default_source(vendor: Optional[str], spv: Optional[str]) -> Optional[str]:
-    """Get default source based on SPV or vendor. Returns None if neither is specified.
-    SPV takes precedence over vendor if both are provided."""
 
-    # If SPV is specified, find its vendor and use that vendor's default source
-    if spv:
-        spv_normalized = spv.upper()
-        if spv_normalized in SPV_TO_VENDOR:
-            vendor_from_spv = SPV_TO_VENDOR[spv_normalized]
-            return SOURCE_DEFAULTS.get(vendor_from_spv)
 
-    # If vendor is specified, use vendor's default source
-    if vendor:
-        vendor_normalized = vendor.lower()
-        return SOURCE_DEFAULTS.get(vendor_normalized)
-
-    return None
+    # Only SPV provided
 
 
 # ---------------------------------------------------------
@@ -320,7 +297,7 @@ async def get_daily_soh(
         has_next = False
         if len(rows) > limit:
             has_next = True
-            cursor_row = rows[limit]
+            cursor_row = rows[limit - 1]
             next_cursor = encode_cursor(cursor_row["dt"], cursor_row["registration_number"])
             rows = rows[:limit]
 
@@ -364,8 +341,10 @@ async def soh_trend(
         registration_number = validate_registration(registration_number)
         filters = [f"registration_number = '{registration_number}'"]
         if vendor:
+            vendor = validate_vendor(vendor)
             filters.append(f"vendor = '{vendor}'")
         if spv:
+            spv = validate_spv(spv)
             filters.append(f"spv = '{spv}'")
         # Apply default source based on vendor if not explicitly provided
         effective_source = source or get_default_source(vendor,spv)
@@ -443,8 +422,10 @@ async def fleet_health(
             if end_date:
                 filters.append(f"dt <= DATE '{end_date}'")
         if vendor:
+            vendor = validate_vendor(vendor)
             filters.append(f"vendor = '{vendor}'")
         if spv:
+            spv = validate_spv(spv)
             filters.append(f"spv = '{spv}'")
         # Apply default source based on vendor if not explicitly provided
         effective_source = source or get_default_source(vendor, spv)
@@ -495,20 +476,10 @@ DEFAULT_LIMIT = 200
 MAX_LIMIT = 2000
 
 SPV_VENDOR_MAPPING = {
-    "intangles": [
-        "ULTRATECH",
-        "UMT",
-        "MBMT",
-        "VECV"
-    ],
-
-    "eka": [
-        "NAGPUR"
-    ],
-
-    "propel": [
-        "STAR_CEMENT"
-    ]
+    "intangles": ["ULTRATECH", "VECV", "MBMT", "UMT"],
+    "eka": ["NAGPUR", "UMT", "MBMT"],
+    "propel": ["STAR_CEMENT"],
+    "iplt": ["ULTRATECH"]
 }
 
 
@@ -523,14 +494,7 @@ def get_vendor_from_spv(spv_name):
     if not spv_name:
         return None
 
-    spv_upper = spv_name.strip().upper()
-
-    for vendor_name, spv_list in SPV_VENDOR_MAPPING.items():
-
-        if spv_upper in spv_list:
-            return vendor_name
-
-    return None
+    return SPV_TO_VENDOR.get(spv_name.strip().upper())
 
 # ==========================================================
 # CURSOR HELPERS
@@ -612,6 +576,11 @@ async def latest_soh_all_vehicles(
         # ======================================================
         # VEHICLE MASTER FILTERS
         # ======================================================
+
+        if vendor:
+            vendor = validate_vendor(vendor)
+        if spv:
+            spv = validate_spv(spv)
 
         vehicle_filters = []
 
@@ -742,7 +711,7 @@ async def latest_soh_all_vehicles(
 
         if has_next:
 
-            next_row = vehicle_rows[limit]
+            next_row = vehicle_rows[limit - 1]
 
             next_cursor = encode_all_soh_cursor(
                 next_row["updated_date"],
@@ -773,9 +742,10 @@ async def latest_soh_all_vehicles(
                 row.get("project_name")
             )
 
-            mapped_vendor = get_vendor_from_spv(
-                spv_name
-            )
+            if vendor:
+                mapped_vendor = vendor.lower()
+            else:
+                mapped_vendor = get_vendor_from_spv(spv_name)
 
             vehicle_map[reg] = {
 

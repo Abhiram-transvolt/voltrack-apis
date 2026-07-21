@@ -11,7 +11,13 @@ from sqlalchemy import text
 from fastapi import Depends
 from api_auth_service import get_db
 from aws_s3_service import AthenaService
-from .parameter_validator import validate_query_parameters
+from .parameter_validator import (
+    validate_query_parameters,
+    build_parameter_help,
+    get_default_source_soc,
+    validate_vendor_strict as validate_vendor,
+    validate_spv_strict as validate_spv
+)
 
 router = APIRouter()
 athena = AthenaService()
@@ -25,9 +31,11 @@ logger = logging.getLogger("low_soc_api")
 # Vendor Mapping
 # ---------------------------------------------------------
 SPV_VENDOR_MAPPING = {
-    "intangles": ["ULTRATECH", "UMT", "MBMT", "VECV"],
-    "eka": ["NAGPUR"],
-    "propel": ["STAR_CEMENT"]
+    "intangles": ["ULTRATECH", "VECV", "MBMT", "UMT"],
+    "eka": ["NAGPUR", "UMT", "MBMT"],
+    "propel": ["STAR_CEMENT"],
+    "iplt": ["ULTRATECH"],
+    "eim": ["JM_BAXI", "GTI"]
 }
 
 # Create reverse mapping from SPV to vendor (case-insensitive)
@@ -47,6 +55,17 @@ def build_spv_vendor_filter():
     pairs = get_valid_spv_vendor_pairs()
     conditions = [f"(spv = '{spv}' AND vendor = '{vendor}')" for spv, vendor in pairs]
     return " OR ".join(conditions)
+
+def build_default_source_filter() -> Optional[str]:
+    """OR-joined (spv AND vendor AND source) conditions using each vendor+spv's default source."""
+    conditions = []
+    for vendor, spvs in SPV_VENDOR_MAPPING.items():
+        for spv in spvs:
+            default_src = get_default_source_soc(vendor, spv)
+            if default_src:
+                conditions.append(f"(spv = '{spv}' AND vendor = '{vendor}' AND source = '{default_src}')")
+    return "(" + " OR ".join(conditions) + ")" if conditions else None
+
 
 def build_strict_date_filter(start_date, end_date):
     today_ist = datetime.now(IST).date()
@@ -122,46 +141,16 @@ def validate_registration(reg: str) -> str:
     return reg
 
 
-def validate_vendor(vendor: Optional[str]) -> Optional[str]:
-    """Normalize vendor name to uppercase. Accepts both lower and upper case."""
-    if vendor is None:
-        return None
-    return vendor.lower()
 
-
-def validate_spv(spv: Optional[str]) -> Optional[str]:
-    """Normalize SPV name to uppercase. Accepts both lower and upper case."""
-    if spv is None:
-        return None
-    return spv.upper()
 
 
 # ---------------------------------------------------------
 # Source Default Mapping
 # ---------------------------------------------------------
-SOURCE_DEFAULTS = {
-    "eka": "raw_parsed",
-    "intangles": "translated",
-    "propel": "raw_parsed"
-}
 
-def get_default_source(vendor: Optional[str], spv: Optional[str]) -> Optional[str]:
-    """Get default source based on SPV or vendor. Returns None if neither is specified.
-    SPV takes precedence over vendor if both are provided."""
-    
-    # If SPV is specified, find its vendor and use that vendor's default source
-    if spv:
-        spv_normalized = spv.lower()
-        if spv_normalized in SPV_TO_VENDOR:
-            vendor_from_spv = SPV_TO_VENDOR[spv_normalized]
-            return SOURCE_DEFAULTS.get(vendor_from_spv)
-    
-    # If vendor is specified, use vendor's default source
-    if vendor:
-        vendor_normalized = vendor.lower()
-        return SOURCE_DEFAULTS.get(vendor_normalized)
-    
-    return None
+
+
+    # Only SPV provided
 
 
 # ---------------------------------------------------------
@@ -271,7 +260,7 @@ async def get_discharge_sessions(
         filters = build_filters(registration_number, vendor, spv, start_date, end_date)
 
         # Apply default source based on vendor if not explicitly provided
-        effective_source = source or get_default_source(vendor, spv)
+        effective_source = source or get_default_source_soc(vendor, spv)
         if effective_source:
             filters.append(f"source = '{effective_source}'")
 
@@ -334,7 +323,7 @@ async def get_discharge_sessions(
 
         if len(rows) > limit:
             has_next = True
-            cursor_row = rows[limit]
+            cursor_row = rows[limit - 1]
 
             next_cursor = encode_cursor(
                 str(cursor_row["start_time"]),
@@ -359,6 +348,8 @@ async def get_discharge_sessions(
             }
         })
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"{client_host} - Unexpected error: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -389,15 +380,10 @@ async def fleet_summary(
             # Explicit source provided
             source_filters.append(f"source = '{source}'")
         else:
-            # Build default sources for each vendor in the mapping
-            source_conditions = []
-            for vendor, default_src in SOURCE_DEFAULTS.items():
-                spvs = SPV_VENDOR_MAPPING.get(vendor, [])
-                spv_list = ", ".join(f"'{spv}'" for spv in spvs)
-                if spv_list:
-                    source_conditions.append(f"(spv IN ({spv_list}) AND source = '{default_src}')")
-            if source_conditions:
-                source_filters.append("(" + " OR ".join(source_conditions) + ")")
+            # Build default sources per vendor+spv combination
+            default_filter = build_default_source_filter()
+            if default_filter:
+                source_filters.append(default_filter)
 
         where_clause = f"""
         WHERE
@@ -564,7 +550,7 @@ async def vehicle_history(
         has_next = False
         if len(rows) > limit:
             has_next = True
-            cursor_row = rows[limit]
+            cursor_row = rows[limit - 1]
             next_cursor = encode_cursor(str(cursor_row["start_time"]), cursor_row["registration_number"])
             rows = rows[:limit]
 
@@ -600,15 +586,10 @@ async def low_soc_summary_per_spv(
             # Explicit source provided
             source_filters.append(f"source = '{source}'")
         else:
-            # Build default sources for each vendor in the mapping
-            source_conditions = []
-            for vendor, default_src in SOURCE_DEFAULTS.items():
-                spvs = SPV_VENDOR_MAPPING.get(vendor, [])
-                spv_list = ", ".join(f"'{spv}'" for spv in spvs)
-                if spv_list:
-                    source_conditions.append(f"(spv IN ({spv_list}) AND source = '{default_src}')")
-            if source_conditions:
-                source_filters.append("(" + " OR ".join(source_conditions) + ")")
+            # Build default sources per vendor+spv combination
+            default_filter = build_default_source_filter()
+            if default_filter:
+                source_filters.append(default_filter)
 
         filters = [
             date_filter,
@@ -691,15 +672,10 @@ async def low_soc_vehicles_per_spv(
             # Explicit source provided
             source_filters.append(f"source = '{source}'")
         else:
-            # Build default sources for each vendor in the mapping
-            source_conditions = []
-            for vendor, default_src in SOURCE_DEFAULTS.items():
-                spvs = SPV_VENDOR_MAPPING.get(vendor, [])
-                spv_list = ", ".join(f"'{spv}'" for spv in spvs)
-                if spv_list:
-                    source_conditions.append(f"(spv IN ({spv_list}) AND source = '{default_src}')")
-            if source_conditions:
-                source_filters.append("(" + " OR ".join(source_conditions) + ")")
+            # Build default sources per vendor+spv combination
+            default_filter = build_default_source_filter()
+            if default_filter:
+                source_filters.append(default_filter)
 
         filters = [
             date_filter,
@@ -752,7 +728,7 @@ async def low_soc_vehicles_per_spv(
 
         next_cursor = None
         if limit and len(rows) > limit:
-            last_row = rows[limit]
+            last_row = rows[limit - 1]
             next_cursor = base64.b64encode(
                 f"{last_row['spv']}|{last_row['registration_number']}".encode()
             ).decode()
