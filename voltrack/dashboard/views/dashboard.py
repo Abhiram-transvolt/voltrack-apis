@@ -3,12 +3,12 @@ from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 import logging
 from django.http import JsonResponse
-from ..services.dashboard_cache_service import refresh_dashboard_cache
+from ..services.dashboard_cache_service import refresh_dashboard_cache, TOTAL_VEHICLE_COUNTS
 
 
 logger = logging.getLogger(__name__)
 
-PROJECTS = ["ULTRATECH", "MBMT", "UMT", "NAGPUR", "VECV", "STAR_CEMENT"]
+PROJECTS = ["ULTRATECH", "MBMT", "UMT", "NAGPUR", "VECV", "STAR_CEMENT", "GTI", "JM_BAXI"]
 
 
 @login_required
@@ -29,6 +29,7 @@ def dashboard(request):
     if not context:
         context = {
             "active_vehicle_counts": {p: 0 for p in PROJECTS},
+            "total_vehicle_counts": TOTAL_VEHICLE_COUNTS,
             "average_soh_values": {p: 0 for p in PROJECTS},
             "average_efficiency_values": {p: 0 for p in PROJECTS},
             "fleet_average_temperature": 0,

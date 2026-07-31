@@ -25,6 +25,7 @@ body.theme-dark select { background-color: #1e293b !important; color: #e2e8f0 !i
 body.theme-dark #dataTable tbody { background-color: #0f172a !important; }
 body.theme-dark #dataTable tbody tr:hover { background-color: #1e293b !important; }
 body.theme-dark .kpi-card { background-color: #1e293b !important; border-color: #334155 !important; }
+body.theme-dark .kpi-sub { color: #64748b !important; }
 body.theme-dark .section-card { background-color: #0f172a !important; border-color: #334155 !important; }
 
 /* ── Severity badges ── */
@@ -52,13 +53,36 @@ body.theme-dark .badge-closed      { background:rgba(107,114,128,.15);color:#9ca
 .kpi-card {
     background: #fff;
     border: 1px solid #e5e7eb;
-    border-radius: 12px;
-    padding: 20px;
+    border-radius: 10px;
+    padding: 12px 14px;
+    min-height: 84px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
     transition: box-shadow .15s;
 }
 .kpi-card:hover { box-shadow: 0 4px 16px rgba(0,0,0,.08); }
-.kpi-value { font-size: 2rem; font-weight: 700; line-height: 1.1; }
-.kpi-label { font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; margin-bottom: 6px; }
+.kpi-value { font-size: 1.55rem; font-weight: 700; line-height: 1.15; }
+.kpi-label { font-size: .66rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: #6b7280; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi-sub { font-size: .7rem; color: #9ca3af; margin-top: 4px; line-height: 1.2; min-height: 1em; }
+.kpi-sub-danger { color: #dc2626 !important; font-weight: 600; }
+body.theme-dark .kpi-sub-danger { color: #f87171 !important; }
+
+/* Clickable KPI cards — act as instant table filters, no page reload */
+button.kpi-card.kpi-clickable { width: 100%; text-align: left; cursor: pointer; font: inherit; }
+.kpi-clickable:hover { border-color: #93c5fd; }
+.kpi-clickable.kpi-active { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,.25); }
+body.theme-dark .kpi-clickable.kpi-active { border-color: #60a5fa; box-shadow: 0 0 0 2px rgba(96,165,250,.3); }
+
+/* Quick status pills — base (inactive) look; active look comes from each
+   button's data-active-class, toggled by JS (see updateActiveStates). */
+.pill-btn { background: #fff; color: #4b5563; border-color: #d1d5db; }
+.pill-btn:hover { background: #f9fafb; }
+body.theme-dark .pill-btn { background: #1e293b; color: #cbd5e1; border-color: #475569; }
+body.theme-dark .pill-btn:hover { background: #334155; }
+#logsTableWrap { transition: filter .15s; }
+#logsTableWrap.logs-loading { filter: blur(3px); pointer-events: none; }
+body.theme-dark #logsTableLoading { background: rgba(15,23,42,.65) !important; }
 
 /* ── Section cards ── */
 .section-card {
@@ -77,6 +101,13 @@ body.theme-dark th.sortable:hover { background: #1e293b !important; }
 /* ── Heatmap bars ── */
 .heat-bar { height: 6px; border-radius: 3px; background: #e5e7eb; position: relative; overflow: hidden; }
 .heat-fill { height: 100%; border-radius: 3px; }
+
+/* ── Drill-through chart affordance ── */
+#trendChart .bars path,
+#vehicleChart .bars path,
+#trendChart .scatterlayer .point,
+#severityChart .slice path,
+#statusChart .slice path { cursor: pointer !important; }
 
 /* ── Print ── */
 @media print {
@@ -112,8 +143,8 @@ body.theme-dark .pivot-tab.active { background: #1e293b; color: #60a5fa; box-sha
 .pivot-table thead tr { background: #f8fafc; border-bottom: 2px solid #e5e7eb; }
 body.theme-dark .pivot-table thead tr { background: #1e293b; border-color: #334155; }
 .pivot-table th {
-    padding: 10px 12px;
-    font-size: .72rem;
+    padding: 11px 14px;
+    font-size: .76rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: .06em;
@@ -122,8 +153,8 @@ body.theme-dark .pivot-table thead tr { background: #1e293b; border-color: #3341
     text-align: left;
 }
 .pivot-table td {
-    padding: 9px 12px;
-    font-size: .82rem;
+    padding: 12px 14px;
+    font-size: .95rem;
     border-bottom: 1px solid #f1f5f9;
     white-space: nowrap;
 }
@@ -134,10 +165,10 @@ body.theme-dark .pivot-table tbody tr:hover td { background: #1e293b !important;
 
 /* Column types */
 .pt-rank    { width: 36px; text-align: center !important; }
-.pt-name    { min-width: 140px; font-weight: 600; }
-.pt-num     { width: 80px;  text-align: right !important; }
+.pt-name    { width: 220px; min-width: 140px; font-weight: 600; }
+.pt-num     { width: 100px; text-align: right !important; }
 .pt-bar-hd  { min-width: 160px; }
-.pt-pct     { width: 120px; }
+.pt-pct     { width: 140px; }
 
 /* Sortable headers */
 .pt-sortable { cursor: pointer; user-select: none; position: relative; }
@@ -150,7 +181,7 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
 /* Rank badges */
 .rank-badge {
     display: inline-flex; align-items: center; justify-content: center;
-    width: 22px; height: 22px; border-radius: 50%; font-size: .72rem; font-weight: 700;
+    width: 24px; height: 24px; border-radius: 50%; font-size: .78rem; font-weight: 700;
 }
 .rank-1 { background: #fef3c7; color: #92400e; border: 1.5px solid #fbbf24; }
 .rank-2 { background: #f1f5f9; color: #475569; border: 1.5px solid #94a3b8; }
@@ -180,7 +211,7 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
     display: inline-flex; align-items: center; gap: 6px;
     width: 100%;
 }
-.pct-text { font-size: .78rem; font-weight: 600; min-width: 36px; text-align: right; }
+.pct-text { font-size: .88rem; font-weight: 600; min-width: 36px; text-align: right; }
 
 /* Hidden panel helper */
 .pivot-panel.hidden { display: none; }
@@ -198,7 +229,7 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
         <h1 class="text-2xl font-bold text-gray-900">Battery Intervention Report</h1>
         <p class="text-gray-500 text-sm mt-1">
             Detailed analysis of battery intervention logs, vehicle problem rankings, CAPA status, and risk assessments
-           
+        </p>
     </div>
     <!-- Download buttons -->
     <div class="flex flex-wrap items-center gap-2 no-print">
@@ -300,51 +331,70 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
 <!-- ═══════════════════════════════════════════════════════════════════ -->
 <!-- KPI Cards Row 1 -->
 <!-- ═══════════════════════════════════════════════════════════════════ -->
-<div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
+<div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
 
-    <div class="kpi-card col-span-1">
-        <p class="kpi-label">Total Logs</p>
-        <p class="kpi-value text-gray-900">{{ total }}</p>
+    <button type="button" class="kpi-card kpi-clickable quick-filter-btn{% if not status_filter and not severity_filter %} kpi-active{% endif %}" data-status="" data-severity="">
+        <div>
+            <p class="kpi-label">Total Logs</p>
+            <p class="kpi-value text-gray-900">{{ total }}</p>
+        </div>
+        <p class="kpi-sub">&nbsp;</p>
+    </button>
+
+    <button type="button" class="kpi-card kpi-clickable quick-filter-btn{% if status_filter == 'open' and not severity_filter %} kpi-active{% endif %}" data-status="open" data-severity="">
+        <div>
+            <p class="kpi-label">Open</p>
+            <p class="kpi-value text-red-600">{{ open_count }}</p>
+        </div>
+        <p class="kpi-sub">{{ open_pct }}%</p>
+    </button>
+
+    <button type="button" class="kpi-card kpi-clickable quick-filter-btn{% if status_filter == 'in_progress' and not severity_filter %} kpi-active{% endif %}" data-status="in_progress" data-severity="">
+        <div>
+            <p class="kpi-label">In Progress</p>
+            <p class="kpi-value text-amber-500">{{ in_progress }}</p>
+        </div>
+        <p class="kpi-sub">&nbsp;</p>
+    </button>
+
+    <button type="button" class="kpi-card kpi-clickable quick-filter-btn{% if status_filter == 'resolved,closed' %} kpi-active{% endif %}" data-status="resolved,closed" data-severity="">
+        <div>
+            <p class="kpi-label">Resolved / Closed</p>
+            <p class="kpi-value text-emerald-600">{{ resolved|add:closed }}</p>
+        </div>
+        <p class="kpi-sub">{{ resolved_pct }}%</p>
+    </button>
+
+    <button type="button" class="kpi-card kpi-clickable quick-filter-btn{% if severity_filter == 'critical' %} kpi-active{% endif %}" data-status="" data-severity="critical">
+        <div>
+            <p class="kpi-label">Critical</p>
+            <p class="kpi-value text-red-700">{{ critical }}</p>
+        </div>
+        <p class="kpi-sub">{{ critical_pct }}% of total</p>
+    </button>
+
+    <div class="kpi-card">
+        <div>
+            <p class="kpi-label">Avg Downtime</p>
+            <p class="kpi-value text-indigo-600">{{ avg_downtime }}<span class="text-sm font-normal ml-1">hrs</span></p>
+        </div>
+        <p class="kpi-sub">&nbsp;</p>
     </div>
 
-    <div class="kpi-card col-span-1">
-        <p class="kpi-label">Open</p>
-        <p class="kpi-value text-red-600">{{ open_count }}</p>
-        <p class="text-xs text-gray-400 mt-1">{{ open_pct }}%</p>
+    <div class="kpi-card">
+        <div>
+            <p class="kpi-label">CAPA Open</p>
+            <p class="kpi-value {% if capa_overdue > 0 %}text-red-600{% else %}text-amber-500{% endif %}">{{ capa_open }}</p>
+        </div>
+        <p class="kpi-sub {% if capa_overdue > 0 %}kpi-sub-danger{% endif %}">{% if capa_overdue > 0 %}{{ capa_overdue }} overdue{% else %}&nbsp;{% endif %}</p>
     </div>
 
-    <div class="kpi-card col-span-1">
-        <p class="kpi-label">In Progress</p>
-        <p class="kpi-value text-amber-500">{{ in_progress }}</p>
-    </div>
-
-    <div class="kpi-card col-span-1">
-        <p class="kpi-label">Resolved / Closed</p>
-        <p class="kpi-value text-emerald-600">{{ resolved|add:closed }}</p>
-        <p class="text-xs text-gray-400 mt-1">{{ resolved_pct }}%</p>
-    </div>
-
-    <div class="kpi-card col-span-1">
-        <p class="kpi-label">Critical</p>
-        <p class="kpi-value text-red-700">{{ critical }}</p>
-        <p class="text-xs text-gray-400 mt-1">{{ critical_pct }}% of total</p>
-    </div>
-
-    <div class="kpi-card col-span-1">
-        <p class="kpi-label">Avg Downtime</p>
-        <p class="kpi-value text-indigo-600">{{ avg_downtime }}<span class="text-base font-normal ml-1">hrs</span></p>
-    </div>
-
-    <div class="kpi-card col-span-1">
-        <p class="kpi-label">CAPA Open</p>
-        <p class="kpi-value {% if capa_overdue > 0 %}text-red-600{% else %}text-amber-500{% endif %}">{{ capa_open }}</p>
-        {% if capa_overdue > 0 %}<p class="text-xs text-red-400 mt-1">{{ capa_overdue }} overdue</p>{% endif %}
-    </div>
-
-    <div class="kpi-card col-span-1">
-        <p class="kpi-label">Avg RPN</p>
-        <p class="kpi-value {% if risk_avg_rpn >= 100 %}text-red-600{% elif risk_avg_rpn >= 50 %}text-amber-500{% else %}text-emerald-600{% endif %}">{{ risk_avg_rpn }}</p>
-        <p class="text-xs text-gray-400 mt-1">Max: {{ risk_max_rpn }}</p>
+    <div class="kpi-card">
+        <div>
+            <p class="kpi-label">Avg RPN</p>
+            <p class="kpi-value {% if risk_avg_rpn >= 100 %}text-red-600{% elif risk_avg_rpn >= 50 %}text-amber-500{% else %}text-emerald-600{% endif %}">{{ risk_avg_rpn }}</p>
+        </div>
+        <p class="kpi-sub">Max: {{ risk_max_rpn }}</p>
     </div>
 
 </div>
@@ -362,16 +412,16 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
             <p class="text-xs text-gray-500 mt-0.5">Excel-style breakdown — click any column header to sort. In <em>By Vehicle</em> tab, click a row to view all interventions for that vehicle.</p>
         </div>
         <div class="flex items-center gap-1 bg-gray-100 rounded-lg p-1 no-print" id="pivotTabs">
-            <button class="pivot-tab active" data-tab="reporter">By Reporter</button>
+            <button class="pivot-tab active" data-tab="vehicle">By Vehicle</button>
             <button class="pivot-tab" data-tab="resolver">By Resolver</button>
-            <button class="pivot-tab" data-tab="vehicle">By Vehicle</button>
             <button class="pivot-tab" data-tab="monthly">By Month</button>
+            <button class="pivot-tab" data-tab="reporter">By Reporter</button>
             <button class="pivot-tab" data-tab="date">By Date</button>
         </div>
     </div>
 
     <!-- ── Reporter Pivot ── -->
-    <div class="pivot-panel" id="panel-reporter">
+    <div class="pivot-panel hidden" id="panel-reporter">
         <div class="overflow-x-auto">
             <table class="pivot-table w-full text-sm" id="pt-reporter">
                 <thead>
@@ -421,7 +471,7 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
     </div>
 
     <!-- ── Vehicle Pivot ── -->
-    <div class="pivot-panel hidden" id="panel-vehicle">
+    <div class="pivot-panel" id="panel-vehicle">
         <div class="overflow-x-auto">
             <table class="pivot-table w-full text-sm" id="pt-vehicle">
                 <thead>
@@ -524,14 +574,14 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
     <!-- Monthly Trend -->
     <div class="section-card p-5 lg:col-span-2">
         <h2 class="text-base font-semibold text-gray-900 mb-1">Monthly Trend</h2>
-        <p class="text-xs text-gray-500 mb-4">Total vs critical vs resolved logs per month</p>
+        <p class="text-xs text-gray-500 mb-4">Total vs critical vs resolved logs per month &middot; click a bar or point to drill in</p>
         <div id="trendChart" style="height:280px;"></div>
     </div>
 
     <!-- Severity Pie -->
     <div class="section-card p-5">
         <h2 class="text-base font-semibold text-gray-900 mb-1">Severity Breakdown</h2>
-        <p class="text-xs text-gray-500 mb-4">Distribution across severity levels</p>
+        <p class="text-xs text-gray-500 mb-4">Distribution across severity levels &middot; click a slice to drill in</p>
         <div id="severityChart" style="height:340px;"></div>
     </div>
 
@@ -542,14 +592,14 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
     <!-- Vehicle Problem Bar Chart -->
     <div class="section-card p-5">
         <h2 class="text-base font-semibold text-gray-900 mb-1">Top Problem Vehicles</h2>
-        <p class="text-xs text-gray-500 mb-4">Total issues per vehicle (top 15)</p>
+        <p class="text-xs text-gray-500 mb-4">Total issues per vehicle (top 15) &middot; click a bar to drill in</p>
         <div id="vehicleChart" style="height:320px;"></div>
     </div>
 
     <!-- Status Donut -->
     <div class="section-card p-5">
         <h2 class="text-base font-semibold text-gray-900 mb-1">Status Distribution</h2>
-        <p class="text-xs text-gray-500 mb-4">Current status of all filtered logs</p>
+        <p class="text-xs text-gray-500 mb-4">Current status of all filtered logs &middot; click a slice to drill in</p>
         <div id="statusChart" style="height:320px;"></div>
     </div>
 
@@ -557,7 +607,293 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
 {% endif %}
 
 
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- Detailed Logs — status quick-filter, bulk status change, pagination -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section-card" id="logsSection">
+    {% csrf_token %}
+
+    <div class="px-6 py-4 border-b border-gray-200 flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h2 class="text-base font-semibold text-gray-900">Intervention Logs</h2>
+            <p class="text-xs text-gray-500 mt-0.5" id="logsCountText">
+                Showing <span class="font-semibold text-gray-800">{{ page_obj.start_index|default:0 }}–{{ page_obj.end_index|default:0 }}</span>
+                of <span class="font-semibold text-gray-800">{{ total }}</span> log(s)
+            </p>
+        </div>
+
+        <!-- Quick status filter pills — click to filter the table instantly, no page reload.
+             Active styling is applied by JS (updateActiveStates), driven by data-active-class,
+             so the same logic works both on initial load and after every AJAX filter change. -->
+        <div class="flex flex-wrap items-center gap-1.5 no-print" id="statusPills">
+            <button type="button" class="quick-filter-btn pill-btn px-3 py-1.5 rounded-full text-xs font-medium border transition"
+                    data-status="" data-active-class="bg-gray-800 text-white border-gray-800">
+                All <span class="opacity-70">({{ total }})</span>
+            </button>
+            <button type="button" class="quick-filter-btn pill-btn px-3 py-1.5 rounded-full text-xs font-medium border transition"
+                    data-status="open" data-active-class="badge-open border-red-300">
+                Open <span class="opacity-70">({{ open_count }})</span>
+            </button>
+            <button type="button" class="quick-filter-btn pill-btn px-3 py-1.5 rounded-full text-xs font-medium border transition"
+                    data-status="in_progress" data-active-class="badge-in_progress border-amber-300">
+                In Progress <span class="opacity-70">({{ in_progress }})</span>
+            </button>
+            <button type="button" class="quick-filter-btn pill-btn px-3 py-1.5 rounded-full text-xs font-medium border transition"
+                    data-status="under_review" data-active-class="badge-under_review border-purple-300">
+                Under Review <span class="opacity-70">({{ under_review }})</span>
+            </button>
+            <button type="button" class="quick-filter-btn pill-btn px-3 py-1.5 rounded-full text-xs font-medium border transition"
+                    data-status="resolved" data-active-class="badge-resolved border-emerald-300">
+                Resolved <span class="opacity-70">({{ resolved }})</span>
+            </button>
+            <button type="button" class="quick-filter-btn pill-btn px-3 py-1.5 rounded-full text-xs font-medium border transition"
+                    data-status="closed" data-active-class="badge-closed border-gray-400">
+                Closed <span class="opacity-70">({{ closed }})</span>
+            </button>
+        </div>
+    </div>
+
+    {% if is_staff %}
+    <!-- Bulk action bar (admin-only) — appears once at least one row is selected -->
+    <div id="bulkActionBar" class="hidden px-6 py-3 border-b border-blue-200 bg-blue-50 flex flex-wrap items-center gap-3 no-print">
+        <span class="text-sm font-medium text-blue-800"><span id="bulkSelectedCount">0</span> selected</span>
+        <select id="bulkStatusSelect" class="border border-blue-300 rounded-lg px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+            {% for val, label in status_choices %}
+            <option value="{{ val }}">Set status: {{ label }}</option>
+            {% endfor %}
+        </select>
+        <button id="bulkApplyBtn" type="button" class="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition">
+            Apply
+        </button>
+        <button id="bulkClearBtn" type="button" class="px-3 py-1.5 text-sm font-medium text-blue-700 hover:underline">
+            Clear selection
+        </button>
+        <span id="bulkStatusMsg" class="text-xs text-blue-700"></span>
+    </div>
+    {% endif %}
+
+    <div id="logsTableArea" class="relative">
+        <div id="logsTableWrap">
+            {% include 'reports/_battery_intervention_logs_table.html' %}
+        </div>
+        <div id="logsTableLoading" class="hidden absolute inset-0 bg-white/60 flex items-center justify-center z-10">
+            <div class="w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+        </div>
+    </div>
+</div>
+
+
+
 </div><!-- /space-y-6 -->
+
+<script>
+(function () {
+    "use strict";
+
+    const LOGS_TABLE_URL = "{% url 'reports:battery_intervention_logs_partial' %}";
+
+    // Seeded from the page's own initial render — kept in sync with every
+    // quick-filter click and pagination click from here on, so none of this
+    // needs a full page reload.
+    let currentFilters = {
+        status:     "{{ status_filter|escapejs }}",
+        severity:   "{{ severity_filter|escapejs }}",
+        vehicle:    "{{ vehicle_filter|escapejs }}",
+        search:     "{{ search|escapejs }}",
+        alarm_type: "{{ alarm_filter|escapejs }}",
+        date_from:  "{{ date_from|escapejs }}",
+        date_to:    "{{ date_to|escapejs }}",
+        page:       "1",
+    };
+
+    function buildParams() {
+        const params = new URLSearchParams();
+        Object.entries(currentFilters).forEach(([k, v]) => {
+            if (v) params.set(k, v);
+        });
+        return params;
+    }
+
+    // Reflect currentFilters onto every quick-filter button (pills + KPI
+    // cards) and the Advanced Search form's own status/severity selects, so
+    // nothing goes visually out of sync with what the table is showing.
+    function updateActiveStates() {
+        document.querySelectorAll('.quick-filter-btn').forEach(btn => {
+            const hasStatus   = btn.dataset.status !== undefined;
+            const hasSeverity = btn.dataset.severity !== undefined;
+            const statusMatches   = !hasStatus   || btn.dataset.status   === currentFilters.status;
+            const severityMatches = !hasSeverity || btn.dataset.severity === currentFilters.severity;
+            const isActive = statusMatches && severityMatches && (hasStatus || hasSeverity);
+
+            if (btn.classList.contains('kpi-clickable')) {
+                btn.classList.toggle('kpi-active', isActive);
+                return;
+            }
+
+            // Pill: swap the base look for its own data-active-class tokens.
+            const activeTokens = (btn.dataset.activeClass || '').split(' ').filter(Boolean);
+            btn.classList.toggle('pill-btn', !isActive);
+            activeTokens.forEach(cls => btn.classList.toggle(cls, isActive));
+        });
+
+        const statusSelect   = document.querySelector('#filterForm select[name="status"]');
+        const severitySelect = document.querySelector('#filterForm select[name="severity"]');
+        if (statusSelect)   statusSelect.value   = currentFilters.status.includes(',') ? '' : currentFilters.status;
+        if (severitySelect) severitySelect.value = currentFilters.severity;
+    }
+
+    async function loadLogsTable(overrides) {
+        currentFilters = { ...currentFilters, ...overrides };
+        const params = buildParams();
+        const wrap    = document.getElementById('logsTableWrap');
+        const loading = document.getElementById('logsTableLoading');
+
+        wrap.classList.add('logs-loading');
+        loading?.classList.remove('hidden');
+        try {
+            const resp = await fetch(LOGS_TABLE_URL + '?' + params.toString());
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            const data = await resp.json();
+
+            wrap.innerHTML = data.table_html;
+            const countEl = document.getElementById('logsCountText');
+            if (countEl) countEl.innerHTML = data.count_html;
+
+            const url = new URL(window.location);
+            url.search = params.toString();
+            history.replaceState(null, '', url);
+        } catch (err) {
+            console.error('Failed to filter the logs table:', err);
+        } finally {
+            wrap.classList.remove('logs-loading');
+            loading?.classList.add('hidden');
+            updateActiveStates();
+        }
+    }
+
+    // Quick status pills + clickable KPI cards
+    document.querySelectorAll('.quick-filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const overrides = { page: '1' };
+            if (btn.dataset.status !== undefined)   overrides.status   = btn.dataset.status;
+            if (btn.dataset.severity !== undefined) overrides.severity = btn.dataset.severity;
+            loadLogsTable(overrides);
+
+            // The Logs section is well below the KPI cards / pivots / charts —
+            // scroll it into view so the filtered results are actually visible
+            // instead of silently updating off-screen.
+            document.getElementById('logsSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+    });
+
+    // Pagination links live inside logsTableWrap, which gets its innerHTML
+    // replaced on every filter — delegate from the stable parent instead of
+    // binding directly so this keeps working after every swap.
+    const tableWrapEl = document.getElementById('logsTableWrap');
+    if (tableWrapEl) {
+        tableWrapEl.addEventListener('click', (e) => {
+            const link = e.target.closest('.logs-page-link');
+            if (!link) return;
+            e.preventDefault();
+            loadLogsTable({ page: link.dataset.page });
+        });
+    }
+
+    // Reflect the page's actual initial filter state onto the buttons —
+    // makes the button styling the single source of truth going forward.
+    updateActiveStates();
+
+    // Exposed so the admin bulk-status-update script (separate <script>
+    // block below) can refresh just the table after a bulk change, instead
+    // of reloading the whole page.
+    window.reloadLogsTable = () => loadLogsTable({});
+})();
+</script>
+
+{% if is_staff %}
+<script>
+(function () {
+    "use strict";
+
+    function getCsrfToken() {
+        const input = document.querySelector('#logsSection [name=csrfmiddlewaretoken]');
+        return input ? input.value : '';
+    }
+
+    // ── Bulk status change ───────────────────────────────────────────────
+    const selectAll   = document.getElementById('logsSelectAll');
+    const bar         = document.getElementById('bulkActionBar');
+    const countLabel  = document.getElementById('bulkSelectedCount');
+    const statusSel   = document.getElementById('bulkStatusSelect');
+    const applyBtn    = document.getElementById('bulkApplyBtn');
+    const clearBtn    = document.getElementById('bulkClearBtn');
+    const msgEl       = document.getElementById('bulkStatusMsg');
+
+    function checkboxes() {
+        return Array.from(document.querySelectorAll('.log-select'));
+    }
+
+    function refreshBulkBar() {
+        const checked = checkboxes().filter(cb => cb.checked);
+        if (bar) bar.classList.toggle('hidden', checked.length === 0);
+        if (countLabel) countLabel.textContent = checked.length;
+    }
+
+    checkboxes().forEach(cb => cb.addEventListener('change', refreshBulkBar));
+
+    if (selectAll) {
+        selectAll.addEventListener('change', () => {
+            checkboxes().forEach(cb => { cb.checked = selectAll.checked; });
+            refreshBulkBar();
+        });
+    }
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+            checkboxes().forEach(cb => { cb.checked = false; });
+            if (selectAll) selectAll.checked = false;
+            refreshBulkBar();
+        });
+    }
+
+    if (applyBtn) {
+        applyBtn.addEventListener('click', async () => {
+            const issueIds = checkboxes().filter(cb => cb.checked).map(cb => cb.dataset.issueId);
+            if (!issueIds.length) return;
+            const newStatus = statusSel.value;
+
+            applyBtn.disabled = true;
+            msgEl.textContent = 'Updating…';
+
+            try {
+                const resp = await fetch("{% url 'reports:battery_intervention_bulk_status_update' %}", {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCsrfToken(),
+                    },
+                    body: JSON.stringify({ issue_ids: issueIds, status: newStatus }),
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.success) {
+                    throw new Error(data.error || 'Update failed');
+                }
+                msgEl.textContent = `Updated ${data.updated} log(s).`;
+                checkboxes().forEach(cb => { cb.checked = false; });
+                if (selectAll) selectAll.checked = false;
+                refreshBulkBar();
+                if (window.reloadLogsTable) await window.reloadLogsTable();
+                applyBtn.disabled = false;
+            } catch (err) {
+                msgEl.textContent = 'Error: ' + err.message;
+                applyBtn.disabled = false;
+            }
+        });
+    }
+
+})();
+</script>
+{% endif %}
 
 
 <!-- ═════════════════════════════════════════════════════════════════ -->
@@ -583,10 +919,7 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
         <div class="flex-1 overflow-y-auto p-6" id="vehicleModalBody">
             <!-- Loading state -->
             <div id="vehicleModalLoading" class="flex flex-col items-center justify-center py-20 text-gray-400">
-                <svg class="w-10 h-10 animate-spin mb-4 text-blue-500" fill="none" viewBox="0 0 24 24">
-                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
-                </svg>
+                <div class="w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin mb-4"></div>
                 <p class="text-sm">Loading interventions…</p>
             </div>
             <!-- Table (hidden until data loads) -->
@@ -1053,6 +1386,10 @@ function drawSeverity() {
         showlegend: true,
         legend: { orientation: 'v', x: 1.02, xanchor: 'left', y: 0.5, yanchor: 'middle' },
     }), cfg);
+    document.getElementById('severityChart').on('plotly_click', function (evt) {
+        const label = evt.points && evt.points[0] && evt.points[0].label;
+        if (label) openDrilldown('severity', label);
+    });
 }
 
 // ── Status Donut ──────────────────────────────────────────────────────
@@ -1066,6 +1403,10 @@ function drawStatus() {
         textinfo: 'label+value',
         hovertemplate: '<b>%{label}</b><br>%{value} logs<extra></extra>',
     }], baseLayout({ margin: { t: 10, b: 10, l: 10, r: 10 }, showlegend: true, legend: { orientation: 'h', y: -0.15 } }), cfg);
+    document.getElementById('statusChart').on('plotly_click', function (evt) {
+        const label = evt.points && evt.points[0] && evt.points[0].label;
+        if (label) openDrilldown('status', label);
+    });
 }
 
 // ── Monthly Trend ──────────// ═════════════════════════════════════════════════════════════════
@@ -1080,6 +1421,8 @@ const DRILL_LABEL = {
     resolver: 'Resolved by',
     vehicle:  'Vehicle',
     month:    'Month',
+    severity: 'Severity',
+    status:   'Status',
 };
 
 let _currentDrillLogs = [];   // loaded logs for the drilldown panel
@@ -1132,7 +1475,7 @@ function renderDrillTable(logs) {
         <tr class="hover:bg-blue-50 cursor-pointer transition-colors" onclick="openIncidentDetail(${i})">
             <td class="text-center">${i + 1}</td>
             <td class="font-mono text-xs font-semibold text-blue-600">${log.issue_id}</td>
-            <td class="font-mono text-xs">${log.vehicle_number || '<span class="num-dim">—</span>'}</td>
+            <td class="font-mono text-xs"${log.vehicle_number ? ` data-vehicle-number="${escHtml(log.vehicle_number)}"` : ''}>${log.vehicle_number || '<span class="num-dim">—</span>'}</td>
             <td class="whitespace-nowrap text-xs">${log.issue_reported_date}</td>
             <td>${sevBadgeHtml(log.severity_key, log.severity)}</td>
             <td>${statusBadgeHtml(log.status_key, log.status)}</td>
@@ -1213,7 +1556,7 @@ function openIncidentDetail(idx) {
                 ${sev} ${st}
                 <span class="ml-auto text-xs text-gray-400">${log.issue_reported_date}${log.issue_resolved_date ? ' &rarr; ' + log.issue_resolved_date : ''}</span>
             </div>
-            ${field('Vehicle', log.vehicle_number, 'font-mono font-semibold')}
+            ${log.vehicle_number ? `<div><p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-0.5">Vehicle</p><p class="text-sm text-gray-800 font-mono font-semibold" data-vehicle-number="${escHtml(log.vehicle_number)}">${escHtml(log.vehicle_number)}</p></div>` : ''}
             ${field('Depot / Project', [log.depot, log.project_depot].filter(Boolean).join(' / '))}
             ${field('Vehicle Model', log.vehicle_model)}
             ${field('Alarm Type', log.alarm_type)}
@@ -1243,9 +1586,9 @@ function drawTrend() {
     if (!TREND_CHART.months.length) return;
     const t = theme();
     Plotly.newPlot('trendChart', [
-        { name: 'Total',    x: TREND_CHART.months, y: TREND_CHART.total,    type: 'bar', marker: { color: '#3b82f6' }, hovertemplate: 'Total: <b>%{y}</b><extra></extra>' },
-        { name: 'Critical', x: TREND_CHART.months, y: TREND_CHART.critical, type: 'bar', marker: { color: '#dc2626' }, hovertemplate: 'Critical: <b>%{y}</b><extra></extra>' },
-        { name: 'Resolved', x: TREND_CHART.months, y: TREND_CHART.resolved, type: 'scatter', mode: 'lines+markers', line: { color: '#22c55e', width: 2 }, marker: { size: 6 }, hovertemplate: 'Resolved: <b>%{y}</b><extra></extra>' },
+        { name: 'Total',    x: TREND_CHART.months, y: TREND_CHART.total,    type: 'bar', marker: { color: '#60a5fa' }, hovertemplate: 'Total: <b>%{y}</b><extra></extra>' },
+        { name: 'Critical', x: TREND_CHART.months, y: TREND_CHART.critical, type: 'bar', marker: { color: '#ef4444' }, hovertemplate: 'Critical: <b>%{y}</b><extra></extra>' },
+        { name: 'Resolved', x: TREND_CHART.months, y: TREND_CHART.resolved, type: 'scatter', mode: 'lines+markers', line: { color: '#14b8a6', width: 2 }, marker: { size: 6 }, hovertemplate: 'Resolved: <b>%{y}</b><extra></extra>' },
     ], baseLayout({
         barmode: 'group',
         xaxis: { title: '', tickfont: { color: t.text }, gridcolor: t.grid },
@@ -1253,6 +1596,10 @@ function drawTrend() {
         legend: { orientation: 'h', y: 1.12 },
         margin: { t: 40, b: 60, l: 50, r: 20 },
     }), cfg);
+    document.getElementById('trendChart').on('plotly_click', function (evt) {
+        const month = evt.points && evt.points[0] && evt.points[0].x;
+        if (month) openDrilldown('month', month);
+    });
 }
 
 // ── Vehicle Bar ───────────────────────────────────────────────────────
@@ -1260,8 +1607,8 @@ function drawVehicles() {
     if (!VEHICLE_CHART.vehicles.length) return;
     const t = theme();
     Plotly.newPlot('vehicleChart', [
-        { name: 'Total Issues', x: VEHICLE_CHART.vehicles, y: VEHICLE_CHART.totals,    type: 'bar', marker: { color: '#3b82f6' }, hovertemplate: '<b>%{x}</b><br>Total: %{y}<extra></extra>' },
-        { name: 'Critical',     x: VEHICLE_CHART.vehicles, y: VEHICLE_CHART.criticals, type: 'bar', marker: { color: '#dc2626' }, hovertemplate: '<b>%{x}</b><br>Critical: %{y}<extra></extra>' },
+        { name: 'Total Issues', x: VEHICLE_CHART.vehicles, y: VEHICLE_CHART.totals,    type: 'bar', marker: { color: '#60a5fa' }, hovertemplate: '<b>%{x}</b><br>Total: %{y}<extra></extra>' },
+        { name: 'Critical',     x: VEHICLE_CHART.vehicles, y: VEHICLE_CHART.criticals, type: 'bar', marker: { color: '#ef4444' }, hovertemplate: '<b>%{x}</b><br>Critical: %{y}<extra></extra>' },
     ], baseLayout({
         barmode: 'overlay',
         xaxis: { tickangle: -40, tickfont: { color: t.text, size: 10 }, gridcolor: t.grid },
@@ -1269,6 +1616,10 @@ function drawVehicles() {
         legend: { orientation: 'h', y: 1.1 },
         margin: { t: 40, b: 110, l: 50, r: 20 },
     }), cfg);
+    document.getElementById('vehicleChart').on('plotly_click', function (evt) {
+        const vehicle = evt.points && evt.points[0] && evt.points[0].x;
+        if (vehicle) openDrilldown('vehicle', vehicle);
+    });
 }
 
 // ── Theme sync ────────────────────────────────────────────────────────
@@ -1302,58 +1653,6 @@ function showModalState(state) {
     document.getElementById('vehicleModalTable').classList.toggle('hidden', state !== 'table');
     document.getElementById('vehicleModalEmpty').classList.toggle('hidden', state !== 'empty');
     document.getElementById('vehicleModalError').classList.toggle('hidden', state !== 'error');
-}
-
-function openVehicleModal(vehicleNumber) {
-    // Show modal
-    const modal = document.getElementById('vehicleModal');
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
-    document.body.style.overflow = 'hidden';
-
-    // Update title
-    document.getElementById('modalVehicleName').textContent = vehicleNumber;
-
-    // Show loading
-    showModalState('loading');
-
-    // Fetch data
-    fetch(`${VEHICLE_API_URL}?vehicle=${encodeURIComponent(vehicleNumber)}`)
-        .then(res => {
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            return res.json();
-        })
-        .then(data => {
-            if (!data.logs || data.logs.length === 0) {
-                showModalState('empty');
-                return;
-            }
-            document.getElementById('vehicleModalCount').textContent = data.count;
-            const tbody = document.getElementById('vehicleModalTbody');
-            tbody.innerHTML = data.logs.map((log, i) => `
-                <tr class="hover:bg-gray-50">
-                    <td class="text-center">${i + 1}</td>
-                    <td class="font-mono text-xs font-semibold text-blue-600">${log.issue_id}</td>
-                    <td class="whitespace-nowrap text-xs">${log.issue_reported_date}</td>
-                    <td>${sevBadgeHtml(log.severity_key, log.severity)}</td>
-                    <td>${statusBadgeHtml(log.status_key, log.status)}</td>
-                    <td class="text-xs">${log.alarm_type || '<span class="num-dim">—</span>'}</td>
-                    <td class="text-xs max-w-xs" title="${log.issue.replace(/"/g, '&quot;')}">${log.issue ? log.issue.substring(0, 120) + (log.issue.length > 120 ? '…' : '') : '<span class="num-dim">—</span>'}</td>
-                    <td class="text-xs">${log.cause ? log.cause.substring(0, 80) + (log.cause.length > 80 ? '…' : '') : '<span class="num-dim">—</span>'}</td>
-                    <td class="text-xs">${log.solution ? log.solution.substring(0, 80) + (log.solution.length > 80 ? '…' : '') : '<span class="num-dim">—</span>'}</td>
-                    <td class="text-right text-xs">${log.downtime_hours !== null ? log.downtime_hours + ' h' : '<span class="num-dim">—</span>'}</td>
-                    <td class="text-xs">${log.rca_category || '<span class="num-dim">—</span>'}</td>
-                    <td class="text-xs">${log.reported_by || '<span class="num-dim">—</span>'}</td>
-                    <td class="text-xs">${log.resolved_by || '<span class="num-dim">—</span>'}</td>
-                </tr>
-            `).join('');
-            showModalState('table');
-        })
-        .catch(err => {
-            console.error('Vehicle intervention logs load error:', err);
-            document.getElementById('vehicleModalErrorMsg').textContent = 'Unable to load data right now. Please try again later.';
-            showModalState('error');
-        });
 }
 
 function closeVehicleModal() {

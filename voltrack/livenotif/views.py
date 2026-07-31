@@ -1,19 +1,26 @@
 from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
 from django.contrib.auth.decorators import login_required
+from django.utils import timezone
+from datetime import timedelta
 import json
 import re
 from .models import Event
 from roster.models import HorseTrolleyAssignment
 from livetracker.models import LiveTrackerAlertAction
 
+# Events older than this are no longer considered "live" even if never
+# dismissed, so a stale unacknowledged event can't resurface days later.
+TOAST_FRESHNESS_WINDOW_MINUTES = 240
+
 
 @login_required
 @require_http_methods(["GET"])
 def get_active_toasts(request):
-    """Get all active events for toast display"""
+    """Get recent, active events for toast display"""
+    freshness_cutoff = timezone.now() - timedelta(minutes=TOAST_FRESHNESS_WINDOW_MINUTES)
     events = list(
-        Event.objects.filter(is_active=True)
+        Event.objects.filter(is_active=True, created_at__gte=freshness_cutoff)
         .select_related("event_type")
         .order_by("-created_at")
     )
@@ -84,8 +91,11 @@ def get_latest_alerts(request):
     # Get optional severity filter
     severity = request.GET.get('severity', None)
     
-    # Base query for active events
-    query = Event.objects.filter(is_active=True).select_related("event_type")
+    # Base query for active, recent events
+    freshness_cutoff = timezone.now() - timedelta(minutes=TOAST_FRESHNESS_WINDOW_MINUTES)
+    query = Event.objects.filter(
+        is_active=True, created_at__gte=freshness_cutoff
+    ).select_related("event_type")
     
     # Apply severity filter if provided
     if severity and severity in ['high', 'medium', 'low']:

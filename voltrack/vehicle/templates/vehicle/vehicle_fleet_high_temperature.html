@@ -1,4 +1,4 @@
-﻿{% extends 'dashboard/base/base.html' %}
+{% extends 'dashboard/base/base.html' %}
 {% load static %}
 
 {% block title %}Fleet High Temperature Report - Voltrack{% endblock %}
@@ -98,7 +98,7 @@
         color: #94a3b8 !important;
     }
 
-    body.theme-dark #loadingOverlay > div {
+    body.theme-dark #loadingOverlay>div {
         background-color: #0f172a !important;
     }
 
@@ -134,25 +134,33 @@
     }
 
     @keyframes live-pulse {
-        0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.6); }
-        70% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
-        100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        0% {
+            box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.6);
+        }
+
+        70% {
+            box-shadow: 0 0 0 8px rgba(239, 68, 68, 0);
+        }
+
+        100% {
+            box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
+        }
     }
 
-    #liveToggleIcon { transition: transform 0.2s ease; }
+    #liveToggleIcon {
+        transition: transform 0.2s ease;
+    }
 
-    body.theme-dark #liveSection .bg-gray-50 { background-color: #111827 !important; }
-    body.theme-dark #liveSection .bg-white { background-color: #0f172a !important; }
-    body.theme-dark #liveSection table tbody tr:hover { background-color: #1e293b !important; }
+    body.theme-dark #liveSection .bg-gray-50 {
+        background-color: #111827 !important;
+    }
 
-    /* ── Fleet wrench intervention hover tooltip ── */
-    #fleetWrenchTooltip {
-        position: fixed;
-        z-index: 9999;
-        pointer-events: none;
-        opacity: 0;
-        transition: opacity 0.12s ease;
-        max-width: 400px;
+    body.theme-dark #liveSection .bg-white {
+        background-color: #0f172a !important;
+    }
+
+    body.theme-dark #liveSection table tbody tr:hover {
+        background-color: #1e293b !important;
     }
 </style>
 <div class="space-y-6">
@@ -203,13 +211,23 @@
                             <p class="text-xs text-gray-400 mt-0.5" id="batteryModalSubtitle">Loading…</p>
                         </div>
                     </div>
-                    <button onclick="closeBatteryModal()"
-                        class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                    </button>
+                    <div class="flex items-center gap-2">
+                        <button id="btnOpenBatteryModalInTab"
+                            class="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
+                            title="Open in new tab">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                            </svg>
+                        </button>
+                        <button onclick="closeBatteryModal()"
+                            class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Modal Content -->
@@ -316,9 +334,11 @@
     <div id="interventionModal" class="hidden fixed inset-0 z-[80]">
         <div class="absolute inset-0 bg-black/50" id="interventionModalBackdrop"></div>
         <div class="relative z-10 flex items-center justify-center min-h-full p-4">
-            <div class="w-full max-w-3xl max-h-[85vh] overflow-y-auto bg-white rounded-xl shadow-2xl border border-gray-200">
+            <div
+                class="w-full max-w-3xl max-h-[85vh] overflow-y-auto bg-white rounded-xl shadow-2xl border border-gray-200">
                 <div class="flex items-center justify-between px-5 py-3 border-b border-gray-200 sticky top-0 bg-white">
-                    <h3 class="text-sm font-semibold text-gray-700" id="interventionModalTitle">Battery Intervention</h3>
+                    <h3 class="text-sm font-semibold text-gray-700" id="interventionModalTitle">Battery Intervention
+                    </h3>
                     <button type="button" id="closeInterventionModal"
                         class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-md hover:bg-gray-100">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -400,9 +420,11 @@
                 <span class="live-blinker"></span>
                 <h2 class="text-base font-semibold text-gray-800">Live High Temperature Events (last 24 hrs)</h2>
                 <span id="liveTitleStats" class="hidden flex items-center gap-2">
-                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800"
+                    <span
+                        class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800"
                         id="liveCriticalBadge">0 critical</span>
-                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-orange-100 text-orange-800"
+                    <span
+                        class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-orange-100 text-orange-800"
                         id="liveMaxBadge">Max -- °C</span>
                 </span>
             </button>
@@ -421,7 +443,8 @@
                 <div class="w-8 h-8 border-4 border-orange-200 border-t-orange-600 rounded-full animate-spin"></div>
                 <span class="ml-3 text-sm text-gray-500">Fetching live alerts…</span>
             </div>
-            <div id="liveError" class="hidden bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm"></div>
+            <div id="liveError"
+                class="hidden bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm"></div>
             <div id="liveEmpty" class="hidden py-10 text-center text-gray-400 text-sm">
                 No high temperature events in the last 24 hours.
             </div>
@@ -498,14 +521,14 @@
                         <span class="text-xs text-gray-600">Critical (≥40°C)</span>
                     </div>
                 </div>
-            <button onclick="openChartInNewTab()"
-                class="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
-                title="Open in new tab">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                </svg>
-            </button>
+                <button onclick="openChartInNewTab()"
+                    class="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
+                    title="Open in new tab">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+                    </svg>
+                </button>
             </div>
         </div>
         <div style="overflow-x: auto;">
@@ -601,7 +624,7 @@
                 <tbody class="bg-white divide-y divide-gray-100">
                     {% for row in data %}
                     <tr class="hover:bg-gray-50 transition-colors">
-                        <td class="px-3 py-2 font-medium text-gray-900 whitespace-nowrap">
+                        <td class="px-3 py-2 font-medium text-gray-900 whitespace-nowrap" data-vehicle-number="{{ row.registration_number }}">
                             <button type="button"
                                 onclick="openBatteryModal('{{ row.registration_number }}', '{{ row.date|default:date_filter }}')"
                                 class="font-mono font-semibold text-blue-600 hover:text-blue-800 hover:underline focus:outline-none">
@@ -662,7 +685,8 @@
 
 {% if data %}
 <!-- Expanded Chart Modal -->
-<div id="tempModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-60 p-4">
+<div id="tempModal"
+    class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-60 backdrop-blur-sm p-4">
     <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col">
         <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
             <h3 class="text-lg font-semibold text-gray-800">Max Battery Temperature — All Vehicles</h3>
@@ -715,10 +739,6 @@
             tooltipBorder: '#e5e7eb',
             tooltipText: '#111827'
         };
-    }
-
-    function openChartInNewTab() {
-        openModal('tempModal');
     }
 
     function generateQRImage(payload) {
@@ -973,100 +993,6 @@
         }
     }
 
-    function buildFleetHistoryTooltip({ chart, tooltip }) {
-        let el = document.getElementById('fleetWrenchTooltip');
-        if (!el) {
-            el = document.createElement('div');
-            el.id = 'fleetWrenchTooltip';
-            document.body.appendChild(el);
-        }
-
-        if (!tooltip.opacity || !tooltip.dataPoints?.length) {
-            el.style.opacity = '0';
-            return;
-        }
-
-        const dp = tooltip.dataPoints[0];
-        const key = toDateKey(dp.label);
-        const logs = modalLogsByDateMap().get(key) || [];
-        const temp = dp.parsed.y;
-        const tempColor = temp >= 40 ? '#ef4444' : temp >= 35 ? '#f59e0b' : '#22c55e';
-
-        const dark = isDarkThemePage();
-        const bg          = dark ? '#0f172a'                    : '#ffffff';
-        const borderClr   = dark ? 'rgba(148,163,184,0.15)'     : 'rgba(0,0,0,0.10)';
-        const shadow      = dark ? '0 8px 28px rgba(0,0,0,0.5)' : '0 8px 28px rgba(0,0,0,0.12)';
-        const titleClr    = dark ? '#f8fafc'                    : '#111827';
-        const mutedClr    = dark ? '#94a3b8'                    : '#6b7280';
-        const bodyClr     = dark ? '#cbd5e1'                    : '#374151';
-        const sectionClr  = dark ? '#60a5fa'                    : '#2563eb';
-        const cntBadgeBg  = dark ? 'rgba(30,64,175,0.30)'       : '#dbeafe';
-        const cntBadgeClr = dark ? '#93c5fd'                    : '#1d4ed8';
-        const cardBg      = dark ? 'rgba(255,255,255,0.04)'     : 'rgba(0,0,0,0.03)';
-        const footerClr   = dark ? '#64748b'                    : '#9ca3af';
-
-        const sevColor = sev => {
-            const s = (sev || '').toLowerCase();
-            return s === 'critical' ? '#ef4444' : s === 'high' ? '#f97316' : s === 'medium' ? '#eab308' : '#22c55e';
-        };
-
-        const S = (style) => `style="${style}"`;
-        const hasLogs = logs.length > 0;
-        const pad = hasLogs ? '13px 15px' : '7px 11px';
-
-        let html = `<div ${S(`background:${bg};border:1px solid ${borderClr};border-radius:8px;padding:${pad};box-shadow:${shadow};font-family:sans-serif;font-size:12px;white-space:nowrap;`)}>`;
-
-        const hdrStyle = hasLogs
-            ? `display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid ${borderClr};`
-            : `display:flex;align-items:center;gap:10px;`;
-        html += `<div ${S(hdrStyle)}>
-            <span ${S(`font-weight:600;font-size:${hasLogs ? 13 : 12}px;color:${titleClr};`)}>${escHtml(dp.label)}</span>
-            <span ${S(`font-weight:700;font-size:12px;padding:2px 8px;border-radius:999px;color:${tempColor};background:${tempColor}22;`)}>${temp != null ? temp.toFixed(1) + ' °C' : '—'}</span>
-        </div>`;
-
-        if (hasLogs) {
-            html += `<div ${S(`font-weight:600;font-size:12px;color:${sectionClr};margin-bottom:7px;display:flex;align-items:center;gap:6px;white-space:normal;`)}>
-                🔧 Battery Intervention
-                <span ${S(`background:${cntBadgeBg};color:${cntBadgeClr};font-size:10px;padding:1px 6px;border-radius:999px;`)}>${logs.length}</span>
-            </div>`;
-
-            logs.slice(0, 2).forEach(log => {
-                const sc = sevColor(log.severity);
-                html += `<div ${S(`border-left:3px solid ${sc};background:${cardBg};border-radius:0 6px 6px 0;padding:8px 10px;margin-bottom:6px;white-space:normal;`)}>
-                    <div ${S(`display:flex;align-items:center;gap:6px;margin-bottom:5px;`)}>
-                        <span ${S(`color:${mutedClr};font-size:10px;`)}>#${escHtml(log.issue_id || '—')}</span>
-                        <span ${S(`background:${sc}22;color:${sc};font-size:10px;padding:1px 7px;border-radius:999px;font-weight:600;text-transform:capitalize;`)}>${escHtml(log.severity || 'unknown')}</span>
-                    </div>
-                    <div ${S(`color:${bodyClr};font-size:11.5px;line-height:1.45;margin-bottom:3px;`)}><span ${S(`color:${mutedClr};font-weight:500;`)}>Issue:</span> ${escHtml((log.issue || '—').slice(0, 100))}</div>
-                    <div ${S(`color:${bodyClr};font-size:11.5px;line-height:1.45;`)}><span ${S(`color:${mutedClr};font-weight:500;`)}>Solution:</span> ${escHtml((log.solution || '—').slice(0, 100))}</div>
-                </div>`;
-            });
-
-            const extra = logs.length - 2;
-            html += `<div ${S(`color:${footerClr};font-size:11px;text-align:center;margin-top:4px;white-space:normal;`)}>${extra > 0 ? `+${extra} more &nbsp;&middot;&nbsp; ` : ''}Click wrench icon for full details</div>`;
-        }
-
-        html += `</div>`;
-        el.innerHTML = html;
-        el.style.minWidth = hasLogs ? '320px' : '0';
-        el.style.opacity = '1';
-
-        const canvas = chart.canvas;
-        const rect = canvas.getBoundingClientRect();
-
-        requestAnimationFrame(() => {
-            const tipW = el.offsetWidth;
-            const tipH = el.offsetHeight;
-            let left = rect.left + tooltip.caretX - tipW / 2;
-            if (left + tipW > window.innerWidth - 12) left = window.innerWidth - tipW - 12;
-            if (left < 8) left = 8;
-            el.style.left = left + 'px';
-            let top = rect.top + tooltip.caretY - tipH - 14;
-            if (top < 8) top = rect.top + tooltip.caretY + 14;
-            el.style.top = top + 'px';
-        });
-    }
-
     // Modal-level master arrays for lazy pagination
     let modalMasterTS = [], modalMasterSOC = [], modalMasterTH = [];
     let modalMasterVolt = [], modalMasterCurr = [];
@@ -1186,6 +1112,15 @@
         document.getElementById('batteryModalTitle').textContent = 'Battery Analysis — ' + regNumber;
         document.getElementById('batteryModalSubtitle').textContent = 'Date: ' + useDate;
 
+        const openTabBtn = document.getElementById('btnOpenBatteryModalInTab');
+        if (openTabBtn) {
+            const params = new URLSearchParams();
+            params.append('registration_number', regNumber);
+            params.append('date', useDate);
+            openTabBtn.onclick = function () {
+                window.open('/battery/temp-vs-soc/?' + params.toString(), '_blank');
+            };
+        }
         // Show modal and spinner
         const modal = document.getElementById('batteryDetailModal');
         modal.classList.remove('hidden'); modal.classList.add('flex');
@@ -1548,8 +1483,30 @@
                         plugins: {
                             legend: { display: false },
                             tooltip: {
-                                enabled: false,
-                                external: buildFleetHistoryTooltip,
+                                backgroundColor: chartTheme.tooltipBg,
+                                borderColor: chartTheme.tooltipBorder,
+                                borderWidth: 1,
+                                titleColor: chartTheme.tooltipText,
+                                bodyColor: chartTheme.tooltipText,
+                                callbacks: {
+                                    label: ctx => ctx.parsed.y !== null ? 'Max Temp: ' + ctx.parsed.y.toFixed(1) + ' \u00b0C' : null,
+                                    afterLabel: ctx => {
+                                        const key = toDateKey(ctx.label);
+                                        const logs = modalLogsByDateMap().get(key) || [];
+                                        if (!logs.length) return null;
+                                        const lines = ['Battery Intervention'];
+                                        const shown = logs.slice(0, 2);
+                                        shown.forEach((l, i) => {
+                                            if (shown.length > 1) lines.push(`── #${l.issue_id || (i + 1)} ──`);
+                                            const issue = (l.issue || '').trim();
+                                            const solution = (l.solution || '').trim();
+                                            if (issue) lines.push(`Issue: ${issue.slice(0, 65)}${issue.length > 65 ? '…' : ''}`);
+                                            if (solution) lines.push(`Solution: ${solution.slice(0, 60)}${solution.length > 60 ? '…' : ''}`);
+                                        });
+                                        if (logs.length > 2) lines.push(`  +${logs.length - 2} more intervention(s) — click to view all`);
+                                        return lines;
+                                    },
+                                }
                             },
                             zoom: histZoomCfg,
                             annotation: {
@@ -1618,7 +1575,7 @@
     const dateFilter = "{{ date_filter|default:'' }}";
     let tempModalChart = null;
 
-    openModal = function(id) {
+    openModal = function (id) {
         if (id === 'batteryDetailModal') return;
         const modal = document.getElementById(id);
         modal.classList.remove('hidden'); modal.classList.add('flex');
@@ -1626,12 +1583,13 @@
         if (id === 'tempModal' && !tempModalChart) {
             const c = document.getElementById('tempChartModal');
             const w = Math.max(500, tempLabels.length * 44);
-            c.width = w; c.style.width = w + 'px'; c.height = 320; c.style.height = '320px';
+            const h = Math.max(400, window.innerHeight * 0.75);
+            c.width = w; c.style.width = w + 'px'; c.height = h; c.style.height = h + 'px';
             tempModalChart = new Chart(c.getContext('2d'), makeTempConfig(tempLabels, tempValues, tempColors));
         }
     };
 
-    closeModal = function(id) {
+    closeModal = function (id) {
         if (id === 'batteryDetailModal') { closeBatteryModal(); return; }
         const modal = document.getElementById(id);
         modal.classList.add('hidden'); modal.classList.remove('flex');
@@ -1661,13 +1619,13 @@
                         const rowDate = tempDates[idx] || dateFilter;
                         const vendor = "{{ vendor|default:'' }}";
                         const spv = "{{ spv|default:'' }}";
-                        
+
                         const params = new URLSearchParams();
                         params.append('registration_number', reg);
                         if (rowDate) params.append('date', rowDate);
                         // if (vendor) params.append('vendor', vendor);
                         // if (spv) params.append('spv', spv);
-                        
+
                         const url = '/battery/temp-vs-soc/?' + params.toString();
                         window.location.href = url;
                     }
@@ -1754,6 +1712,95 @@
         new Chart(c.getContext('2d'), makeTempConfig(tempLabels, tempValues, tempColors));
     })();
 
+    function openChartInNewTab() {
+        const newWindow = window.open('', '_blank');
+        if (!newWindow) {
+            alert('Please allow pop-ups to open the chart in a new tab.');
+            return;
+        }
+
+        const isDark = isDarkThemePage();
+
+        // Pass variables to the new tab
+        const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Max Battery Temperature per Vehicle</title>
+    <style>
+        body { margin: 0; padding: 24px; background-color: ${isDark ? '#0f172a' : '#f8fafc'}; display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-shrink: 0; }
+        .title { color: ${isDark ? '#f8fafc' : '#1f2937'}; font-size: 1.5rem; font-weight: 600; margin: 0; }
+        .legend { display: flex; gap: 16px; }
+        .legend-item { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; color: ${isDark ? '#cbd5e1' : '#4b5563'}; }
+        .legend-color { width: 12px; height: 12px; border-radius: 2px; }
+        .close-btn { background: none; border: none; cursor: pointer; color: ${isDark ? '#94a3b8' : '#64748b'}; padding: 8px; border-radius: 6px; transition: all 0.2s; display: flex; align-items: center; justify-content: center; margin-left: 24px; }
+        .close-btn:hover { background-color: ${isDark ? '#1e293b' : '#f1f5f9'}; color: ${isDark ? '#f8fafc' : '#0f172a'}; }
+        .chart-container { background-color: ${isDark ? '#0f172a' : '#ffffff'}; border-radius: 8px; border: 1px solid ${isDark ? '#334155' : '#e5e7eb'}; padding: 24px; box-shadow: 0 1px 3px 0 rgba(0,0,0,0.1); overflow-x: auto; overflow-y: hidden; }
+        .chart-wrap { min-width: max(100%, ${tempLabels.length * 40}px); position: relative; }
+    </style>
+</head>
+<body class="${isDark ? 'theme-dark' : ''}">
+    <div class="header">
+        <h1 class="title">Max Battery Temperature per Vehicle</h1>
+        <div style="display: flex; align-items: center;">
+            <div class="legend">
+                <div class="legend-item"><div class="legend-color" style="background:rgba(34,197,94,0.8)"></div>Normal (&lt;35°C)</div>
+                <div class="legend-item"><div class="legend-color" style="background:rgba(217,119,6,0.8)"></div>Warning (35–39°C)</div>
+                <div class="legend-item"><div class="legend-color" style="background:rgba(220,38,38,0.8)"></div>Critical (≥40°C)</div>
+            </div>
+            <button class="close-btn" onclick="window.close()" title="Close tab">
+                <svg style="width: 24px; height: 24px;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+    </div>
+    <div class="chart-container">
+        <div class="chart-wrap">
+            <canvas id="fullscreenChart"></canvas>
+        </div>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"><\/script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"><\/script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"><\/script>
+    <script>
+        const chartQrUserName = '${chartQrUserName.replace(/'/g, "\\'")}';
+        const chartQrEmail = '${chartQrEmail.replace(/'/g, "\\'")}';
+        function isDarkThemePage() { return ${isDark}; }
+        ${getChartTheme.toString()}
+        ${generateQRImage.toString()}
+        ${createWatermarkPlugin.toString()}
+        ${makeTempConfig.toString()}
+
+        const tempLabels = ${JSON.stringify(tempLabels)};
+        const tempValues = ${JSON.stringify(tempValues)};
+        const tempColors = ${JSON.stringify(tempColors)};
+        const tempDates = ${JSON.stringify(tempDates)};
+        const dateFilter = "${dateFilter}";
+
+        window.onload = function() {
+            const c = document.getElementById('fullscreenChart');
+            const w = Math.max(500, tempLabels.length * 30); // 30px per bar prevents horizontal magnification
+            const h = 350; // Fixed smaller height for a more compact look
+            
+            c.width = w;
+            c.style.width = w + 'px';
+            c.height = h;
+            c.style.height = h + 'px';
+
+            const ctx = c.getContext('2d');
+            new Chart(ctx, makeTempConfig(tempLabels, tempValues, tempColors));
+        };
+    <\/script>
+</body>
+</html>`;
+
+        newWindow.document.write(html);
+        newWindow.document.close();
+    }
+
     document.querySelectorAll('[id$="Modal"]').forEach(m => {
         m.addEventListener('click', e => { if (e.target === m) closeModal(m.id); });
     });
@@ -1818,7 +1865,7 @@
 
         // Auto date
         const hasData = {{ data|length|default:0 }} > 0;
-        const hasError = {{ error|yesno:"true,false" }};
+    const hasError = {{ error|yesno:"true,false" }};
     if (dateInput && !dateInput.value) {
         // Reflect the date the displayed data actually belongs to (yesterday's live
         // data by default), falling back to today only when nothing was returned.
@@ -1831,7 +1878,7 @@
         }
     }
     updateDateArrows();
-    dateInput?.addEventListener('change', function() {
+    dateInput?.addEventListener('change', function () {
         updateDateArrows();
         loadingOverlay?.classList.remove('hidden'); loadingOverlay?.classList.add('flex');
         filterForm?.submit();
@@ -1860,77 +1907,77 @@
     }
 });
 
-// ── Live High Temperature Events dropdown ────────────────────────────────────
-(function () {
-    const LIVE_API_URL = window.location.pathname.replace(/\/vehicle\/.*$/, '/vehicle/api/live-high-temp/');
-    const BATTERY_DETAIL_URL = "{{ battery_detail_url }}";
-    const toggleBtn = document.getElementById('liveToggleBtn');
-    const toggleIcon = document.getElementById('liveToggleIcon');
-    const section = document.getElementById('liveSection');
-    const refreshBtn = document.getElementById('liveRefreshBtn');
-    if (!toggleBtn || !section) return;
+    // ── Live High Temperature Events dropdown ────────────────────────────────────
+    (function () {
+        const LIVE_API_URL = window.location.pathname.replace(/\/vehicle\/.*$/, '/vehicle/api/live-high-temp/');
+        const BATTERY_DETAIL_URL = "{{ battery_detail_url }}";
+        const toggleBtn = document.getElementById('liveToggleBtn');
+        const toggleIcon = document.getElementById('liveToggleIcon');
+        const section = document.getElementById('liveSection');
+        const refreshBtn = document.getElementById('liveRefreshBtn');
+        if (!toggleBtn || !section) return;
 
-    let liveLoaded = false;
-    let liveChart = null;
+        let liveLoaded = false;
+        let liveChart = null;
 
-    function todayStr() {
-        const d = new Date();
-        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    }
+        function todayStr() {
+            const d = new Date();
+            return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        }
 
-    function openTempVsSoc(reg) {
-        if (!reg) return;
-        const url = BATTERY_DETAIL_URL + '?registration_number=' + encodeURIComponent(reg) + '&date=' + encodeURIComponent(todayStr());
-        window.open(url, '_blank');
-    }
+        function openTempVsSoc(reg) {
+            if (!reg) return;
+            const url = BATTERY_DETAIL_URL + '?registration_number=' + encodeURIComponent(reg) + '&date=' + encodeURIComponent(todayStr());
+            window.open(url, '_blank');
+        }
 
-    function tempColor(t) {
-        if (t === null || t === undefined) return 'rgba(156,163,175,0.7)';
-        if (t >= 40) return 'rgba(220,38,38,0.85)';
-        if (t >= 35) return 'rgba(217,119,6,0.85)';
-        return 'rgba(34,197,94,0.85)';
-    }
+        function tempColor(t) {
+            if (t === null || t === undefined) return 'rgba(156,163,175,0.7)';
+            if (t >= 40) return 'rgba(220,38,38,0.85)';
+            if (t >= 35) return 'rgba(217,119,6,0.85)';
+            return 'rgba(34,197,94,0.85)';
+        }
 
-    function badgeClass(sev) {
-        if (sev === 'critical') return 'bg-red-100 text-red-800';
-        if (sev === 'warning') return 'bg-yellow-100 text-yellow-800';
-        return 'bg-green-100 text-green-800';
-    }
+        function badgeClass(sev) {
+            if (sev === 'critical') return 'bg-red-100 text-red-800';
+            if (sev === 'warning') return 'bg-yellow-100 text-yellow-800';
+            return 'bg-green-100 text-green-800';
+        }
 
-    function show(id) { document.getElementById(id)?.classList.remove('hidden'); }
-    function hide(id) { document.getElementById(id)?.classList.add('hidden'); }
+        function show(id) { document.getElementById(id)?.classList.remove('hidden'); }
+        function hide(id) { document.getElementById(id)?.classList.add('hidden'); }
 
-    function updateTitleStats(critical, maxTemp) {
-        const wrap = document.getElementById('liveTitleStats');
-        const critBadge = document.getElementById('liveCriticalBadge');
-        const maxBadge = document.getElementById('liveMaxBadge');
-        if (critBadge) critBadge.textContent = critical + ' critical';
-        if (maxBadge) maxBadge.textContent = 'Max ' + (maxTemp !== null && maxTemp !== undefined ? maxTemp + ' °C' : '--');
-        wrap?.classList.remove('hidden');
-    }
+        function updateTitleStats(critical, maxTemp) {
+            const wrap = document.getElementById('liveTitleStats');
+            const critBadge = document.getElementById('liveCriticalBadge');
+            const maxBadge = document.getElementById('liveMaxBadge');
+            if (critBadge) critBadge.textContent = critical + ' critical';
+            if (maxBadge) maxBadge.textContent = 'Max ' + (maxTemp !== null && maxTemp !== undefined ? maxTemp + ' °C' : '--');
+            wrap?.classList.remove('hidden');
+        }
 
-    function renderTable(vehicles) {
-        const body = document.getElementById('liveTableBody');
-        body.innerHTML = '';
-        vehicles.forEach((v, idx) => {
-            const tr = document.createElement('tr');
-            tr.className = 'hover:bg-gray-50 transition-colors cursor-pointer';
-            tr.innerHTML = `
+        function renderTable(vehicles) {
+            const body = document.getElementById('liveTableBody');
+            body.innerHTML = '';
+            vehicles.forEach((v, idx) => {
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-gray-50 transition-colors cursor-pointer';
+                tr.innerHTML = `
                 <td class="px-3 py-2">
                     <span class="inline-flex items-center gap-1 font-semibold text-gray-700">
                         <svg class="live-caret w-3.5 h-3.5 text-gray-400 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
                         <span class="inline-flex items-center justify-center min-w-[1.5rem] px-1.5 py-0.5 rounded-full text-xs bg-blue-100 text-blue-700">${v.count}</span>
                     </span>
                 </td>
-                <td class="px-3 py-2"><button type="button" class="live-reg-link font-mono font-semibold text-blue-600 hover:text-blue-800 hover:underline focus:outline-none" data-reg="${escHtml(v.registration_number)}">${escHtml(v.registration_number)}</button></td>
+                <td class="px-3 py-2" data-vehicle-number="${escHtml(v.registration_number)}"><button type="button" class="live-reg-link font-mono font-semibold text-blue-600 hover:text-blue-800 hover:underline focus:outline-none" data-reg="${escHtml(v.registration_number)}">${escHtml(v.registration_number)}</button></td>
                 <td class="px-3 py-2"><span class="font-semibold inline-flex items-center px-2 py-0.5 rounded-full text-xs ${badgeClass(v.severity)}">${v.value !== null ? v.value + ' °C' : '—'}</span></td>
                 <td class="px-3 py-2 text-gray-600 whitespace-nowrap">${escHtml(v.first_time || '—')}</td>
                 <td class="px-3 py-2 text-gray-600 whitespace-nowrap">${escHtml(v.last_time || '—')}</td>
                 <td class="px-3 py-2 text-gray-600 whitespace-nowrap">${escHtml(v.duration || '—')}</td>`;
 
-            const detail = document.createElement('tr');
-            detail.style.display = 'none';
-            const eventsHtml = (v.events || []).map(e => `
+                const detail = document.createElement('tr');
+                detail.style.display = 'none';
+                const eventsHtml = (v.events || []).map(e => `
                 <div class="flex items-start gap-3 py-1.5">
                     <div class="mt-1 w-2 h-2 rounded-full flex-shrink-0" style="background:${tempColor(e.value)}"></div>
                     <div class="flex-1">
@@ -1941,7 +1988,7 @@
                         <p class="text-xs text-gray-500">${escHtml(e.message || '')}</p>
                     </div>
                 </div>`).join('');
-            detail.innerHTML = `
+                detail.innerHTML = `
                 <td colspan="6" class="px-3 py-0 bg-gray-50">
                     <div class="pl-6 py-3 border-l-2 border-orange-200 ml-2">
                         <p class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Event timeline (${(v.events || []).length})</p>
@@ -1949,110 +1996,110 @@
                     </div>
                 </td>`;
 
-            tr.addEventListener('click', () => {
-                const open = detail.style.display === 'none';
-                detail.style.display = open ? '' : 'none';
-                const caret = tr.querySelector('.live-caret');
-                if (caret) caret.style.transform = open ? 'rotate(90deg)' : 'rotate(0deg)';
-            });
-            tr.querySelector('.live-reg-link')?.addEventListener('click', (e) => {
-                e.stopPropagation();
-                openTempVsSoc(v.registration_number);
-            });
+                tr.addEventListener('click', () => {
+                    const open = detail.style.display === 'none';
+                    detail.style.display = open ? '' : 'none';
+                    const caret = tr.querySelector('.live-caret');
+                    if (caret) caret.style.transform = open ? 'rotate(90deg)' : 'rotate(0deg)';
+                });
+                tr.querySelector('.live-reg-link')?.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    openTempVsSoc(v.registration_number);
+                });
 
-            body.appendChild(tr);
-            body.appendChild(detail);
-        });
-    }
+                body.appendChild(tr);
+                body.appendChild(detail);
+            });
+        }
 
-    function renderChart(vehicles) {
-        const labels = vehicles.map(v => v.registration_number);
-        const values = vehicles.map(v => v.value);
-        const colors = values.map(tempColor);
-        const c = document.getElementById('liveTempChart');
-        if (!c) return;
-        if (liveChart) { try { liveChart.destroy(); } catch (e) {} liveChart = null; }
-        const w = Math.max(400, labels.length * 44);
-        c.width = w; c.style.width = w + 'px'; c.height = 300; c.style.height = '300px';
-        const theme = getChartTheme();
-        liveChart = new Chart(c.getContext('2d'), {
-            plugins: [createWatermarkPlugin({ id: 'watermark-live-temp', scale: 0.30, minFontSize: 18, maxFontSize: 56, alpha: 0.08 })],
-            type: 'bar',
-            data: { labels, datasets: [{ label: 'Max Temp (°C)', data: values, backgroundColor: colors, borderColor: colors.map(c => c.replace('0.85', '1')), borderWidth: 1, borderRadius: 4 }] },
-            options: {
-                responsive: false, maintainAspectRatio: false,
-                onClick: (evt, elements) => {
-                    if (elements && elements.length) openTempVsSoc(labels[elements[0].index]);
-                },
-                onHover: (evt, elements) => {
-                    if (evt?.native?.target) evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
-                },
-                plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        backgroundColor: theme.tooltipBg, borderColor: theme.tooltipBorder, borderWidth: 1,
-                        titleColor: theme.tooltipText, bodyColor: theme.tooltipText,
-                        callbacks: {
-                            label: ctx => 'Max Temp: ' + ctx.parsed.y + ' °C',
-                            afterLabel: ctx => 'Alerts: ' + (vehicles[ctx.dataIndex]?.count ?? 0)
+        function renderChart(vehicles) {
+            const labels = vehicles.map(v => v.registration_number);
+            const values = vehicles.map(v => v.value);
+            const colors = values.map(tempColor);
+            const c = document.getElementById('liveTempChart');
+            if (!c) return;
+            if (liveChart) { try { liveChart.destroy(); } catch (e) { } liveChart = null; }
+            const w = Math.max(400, labels.length * 44);
+            c.width = w; c.style.width = w + 'px'; c.height = 300; c.style.height = '300px';
+            const theme = getChartTheme();
+            liveChart = new Chart(c.getContext('2d'), {
+                plugins: [createWatermarkPlugin({ id: 'watermark-live-temp', scale: 0.30, minFontSize: 18, maxFontSize: 56, alpha: 0.08 })],
+                type: 'bar',
+                data: { labels, datasets: [{ label: 'Max Temp (°C)', data: values, backgroundColor: colors, borderColor: colors.map(c => c.replace('0.85', '1')), borderWidth: 1, borderRadius: 4 }] },
+                options: {
+                    responsive: false, maintainAspectRatio: false,
+                    onClick: (evt, elements) => {
+                        if (elements && elements.length) openTempVsSoc(labels[elements[0].index]);
+                    },
+                    onHover: (evt, elements) => {
+                        if (evt?.native?.target) evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: theme.tooltipBg, borderColor: theme.tooltipBorder, borderWidth: 1,
+                            titleColor: theme.tooltipText, bodyColor: theme.tooltipText,
+                            callbacks: {
+                                label: ctx => 'Max Temp: ' + ctx.parsed.y + ' °C',
+                                afterLabel: ctx => 'Alerts: ' + (vehicles[ctx.dataIndex]?.count ?? 0)
+                            }
+                        },
+                        annotation: {
+                            annotations: {
+                                warningLine: { type: 'line', yMin: 35, yMax: 35, borderColor: 'rgba(217,119,6,0.7)', borderWidth: 1.5, borderDash: [6, 4], label: { display: true, content: '35°C', position: 'end', color: '#d97706', backgroundColor: 'transparent', font: { size: 9, weight: 'bold' } } },
+                                criticalLine: { type: 'line', yMin: 40, yMax: 40, borderColor: 'rgba(220,38,38,0.7)', borderWidth: 1.5, borderDash: [6, 4], label: { display: true, content: '40°C', position: 'end', color: '#dc2626', backgroundColor: 'transparent', font: { size: 9, weight: 'bold' } } }
+                            }
                         }
                     },
-                    annotation: {
-                        annotations: {
-                            warningLine: { type: 'line', yMin: 35, yMax: 35, borderColor: 'rgba(217,119,6,0.7)', borderWidth: 1.5, borderDash: [6, 4], label: { display: true, content: '35°C', position: 'end', color: '#d97706', backgroundColor: 'transparent', font: { size: 9, weight: 'bold' } } },
-                            criticalLine: { type: 'line', yMin: 40, yMax: 40, borderColor: 'rgba(220,38,38,0.7)', borderWidth: 1.5, borderDash: [6, 4], label: { display: true, content: '40°C', position: 'end', color: '#dc2626', backgroundColor: 'transparent', font: { size: 9, weight: 'bold' } } }
-                        }
+                    scales: {
+                        y: { beginAtZero: false, title: { color: theme.text, display: true, text: 'Temperature (°C)' }, ticks: { color: theme.text, callback: v => v + '°C' }, grid: { color: theme.grid } },
+                        x: { ticks: { color: theme.text, maxRotation: 45, minRotation: 30, autoSkip: false, font: { size: 9 } }, grid: { color: theme.grid } }
                     }
-                },
-                scales: {
-                    y: { beginAtZero: false, title: { color: theme.text, display: true, text: 'Temperature (°C)' }, ticks: { color: theme.text, callback: v => v + '°C' }, grid: { color: theme.grid } },
-                    x: { ticks: { color: theme.text, maxRotation: 45, minRotation: 30, autoSkip: false, font: { size: 9 } }, grid: { color: theme.grid } }
                 }
-            }
-        });
-    }
-
-    function loadLive() {
-        hide('liveError'); hide('liveEmpty'); hide('liveContent');
-        show('liveLoading');
-        const url = LIVE_API_URL + '?spv=' + encodeURIComponent(CURRENT_SPV);
-        fetch(url)
-            .then(r => r.json())
-            .then(data => {
-                hide('liveLoading');
-                if (!data.success) {
-                    const el = document.getElementById('liveError');
-                    el.textContent = data.error || 'Unable to load live alerts.';
-                    el.classList.remove('hidden');
-                    return;
-                }
-                const vehicles = data.vehicles || [];
-                updateTitleStats(data.critical_count ?? 0, data.fleet_value);
-                if (!vehicles.length) { show('liveEmpty'); return; }
-                show('liveContent');
-                renderChart(vehicles);
-                renderTable(vehicles);
-                liveLoaded = true;
-            })
-            .catch(() => {
-                hide('liveLoading');
-                const el = document.getElementById('liveError');
-                el.textContent = 'Unable to load live alerts right now. Please try again.';
-                el.classList.remove('hidden');
             });
-    }
+        }
 
-    function setOpen(isOpen) {
-        section.style.display = isOpen ? '' : 'none';
-        toggleBtn.setAttribute('aria-expanded', String(isOpen));
-        if (toggleIcon) toggleIcon.style.transform = isOpen ? 'rotate(90deg)' : 'rotate(0deg)';
-        refreshBtn?.classList.toggle('hidden', !isOpen);
-        if (isOpen && !liveLoaded) loadLive();
-    }
+        function loadLive() {
+            hide('liveError'); hide('liveEmpty'); hide('liveContent');
+            show('liveLoading');
+            const url = LIVE_API_URL + '?spv=' + encodeURIComponent(CURRENT_SPV);
+            fetch(url)
+                .then(r => r.json())
+                .then(data => {
+                    hide('liveLoading');
+                    if (!data.success) {
+                        const el = document.getElementById('liveError');
+                        el.textContent = data.error || 'Unable to load live alerts.';
+                        el.classList.remove('hidden');
+                        return;
+                    }
+                    const vehicles = data.vehicles || [];
+                    updateTitleStats(data.critical_count ?? 0, data.fleet_value);
+                    if (!vehicles.length) { show('liveEmpty'); return; }
+                    show('liveContent');
+                    renderChart(vehicles);
+                    renderTable(vehicles);
+                    liveLoaded = true;
+                })
+                .catch(() => {
+                    hide('liveLoading');
+                    const el = document.getElementById('liveError');
+                    el.textContent = 'Unable to load live alerts right now. Please try again.';
+                    el.classList.remove('hidden');
+                });
+        }
 
-    toggleBtn.addEventListener('click', () => setOpen(toggleBtn.getAttribute('aria-expanded') !== 'true'));
-    refreshBtn?.addEventListener('click', (e) => { e.stopPropagation(); loadLive(); });
-})();
+        function setOpen(isOpen) {
+            section.style.display = isOpen ? '' : 'none';
+            toggleBtn.setAttribute('aria-expanded', String(isOpen));
+            if (toggleIcon) toggleIcon.style.transform = isOpen ? 'rotate(90deg)' : 'rotate(0deg)';
+            refreshBtn?.classList.toggle('hidden', !isOpen);
+            if (isOpen && !liveLoaded) loadLive();
+        }
+
+        toggleBtn.addEventListener('click', () => setOpen(toggleBtn.getAttribute('aria-expanded') !== 'true'));
+        refreshBtn?.addEventListener('click', (e) => { e.stopPropagation(); loadLive(); });
+    })();
 </script>
 
 {% endblock %}

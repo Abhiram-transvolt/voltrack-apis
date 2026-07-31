@@ -3,63 +3,98 @@ from django.contrib.auth.decorators import login_required
 from reports.services.high_temperature_differential_service import (
     fetch_temperature_differentials
 )
+from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 import logging
 import json
 from datetime import datetime, timedelta
 
 logger = logging.getLogger(__name__)
 
+TEMP_DIFF_THRESHOLD = 4.0
+
+
+def _any_pack_over_threshold(record):
+    a = float(record.get('pack_a_diff') or 0)
+    b = float(record.get('pack_b_diff') or 0)
+    c = float(record.get('pack_c_diff') or 0)
+    return a >= TEMP_DIFF_THRESHOLD or b >= TEMP_DIFF_THRESHOLD or c >= TEMP_DIFF_THRESHOLD
+
+
+def _build_table_record(r):
+    a_diff = float(r.get('pack_a_diff') or 0)
+    b_diff = float(r.get('pack_b_diff') or 0)
+    c_diff = float(r.get('pack_c_diff') or 0)
+    max_diff = max(a_diff, b_diff, c_diff)
+    if a_diff == max_diff:
+        max_pack = 'A'
+    elif b_diff == max_diff:
+        max_pack = 'B'
+    else:
+        max_pack = 'C'
+
+    a_dt = r.get('pack_a_diff_time') or ''
+    b_dt = r.get('pack_b_diff_time') or ''
+    c_dt = r.get('pack_c_diff_time') or ''
+    max_dt = a_dt if max_pack == 'A' else (b_dt if max_pack == 'B' else c_dt)
+    dtime = max_dt[11:19] if len(max_dt) > 10 else ''
+
+    return {
+        'reg':    r.get('registration_number', ''),
+        'dt':     r.get('dt', ''),
+        'pack':   max_pack,
+        'amax':   r.get('pack_a_highest_temp'),
+        'amin':   r.get('pack_a_lowest_temp'),
+        'adiff':  a_diff,
+        'adt':    a_dt,
+        'bmax':   r.get('pack_b_highest_temp'),
+        'bmin':   r.get('pack_b_lowest_temp'),
+        'bdiff':  b_diff,
+        'bdt':    b_dt,
+        'cmax':   r.get('pack_c_highest_temp'),
+        'cmin':   r.get('pack_c_lowest_temp'),
+        'cdiff':  c_diff,
+        'cdt':    c_dt,
+        'maxdiff': max_diff,
+        'dtime':  dtime,
+    }
+
 
 @login_required
 def temperature_differential_report(request):
-    """
-    Display temperature differential report with filtering options.
-    """
-    # Get selected project from context processor
     selected_project = request.session.get("selected_project")
-    print("selected_project in view:", selected_project)  # Debug log
 
-    # Calculate yesterday's date for defaults
     yesterday = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
-    
+
     vehicle_search = request.GET.get('vehicle_search', '')
     start_date = request.GET.get('start_date', yesterday)
-    end_date = request.GET.get('end_date', yesterday)
-    page = int(request.GET.get('page', 1))
-    
-    # Pagination settings
-    items_per_page = 50
-    
-    # Initialize context
+    end_date   = request.GET.get('end_date', yesterday)
+
+    is_single_day = (start_date == end_date)
+
     context = {
-        'records': [],
         'filter_params': {
             'vehicle_search': vehicle_search,
             'start_date': start_date,
-            'end_date': end_date
+            'end_date':   end_date,
         },
-        'selected_project': selected_project,
-        'page': page,
-        'items_per_page': items_per_page,
-        'total_records': 0,
-        'total_pages': 0,
-        'summary': {}
+        'selected_project':       selected_project,
+        'summary':                {},
+        'is_single_day':          is_single_day,
+        'threshold':              TEMP_DIFF_THRESHOLD,
+        'all_table_records_json': '[]',
     }
-    
+
     if selected_project:
-        print(f"DEBUG: Fetching API data with vehicle_search={vehicle_search}, selected_project={selected_project}")
-        
         try:
-            # Fetch all data with pagination support
             all_records = []
             next_cursor = None
-            has_next = True
-            
+            has_next    = True
+
             while has_next:
-                params = {}
-                
-                if selected_project:
-                    params['spv'] = selected_project  # Pass spv as params from context processor
+                params = {'spv': selected_project}
+                vendors = VENDOR_SPV_LIST.get(selected_project, [])
+                if vendors:
+                    params['vendor'] = vendors[0]
                 if vehicle_search:
                     params['registration_number'] = vehicle_search
                 if start_date:
@@ -67,98 +102,114 @@ def temperature_differential_report(request):
                 if end_date:
                     params['end_date'] = end_date
                 if next_cursor:
-                    params['cursor'] = next_cursor  # Pass cursor for pagination
-                
+                    params['cursor'] = next_cursor
+
                 api_response = fetch_temperature_differentials(**params)
-                
+
                 if api_response:
-                    # Handle response - could be list or dict with 'data' and 'pagination' keys
                     if isinstance(api_response, dict):
                         records_batch = api_response.get('data', [])
-                        pagination = api_response.get('pagination', {})
-                        has_next = pagination.get('has_next', False)
-                        next_cursor = pagination.get('next_cursor', None)
+                        pagination    = api_response.get('pagination', {})
+                        has_next      = pagination.get('has_next', False)
+                        next_cursor   = pagination.get('next_cursor', None)
                     elif isinstance(api_response, list):
                         records_batch = api_response
-                        has_next = False  # No pagination info for list response
+                        has_next      = False
                     else:
                         records_batch = []
-                        has_next = False
-                    
+                        has_next      = False
                     all_records.extend(records_batch)
-                    
-                    # If no cursor provided or has_next is False, stop fetching
                     if not has_next or not next_cursor:
                         has_next = False
                 else:
                     has_next = False
-                
-                print(f"DEBUG: Fetched batch with {len(records_batch) if 'records_batch' in locals() else 0} records. has_next={has_next}")
-            
+
             total_records = len(all_records)
-            context['total_records'] = total_records
-            
-            # Calculate pagination
-            total_pages = (total_records + items_per_page - 1) // items_per_page
-            context['total_pages'] = total_pages
-            
-            # Validate page number
-            if page < 1:
-                page = 1
-            elif page > total_pages and total_pages > 0:
-                page = total_pages
-            
-            context['page'] = page
-            
-            # Get paginated records
-            start_idx = (page - 1) * items_per_page
-            end_idx = start_idx + items_per_page
-            paginated_records = all_records[start_idx:end_idx]
-            context['records'] = paginated_records
-            
-            # Calculate summary statistics
-            # Count unique vehicles with high_diff_count > 0
-            high_diff_vehicles = len(set(
-                record.get('registration_number') for record in all_records 
-                if int(record.get('high_diff_count', 0) or 0) > 0
-            ))
-            vehicles_count = len(set(record.get('registration_number') for record in all_records))
-            
+
+            high_diff_vehicle_set = set(
+                r.get('registration_number') for r in all_records
+                if _any_pack_over_threshold(r)
+            )
+            vehicles_count = len(set(r.get('registration_number') for r in all_records))
+
             context['summary'] = {
-                'total_records': total_records,
-                'high_diff_vehicles': high_diff_vehicles,
-                'vehicles_affected': vehicles_count
+                'total_records':     total_records,
+                'high_diff_vehicles': len(high_diff_vehicle_set),
+                'vehicles_affected': vehicles_count,
             }
-            
-            # Prepare chart data - high diff count by vehicle (use all records for chart)
-            vehicle_high_diff = {}
-            for record in all_records:
-                reg_number = record.get('registration_number', 'Unknown')
-                high_diff_count = int(record.get('high_diff_count', 0) or 0)
-                
-                # Sum high diff count if vehicle appears multiple times
-                if reg_number not in vehicle_high_diff:
-                    vehicle_high_diff[reg_number] = 0
-                vehicle_high_diff[reg_number] += high_diff_count
-            
-            # Sort by high diff count descending
-            sorted_vehicles = sorted(vehicle_high_diff.items(), key=lambda x: x[1], reverse=True)
-            
-            context['chart_data'] = {
-                'vehicles': [v[0] for v in sorted_vehicles],
-                'high_diffs': [v[1] for v in sorted_vehicles],
-                'json': json.dumps({
-                    'vehicles': [v[0] for v in sorted_vehicles],
-                    'high_diffs': [v[1] for v in sorted_vehicles]
-                })
-            }
-            
-            print(f"DEBUG: Records prepared - total: {total_records}, page: {page} of {total_pages}, chart vehicles: {len(sorted_vehicles)}")
-        
+
+            # Build flat records for client-side table rendering
+            table_records = [_build_table_record(r) for r in all_records]
+            context['all_table_records_json'] = json.dumps(table_records)
+
+            # ── Chart data ──────────────────────────────────────────────────
+            if is_single_day:
+                crossing = [r for r in all_records if _any_pack_over_threshold(r)]
+                crossing.sort(key=lambda r: max(
+                    float(r.get('pack_a_diff') or 0),
+                    float(r.get('pack_b_diff') or 0),
+                    float(r.get('pack_c_diff') or 0),
+                ), reverse=True)
+                chart_json = {
+                    'type':         'single_day',
+                    'vehicles':     [r.get('registration_number', '') for r in crossing],
+                    'pack_a_diffs': [float(r.get('pack_a_diff') or 0) for r in crossing],
+                    'pack_b_diffs': [float(r.get('pack_b_diff') or 0) for r in crossing],
+                    'pack_c_diffs': [float(r.get('pack_c_diff') or 0) for r in crossing],
+                    'threshold':    TEMP_DIFF_THRESHOLD,
+                }
+                context['chart_data'] = {
+                    'vehicles': chart_json['vehicles'],
+                    'json':     json.dumps(chart_json),
+                }
+
+            elif vehicle_search:
+                # Single vehicle, multi-day → per-date aggregation
+                date_data: dict = {}
+                for r in all_records:
+                    dt = r.get('dt', '')
+                    if dt not in date_data:
+                        date_data[dt] = {'a': 0.0, 'b': 0.0, 'c': 0.0}
+                    date_data[dt]['a'] = max(date_data[dt]['a'], float(r.get('pack_a_diff') or 0))
+                    date_data[dt]['b'] = max(date_data[dt]['b'], float(r.get('pack_b_diff') or 0))
+                    date_data[dt]['c'] = max(date_data[dt]['c'], float(r.get('pack_c_diff') or 0))
+                sorted_dates = sorted(date_data.keys())
+                chart_json = {
+                    'type':         'vehicle_day',
+                    'vehicle':      vehicle_search,
+                    'vehicles':     sorted_dates,  # template uses this for the "has chart" check
+                    'dates':        sorted_dates,
+                    'pack_a_diffs': [date_data[d]['a'] for d in sorted_dates],
+                    'pack_b_diffs': [date_data[d]['b'] for d in sorted_dates],
+                    'pack_c_diffs': [date_data[d]['c'] for d in sorted_dates],
+                    'threshold':    TEMP_DIFF_THRESHOLD,
+                }
+                context['chart_data'] = {
+                    'vehicles': sorted_dates,
+                    'json':     json.dumps(chart_json),
+                }
+
+            else:
+                # Multi-day, multiple vehicles → frequency count
+                vehicle_freq: dict = {}
+                for record in all_records:
+                    reg = record.get('registration_number', 'Unknown')
+                    if _any_pack_over_threshold(record):
+                        vehicle_freq[reg] = vehicle_freq.get(reg, 0) + 1
+                sorted_vehicles = sorted(vehicle_freq.items(), key=lambda x: x[1], reverse=True)
+                chart_json = {
+                    'type':        'multi_day',
+                    'vehicles':    [v[0] for v in sorted_vehicles],
+                    'frequencies': [v[1] for v in sorted_vehicles],
+                    'threshold':   TEMP_DIFF_THRESHOLD,
+                }
+                context['chart_data'] = {
+                    'vehicles': chart_json['vehicles'],
+                    'json':     json.dumps(chart_json),
+                }
+
         except Exception as e:
             logger.error(f"Error in temperature_differential_report view: {str(e)}")
             context['error'] = "An error occurred while fetching data."
-    else:
-        print("DEBUG: Skipping API call - no selected_project provided")
-    
+
     return render(request, 'reports/temperature_differential_reports.html', context)

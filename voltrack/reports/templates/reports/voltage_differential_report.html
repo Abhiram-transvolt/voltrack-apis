@@ -331,6 +331,9 @@
         <div id="voltageChartFrame" style="height: 400px; position: relative;">
             <div id="voltageChartViewport" style="height: 100%; overflow-x: auto;">
                 <div id="voltageChart" style="height: 100%;"></div>
+                <div id="voltageChart3dWrap" style="height: 100%; display: none;">
+                    <canvas id="voltageChart3d"></canvas>
+                </div>
             </div>
             <canvas id="voltageChartBrandingLayer" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;"></canvas>
         </div>
@@ -513,6 +516,7 @@
 
 <!-- Scripts -->
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@latest/plotly.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
 <script src="{% static 'js/vehicle-suggester.js' %}"></script>
 
@@ -912,9 +916,16 @@ function ragColor(v) {
     return '#6bbc89';
 }
 
+// 3D view toggle state — flips the pack charts between flat Plotly bars and
+// extruded pseudo-3D bars (Chart.js, same style as the tear-sheet card)
+let CHART_3D = false;
+let chart3d  = null;
+
+const VOLT_CHART_DATA = {% if chart_data.json %}{{ chart_data.json|safe }}{% else %}null{% endif %};
+
 function setupVoltageChart() {
     {% if chart_data.json %}
-    const chartData = {{ chart_data.json|safe }};
+    const chartData = VOLT_CHART_DATA;
 
     if (chartData.vehicles && chartData.vehicles.length > 0) {
         const chartTheme = getChartTheme();
@@ -1091,42 +1102,7 @@ function setupVoltageChart() {
                     const clickedX     = data.points[0].x;
                     const curveNumber  = data.points[0].curveNumber;
                     const packMap      = { 0: 'A', 1: 'B', 2: 'C' };
-                    const clickedPack  = packMap[curveNumber] || '';
-
-                    if (chartData.type === 'multi_day') {
-                        // Navigate to the single-vehicle view for the clicked vehicle
-                        const vehicleInput = document.querySelector('[name="vehicle_search"]');
-                        if (vehicleInput) vehicleInput.value = clickedX;
-                        const form = document.getElementById('filterForm');
-                        if (form) {
-                            showLoading();
-                            if (typeof form.requestSubmit === 'function') form.requestSubmit();
-                            else form.submit();
-                        }
-                    } else if (chartData.type === 'vehicle_day') {
-                        // Open full-day modal for the clicked vehicle+date+pack
-                        const reg = chartData.vehicle;
-                        const rec = ALL_TABLE_RECORDS.find(r => r.reg === reg && r.dt === clickedX && r.pack === clickedPack)
-                                 || ALL_TABLE_RECORDS.find(r => r.reg === reg && r.dt === clickedX);
-                        if (rec) {
-                            openFullDayModal(rec.reg, rec.dt, rec.adt||'', rec.bdt||'', rec.cdt||'', clickedPack||rec.pack||'',
-                                rec.amax||0, rec.amin||0, rec.adiff||0, rec.bmax||0, rec.bmin||0, rec.bdiff||0,
-                                rec.cmax||0, rec.cmin||0, rec.cdiff||0);
-                        } else {
-                            scrollAndHighlightDate(clickedX);
-                        }
-                    } else {
-                        // single_day: open full-day modal for the clicked vehicle+pack
-                        const rec = ALL_TABLE_RECORDS.find(r => r.reg === clickedX && r.pack === clickedPack)
-                                 || ALL_TABLE_RECORDS.find(r => r.reg === clickedX);
-                        if (rec) {
-                            openFullDayModal(rec.reg, rec.dt, rec.adt||'', rec.bdt||'', rec.cdt||'', clickedPack||rec.pack||'',
-                                rec.amax||0, rec.amin||0, rec.adiff||0, rec.bmax||0, rec.bmin||0, rec.bdiff||0,
-                                rec.cmax||0, rec.cmin||0, rec.cdiff||0);
-                        } else {
-                            openDrillDown(clickedX);
-                        }
-                    }
+                    handlePackChartClick(clickedX, packMap[curveNumber] || '');
                 });
             }
         });
@@ -1134,9 +1110,227 @@ function setupVoltageChart() {
     {% endif %}
 }
 
+// ── Shared drill-down for both the 2D (Plotly) and 3D (Chart.js) pack charts ─
+function handlePackChartClick(clickedX, clickedPack) {
+    const cd = VOLT_CHART_DATA;
+    if (!cd) return;
+    if (cd.type === 'multi_day') {
+        // Navigate to the single-vehicle view for the clicked vehicle
+        const vehicleInput = document.querySelector('[name="vehicle_search"]');
+        if (vehicleInput) vehicleInput.value = clickedX;
+        const form = document.getElementById('filterForm');
+        if (form) {
+            showLoading();
+            if (typeof form.requestSubmit === 'function') form.requestSubmit();
+            else form.submit();
+        }
+    } else if (cd.type === 'vehicle_day') {
+        // Open full-day modal for the clicked vehicle+date+pack
+        const reg = cd.vehicle;
+        const rec = ALL_TABLE_RECORDS.find(r => r.reg === reg && r.dt === clickedX && r.pack === clickedPack)
+                 || ALL_TABLE_RECORDS.find(r => r.reg === reg && r.dt === clickedX);
+        if (rec) {
+            openFullDayModal(rec.reg, rec.dt, rec.adt||'', rec.bdt||'', rec.cdt||'', clickedPack||rec.pack||'',
+                rec.amax||0, rec.amin||0, rec.adiff||0, rec.bmax||0, rec.bmin||0, rec.bdiff||0,
+                rec.cmax||0, rec.cmin||0, rec.cdiff||0);
+        } else {
+            scrollAndHighlightDate(clickedX);
+        }
+    } else {
+        // single_day: open full-day modal for the clicked vehicle+pack
+        const rec = ALL_TABLE_RECORDS.find(r => r.reg === clickedX && r.pack === clickedPack)
+                 || ALL_TABLE_RECORDS.find(r => r.reg === clickedX);
+        if (rec) {
+            openFullDayModal(rec.reg, rec.dt, rec.adt||'', rec.bdt||'', rec.cdt||'', clickedPack||rec.pack||'',
+                rec.amax||0, rec.amin||0, rec.adiff||0, rec.bmax||0, rec.bmin||0, rec.bdiff||0,
+                rec.cmax||0, rec.cmin||0, rec.cdiff||0);
+        } else {
+            openDrillDown(clickedX);
+        }
+    }
+}
+
+// ── Pseudo-3D bars (Chart.js) — same style as the tear-sheet imbalance card ──
+function shadeHex(color, amount) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(color || ''));
+    if (!m) return color;
+    const n = parseInt(m[1], 16);
+    const clamp = v => Math.min(255, Math.max(0, v));
+    const r = clamp(((n >> 16) & 255) + amount);
+    const g = clamp(((n >> 8) & 255) + amount);
+    const b = clamp((n & 255) + amount);
+    return `rgb(${r},${g},${b})`;
+}
+
+// Chart.js plugin: draws a top + right "depth" face on every bar so grouped
+// bars read as pseudo-3D blocks instead of flat rectangles.
+const bar3dPlugin = {
+    id: 'bar3d',
+    afterDatasetsDraw(chart) {
+        const depth = 6;
+        const ctx = chart.ctx;
+        chart.data.datasets.forEach((ds, dsIndex) => {
+            const meta = chart.getDatasetMeta(dsIndex);
+            if (meta.hidden) return;
+            meta.data.forEach((bar, i) => {
+                if (!bar || bar.y == null || bar.base == null || bar.y === bar.base) return;
+                const { x, y, width, base } = bar.getProps(['x', 'y', 'width', 'base'], true);
+                const left = x - width / 2, right = x + width / 2;
+                const bgArr = ds.backgroundColor;
+                const bg = Array.isArray(bgArr) ? bgArr[i] : bgArr;
+                if (!bg) return;
+                ctx.save();
+                // Right-side face (darker shade)
+                ctx.beginPath();
+                ctx.moveTo(right, y);
+                ctx.lineTo(right + depth, y - depth);
+                ctx.lineTo(right + depth, base - depth);
+                ctx.lineTo(right, base);
+                ctx.closePath();
+                ctx.fillStyle = shadeHex(bg, -70);
+                ctx.fill();
+                // Top face (lighter shade)
+                ctx.beginPath();
+                ctx.moveTo(left, y);
+                ctx.lineTo(left + depth, y - depth);
+                ctx.lineTo(right + depth, y - depth);
+                ctx.lineTo(right, y);
+                ctx.closePath();
+                ctx.fillStyle = shadeHex(bg, 50);
+                ctx.fill();
+                ctx.restore();
+            });
+        });
+    }
+};
+
+// Dashed red threshold line + label (mirrors the 2D chart's annotation)
+const thresholdLinePlugin = {
+    id: 'imbalThreshold',
+    afterDatasetsDraw(chart) {
+        const yScale = chart.scales.y;
+        if (!yScale) return;
+        const y = yScale.getPixelForValue(DIFF_THRESHOLD);
+        if (y == null || isNaN(y) || y < chart.chartArea.top) return;
+        const { left, right } = chart.chartArea;
+        const ctx = chart.ctx;
+        ctx.save();
+        ctx.strokeStyle = '#ef4444';
+        ctx.setLineDash([6, 4]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(left, y);
+        ctx.lineTo(right, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '11px sans-serif';
+        ctx.fillStyle = '#ef4444';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(`High ${DIFF_THRESHOLD} V`, right - 4, y - 3);
+        ctx.restore();
+    }
+};
+
+function render3dPackChart() {
+    const cd = VOLT_CHART_DATA;
+    if (!cd || typeof Chart === 'undefined') return false;
+    if (cd.type !== 'single_day' && cd.type !== 'vehicle_day') return false;
+    const labels = cd.type === 'single_day' ? cd.vehicles : cd.dates;
+    if (!labels || !labels.length) return false;
+
+    const wrap     = document.getElementById('voltageChart3dWrap');
+    const canvas   = document.getElementById('voltageChart3d');
+    const viewport = document.getElementById('voltageChartViewport');
+    if (!wrap || !canvas || !viewport) return false;
+
+    const theme = getChartTheme();
+    const viewportWidth = viewport.clientWidth || 900;
+    const plotWidth  = Math.max(viewportWidth, labels.length * 120);
+    const plotHeight = viewport.clientHeight || 380;
+    wrap.style.width = plotWidth + 'px';
+    canvas.width  = plotWidth;
+    canvas.height = plotHeight;
+
+    if (chart3d) { try { chart3d.destroy(); } catch (_) {} chart3d = null; }
+
+    const datasets = ['a', 'b', 'c'].map(p => ({
+        label: 'Pack ' + p.toUpperCase(),
+        data: cd['pack_' + p],
+        backgroundColor: cd['pack_' + p].map(v => ragColor(v)),
+        borderColor: '#333333',
+        borderWidth: 1,
+        maxBarThickness: 36,
+    }));
+
+    chart3d = new Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: { labels, datasets },
+        options: {
+            responsive: false,
+            maintainAspectRatio: false,
+            layout: { padding: { top: 10, right: 16 } },
+            plugins: {
+                legend: {
+                    position: 'top',
+                    labels: { color: theme.text, usePointStyle: true, pointStyle: 'circle', boxWidth: 8 },
+                },
+                tooltip: {
+                    callbacks: {
+                        label: ctx => ` ${ctx.dataset.label} Diff: ${Number(ctx.parsed.y).toFixed(3)} V`,
+                    },
+                },
+            },
+            onClick: (evt, elements) => {
+                if (!elements.length) return;
+                const el = elements[0];
+                const packMap = { 0: 'A', 1: 'B', 2: 'C' };
+                handlePackChartClick(labels[el.index], packMap[el.datasetIndex] || '');
+            },
+            scales: {
+                x: {
+                    ticks: { color: theme.text, maxRotation: 45, minRotation: labels.length > 6 ? 45 : 0 },
+                    grid: { display: false },
+                },
+                y: {
+                    beginAtZero: true,
+                    suggestedMax: DIFF_THRESHOLD * 1.5,
+                    title: { display: true, text: 'Cell Δ (V)', color: theme.text },
+                    ticks: { color: theme.text },
+                    grid: { color: theme.grid },
+                },
+            },
+        },
+        plugins: [bar3dPlugin, thresholdLinePlugin],
+    });
+    return true;
+}
+
+function setChartMode3d(on) {
+    const plotDiv  = document.getElementById('voltageChart');
+    const wrap     = document.getElementById('voltageChart3dWrap');
+    const branding = document.getElementById('voltageChartBrandingLayer');
+    if (on) {
+        CHART_3D = true;
+        if (!render3dPackChart()) { CHART_3D = false; return; }
+        if (plotDiv)  plotDiv.style.display  = 'none';
+        if (branding) branding.style.display = 'none';
+        if (wrap) wrap.style.display = '';
+    } else {
+        CHART_3D = false;
+        if (chart3d) { try { chart3d.destroy(); } catch (_) {} chart3d = null; }
+        if (wrap) wrap.style.display = 'none';
+        if (plotDiv)  plotDiv.style.display  = '';
+        if (branding) branding.style.display = '';
+    }
+}
+
 function syncVoltageChartTheme() {
     const chartEl = document.getElementById('voltageChart');
     if (!chartEl || !chartEl.data || !chartEl._fullLayout || typeof Plotly === 'undefined') return;
+    // Re-theme the pseudo-3D bars, then fall through so the (hidden) 2D
+    // chart is also correct when toggled back.
+    if (CHART_3D && chart3d) render3dPackChart();
     const chartTheme = getChartTheme();
     Plotly.relayout(chartEl, {
         'font.color':                 chartTheme.text,
@@ -1168,6 +1362,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
     {% if chart_data.json %}
     setupVoltageChart();
+    // Pack charts render as pseudo-3D bars by default (no-op for the
+    // multi-day counts chart, which stays 2D Plotly).
+    setChartMode3d(true);
     const themeObserver = new MutationObserver(() => {
         syncVoltageChartTheme();
     });
@@ -1189,6 +1386,11 @@ document.addEventListener('DOMContentLoaded', function() {
     const resetBtn = document.getElementById('resetChartBtn');
     if (resetBtn) {
         resetBtn.addEventListener('click', function() {
+            if (CHART_3D) {
+                // Pseudo-3D bars have no zoom state — just re-render fresh
+                render3dPackChart();
+                return;
+            }
             const chartDiv = document.getElementById('voltageChart');
             if (chartDiv) {
                 Plotly.relayout(chartDiv, {
@@ -1198,6 +1400,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     }
+
 });
 
 // ── Client-side table rendering ─────────────────────────────────────────────
@@ -1224,7 +1427,7 @@ function renderTableRow(r, ridx, groupInfo) {
     const rowspan  = groupInfo ? groupInfo.rowspan   : 1;
 
     const vehicleDateCells = isFirst
-        ? `<td rowspan="${rowspan}" class="px-4 py-3 font-medium text-gray-900 border-r border-gray-100 whitespace-nowrap tbl-reg align-middle">${r.reg}</td>
+        ? `<td rowspan="${rowspan}" class="px-4 py-3 font-medium text-gray-900 border-r border-gray-100 whitespace-nowrap tbl-reg align-middle" data-vehicle-number="${r.reg}">${r.reg}</td>
            <td rowspan="${rowspan}" class="px-4 py-3 text-sm text-gray-500 border-r border-gray-100 whitespace-nowrap align-middle">${r.dt}</td>`
         : '';
 

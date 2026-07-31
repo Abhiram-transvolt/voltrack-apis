@@ -2,6 +2,7 @@ import logging
 import uuid
 from django.db import models
 from django.conf import settings
+from django.utils import timezone
 
 from email_service.services.emailservice import cns_email_service
 
@@ -54,6 +55,14 @@ class BatteryInterventionLog(models.Model):
     issue_resolved_date = models.DateField(
         null=True,
         blank=True
+    )
+
+    resolved_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text='Set automatically the moment status transitions to Resolved. '
+                  'Used as the anchor for the auto-close-after-N-days rule.',
     )
 
     vehicle_number = models.CharField(
@@ -287,6 +296,13 @@ class BatteryInterventionLog(models.Model):
 
         is_closing = self.pk and self.status == 'closed' and status_before_save != 'closed'
 
+        # Stamp the moment this log entered Resolved — the auto-close rule
+        # (see InterventionAutoCloseRule) counts its configured day window
+        # from here, not from issue_resolved_date (a manually-entered field
+        # that doesn't reliably track the actual status transition).
+        if self.status == 'resolved' and status_before_save != 'resolved':
+            self.resolved_at = timezone.now()
+
         super().save(*args, **kwargs)
 
         if is_closing:
@@ -351,3 +367,52 @@ class BatteryInterventionAttachment(models.Model):
 
     def __str__(self):
         return f"{self.intervention.issue_id} - Attachment"
+
+
+# =========================================================
+# AUTO-CLOSE RULE (singleton config)
+# =========================================================
+
+class InterventionAutoCloseRule(models.Model):
+    """
+    Singleton config: when enabled, a BatteryInterventionLog left in
+    'Resolved' for more than `days` days (counted from `resolved_at`) is
+    automatically moved to 'Closed' by the close_stale_resolved_interventions
+    management command, unless someone manually changes its status first.
+    """
+
+    enabled = models.BooleanField(
+        default=True,
+        help_text='Turn the auto-close rule on/off.'
+    )
+
+    days = models.PositiveIntegerField(
+        default=5,
+        help_text='Number of days a log may stay Resolved before it is auto-closed.'
+    )
+
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Intervention Auto-Close Rule'
+        verbose_name_plural = 'Intervention Auto-Close Rule'
+
+    def __str__(self):
+        state = 'enabled' if self.enabled else 'disabled'
+        return f"Auto-close Resolved → Closed after {self.days} day(s) ({state})"
+
+    @classmethod
+    def get_solo(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def save(self, *args, **kwargs):
+        self.pk = 1  # enforce singleton
+        super().save(*args, **kwargs)

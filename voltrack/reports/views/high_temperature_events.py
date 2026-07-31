@@ -1,10 +1,12 @@
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
+from django.http import HttpResponse
 from reports.services.high_temperature_events_service import (
     fetch_high_temperature_events
 )
 import logging
 import json
+import csv
 from datetime import datetime, timedelta
 
 logger = logging.getLogger(__name__)
@@ -169,3 +171,85 @@ def high_temperature_events_report(request):
             context['error'] = "An error occurred while fetching data."
     
     return render(request, 'reports/high_temperature_events_report.html', context)
+
+
+@login_required
+def high_temperature_events_download_csv(request):
+    """Return all high temperature events for the selected date range as a CSV file."""
+    selected_project = request.session.get("selected_project")
+    yesterday = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
+
+    vehicle_search = request.GET.get('vehicle_search', '')
+    start_date = request.GET.get('start_date', yesterday)
+    end_date = request.GET.get('end_date', yesterday)
+
+    all_records = []
+
+    if selected_project:
+        try:
+            next_cursor = None
+            has_next = True
+
+            while has_next:
+                params = {'spv': selected_project}
+                if vehicle_search:
+                    params['registration_number'] = vehicle_search
+                if start_date:
+                    params['start_date'] = start_date
+                if end_date:
+                    params['end_date'] = end_date
+                if next_cursor:
+                    params['cursor'] = next_cursor
+
+                api_response = fetch_high_temperature_events(**params)
+
+                if api_response:
+                    if isinstance(api_response, dict):
+                        records_batch = api_response.get('data', [])
+                        pagination = api_response.get('pagination', {})
+                        has_next = pagination.get('has_next', False)
+                        next_cursor = pagination.get('next_cursor', None)
+                    elif isinstance(api_response, list):
+                        records_batch = api_response
+                        has_next = False
+                    else:
+                        records_batch = []
+                        has_next = False
+
+                    all_records.extend(records_batch)
+
+                    if not has_next or not next_cursor:
+                        has_next = False
+                else:
+                    has_next = False
+
+        except Exception as e:
+            logger.error(f"Error fetching data for CSV export: {str(e)}")
+
+    filename = f"high_temperature_events_{selected_project or 'export'}_{start_date}_to_{end_date}.csv"
+    response = HttpResponse(content_type='text/csv')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+
+    writer = csv.writer(response)
+    writer.writerow([
+        'Vehicle', 'Max Temperature (°C)', 'Min Temperature (°C)',
+        'Pack A Max (°C)', 'Pack B Max (°C)', 'Pack C Max (°C)',
+        'Max Temp Time', 'Status', 'High Temp Count', 'High Temp Duration', 'Date'
+    ])
+
+    for record in all_records:
+        writer.writerow([
+            record.get('registration_number', ''),
+            record.get('max_temperature', ''),
+            record.get('min_temperature', ''),
+            record.get('max_temp_pack_a', ''),
+            record.get('max_temp_pack_b', ''),
+            record.get('max_temp_pack_c', ''),
+            record.get('max_temp_time', ''),
+            record.get('status', ''),
+            record.get('high_temp_readings_count', ''),
+            record.get('high_temp_duration', ''),
+            record.get('dt', ''),
+        ])
+
+    return response

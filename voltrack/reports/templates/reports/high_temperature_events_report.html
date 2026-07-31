@@ -284,11 +284,13 @@
             <div class="flex items-center gap-2">
                 <input type="text" id="tableSearch" placeholder="Search..." 
                        class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-56 focus:outline-none focus:ring-2 focus:ring-blue-500">
-                <button id="downloadCsvBtn" class="p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center" title="Download CSV">
+                <a id="downloadCsvBtn"
+                   href="{% url 'reports:high_temperature_events_download_csv' %}?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}"
+                   class="p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center" title="Download CSV (all pages)">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                     </svg>
-                </button>
+                </a>
             </div>
         </div>
 
@@ -367,7 +369,7 @@
                 <tbody id="tableBody" class="divide-y divide-gray-200">
                     {% for record in records %}
                     <tr class="hover:bg-gray-50 transition-colors">
-                        <td class="px-4 py-3 font-medium text-gray-900">{{ record.registration_number }}</td>
+                        <td class="px-4 py-3 font-medium text-gray-900" data-vehicle-number="{{ record.registration_number }}">{{ record.registration_number }}</td>
                         <td class="px-4 py-3 text-right font-semibold {% if record.max_temperature|floatformat:1|add:"0" > 40 %}text-red-600{% else %}text-gray-700{% endif %}">{% if record.max_temperature %}{{ record.max_temperature }}{% else %}-{% endif %}</td>
                         <td class="px-4 py-3 text-right text-gray-700">{% if record.min_temperature %}{{ record.min_temperature }}{% else %}-{% endif %}</td>
                         <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_a %}{{ record.max_temp_pack_a }}{% else %}-{% endif %}</td>
@@ -780,7 +782,6 @@ function syncTemperatureChartTheme() {
 document.addEventListener('DOMContentLoaded', function() {
     hideLoading();
     setupTableSearch();
-    setupCsvDownload();
     {% if chart_data.json %}
     setupTemperatureChart();
     const themeObserver = new MutationObserver(() => {
@@ -877,46 +878,6 @@ function sortTable(columnIndex, type) {
     rows.forEach(row => tbody.appendChild(row));
 }
 
-function setupCsvDownload() {
-    const downloadBtn = document.getElementById('downloadCsvBtn');
-    if (!downloadBtn) return;
-    
-    downloadBtn.addEventListener('click', function() {
-        const rows = [];
-        
-        const headers = [
-            'Vehicle',
-            'Max Temperature', 'Min Temperature',
-            'Pack A Max', 'Pack B Max', 'Pack C Max',
-            'Max Temp Time', 'Status',
-            'High Temp Reading Count', 'High Temp Duration', 'Date'
-        ];
-        
-        document.querySelectorAll('#tableBody tr:not([style*="display: none"])').forEach(tr => {
-            const rowData = [];
-            tr.querySelectorAll('td').forEach((td, idx) => {
-                if (td.offsetParent === null) return;
-                const text = td.textContent.trim().replace(/"/g, '""');
-                rowData.push(`"${text}"`);
-            });
-            if (rowData.length > 0) {
-                rows.push(rowData.join(','));
-            }
-        });
-        
-        let csvContent = headers.join(',') + '\n' + rows.join('\n');
-        
-        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement('a');
-        const url = URL.createObjectURL(blob);
-        link.setAttribute('href', url);
-        link.setAttribute('download', `high_temperature_events_${selectedDepot}_${new Date().toISOString().split('T')[0]}.csv`);
-        link.style.visibility = 'hidden';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-    });
-}
 </script>
 
 {% endblock %}

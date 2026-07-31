@@ -371,7 +371,7 @@
                     {% for record in records %}
                     <tr class="hover:bg-slate-50 transition-colors">
                         <td class="px-4 py-2">
-                            <span class="text-xs font-medium text-blue-700">{{ record.registration_number }}</span>
+                            <span class="text-xs font-medium text-blue-700" data-vehicle-number="{{ record.registration_number }}">{{ record.registration_number }}</span>
                         </td>
                         <td class="px-4 py-2 text-xs">
                             <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold {% if record.max_temperature >= 50 %}bg-red-50 text-red-700 border border-red-200{% elif record.max_temperature >= 45 %}bg-orange-50 text-orange-700 border border-orange-200{% else %}bg-yellow-50 text-yellow-700 border border-yellow-200{% endif %}">

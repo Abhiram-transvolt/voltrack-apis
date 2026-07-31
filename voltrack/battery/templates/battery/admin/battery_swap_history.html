@@ -176,7 +176,7 @@
                     {% if records %}
                         {% for record in records %}
                         <tr class="hover:bg-gray-50">
-                            <td class="px-6 py-4 text-sm font-medium text-gray-900">
+                            <td class="px-6 py-4 text-sm font-medium text-gray-900" data-vehicle-number="{{ record.vehicle_no }}">
                                 {{ record.vehicle_no }}
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-600">

@@ -3,6 +3,7 @@ import requests
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import csv
+from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
@@ -21,7 +22,9 @@ def vehicle_timestamps_view(request):
     # Map SPV to Vendor
     vendor_spv_map = {
         'eka': ['MBMT', 'UMT', 'NAGPUR'],
-        'intangles': ['MBMT', 'UMT', 'ULTRATECH', 'VECV']
+        'intangles': ['MBMT', 'UMT', 'ULTRATECH', 'VECV'],
+        'propel': ['STAR_CEMENT'],
+        'eim': ['JM_BAXI', 'GTI']
     }
     
     possible_vendors = []
@@ -68,8 +71,12 @@ def vehicle_timestamps_view(request):
             if selected_spv:
                 api_params['spv'] = selected_spv.lower()
                 
+            base_url = getattr(settings, "TWINS_API_URL", "https://twins.transvolt.org/")
+            if not base_url.endswith('/'):
+                base_url += '/'
+            
             response = requests.get(
-                'https://dev-twins.transvolt.org/live-unavailable-vehicles',
+                f'{base_url}live-unavailable-vehicles',
                 headers=headers,
                 params=api_params,
                 timeout=10,
@@ -83,30 +90,22 @@ def vehicle_timestamps_view(request):
                 if "detail" in current_data or "error" in current_data:
                     logger.error(f"TWINS API Error for vendor {v}: {current_data}")
                     current_data = []
-                elif "data" in current_data and isinstance(current_data["data"], list):
-                    current_data = current_data["data"]
-                elif "vehicles" in current_data:
-                    vehicles_data = current_data.get("vehicles")
-                    if isinstance(vehicles_data, list):
-                        current_data = vehicles_data
-                    elif isinstance(vehicles_data, dict):
-                        all_pts = []
-                        for _k, _v in vehicles_data.items():
-                            if isinstance(_v, list):
-                                all_pts.extend(_v)
-                            elif isinstance(_v, dict):
-                                all_pts.append(_v)
-                        current_data = all_pts
-                    else:
-                        current_data = []
                 else:
-                    if current_data and all(isinstance(_val, dict) for _val in current_data.values()):
-                        current_data = list(current_data.values())
-                    else:
-                        current_data = [current_data]
+                    def _extract_lists(node):
+                        extracted = []
+                        if isinstance(node, list):
+                            extracted.extend(node)
+                        elif isinstance(node, dict):
+                            for _v in node.values():
+                                extracted.extend(_extract_lists(_v))
+                        return extracted
+                    
+                    current_data = _extract_lists(current_data)
             
             if isinstance(current_data, list):
-                api_data.extend(current_data)
+                # Only keep dictionaries representing vehicles
+                flat_vehicles = [x for x in current_data if isinstance(x, dict) and "geo_status" in x]
+                api_data.extend(flat_vehicles)
                 
     except Exception as e:
         logger.error(f"Error fetching vehicle timestamps: {e}")
@@ -115,7 +114,8 @@ def vehicle_timestamps_view(request):
         spv = item.get("spv", "")
         vendor_name = item.get("vendor", "")
         reg_no = item.get("registration_number", "")
-        status = item.get("status", "Unknown")
+        geo_status = item.get("geo_status", "Unknown")
+        obd_status = item.get("obd_status", "Unknown")
         raw_ts = item.get("updated_at", "")
         
         # Apply SPV filter if selected
@@ -125,35 +125,42 @@ def vehicle_timestamps_view(request):
         # Apply additional filters
         if filter_reg_no and filter_reg_no.lower() not in reg_no.lower():
             continue
-        if filter_status and filter_status.lower() != status.lower():
-            continue
+        if filter_status:
+            # If the user filters by status, check if either geo or obd status matches
+            if filter_status.lower() != geo_status.lower() and filter_status.lower() != obd_status.lower():
+                continue
             
         # Parse last connected time to IST
-        last_geo_ts = item.get("latest_gps_timestamp", "-")
-        last_can_ts = item.get("latest_obd_timestamp", "-")
+        last_geo_ts = item.get("latest_gps_timestamp")
+        last_can_ts = item.get("latest_obd_timestamp")
         
-        raw_geo_ts = last_geo_ts
-        raw_can_ts = last_can_ts
+        raw_geo_ts = last_geo_ts if last_geo_ts else "-"
+        raw_can_ts = last_can_ts if last_can_ts else "-"
         
-        try:
-            if last_geo_ts and last_geo_ts != "-":
+        if not last_geo_ts or last_geo_ts == "-":
+            last_geo_ts = "No Data"
+        else:
+            try:
                 dt = datetime.strptime(last_geo_ts, "%Y-%m-%d %H:%M:%S")
                 last_geo_ts = dt.strftime("%d %b %Y, %I:%M %p")
-        except ValueError:
-            pass
-            
-        try:
-            if last_can_ts and last_can_ts != "-":
+            except ValueError:
+                pass
+                
+        if not last_can_ts or last_can_ts == "-":
+            last_can_ts = "No Data"
+        else:
+            try:
                 dt = datetime.strptime(last_can_ts, "%Y-%m-%d %H:%M:%S")
                 last_can_ts = dt.strftime("%d %b %Y, %I:%M %p")
-        except ValueError:
-            pass
+            except ValueError:
+                pass
             
         vehicle_data.append({
             "spv": spv,
             "vendor": vendor_name,
             "registration_number": reg_no,
-            "status": status.title(),
+            "geo_status": geo_status.title(),
+            "obd_status": obd_status.title(),
             "last_geo_timestamp": last_geo_ts,
             "last_can_timestamp": last_can_ts,
             "raw_geo_ts": raw_geo_ts,
@@ -161,11 +168,21 @@ def vehicle_timestamps_view(request):
             "raw_timestamp": raw_ts,
         })
         
-    # Sort by raw timestamp descending by default
-    vehicle_data.sort(key=lambda x: x["raw_timestamp"], reverse=True)
+    # Sort by raw CAN timestamp by default, with 'No Data' first
+    def can_sort_key(x):
+        val = x["raw_can_ts"]
+        if val == "-":
+            return (0, "")
+        return (1, val)
+        
+    vehicle_data.sort(key=can_sort_key)
 
     # Gather unique statuses for the filter dropdown
-    unique_statuses = sorted(list(set(item.get("status", "Unknown").title() for item in api_data)))
+    status_set = set()
+    for item in api_data:
+        status_set.add(item.get("geo_status", "Unknown").title())
+        status_set.add(item.get("obd_status", "Unknown").title())
+    unique_statuses = sorted(list(status_set))
 
     show_vendor_column = len(possible_vendors) > 1 and selected_vendor == "both"
     
@@ -177,29 +194,42 @@ def vehicle_timestamps_view(request):
         
         writer = csv.writer(response)
         if show_vendor_column:
-            writer.writerow(["Registration No.", "Vendor", "Status", "Last Geo Timestamp", "Last CAN Timestamp"])
+            writer.writerow(["Registration No.", "Vendor", "Geo Status", "OBD Status", "Last Geo Timestamp", "Last CAN Timestamp"])
             for row in vehicle_data:
                 writer.writerow([
                     row["registration_number"], 
                     row["vendor"].title(), 
-                    row["status"], 
+                    row["geo_status"], 
+                    row["obd_status"],
                     row["last_geo_timestamp"], 
                     row["last_can_timestamp"]
                 ])
         else:
-            writer.writerow(["Registration No.", "Status", "Last Geo Timestamp", "Last CAN Timestamp"])
+            writer.writerow(["Registration No.", "Geo Status", "OBD Status", "Last Geo Timestamp", "Last CAN Timestamp"])
             for row in vehicle_data:
                 writer.writerow([
                     row["registration_number"], 
-                    row["status"], 
+                    row["geo_status"], 
+                    row["obd_status"],
                     row["last_geo_timestamp"], 
                     row["last_can_timestamp"]
                 ])
                 
         return response
-    
+    # Apply Pagination
+    paginator = Paginator(vehicle_data, 50)
+    page_number = request.GET.get('page')
+    try:
+        page_obj = paginator.page(page_number)
+    except PageNotAnInteger:
+        page_obj = paginator.page(1)
+    except EmptyPage:
+        page_obj = paginator.page(paginator.num_pages)
+        
     context = {
-        "data": vehicle_data,
+        "data": page_obj,
+        "page_obj": page_obj,
+        "total_count": len(vehicle_data),
         "selected_reg_no": filter_reg_no,
         "selected_status": filter_status,
         "statuses": unique_statuses,
@@ -209,4 +239,3 @@ def vehicle_timestamps_view(request):
     }
     
     return render(request, "vehicle/vehicle_timestamps.html", context)
-

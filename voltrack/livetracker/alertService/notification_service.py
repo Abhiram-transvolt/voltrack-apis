@@ -83,7 +83,8 @@ class NotificationService:
         # 1. Send LiveNotif Toast (highest priority - real-time UI)
         if self.livenotif_enabled:
             results["livenotif"] = self._send_livenotif(
-                event_id, alert_text, priority, lat, lon, vehicle_no
+                event_id, alert_text, priority, lat, lon, vehicle_no,
+                event_trigger_timestamp,
             )
         else:
             logger.debug("LiveNotif notifications disabled")
@@ -118,6 +119,7 @@ class NotificationService:
         lat=None,
         lon=None,
         vehicle_no: Optional[str] = None,
+        event_trigger_timestamp: Optional[int] = None,
     ) -> bool:
         """
         Send toast notification via livenotif system.
@@ -128,6 +130,9 @@ class NotificationService:
             priority: Priority level ("high", "medium", "low")
             lat: Latitude coordinate (optional)
             lon: Longitude coordinate (optional)
+            event_trigger_timestamp: Unix timestamp of when the event actually
+                happened. Used so late-arriving/backlogged messages carry their
+                real age instead of always looking "just happened".
 
         Returns:
             True if successful, False otherwise
@@ -147,9 +152,16 @@ class NotificationService:
             }
             severity = severity_map.get(priority, "medium")
 
-            # Send notification using the appropriate priority function with location
-            timestamp = datetime.now().isoformat()
-            
+            # Use the real event trigger time, not "now", so stale/backlogged
+            # messages don't get shown as if they just happened.
+            if event_trigger_timestamp:
+                try:
+                    timestamp = datetime.fromtimestamp(int(event_trigger_timestamp)).isoformat()
+                except (ValueError, TypeError, OSError):
+                    timestamp = datetime.now().isoformat()
+            else:
+                timestamp = datetime.now().isoformat()
+
             if severity == "high":
                 event = livenotif.high(event_id, enriched_text, timestamp, lat, lon)
             elif severity == "low":

@@ -291,8 +291,11 @@
     </div>
     {% endif %}
 
+    <!-- Live Overspeed alerts (last 24 h) from the livealerts feed -->
+    {% include 'dashboard/partials/live_alerts_card.html' with live_api_url='/reports/speed-violations/api/live/' live_title='Live Speed Violations (last 24 hrs)' live_unit='km/h' live_value_label='Top speed' live_empty='No speed violations in the last 24 hours.' %}
+
     <!-- Summary Cards -->
-    
+
 
     {% if data %}
     <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -429,7 +432,7 @@
                 <tbody class="divide-y divide-gray-50">
                     {% for row in data %}
                     <tr class="hover:bg-gray-50/70 transition-colors">
-                        <td class="px-5 py-3.5 font-semibold text-gray-900 whitespace-nowrap">{{ row.registration_number }}</td>
+                        <td class="px-5 py-3.5 font-semibold text-gray-900 whitespace-nowrap" data-vehicle-number="{{ row.registration_number }}">{{ row.registration_number }}</td>
                         <td class="px-5 py-3.5 text-gray-500 whitespace-nowrap">{{ row.spv|default:"-" }}</td>
                         <td class="px-5 py-3.5 text-gray-600">
                             {% if row.start_time != "-" %}

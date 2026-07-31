@@ -217,7 +217,7 @@
         <div class="flex flex-wrap items-center gap-x-8 gap-y-4">
             <div class="min-w-[220px]">
                 <p class="text-xs text-gray-400 mb-0.5">Vehicle</p>
-                <p class="text-lg font-bold font-mono text-gray-900 tracking-wider">{{ registration_number }}</p>
+                <p class="text-lg font-bold font-mono text-gray-900 tracking-wider" data-vehicle-number="{{ registration_number }}">{{ registration_number }}</p>
                 <p class="text-xs text-gray-400 mt-0.5">{{ spv }}</p>
             </div>
 
@@ -1284,20 +1284,34 @@
         let overheatRanges = []; // [{startMS, endMS}] — updated after data changes, not on every draw
 
         function recomputeOverheat() {
+            // Like the line itself, the temp series carries interspersed nulls
+            // (series are sampled at different cadences — see _isSeriesGap). A null
+            // must NOT break the hot band, otherwise a dense >40 day renders as many
+            // thin striped bands instead of one continuous block. Only a genuine
+            // reading ≤40, or a real time gap, ends a band.
             overheatRanges = [];
-            let startMS = null;
+            let startMS = null;     // start of the current hot band
+            let lastHotMS = null;   // ms of the most recent real reading still >40
             for (let i = 0; i < masterTS.length; i++) {
                 const temp = masterTH[i];
                 const ms = new Date(masterTS[i]).getTime();
-                if (temp != null && temp > 40) {
+                // A genuine time gap breaks the band so red shading doesn't bridge
+                // a data gap (consistent with the grey gap shading).
+                if (startMS !== null && gapIndices.has(i)) {
+                    overheatRanges.push({ startMS, endMS: lastHotMS });
+                    startMS = null;
+                }
+                if (temp == null) continue;   // missing reading — leave the band as-is
+                if (temp > 40) {
                     if (startMS === null) startMS = ms;
+                    lastHotMS = ms;
                 } else if (startMS !== null) {
                     overheatRanges.push({ startMS, endMS: ms });
                     startMS = null;
                 }
             }
-            if (startMS !== null && masterTS.length > 0) {
-                overheatRanges.push({ startMS, endMS: new Date(masterTS[masterTS.length - 1]).getTime() });
+            if (startMS !== null) {
+                overheatRanges.push({ startMS, endMS: lastHotMS });
             }
         }
 
@@ -1334,12 +1348,11 @@
                 const { ctx, chartArea } = chart;
                 if (!chartArea) return;
                 const datasets = chart.data.datasets;
-                const meta = datasets.map((_, i) => chart.getDatasetMeta(i));
                 const items = datasets.map((ds, i) => ({
                     label: ds.label, color: ds.borderColor,
-                    hidden: meta[i].hidden, dash: null,
+                    hidden: !chart.isDatasetVisible(i), dash: null, datasetIndex: i,
                 }));
-                items.push({ label: 'Data Gap', color: '#d1d5db', hidden: false, dash: [6, 4] });
+                items.push({ label: 'Data Gap', color: '#d1d5db', hidden: false, dash: [6, 4], datasetIndex: null });
                 const fontSize = 11, lineW = 20, gap = 6, itemGap = 18;
                 ctx.save();
                 ctx.font = `${fontSize}px sans-serif`;
@@ -1348,7 +1361,9 @@
                 const totalW = items.reduce((s, it) => s + lineW + gap + _legendTextWidths[it.label] + itemGap, 0) - itemGap;
                 let x = chartArea.left + (chartArea.right - chartArea.left - totalW) / 2;
                 const y = 10;
+                const hitboxes = [];
                 items.forEach(it => {
+                    const textW = _legendTextWidths[it.label];
                     ctx.globalAlpha = it.hidden ? 0.35 : 1;
                     ctx.strokeStyle = typeof it.color === 'function' ? '#888' : it.color;
                     ctx.lineWidth = 2;
@@ -1360,12 +1375,158 @@
                     ctx.fillStyle = chartTheme.legendTextColor;
                     ctx.textBaseline = 'middle';
                     ctx.fillText(it.label, x + lineW + gap, y);
-                    x += lineW + gap + _legendTextWidths[it.label] + itemGap;
+                    // Strike-through hidden series so the filtered state is obvious
+                    if (it.hidden && it.datasetIndex !== null) {
+                        ctx.strokeStyle = chartTheme.legendTextColor;
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        ctx.moveTo(x + lineW + gap, y);
+                        ctx.lineTo(x + lineW + gap + textW, y);
+                        ctx.stroke();
+                    }
+                    // Record a clickable hitbox for real datasets (skip the Data Gap marker)
+                    if (it.datasetIndex !== null) {
+                        hitboxes.push({ x0: x, x1: x + lineW + gap + textW, y0: y - 9, y1: y + 9, datasetIndex: it.datasetIndex });
+                    }
+                    x += lineW + gap + textW + itemGap;
                 });
                 ctx.globalAlpha = 1;
                 ctx.restore();
+                chart.$legendHitboxes = hitboxes;
             }
         };
+
+        // ── Interactive legend — click an item to filter that series on/off ──
+        // Keeps any dependent y-axis (and external checkbox) in sync with the toggle.
+        function syncAxisVisibility(chart) {
+            const scales = chart.options.scales || {};
+            Object.keys(scales).forEach(axisId => {
+                if (axisId === 'x' || !scales[axisId]) return;
+                const used = chart.data.datasets.some((ds, i) => ds.yAxisID === axisId && chart.isDatasetVisible(i));
+                scales[axisId].display = used;
+            });
+        }
+
+        function attachLegendInteractivity(chart, checkboxMap) {
+            if (!chart || chart.$legendInteractive) return;
+            chart.$legendInteractive = true;
+            const canvas = chart.canvas;
+            canvas.addEventListener('click', (evt) => {
+                const boxes = chart.$legendHitboxes;
+                if (!boxes) return;
+                const rect = canvas.getBoundingClientRect();
+                const mx = evt.clientX - rect.left;
+                const my = evt.clientY - rect.top;
+                const hit = boxes.find(b => mx >= b.x0 && mx <= b.x1 && my >= b.y0 && my <= b.y1);
+                if (!hit) return;
+                const di = hit.datasetIndex;
+                // Toggle via dataset.hidden — the same flag the external checkboxes
+                // use — so the two controls never desync.
+                const ds = chart.data.datasets[di];
+                ds.hidden = !ds.hidden;
+                const nowVisible = !ds.hidden;
+                syncAxisVisibility(chart);
+                if (checkboxMap && checkboxMap[di]) {
+                    const cb = document.getElementById(checkboxMap[di]);
+                    if (cb) cb.checked = nowVisible;
+                }
+                chart.update();
+            });
+            canvas.addEventListener('mousemove', (evt) => {
+                const boxes = chart.$legendHitboxes;
+                if (!boxes) return;
+                const rect = canvas.getBoundingClientRect();
+                const mx = evt.clientX - rect.left;
+                const my = evt.clientY - rect.top;
+                const over = boxes.some(b => mx >= b.x0 && mx <= b.x1 && my >= b.y0 && my <= b.y1);
+                if (over) canvas.style.cursor = 'pointer';
+                else if (canvas.style.cursor === 'pointer') canvas.style.cursor = '';
+            });
+        }
+
+        // ── Synced crosshair — draws a vertical guide at $crosshairIndex ─────
+        const crosshairPlugin = {
+            id: 'crosshairSync',
+            afterDatasetsDraw(chart) {
+                const idx = chart.$crosshairIndex;
+                if (idx == null || idx < 0) return;
+                let px = null;
+                for (let di = 0; di < chart.data.datasets.length; di++) {
+                    if (!chart.isDatasetVisible(di)) continue;
+                    const el = chart.getDatasetMeta(di).data[idx];
+                    if (el) { px = el.x; break; }
+                }
+                if (px == null) return;
+                const area = chart.chartArea;
+                if (px < area.left - 0.5 || px > area.right + 0.5) return;
+                const ctx = chart.ctx;
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(px, area.top);
+                ctx.lineTo(px, area.bottom);
+                ctx.lineWidth = 1;
+                ctx.strokeStyle = 'rgba(100,116,139,0.6)';
+                ctx.setLineDash([4, 3]);
+                ctx.stroke();
+                ctx.restore();
+            }
+        };
+
+        // Broadcast a hovered data index to every chart in a group so their
+        // crosshair + tooltip line up on the same timestamp.
+        function broadcastCrosshair(charts, idx) {
+            charts.forEach(c => {
+                if (!c) return;
+                c.$crosshairIndex = idx;
+                if (idx == null) {
+                    c.setActiveElements([]);
+                    if (c.tooltip) c.tooltip.setActiveElements([], { x: 0, y: 0 });
+                } else {
+                    const active = [];
+                    c.data.datasets.forEach((ds, di) => {
+                        if (!c.isDatasetVisible(di)) return;
+                        if (idx < (c.getDatasetMeta(di).data || []).length) active.push({ datasetIndex: di, index: idx });
+                    });
+                    c.setActiveElements(active);
+                    if (active.length && c.tooltip) {
+                        const el = c.getDatasetMeta(active[0].datasetIndex).data[idx];
+                        if (el) c.tooltip.setActiveElements(active, { x: el.x, y: el.y });
+                    }
+                }
+                c.update('none');
+            });
+        }
+
+        // Wire mousemove/leave on each chart so hovering one moves all crosshairs.
+        // getCharts() is a live getter because pack charts are created lazily.
+        function linkCrosshairGroup(getCharts) {
+            getCharts().forEach(chart => {
+                if (!chart || chart.$crosshairLinked) return;
+                chart.$crosshairLinked = true;
+                const canvas = chart.canvas;
+                canvas.addEventListener('mousemove', (evt) => {
+                    const points = chart.getElementsAtEventForMode(evt, 'index', { axis: 'x', intersect: false }, true);
+                    broadcastCrosshair(getCharts(), points.length ? points[0].index : null);
+                });
+                canvas.addEventListener('mouseleave', () => {
+                    broadcastCrosshair(getCharts(), null);
+                });
+            });
+        }
+
+        // Sync the x-range across a group of charts (zoom/pan on one → all).
+        function syncGroupX(source, targets) {
+            if (syncing) return;
+            syncing = true;
+            const sMin = source.scales.x.min, sMax = source.scales.x.max;
+            targets.forEach(t => {
+                if (!t || t === source) return;
+                t.scales.x.options.min = sMin;
+                t.scales.x.options.max = sMax;
+                t.update('none');
+            });
+            syncing = false;
+        }
 
         // ── Shared time x-axis config (no min/max — set after first load) ─
         const timeXScale = {
@@ -1402,14 +1563,18 @@
 
         let LARGE = false;
 
+        // Once the user manually zooms/pans, stop auto-following the data span
+        // on subsequent paginated pages so we don't fight their chosen view.
+        let userHasZoomed = false;
+
         const mainZoomCfg = {
             zoom: {
                 wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x',
-                onZoom: ({ chart }) => syncCharts(chart, vcChart)
+                onZoom: ({ chart }) => { userHasZoomed = true; syncCharts(chart, vcChart); }
             },
             pan: {
                 enabled: true, mode: 'x',
-                onPan: ({ chart }) => syncCharts(chart, vcChart)
+                onPan: ({ chart }) => { userHasZoomed = true; syncCharts(chart, vcChart); }
             },
             limits: { x: { minRange: 5 * 60 * 1000 } },
         };
@@ -1544,11 +1709,11 @@
         const vcZoomCfg = {
             zoom: {
                 wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x',
-                onZoom: ({ chart }) => syncCharts(chart, mainChart)
+                onZoom: ({ chart }) => { userHasZoomed = true; syncCharts(chart, mainChart); }
             },
             pan: {
                 enabled: true, mode: 'x',
-                onPan: ({ chart }) => syncCharts(chart, mainChart)
+                onPan: ({ chart }) => { userHasZoomed = true; syncCharts(chart, mainChart); }
             },
             limits: { x: { minRange: 5 * 60 * 1000 } },
         };
@@ -1628,6 +1793,8 @@
 
         // ── Reset zoom ────────────────────────────────────────────────────
         function resetBothCharts() {
+            // Back to auto-following the full data span.
+            userHasZoomed = false;
             mainChart.resetZoom();
             vcChart.resetZoom();
             if (packChartA) packChartA.resetZoom();
@@ -1636,6 +1803,20 @@
             if (packVCChartA) packVCChartA.resetZoom();
             if (packVCChartB) packVCChartB.resetZoom();
             if (packVCChartC) packVCChartC.resetZoom();
+
+            // Snap every chart back to the full data span (which may have grown
+            // since first load) so reset always fills the width.
+            if (masterTS.length) {
+                const xMin = new Date(masterTS[0]).getTime();
+                const xMax = new Date(masterTS[masterTS.length - 1]).getTime();
+                [mainChart, vcChart, packChartA, packChartB, packChartC,
+                 packVCChartA, packVCChartB, packVCChartC].forEach(ch => {
+                    if (!ch) return;
+                    ch.options.scales.x.min = xMin;
+                    ch.options.scales.x.max = xMax;
+                    ch.update('none');
+                });
+            }
         }
 
         document.getElementById('resetMain')?.addEventListener('click', resetBothCharts);
@@ -1664,8 +1845,7 @@
         [['togSoc', 0], ['togTHigh', 1], ['togMotorTemp', 2], ['togVoltMain', 3], ['togCurrMain', 4]].forEach(([id, idx]) => {
             document.getElementById(id)?.addEventListener('change', function () {
                 mainChart.data.datasets[idx].hidden = !this.checked;
-                if (idx === 3) mainChart.options.scales.yVolt.display = this.checked;
-                if (idx === 4) mainChart.options.scales.yCurr.display = this.checked;
+                syncAxisVisibility(mainChart);
                 mainChart.update();
             });
         });
@@ -1674,9 +1854,14 @@
         [['togVolt2', 0], ['togCurr2', 1]].forEach(([id, idx]) => {
             document.getElementById(id)?.addEventListener('change', function () {
                 vcChart.data.datasets[idx].hidden = !this.checked;
+                syncAxisVisibility(vcChart);
                 vcChart.update();
             });
         });
+
+        // ── Interactive legends — click a series in the legend to filter it ─
+        attachLegendInteractivity(mainChart, { 0: 'togSoc', 1: 'togTHigh', 2: 'togMotorTemp', 3: 'togVoltMain', 4: 'togCurrMain' });
+        attachLegendInteractivity(vcChart, { 0: 'togVolt2', 1: 'togCurr2' });
 
         // ══════════════════════════════════════════════════════════════════
         // ── LOADER HELPERS ────────────────────────────────════════════════
@@ -1879,7 +2064,10 @@
             [vcChart.data.datasets[0]].forEach(ds => ds.pointRadius = LARGE ? 1 : 4);
             [vcChart.data.datasets[1]].forEach(ds => ds.pointRadius = LARGE ? 1 : 3);
 
-            // Set x-axis to cover the full data range (= full day)
+            // Default x-axis range = the span of the returned data so the plot
+            // fills the full chart width (matches the live feed and historical
+            // days alike). It keeps auto-following the span as more pages load
+            // until the user manually zooms/pans.
             if (masterTS.length) {
                 const xMin = new Date(masterTS[0]).getTime();
                 const xMax = new Date(masterTS[masterTS.length - 1]).getTime();
@@ -1917,22 +2105,23 @@
             vcChart.data.datasets[0].data = toXY(masterTS, voltClean);
             vcChart.data.datasets[1].data = toXY(masterTS, currClean);
 
-            // Expand axis bounds to cover new data without shrinking
             const newMin = masterTS.length ? new Date(masterTS[0]).getTime() : undefined;
             const newMax = masterTS.length ? new Date(masterTS[masterTS.length - 1]).getTime() : undefined;
-            if (newMin !== undefined) {
-                mainChart.options.scales.x.min = Math.min(mainXMin ?? newMin, newMin);
-                mainChart.options.scales.x.max = Math.max(mainXMax ?? newMax, newMax);
-                vcChart.options.scales.x.min = Math.min(vcXMin ?? newMin, newMin);
-                vcChart.options.scales.x.max = Math.max(vcXMax ?? newMax, newMax);
-            }
-
-            // Restore user zoom
-            if (mainXMin !== undefined) {
-                mainChart.scales.x.options.min = mainXMin;
-                mainChart.scales.x.options.max = mainXMax;
-                vcChart.scales.x.options.min = vcXMin;
-                vcChart.scales.x.options.max = vcXMax;
+            if (!userHasZoomed) {
+                // Auto-follow the full data span so the plot keeps filling the
+                // width as more pages stream in.
+                if (newMin !== undefined) {
+                    mainChart.options.scales.x.min = newMin;
+                    mainChart.options.scales.x.max = newMax;
+                    vcChart.options.scales.x.min = newMin;
+                    vcChart.options.scales.x.max = newMax;
+                }
+            } else {
+                // Preserve the user's chosen zoom/pan window across pages.
+                mainChart.options.scales.x.min = mainXMin;
+                mainChart.options.scales.x.max = mainXMax;
+                vcChart.options.scales.x.min = vcXMin;
+                vcChart.options.scales.x.max = vcXMax;
             }
 
             mainChart.update('none');
@@ -1976,35 +2165,22 @@
 
         function applyMotorTempChartFirstLoad() {
             if (!mainChart) return;
+            // Motor/MCU data comes from VOLTRACK spanning 2 days (date-1 → date).
+            // Do NOT let it stretch the x-axis — the battery data span owns the
+            // window; motor points outside it are simply clipped.
             mainChart.data.datasets[2].data = toXY(masterMotorTempTS, masterMotorTemp);
             const pr = masterMotorTempTS.length > 120 ? 1 : 4;
             mainChart.data.datasets[2].pointRadius = pr;
-            if (masterMotorTempTS.length) {
-                const newMin = new Date(masterMotorTempTS[0]).getTime();
-                const newMax = new Date(masterMotorTempTS[masterMotorTempTS.length - 1]).getTime();
-                mainChart.options.scales.x.min = mainChart.options.scales.x.min !== undefined ? Math.min(mainChart.options.scales.x.min, newMin) : newMin;
-                mainChart.options.scales.x.max = mainChart.options.scales.x.max !== undefined ? Math.max(mainChart.options.scales.x.max, newMax) : newMax;
-            }
             mainChart.update('none');
         }
 
         function applyMotorTempChart() {
             if (!mainChart) return;
-            const xMin = mainChart.scales.x?.min;
-            const xMax = mainChart.scales.x?.max;
+            // Same as above — just refresh the motor series; the axis range is
+            // managed by the battery-data span in applyToCharts.
             mainChart.data.datasets[2].data = toXY(masterMotorTempTS, masterMotorTemp);
             const pr = masterMotorTempTS.length > 120 ? 1 : 4;
             mainChart.data.datasets[2].pointRadius = pr;
-            if (masterMotorTempTS.length) {
-                const newMin = new Date(masterMotorTempTS[0]).getTime();
-                const newMax = new Date(masterMotorTempTS[masterMotorTempTS.length - 1]).getTime();
-                mainChart.options.scales.x.min = xMin !== undefined ? Math.min(xMin, newMin) : newMin;
-                mainChart.options.scales.x.max = xMax !== undefined ? Math.max(xMax, newMax) : newMax;
-            }
-            if (xMin !== undefined) {
-                mainChart.scales.x.options.min = xMin;
-                mainChart.scales.x.options.max = xMax;
-            }
             mainChart.update('none');
         }
 
@@ -2113,15 +2289,23 @@
 
         function makePackChart(canvasId, label, socArr, tempArr, socColor, tempColor) {
             const chartTheme = getChartTheme();
+            const packGroup = () => [packChartA, packChartB, packChartC];
             const packZoomCfg = {
-                zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
-                pan: { enabled: true, mode: 'x' },
+                zoom: {
+                    wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x',
+                    onZoom: ({ chart }) => syncGroupX(chart, packGroup()),
+                },
+                pan: {
+                    enabled: true, mode: 'x',
+                    onPan: ({ chart }) => syncGroupX(chart, packGroup()),
+                },
                 limits: { x: { minRange: 5 * 60 * 1000 } },
             };
             return new Chart(document.getElementById(canvasId), {
                 type: 'line',
                 plugins: [
                     lineLegendPlugin,
+                    crosshairPlugin,
                     createWatermarkPlugin({
                         id: `watermark-${canvasId}`,
                         scale: 0.30,
@@ -2229,14 +2413,20 @@
                     document.getElementById('resetPackC')?.addEventListener('click', () => packChartC?.resetZoom());
                 }
 
+                // Mirror the main chart's current window so all charts align.
+                const pMin = mainChart.options.scales.x.min, pMax = mainChart.options.scales.x.max;
                 [packChartA, packChartB, packChartC].forEach((ch, i) => {
                     if (!ch) return;
                     const socArr = [masterPackSocA, masterPackSocB, masterPackSocC][i];
                     const tempArr = [masterPackTempA, masterPackTempB, masterPackTempC][i];
                     ch.data.datasets[0].data = toXY(masterTS, socArr);
                     ch.data.datasets[1].data = toXY(masterTS, tempArr);
+                    if (pMin !== undefined) { ch.options.scales.x.min = pMin; ch.options.scales.x.max = pMax; }
                     ch.update('none');
+                    attachLegendInteractivity(ch);
                 });
+                // Hovering any of the three pack charts moves all crosshairs together
+                linkCrosshairGroup(() => [packChartA, packChartB, packChartC]);
             }
 
             // Render Pack V/C charts
@@ -2268,14 +2458,20 @@
                     document.getElementById('resetPackVCC')?.addEventListener('click', () => packVCChartC?.resetZoom());
                 }
 
+                // Mirror the main chart's current window so all charts align.
+                const vMin = mainChart.options.scales.x.min, vMax = mainChart.options.scales.x.max;
                 [packVCChartA, packVCChartB, packVCChartC].forEach((ch, i) => {
                     if (!ch) return;
                     const voltArr = [masterPackVoltA, masterPackVoltB, masterPackVoltC][i];
                     const currArr = [masterPackCurrA, masterPackCurrB, masterPackCurrC][i];
                     ch.data.datasets[0].data = toXY(masterTS, removeOutliers(ns(voltArr)));
                     ch.data.datasets[1].data = toXY(masterTS, removeOutliers(ns(currArr)));
+                    if (vMin !== undefined) { ch.options.scales.x.min = vMin; ch.options.scales.x.max = vMax; }
                     ch.update('none');
+                    attachLegendInteractivity(ch);
                 });
+                // Hovering any of the three pack V/C charts moves all crosshairs together
+                linkCrosshairGroup(() => [packVCChartA, packVCChartB, packVCChartC]);
             }
         }
 
@@ -2319,15 +2515,23 @@
         // ══════════════════════════════════════════════════════════════════
 
         function makePackVCChart(canvasId, label, voltArr, currArr, voltColor, currColor) {
+            const packVCGroup = () => [packVCChartA, packVCChartB, packVCChartC];
             const packVCZoomCfg = {
-                zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
-                pan: { enabled: true, mode: 'x' },
+                zoom: {
+                    wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x',
+                    onZoom: ({ chart }) => syncGroupX(chart, packVCGroup()),
+                },
+                pan: {
+                    enabled: true, mode: 'x',
+                    onPan: ({ chart }) => syncGroupX(chart, packVCGroup()),
+                },
                 limits: { x: { minRange: 5 * 60 * 1000 } },
             };
             return new Chart(document.getElementById(canvasId), {
                 type: 'line',
                 plugins: [
                     lineLegendPlugin,
+                    crosshairPlugin,
                     createWatermarkPlugin({ id: `watermark-${canvasId}`, scale: 0.30, minFontSize: 18, maxFontSize: 56, alpha: 0.08 })
                 ],
                 data: {

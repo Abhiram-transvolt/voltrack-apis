@@ -1,6 +1,7 @@
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
+from django.urls import reverse
 from datetime import datetime, timedelta, date
 import requests
 import logging
@@ -8,6 +9,7 @@ import os
 from django.conf import settings
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 from vehicle.vendor_spv_list import SPV_VENDOR_MAP
+from dashboard.project_routing import build_project_prefixed_path
 
 
 logger = logging.getLogger(__name__)
@@ -35,11 +37,15 @@ def battery_fleet_mileage(request):
     # Get selected project from session (set by context processor)
     selected_project = request.session.get('selected_project', 'ULTRATECH')
     
+    vehicle_dashboard_url = build_project_prefixed_path(
+        reverse('dashboard:vehicle_dashboard'), selected_project
+    )
     context = {
         'title': 'Fleet Mileage',
         'mileage_data': None,
         'errors': [],
-        'selected_project': selected_project
+        'selected_project': selected_project,
+        'vehicle_dashboard_url': vehicle_dashboard_url,
     }
     
     try:
@@ -70,6 +76,20 @@ def battery_fleet_mileage(request):
         # Fetch mileage data using selected project
         mileage_data = _fetch_fleet_mileage_data(selected_project, start_date, end_date)
 
+        # Build odometer lookup: {(registration_number, dt): {start_odometer, end_odometer}}
+        odometer_lookup = {}
+        try:
+            _mileage_reg_numbers = {v.get('registration_number') for v in mileage_data.get('data', [])} if mileage_data else None
+            odometer_data = _fetch_odometer_data(selected_project, start_date, end_date, reg_numbers=_mileage_reg_numbers)
+            for row in odometer_data:
+                key = (row.get('registration_number'), row.get('dt'))
+                odometer_lookup[key] = {
+                    'start_odometer': row.get('start_odometer'),
+                    'end_odometer': row.get('end_odometer'),
+                }
+        except Exception as e:
+            logger.warning(f"Could not fetch odometer data: {e}")
+
         if mileage_data and 'data' in mileage_data:
             vehicles_data = mileage_data.get('data', [])
             context['mileage_data'] = mileage_data
@@ -91,6 +111,7 @@ def battery_fleet_mileage(request):
                     dt_value = vehicle.get('dt', '')
                     # Flag records below quality threshold (shown in red, excluded from stats)
                     is_excluded = float(vehicle.get('distance_km', 0)) < 10 or float(vehicle.get('total_discharge_pct', 0)) < 10
+                    odo = odometer_lookup.get((vehicle.get('registration_number'), dt_value), {})
                     record = {
                         'registration_number': vehicle.get('registration_number', 'Unknown'),
                         'dt': dt_value,
@@ -98,6 +119,8 @@ def battery_fleet_mileage(request):
                         'distance_km': round(float(vehicle.get('distance_km', 0)), 2),
                         'energy_consumed_kwh': round(float(vehicle.get('energy_consumed_kwh', 0)), 2),
                         'total_discharge_percent': round(float(vehicle.get('total_discharge_pct', 0)), 2),
+                        'start_odometer': odo.get('start_odometer'),
+                        'end_odometer': odo.get('end_odometer'),
                         'is_excluded': is_excluded,
                     }
                     individual_records.append(record)
@@ -144,17 +167,31 @@ def battery_fleet_mileage(request):
                         vehicle_aggregates[reg_number] = {
                             'registration_number': reg_number,
                             'dt': dt_value,
+                            'earliest_dt': dt_value,
                             'distance_km': 0,
                             'energy_consumed_kwh': 0,
                             'total_discharge_percent': 0,
                             'record_count': 0,
                             'valid_distance_km': 0,
                             'valid_record_count': 0,
+                            'start_odometer': None,
+                            'end_odometer': None,
                         }
+                        odo = odometer_lookup.get((reg_number, dt_value), {})
+                        vehicle_aggregates[reg_number]['start_odometer'] = odo.get('start_odometer')
+                        vehicle_aggregates[reg_number]['end_odometer'] = odo.get('end_odometer')
                     else:
-                        # Keep latest date seen for this vehicle (YYYY-MM-DD compares lexicographically)
+                        # Keep latest date for end_odometer, earliest date for start_odometer
                         if dt_value and (not vehicle_aggregates[reg_number].get('dt') or dt_value > vehicle_aggregates[reg_number]['dt']):
                             vehicle_aggregates[reg_number]['dt'] = dt_value
+                            odo = odometer_lookup.get((reg_number, dt_value), {})
+                            if odo.get('end_odometer') is not None:
+                                vehicle_aggregates[reg_number]['end_odometer'] = odo.get('end_odometer')
+                        if dt_value and dt_value < vehicle_aggregates[reg_number].get('earliest_dt', dt_value):
+                            vehicle_aggregates[reg_number]['earliest_dt'] = dt_value
+                            odo = odometer_lookup.get((reg_number, dt_value), {})
+                            if odo.get('start_odometer') is not None:
+                                vehicle_aggregates[reg_number]['start_odometer'] = odo.get('start_odometer')
 
                     daily_dist = float(vehicle.get('distance_km', 0))
                     daily_discharge = float(vehicle.get('total_discharge_pct', 0))
@@ -187,6 +224,8 @@ def battery_fleet_mileage(request):
                         'avg_daily_distance_km': round(avg_daily_dist, 2),
                         'energy_consumed_kwh': round(data['energy_consumed_kwh'], 2),
                         'total_discharge_percent': round(avg_discharge, 2),
+                        'start_odometer': data.get('start_odometer'),
+                        'end_odometer': data.get('end_odometer'),
                         'valid_record_count': valid_count,
                         'is_excluded': is_excluded,
                     })
@@ -344,3 +383,44 @@ def _fetch_fleet_mileage_data(project: str, start_date: date, end_date: date) ->
     except Exception as e:
         logger.error(f"Error fetching mileage data for project {project}: {e}")
         return None
+
+
+def _fetch_odometer_data(project: str, start_date: date, end_date: date, reg_numbers: set = None) -> list:
+    """
+    Fetch start/end odometer readings from daily_distance_baseline endpoint.
+    Scoped to spv/vendor (same as _fetch_fleet_mileage_data) so registration_number
+    stays a safe join key with soc-discharge data — the same registration_number
+    can belong to different vehicles under different vendors/projects.
+    Returns a flat list of records with registration_number, dt, start_odometer, end_odometer.
+    """
+    vendor = SPV_VENDOR_MAP.get(project, 'intangles')
+    url = f"{VOLTRACK_API_BASE_URL}/analytics/daily-distance-baseline"
+    start_str = start_date.strftime('%Y-%m-%d') if isinstance(start_date, date) else str(start_date)
+    end_str = end_date.strftime('%Y-%m-%d') if isinstance(end_date, date) else str(end_date)
+    headers = {'x-api-key': PROCESSED_API_TOKEN} if PROCESSED_API_TOKEN else {}
+    params = {
+        'start_date': start_str,
+        'end_date': end_str,
+        'spv': project,
+        'vendor': vendor,
+        'limit': 2000,
+    }
+
+    response = requests.get(url, params=params, headers=headers, timeout=30)
+    response.raise_for_status()
+    data = response.json()
+    rows = data.get('data', [])
+    next_cursor = data.get('pagination', {}).get('next_cursor')
+
+    while next_cursor:
+        page_response = requests.get(
+            url, params={**params, 'cursor': next_cursor}, headers=headers, timeout=30
+        )
+        page_response.raise_for_status()
+        page_data = page_response.json()
+        rows.extend(page_data.get('data', []))
+        next_cursor = page_data.get('pagination', {}).get('next_cursor')
+
+    if reg_numbers:
+        rows = [r for r in rows if r.get('registration_number') in reg_numbers]
+    return rows

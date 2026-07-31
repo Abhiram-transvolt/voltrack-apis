@@ -333,7 +333,7 @@
                 <tbody class="divide-y divide-slate-100">
                     {% for record in records %}
                     <tr class="hover:bg-slate-50 transition-colors">
-                        <td class="px-4 py-3 font-medium text-slate-900">{{ record.registration_number }}</td>
+                        <td class="px-4 py-3 font-medium text-slate-900" data-vehicle-number="{{ record.registration_number }}">{{ record.registration_number }}</td>
                         <td class="px-4 py-3">
                             {% if record.voltage_status == 'over' %}
                                 <span class="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium bg-red-100 text-red-700 rounded">

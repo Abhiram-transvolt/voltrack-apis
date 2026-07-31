@@ -284,12 +284,14 @@ def voltage_differential_report(request):
             table_records = []
             for (reg_r, dt_r, pack_r), rec in pack_event_map.items():
                 agg = vehicle_day_map.get((reg_r, dt_r), {})
-                # max_diff is the highest diff across all packs for this vehicle+date
-                # (from the merged agg, not from this single pack's event)
-                day_max_diff = max(
-                    float(agg.get('pack_a_diff') or 0),
-                    float(agg.get('pack_b_diff') or 0),
-                    float(agg.get('pack_c_diff') or 0),
+                # max_diff is this record's own highest pack diff (per-record
+                # max), not the day-wide max pulled from the merged agg —
+                # each of the up-to-3 rows for a vehicle/date should show its
+                # own record's max, not the same day-wide value repeated.
+                record_max_diff = max(
+                    float(rec.get('pack_a_diff') or 0),
+                    float(rec.get('pack_b_diff') or 0),
+                    float(rec.get('pack_c_diff') or 0),
                 )
                 table_records.append({
                     'registration_number':    reg_r,
@@ -309,7 +311,7 @@ def voltage_differential_report(request):
                     'pack_c_min_cell_volt':   rec.get('pack_c_min_cell_volt'),
                     'pack_c_diff':            float(rec.get('pack_c_diff') or 0),
                     'high_diff_count':        float(rec.get('high_diff_count') or 0),
-                    'max_diff':               day_max_diff,
+                    'max_diff':               record_max_diff,
                 })
 
             # Sort AFTER the loop is complete — not inside it

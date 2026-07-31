@@ -1,103 +1,65 @@
 {% extends 'dashboard/base/base.html' %}
 {% load static %}
 
-{% block title %}Temperature Differential Report — Voltrack{% endblock %}
+{% block title %}Temperature Differential Report{% endblock %}
 
 {% block content %}
 
 <style>
-    body.theme-dark .bg-white {
-        background-color: #0f172a !important;
-    }
-
-    body.theme-dark .bg-gray-50 {
-        background-color: #111827 !important;
-    }
-
+    body.theme-dark .bg-white { background-color: #0f172a !important; }
+    body.theme-dark .bg-gray-50 { background-color: #111827 !important; }
     body.theme-dark .border,
     body.theme-dark .border-b,
+    body.theme-dark .border-t,
     body.theme-dark .border-gray-100,
     body.theme-dark .border-gray-200,
     body.theme-dark .border-gray-300,
-    body.theme-dark .divide-gray-200 > :not([hidden]) ~ :not([hidden]) {
-        border-color: #334155 !important;
-    }
-
+    body.theme-dark .divide-gray-200 > :not([hidden]) ~ :not([hidden]) { border-color: #334155 !important; }
     body.theme-dark .text-gray-900,
     body.theme-dark .text-gray-800,
     body.theme-dark .text-gray-700,
     body.theme-dark .text-gray-600,
     body.theme-dark .text-gray-500,
     body.theme-dark .text-gray-400,
-    body.theme-dark .text-gray-300 {
-        color: #cbd5e1 !important;
-    }
-
+    body.theme-dark .text-gray-300 { color: #cbd5e1 !important; }
     body.theme-dark input[type="text"],
-    body.theme-dark input[type="date"] {
-        background-color: #111827 !important;
-        color: #e2e8f0 !important;
-        border-color: #475569 !important;
-    }
-
-    body.theme-dark input::placeholder {
-        color: #94a3b8 !important;
-    }
-
+    body.theme-dark input[type="date"] { background-color: #111827 !important; color: #e2e8f0 !important; border-color: #475569 !important; }
+    body.theme-dark input::placeholder { color: #94a3b8 !important; }
     body.theme-dark #prevStartDateBtn,
-    body.theme-dark #nextEndDateBtn {
-        background-color: #1e293b !important;
-        color: #cbd5e1 !important;
-        border: 1px solid #475569 !important;
-    }
-
+    body.theme-dark #nextEndDateBtn,
+    body.theme-dark #resetChartBtn { background-color: #1e293b !important; color: #cbd5e1 !important; border: 1px solid #475569 !important; }
     body.theme-dark #prevStartDateBtn:hover,
-    body.theme-dark #nextEndDateBtn:hover {
-        background-color: #334155 !important;
-        color: #f8fafc !important;
-    }
-
-    body.theme-dark .date-range-btn {
-        background-color: #1e293b !important;
-        color: #cbd5e1 !important;
-        border-color: #475569 !important;
-    }
-
+    body.theme-dark #nextEndDateBtn:hover,
+    body.theme-dark #resetChartBtn:hover { background-color: #334155 !important; color: #f8fafc !important; }
+    body.theme-dark .date-range-btn { background-color: #1e293b !important; color: #cbd5e1 !important; border-color: #475569 !important; }
     body.theme-dark .date-range-btn:hover,
     body.theme-dark .hover\:bg-gray-50:hover,
     body.theme-dark .hover\:bg-gray-100:hover,
-    body.theme-dark .hover\:bg-gray-200:hover {
-        background-color: #334155 !important;
-        color: #f8fafc !important;
-    }
-
+    body.theme-dark .hover\:bg-gray-200:hover { background-color: #334155 !important; color: #f8fafc !important; }
     body.theme-dark .date-range-btn.bg-blue-600,
-    body.theme-dark .date-range-btn.text-white {
-        background-color: #2563eb !important;
-        color: #ffffff !important;
+    body.theme-dark .date-range-btn.text-white { background-color: #2563eb !important; color: #ffffff !important; }
+    body.theme-dark #dataTable tbody { background-color: #0f172a !important; }
+    body.theme-dark #dataTable tbody tr:hover { background-color: #1e293b !important; }
+    body.theme-dark .text-red-600 { color: #fca5a5 !important; }
+    body.theme-dark #loadingIndicator > div { background-color: #0f172a !important; border: 1px solid #334155 !important; }
+    body.theme-dark .bg-red-50.border-red-200 { background-color: rgba(239,68,68,0.16) !important; border-color: rgba(239,68,68,0.35) !important; }
+    body.theme-dark .bg-blue-50 { background-color: rgba(59,130,246,0.12) !important; }
+    body.theme-dark .bg-emerald-50 { background-color: rgba(16,185,129,0.12) !important; }
+    body.theme-dark .bg-amber-50 { background-color: rgba(245,158,11,0.12) !important; }
+    body.theme-dark .text-blue-700 { color: #93c5fd !important; }
+    body.theme-dark .text-emerald-700 { color: #6ee7b7 !important; }
+    body.theme-dark .text-amber-700 { color: #fcd34d !important; }
+    body.theme-dark .bg-blue-100 { background-color: rgba(59,130,246,0.22) !important; }
+    body.theme-dark .bg-emerald-100 { background-color: rgba(16,185,129,0.22) !important; }
+    body.theme-dark .bg-amber-100 { background-color: rgba(245,158,11,0.22) !important; }
+    @keyframes rowFlash {
+        0%   { background-color: #fef08a; }
+        65%  { background-color: #fef08a; }
+        100% { background-color: transparent; }
     }
-
-    body.theme-dark #dataTable tbody {
-        background-color: #0f172a !important;
-    }
-
-    body.theme-dark #dataTable tbody tr:hover {
-        background-color: #1e293b !important;
-    }
-
-    body.theme-dark .text-red-600 {
-        color: #fca5a5 !important;
-    }
-
-    body.theme-dark #loadingIndicator > div {
-        background-color: #0f172a !important;
-        border: 1px solid #334155 !important;
-    }
-
-    body.theme-dark .bg-red-50.border-red-200 {
-        background-color: rgba(239, 68, 68, 0.16) !important;
-        border-color: rgba(239, 68, 68, 0.35) !important;
-    }
+    tr.highlight-flash { animation: rowFlash 2.5s ease-out forwards; }
+    body.theme-dark tr.highlight-flash { animation: none; background-color: rgba(253,224,71,0.18) !important; transition: background-color 2s ease-out; }
+    body.theme-dark tr.highlight-flash.fade-out { background-color: transparent !important; }
 </style>
 
 <!-- Loading Indicator -->
@@ -112,68 +74,43 @@
     </div>
 </div>
 
-<div class="space-y-6">
+<div class="space-y-3">
 
     <!-- Page Header -->
-    <div>
-        <h1 class="text-2xl font-bold text-gray-900">Temperature Differential Report</h1>
-        <p class="text-gray-500 text-sm mt-1">Monitor battery pack temperature variations across your fleet</p>
+    <div class="flex items-baseline gap-3">
+        <h1 class="text-xl font-bold text-gray-900">Temperature Differential Report</h1>
+        <p class="text-gray-500 text-xs">Monitor cell temperature spread across battery packs in your fleet</p>
     </div>
 
     <!-- Filter Form -->
-    <form method="GET" id="filterForm" class="bg-white rounded-lg border border-gray-200 shadow-sm p-4" onsubmit="showLoading()">
+    <form method="GET" id="filterForm" class="bg-white rounded-lg border border-gray-200 shadow-sm px-4 py-2.5" onsubmit="showLoading()">
         <div class="flex flex-wrap items-end gap-3">
-            
-            <!-- Vehicle Search -->
             <div>
                 <label class="block text-xs font-medium text-gray-600 mb-1">Vehicle</label>
-                <input type="text"
-                       name="vehicle_search"
-                       value="{{ filter_params.vehicle_search }}"
-                       placeholder="Registration..."
-                       data-vehicle-suggester
+                <input type="text" name="vehicle_search" value="{{ filter_params.vehicle_search }}"
+                       placeholder="Registration..." data-vehicle-suggester
                        class="border border-gray-300 rounded px-3 py-1.5 text-sm w-52 focus:outline-none focus:ring-2 focus:ring-blue-500">
             </div>
-
-            <!-- Start Date with Arrows -->
             <div class="flex items-end gap-2">
-                <button type="button" id="prevStartDateBtn" 
-                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition"
-                        title="Previous period">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
-                    </svg>
+                <button type="button" id="prevStartDateBtn" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition" title="Previous period">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
                 </button>
                 <div>
                     <label class="block text-xs font-medium text-gray-600 mb-1">Start Date</label>
-                    <input type="date"
-                           name="start_date"
-                           id="startDateInput"
-                           value="{{ filter_params.start_date }}"
+                    <input type="date" name="start_date" id="startDateInput" value="{{ filter_params.start_date }}"
                            class="border border-gray-300 rounded px-3 py-1.5 text-sm w-40 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
             </div>
-
-            <!-- End Date with Arrows -->
             <div class="flex items-end gap-2">
                 <div>
                     <label class="block text-xs font-medium text-gray-600 mb-1">End Date</label>
-                    <input type="date"
-                           name="end_date"
-                           id="endDateInput"
-                           value="{{ filter_params.end_date }}"
+                    <input type="date" name="end_date" id="endDateInput" value="{{ filter_params.end_date }}"
                            class="border border-gray-300 rounded px-3 py-1.5 text-sm w-40 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
-                <button type="button" id="nextEndDateBtn" 
-                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition"
-                        title="Next period">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
-                    </svg>
+                <button type="button" id="nextEndDateBtn" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition" title="Next period">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
                 </button>
             </div>
-
-            <!-- Quick Range -->
             <div class="flex flex-col">
                 <label class="block text-xs font-medium text-gray-600 mb-1">Quick Range</label>
                 <div class="inline-flex rounded overflow-hidden border border-gray-300">
@@ -184,16 +121,10 @@
                     <button type="button" class="date-range-btn px-3 py-1.5 text-sm bg-gray-100 text-gray-700 hover:bg-gray-200 transition" data-range="1m">1M</button>
                 </div>
             </div>
-
-            <!-- Submit Button -->
-            <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-1.5 rounded transition font-medium">
-                Apply Filters
-            </button>
-
+            <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-1.5 rounded transition font-medium">Apply Filters</button>
         </div>
     </form>
 
-    <!-- Error Message -->
     {% if error %}
     <div class="flex items-start gap-3 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm">
         <svg class="w-5 h-5 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
@@ -204,33 +135,45 @@
     {% endif %}
 
     {% if summary %}
-    <!-- Summary Cards -->
-    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <!-- Total Records -->
-        <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
-            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Total Records</p>
-            <p class="text-3xl font-bold text-gray-900 text-right">{{ summary.total_records }}</p>
+    <!-- Compact Summary Bar -->
+    <div class="bg-white rounded-lg border border-gray-200 shadow-sm px-4 py-2 flex items-center gap-3 flex-wrap">
+        <span class="text-xs font-semibold text-gray-400 uppercase tracking-wide shrink-0 border-r border-gray-200 pr-3">Summary</span>
+        <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-gray-50 border border-gray-200">
+            <span class="text-xs font-medium text-gray-500 uppercase tracking-wide">Total Occurrences</span>
+            <span class="text-xl font-bold text-gray-900">{{ summary.total_records }}</span>
         </div>
-
-        <!-- High Diff Vehicles -->
-        <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
-            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">High Diff Vehicles</p>
-            <p class="text-3xl font-bold text-red-600 text-right">{{ summary.high_diff_vehicles }}</p>
+        <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-red-50 border border-red-200">
+            <span class="text-xs font-medium text-red-600 uppercase tracking-wide">High Diff Vehicles</span>
+            <span class="text-xl font-bold text-red-600">{{ summary.high_diff_vehicles }}</span>
         </div>
-
-        <!-- Vehicles Affected -->
-        <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
-            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Total Vehicles</p>
-            <p class="text-3xl font-bold text-blue-600 text-right">{{ summary.vehicles_affected }}</p>
+        <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200">
+            <span class="text-xs font-medium text-blue-600 uppercase tracking-wide">Total Vehicles</span>
+            <span class="text-xl font-bold text-blue-600">{{ summary.vehicles_affected }}</span>
         </div>
     </div>
 
-    <!-- Chart Section -->
     {% if chart_data.vehicles %}
+    <!-- Chart Section -->
     <div class="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
-        <div class="mb-4">
-            <h2 class="text-lg font-semibold text-gray-900">High Diff Count by Vehicle</h2>
-            <p class="text-sm text-gray-500 mt-1">Temperature differential events count per vehicle</p>
+        <div class="mb-4 flex items-center justify-between">
+            <div>
+                {% if is_single_day %}
+                <h2 class="text-lg font-semibold text-gray-900">Pack Temperature Differential by Vehicle</h2>
+                <p class="text-sm text-gray-500 mt-1">Click a bar to see full-day temperature analysis for that vehicle</p>
+                {% elif filter_params.vehicle_search %}
+                <h2 class="text-lg font-semibold text-gray-900">Pack Temperature Differential by Date &mdash; {{ filter_params.vehicle_search }}</h2>
+                <p class="text-sm text-gray-500 mt-1">Click a bar to see full-day temperature analysis for that date</p>
+                {% else %}
+                <h2 class="text-lg font-semibold text-gray-900">Threshold Crossing Frequency by Vehicle</h2>
+                <p class="text-sm text-gray-500 mt-1">Click a vehicle bar to drill into its per-date data</p>
+                {% endif %}
+            </div>
+            <button id="resetChartBtn" class="px-3 py-1.5 bg-gray-200 hover:bg-gray-300 text-gray-800 text-sm rounded transition font-medium flex items-center gap-2">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                </svg>
+                Reset
+            </button>
         </div>
         <div id="temperatureChartFrame" style="height: 400px; position: relative;">
             <div id="temperatureChartViewport" style="height: 100%; overflow-x: auto;">
@@ -240,22 +183,16 @@
         </div>
     </div>
     {% endif %}
-    {% if records %}
+
+    <!-- Records Table -->
     <div class="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
         <div class="p-6 border-b border-gray-200 flex items-center justify-between">
             <div>
-                <h2 class="text-lg font-semibold text-gray-900">Temperature Data</h2>
-                {% if total_records > 0 %}
-                <p class="text-sm text-gray-500 mt-1">
-                    Showing {{ records|length }} of {{ total_records }} record(s)
-                    {% if total_pages > 1 %} • Page {{ page }} of {{ total_pages }}{% endif %}
-                </p>
-                {% else %}
-                <p class="text-sm text-gray-500 mt-1">Showing {{ records|length }} record(s)</p>
-                {% endif %}
+                <h2 class="text-lg font-semibold text-gray-900">Temperature Differential Events</h2>
+                <p class="text-sm text-gray-500 mt-1" id="tableCountLabel">Loading records…</p>
             </div>
             <div class="flex items-center gap-2">
-                <input type="text" id="tableSearch" placeholder="Search..." 
+                <input type="text" id="tableSearch" placeholder="Search..."
                        class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-56 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <button id="downloadCsvBtn" class="p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center" title="Download CSV">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -264,130 +201,46 @@
                 </button>
             </div>
         </div>
-
         <div class="overflow-x-auto">
-            <table class="w-full text-sm">
+            <table class="w-full text-sm" id="dataTable">
                 <thead class="bg-gray-50 border-b border-gray-200">
-                    <tr>
-                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(0, 'string')">
-                            <div class="flex items-center justify-between">
-                                <span>Vehicle</span>
-                                <span class="sort-indicator text-gray-400">⇅</span>
-                            </div>
+                    <tr class="border-b border-gray-200">
+                        <th rowspan="2" class="px-4 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider border-r border-gray-200 cursor-pointer hover:bg-gray-100" onclick="sortTable(0)">
+                            <div class="flex items-center gap-1">Vehicle <span class="sort-indicator text-gray-400">⇅</span></div>
                         </th>
-                        <th colspan="4" class="px-4 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider border-l border-gray-300 cursor-pointer hover:bg-gray-100">Pack A (°C)</th>
-                        <th colspan="4" class="px-4 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider border-l border-gray-300 cursor-pointer hover:bg-gray-100">Pack B (°C)</th>
-                        <th colspan="4" class="px-4 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider border-l border-gray-300 cursor-pointer hover:bg-gray-100">Pack C (°C)</th>
-                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100 border-l border-gray-300" onclick="sortTable(13, 'number')">
-                            <div class="flex items-center justify-end">
-                                <span>High Diff Count</span>
-                                <span class="sort-indicator text-gray-400 ml-2">⇅</span>
-                            </div>
+                        <th rowspan="2" class="px-4 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider border-r border-gray-200 cursor-pointer hover:bg-gray-100" onclick="sortTable(1)">
+                            <div class="flex items-center gap-1">Date <span class="sort-indicator text-gray-400">⇅</span></div>
                         </th>
-                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(14, 'string')">
-                            <div class="flex items-center justify-between">
-                                <span>Date</span>
-                                <span class="sort-indicator text-gray-400">⇅</span>
-                            </div>
+                        <th rowspan="2" class="px-4 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider border-r border-gray-200 cursor-pointer hover:bg-gray-100" onclick="sortTable(2)">
+                            <div class="flex items-center justify-center gap-1">Max Pack <span class="sort-indicator text-gray-400">⇅</span></div>
                         </th>
+                        <th colspan="4" class="px-4 py-2 text-center text-xs font-semibold text-blue-700 uppercase tracking-wider border-r border-gray-200 bg-blue-50">Pack A (°C)</th>
+                        <th colspan="4" class="px-4 py-2 text-center text-xs font-semibold text-emerald-700 uppercase tracking-wider border-r border-gray-200 bg-emerald-50">Pack B (°C)</th>
+                        <th colspan="4" class="px-4 py-2 text-center text-xs font-semibold text-amber-700 uppercase tracking-wider bg-amber-50">Pack C (°C)</th>
                     </tr>
-                    <tr class="bg-gray-50 border-b border-gray-200">
-                        <th class="px-4 py-2 text-xs"></th>
-                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider border-l border-gray-300 cursor-pointer hover:bg-gray-100" onclick="sortTable(1, 'number')"><div class="flex justify-end"><span>High</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
-                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(2, 'number')"><div class="flex justify-end"><span>Low</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
-                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(3, 'number')"><div class="flex justify-end"><span>Diff</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
-                        <th class="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(4, 'string')"><div class="flex justify-between"><span>Time</span><span class="sort-indicator text-gray-400">⇅</span></div></th>
-                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider border-l border-gray-300 cursor-pointer hover:bg-gray-100" onclick="sortTable(5, 'number')"><div class="flex justify-end"><span>High</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
-                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(6, 'number')"><div class="flex justify-end"><span>Low</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
-                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(7, 'number')"><div class="flex justify-end"><span>Diff</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
-                        <th class="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(8, 'string')"><div class="flex justify-between"><span>Time</span><span class="sort-indicator text-gray-400">⇅</span></div></th>
-                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider border-l border-gray-300 cursor-pointer hover:bg-gray-100" onclick="sortTable(9, 'number')"><div class="flex justify-end"><span>High</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
-                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(10, 'number')"><div class="flex justify-end"><span>Low</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
-                        <th class="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(11, 'number')"><div class="flex justify-end"><span>Diff</span><span class="sort-indicator text-gray-400 ml-1">⇅</span></div></th>
-                        <th class="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(12, 'string')"><div class="flex justify-between"><span>Time</span><span class="sort-indicator text-gray-400">⇅</span></div></th>
-                        <th class="px-4 py-2 text-xs border-l border-gray-300"></th>
-                        <th class="px-4 py-2 text-xs"></th>
+                    <tr class="border-b border-gray-200">
+                        <th class="px-2 py-2 text-right text-xs font-medium text-gray-500 bg-blue-50 cursor-pointer hover:bg-blue-100" onclick="sortTable(3)">High <span class="sort-indicator text-gray-400">⇅</span></th>
+                        <th class="px-2 py-2 text-right text-xs font-medium text-gray-500 bg-blue-50 cursor-pointer hover:bg-blue-100" onclick="sortTable(4)">Low <span class="sort-indicator text-gray-400">⇅</span></th>
+                        <th class="px-2 py-2 text-right text-xs font-medium text-gray-500 bg-blue-50 cursor-pointer hover:bg-blue-100" onclick="sortTable(5)">Diff <span class="sort-indicator text-gray-400">⇅</span></th>
+                        <th class="px-2 py-2 text-left text-xs font-medium text-gray-500 bg-blue-50 border-r border-gray-200 cursor-pointer hover:bg-blue-100" onclick="sortTable(6)">Time <span class="sort-indicator text-gray-400">⇅</span></th>
+                        <th class="px-2 py-2 text-right text-xs font-medium text-gray-500 bg-emerald-50 cursor-pointer hover:bg-emerald-100" onclick="sortTable(7)">High <span class="sort-indicator text-gray-400">⇅</span></th>
+                        <th class="px-2 py-2 text-right text-xs font-medium text-gray-500 bg-emerald-50 cursor-pointer hover:bg-emerald-100" onclick="sortTable(8)">Low <span class="sort-indicator text-gray-400">⇅</span></th>
+                        <th class="px-2 py-2 text-right text-xs font-medium text-gray-500 bg-emerald-50 cursor-pointer hover:bg-emerald-100" onclick="sortTable(9)">Diff <span class="sort-indicator text-gray-400">⇅</span></th>
+                        <th class="px-2 py-2 text-left text-xs font-medium text-gray-500 bg-emerald-50 border-r border-gray-200 cursor-pointer hover:bg-emerald-100" onclick="sortTable(10)">Time <span class="sort-indicator text-gray-400">⇅</span></th>
+                        <th class="px-2 py-2 text-right text-xs font-medium text-gray-500 bg-amber-50 cursor-pointer hover:bg-amber-100" onclick="sortTable(11)">High <span class="sort-indicator text-gray-400">⇅</span></th>
+                        <th class="px-2 py-2 text-right text-xs font-medium text-gray-500 bg-amber-50 cursor-pointer hover:bg-amber-100" onclick="sortTable(12)">Low <span class="sort-indicator text-gray-400">⇅</span></th>
+                        <th class="px-2 py-2 text-right text-xs font-medium text-gray-500 bg-amber-50 cursor-pointer hover:bg-amber-100" onclick="sortTable(13)">Diff <span class="sort-indicator text-gray-400">⇅</span></th>
+                        <th class="px-2 py-2 text-left text-xs font-medium text-gray-500 bg-amber-50 cursor-pointer hover:bg-amber-100" onclick="sortTable(14)">Time <span class="sort-indicator text-gray-400">⇅</span></th>
                     </tr>
                 </thead>
-                <tbody id="tableBody" class="divide-y divide-gray-200">
-                    {% for record in records %}
-                    <tr class="hover:bg-gray-50 transition-colors">
-                        <td class="px-4 py-3 font-medium text-gray-900">{{ record.registration_number }}</td>
-                        
-                        <!-- Pack A -->
-                        <td class="px-2 py-3 text-right text-gray-700 border-l border-gray-200">{% if record.pack_a_highest_temp %}{{ record.pack_a_highest_temp }}{% else %}-{% endif %}</td>
-                        <td class="px-2 py-3 text-right text-gray-700">{% if record.pack_a_lowest_temp %}{{ record.pack_a_lowest_temp }}{% else %}-{% endif %}</td>
-                        <td class="px-2 py-3 text-right font-semibold {% if record.pack_a_diff|floatformat:1 > 10 %}text-red-600{% else %}text-gray-700{% endif %}">{% if record.pack_a_diff %}{{ record.pack_a_diff }}{% else %}-{% endif %}</td>
-                        <td class="px-2 py-3 text-left text-xs text-gray-500 whitespace-nowrap">{% if record.pack_a_diff_time %}{{ record.pack_a_diff_time|truncatewords:2 }}{% else %}-{% endif %}</td>
-                        
-                        <!-- Pack B -->
-                        <td class="px-2 py-3 text-right text-gray-700 border-l border-gray-200">{% if record.pack_b_highest_temp %}{{ record.pack_b_highest_temp }}{% else %}-{% endif %}</td>
-                        <td class="px-2 py-3 text-right text-gray-700">{% if record.pack_b_lowest_temp %}{{ record.pack_b_lowest_temp }}{% else %}-{% endif %}</td>
-                        <td class="px-2 py-3 text-right font-semibold {% if record.pack_b_diff|floatformat:1 > 10 %}text-red-600{% else %}text-gray-700{% endif %}">{% if record.pack_b_diff %}{{ record.pack_b_diff }}{% else %}-{% endif %}</td>
-                        <td class="px-2 py-3 text-left text-xs text-gray-500 whitespace-nowrap">{% if record.pack_b_diff_time %}{{ record.pack_b_diff_time|truncatewords:2 }}{% else %}-{% endif %}</td>
-                        
-                        <!-- Pack C -->
-                        <td class="px-2 py-3 text-right text-gray-700 border-l border-gray-200">{% if record.pack_c_highest_temp %}{{ record.pack_c_highest_temp }}{% else %}-{% endif %}</td>
-                        <td class="px-2 py-3 text-right text-gray-700">{% if record.pack_c_lowest_temp %}{{ record.pack_c_lowest_temp }}{% else %}-{% endif %}</td>
-                        <td class="px-2 py-3 text-right font-semibold {% if record.pack_c_diff|floatformat:1 > 10 %}text-red-600{% else %}text-gray-700{% endif %}">{% if record.pack_c_diff %}{{ record.pack_c_diff }}{% else %}-{% endif %}</td>
-                        <td class="px-2 py-3 text-left text-xs text-gray-500 whitespace-nowrap">{% if record.pack_c_diff_time %}{{ record.pack_c_diff_time|truncatewords:2 }}{% else %}-{% endif %}</td>
-                        
-                        <!-- High Diff Count and Date -->
-                        <td class="px-4 py-3 text-right font-semibold text-gray-900 border-l border-gray-200">{{ record.high_diff_count }}</td>
-                        <td class="px-4 py-3 text-sm text-gray-500">{{ record.dt }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
+                <tbody id="tableBody" class="divide-y divide-gray-200"></tbody>
             </table>
         </div>
-
-        <!-- Pagination Controls -->
-        {% if total_pages > 1 %}
-        <div class="px-6 py-4 border-t border-gray-200 flex items-center justify-between bg-gray-50">
-            <div class="text-sm text-gray-600">
-                Page <span class="font-semibold">{{ page }}</span> of <span class="font-semibold">{{ total_pages }}</span>
-            </div>
-            <div class="flex gap-2">
-                {% if page > 1 %}
-                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page=1" 
-                   class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="First Page">
-                    « First
-                </a>
-                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page={{ page|add:'-1' }}" 
-                   class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="Previous Page">
-                    ← Previous
-                </a>
-                {% else %}
-                <button disabled class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-gray-100 text-gray-400 cursor-not-allowed">
-                    « First
-                </button>
-                <button disabled class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-gray-100 text-gray-400 cursor-not-allowed">
-                    ← Previous
-                </button>
-                {% endif %}
-
-                {% if page < total_pages %}
-                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page={{ page|add:'1' }}" 
-                   class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="Next Page">
-                    Next →
-                </a>
-                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page={{ total_pages }}" 
-                   class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="Last Page">
-                    Last »
-                </a>
-                {% else %}
-                <button disabled class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-gray-100 text-gray-400 cursor-not-allowed">
-                    Next →
-                </button>
-                <button disabled class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-gray-100 text-gray-400 cursor-not-allowed">
-                    Last »
-                </button>
-                {% endif %}
-            </div>
-        </div>
-        {% endif %}
+        <div id="clientPagination" class="hidden px-6 py-4 border-t border-gray-200 flex items-center justify-between bg-gray-50"></div>
     </div>
-    {% elif not error %}
+
+    {% else %}
+    {% if not error %}
     <div class="bg-white border border-gray-200 rounded-lg p-16 flex items-center justify-center">
         <div class="text-center">
             <svg class="w-16 h-16 text-gray-300 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -398,9 +251,67 @@
         </div>
     </div>
     {% endif %}
-
     {% endif %}
 
+</div>
+
+<!-- Full-Day Modal -->
+<div id="fullDayModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-xl shadow-xl w-full max-w-5xl max-h-[92vh] flex flex-col">
+        <div class="flex items-center justify-between p-5 border-b border-gray-200 flex-shrink-0">
+            <div>
+                <h3 class="text-base font-semibold text-gray-900" id="fullDayTitle">Full Day Analysis</h3>
+                <p class="text-xs text-gray-500 mt-0.5" id="fullDaySubtitle"></p>
+            </div>
+            <button onclick="closeFullDayModal()" class="text-gray-400 hover:text-gray-600 transition">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </div>
+        <div class="overflow-auto flex-1 p-5 space-y-5">
+            <div id="fullDayLoading" class="flex flex-col items-center justify-center py-20">
+                <div class="w-9 h-9 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-3"></div>
+                <p class="text-sm text-gray-500">Fetching full-day temperature data…</p>
+            </div>
+            <div id="fullDayError" class="hidden text-center py-12 text-red-600 text-sm">Failed to load data. Please try again.</div>
+            <div id="fullDayComingSoon" class="hidden flex flex-col items-center justify-center py-20 gap-4">
+                <div class="w-16 h-16 rounded-full bg-indigo-50 flex items-center justify-center">
+                    <svg class="w-8 h-8 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                </div>
+                <div class="text-center">
+                    <p class="text-base font-semibold text-gray-700">Cell-Wise Data Coming Soon</p>
+                    <p class="text-sm text-gray-400 mt-1">Granular cell temperature data is not yet available for this project.</p>
+                </div>
+            </div>
+            <div id="fullDayContent" class="hidden space-y-5">
+                <!-- 3-pack summary -->
+                <div id="fdDiffSummary"></div>
+                <!-- Pack A -->
+                <div class="rounded-lg border border-blue-100 bg-blue-50 p-4">
+                    <p class="text-xs font-semibold text-blue-700 uppercase tracking-wide mb-2">Pack A — Cell Temperature (full day)</p>
+                    <div id="fdPackA" style="height:220px;"></div>
+                </div>
+                <!-- Pack B -->
+                <div class="rounded-lg border border-emerald-100 bg-emerald-50 p-4">
+                    <p class="text-xs font-semibold text-emerald-700 uppercase tracking-wide mb-2">Pack B — Cell Temperature (full day)</p>
+                    <div id="fdPackB" style="height:220px;"></div>
+                </div>
+                <!-- Pack C -->
+                <div class="rounded-lg border border-amber-100 bg-amber-50 p-4">
+                    <p class="text-xs font-semibold text-amber-700 uppercase tracking-wide mb-2">Pack C — Cell Temperature (full day)</p>
+                    <div id="fdPackC" style="height:220px;"></div>
+                </div>
+                <!-- 7-day trend -->
+                <div class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+                    <p class="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">7-Day Pack Temperature Differential Trend</p>
+                    <div id="fdTrend" style="height:220px;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
 
 <!-- Scripts -->
@@ -409,66 +320,47 @@
 <script src="{% static 'js/vehicle-suggester.js' %}"></script>
 
 <script>
-// Store selected project/depot for CSV export
-const selectedDepot = '{{ selected_project }}' || 'report';
-const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
-const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
+const selectedDepot    = '{{ selected_project }}' || 'report';
+const chartQrUserName  = '{{ request.user.username|default:"user"|escapejs }}';
+const chartQrEmail     = '{{ request.user.email|default:""|escapejs }}';
+const ALL_TABLE_RECORDS = {{ all_table_records_json|safe }};
+const FULLDAY_API_URL   = '{% url "reports:temperature_fullday_api" %}';
+const TEMP_THRESHOLD    = {{ threshold }};
 
-function isDarkThemePage() {
-    return document.body.classList.contains('theme-dark');
-}
+// ── Theme helpers ────────────────────────────────────────────────────────────
+function isDarkThemePage() { return document.body.classList.contains('theme-dark'); }
 
 function getChartTheme() {
     const dark = isDarkThemePage();
     return {
-        text: dark ? '#cbd5e1' : '#4b5563',
-        title: dark ? '#e2e8f0' : '#111827',
-        grid: dark ? 'rgba(148,163,184,0.22)' : 'rgba(0,0,0,0.08)',
-        plotBg: dark ? '#111827' : '#f9fafb',
-        paperBg: dark ? '#0f172a' : '#ffffff',
-        hoverBg: dark ? '#0b1220' : '#ffffff',
-        hoverBorder: dark ? '#334155' : '#d1d5db',
-        watermarkColor: dark ? '#e2e8f0' : '#000000',
-        watermarkAlpha: dark ? 0.05 : 0.08,
+        text:          dark ? '#cbd5e1'              : '#4b5563',
+        title:         dark ? '#e2e8f0'              : '#111827',
+        grid:          dark ? 'rgba(148,163,184,0.22)' : 'rgba(0,0,0,0.08)',
+        plotBg:        dark ? '#111827'              : '#f9fafb',
+        paperBg:       dark ? '#0f172a'              : '#ffffff',
+        hoverBg:       dark ? '#0b1220'              : '#ffffff',
+        hoverBorder:   dark ? '#334155'              : '#d1d5db',
+        watermarkColor: dark ? '#e2e8f0'             : '#000000',
+        watermarkAlpha: dark ? 0.05                  : 0.08,
     };
 }
 
-let temperatureQrCanvas = null;
-let temperatureQrInitialized = false;
+// ── QR / branding ────────────────────────────────────────────────────────────
+let temperatureQrCanvas = null, temperatureQrInitialized = false;
 
 function generateQRImage(payload) {
     return new Promise((resolve, reject) => {
         let attempts = 0;
-        const maxAttempts = 30;
-
         const tryGenerate = () => {
             if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
-                attempts++;
-                if (attempts >= maxAttempts) {
-                    reject(new Error('QRCode library not available'));
-                    return;
-                }
-                setTimeout(tryGenerate, 200);
-                return;
+                if (++attempts >= 30) { reject(new Error('QRCode not available')); return; }
+                setTimeout(tryGenerate, 200); return;
             }
-
             const canvasEl = document.createElement('canvas');
-            QRCode.toCanvas(
-                canvasEl,
-                payload,
-                {
-                    errorCorrectionLevel: 'M',
-                    margin: 1,
-                    width: 256,
-                    color: { dark: '#000000', light: '#FFFFFF' }
-                },
-                function(err) {
-                    if (err) reject(err);
-                    else resolve(canvasEl);
-                }
-            );
+            QRCode.toCanvas(canvasEl, payload,
+                { errorCorrectionLevel: 'M', margin: 1, width: 256, color: { dark: '#000000', light: '#FFFFFF' } },
+                err => err ? reject(err) : resolve(canvasEl));
         };
-
         tryGenerate();
     });
 }
@@ -476,69 +368,48 @@ function generateQRImage(payload) {
 async function ensureTemperatureQrImage() {
     if (temperatureQrCanvas || temperatureQrInitialized) return;
     temperatureQrInitialized = true;
-    const qrPayload = `Name: ${chartQrUserName || 'user'}\nEmail: ${chartQrEmail || ''}`;
-    try {
-        temperatureQrCanvas = await generateQRImage(qrPayload);
-    } catch (err) {
-        temperatureQrInitialized = false;
-    }
+    try { temperatureQrCanvas = await generateQRImage(`Name: ${chartQrUserName || 'user'}\nEmail: ${chartQrEmail || ''}`); }
+    catch(e) { temperatureQrInitialized = false; }
 }
 
 function drawTemperatureChartBranding() {
     const viewport = document.getElementById('temperatureChartViewport');
-    const layer = document.getElementById('temperatureChartBrandingLayer');
+    const layer    = document.getElementById('temperatureChartBrandingLayer');
     if (!viewport || !layer) return;
-
     const cssWidth = Math.max(1, viewport.clientWidth || 0);
     const cssHeight = Math.max(1, viewport.clientHeight || 0);
     if (!cssWidth || !cssHeight) return;
-
     const dpr = window.devicePixelRatio || 1;
-    layer.width = Math.floor(cssWidth * dpr);
+    layer.width  = Math.floor(cssWidth * dpr);
     layer.height = Math.floor(cssHeight * dpr);
-    layer.style.width = cssWidth + 'px';
+    layer.style.width  = cssWidth + 'px';
     layer.style.height = cssHeight + 'px';
-
     const ctx = layer.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssWidth, cssHeight);
-
     const minDim = Math.min(cssWidth, cssHeight);
-    const chartTheme = getChartTheme();
+    const ct = getChartTheme();
     const fontSize = Math.max(16, Math.min(52, minDim * 0.26));
-
     ctx.save();
-    ctx.globalAlpha = chartTheme.watermarkAlpha;
-    ctx.fillStyle = chartTheme.watermarkColor;
-    ctx.font = `bold ${fontSize}px sans-serif`;
-    ctx.textAlign = 'center';
+    ctx.globalAlpha = ct.watermarkAlpha;
+    ctx.fillStyle   = ct.watermarkColor;
+    ctx.font        = `bold ${fontSize}px sans-serif`;
+    ctx.textAlign   = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('TRANSVOLT', cssWidth / 2, cssHeight / 2);
     ctx.restore();
-
     if (temperatureQrCanvas) {
         const qrSize = Math.max(36, Math.min(120, minDim * 0.10));
         const pad = 8;
         const qrX = Math.max(0, cssWidth - qrSize - pad);
         const qrY = Math.max(0, cssHeight - qrSize - pad);
-
-        ctx.save();
-        ctx.globalAlpha = 0.9;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
-        ctx.strokeStyle = '#333333';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
-        ctx.restore();
-
-        ctx.save();
-        ctx.globalAlpha = 1.0;
-        try {
-            ctx.drawImage(temperatureQrCanvas, qrX, qrY, qrSize, qrSize);
-        } catch (err) {
-            // no-op
-        }
+        ctx.save(); ctx.globalAlpha = 0.9; ctx.fillStyle = '#ffffff';
+        ctx.fillRect(qrX-5, qrY-5, qrSize+10, qrSize+10);
+        ctx.strokeStyle = '#333333'; ctx.lineWidth = 2;
+        ctx.strokeRect(qrX-5, qrY-5, qrSize+10, qrSize+10); ctx.restore();
+        ctx.save(); ctx.globalAlpha = 1.0;
+        try { ctx.drawImage(temperatureQrCanvas, qrX, qrY, qrSize, qrSize); } catch(e) {}
         ctx.restore();
     }
 }
@@ -548,51 +419,32 @@ async function renderTemperatureChartBranding() {
     drawTemperatureChartBranding();
 }
 
-// Show/hide loading indicator
-function showLoading() {
-    document.getElementById('loadingIndicator').classList.remove('hidden');
-}
+// ── Loading ──────────────────────────────────────────────────────────────────
+function showLoading() { document.getElementById('loadingIndicator').classList.remove('hidden'); }
+function hideLoading()  { document.getElementById('loadingIndicator').classList.add('hidden'); }
 
-function hideLoading() {
-    document.getElementById('loadingIndicator').classList.add('hidden');
-}
-
-// Date picker arrow functionality
-const startDateInput = document.getElementById('startDateInput');
-const endDateInput = document.getElementById('endDateInput');
+// ── Date picker ──────────────────────────────────────────────────────────────
+const startDateInput  = document.getElementById('startDateInput');
+const endDateInput    = document.getElementById('endDateInput');
 const prevStartDateBtn = document.getElementById('prevStartDateBtn');
-const nextEndDateBtn = document.getElementById('nextEndDateBtn');
+const nextEndDateBtn   = document.getElementById('nextEndDateBtn');
 
 function formatDateString(date) {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+    return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 }
 
 function setQuickRange(range) {
     if (!startDateInput || !endDateInput) return;
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const end = new Date(today);
-    end.setDate(end.getDate() - 1); // yesterday
-
+    const today = new Date(); today.setHours(0,0,0,0);
+    const end   = new Date(today); end.setDate(end.getDate() - 1);
     const start = new Date(end);
-    if (range === '7d') {
-        start.setDate(start.getDate() - 7);
-    } else if (range === '14d') {
-        start.setDate(start.getDate() - 14);
-    } else if (range === '1m') {
-        start.setMonth(start.getMonth() - 1);
-    } else {
-        return;
-    }
-
+    if (range === '7d')  start.setDate(start.getDate() - 7);
+    else if (range === '14d') start.setDate(start.getDate() - 14);
+    else if (range === '1m')  start.setMonth(start.getMonth() - 1);
+    else return;
     startDateInput.value = formatDateString(start);
-    endDateInput.value = formatDateString(end);
+    endDateInput.value   = formatDateString(end);
     updateDateArrowStates();
-
     document.querySelectorAll('.date-range-btn').forEach(btn => {
         const isActive = btn.getAttribute('data-range') === range;
         btn.classList.toggle('bg-blue-600', isActive);
@@ -600,45 +452,23 @@ function setQuickRange(range) {
         btn.classList.toggle('bg-gray-100', !isActive);
         btn.classList.toggle('text-gray-700', !isActive);
     });
-
     const form = document.getElementById('filterForm');
-    if (form) {
-        if (typeof form.requestSubmit === 'function') {
-            form.requestSubmit();
-        } else {
-            showLoading();
-            form.submit();
-        }
-    }
+    if (form) { if (typeof form.requestSubmit === 'function') form.requestSubmit(); else { showLoading(); form.submit(); } }
 }
 
 function syncQuickRangeSelection() {
     if (!startDateInput || !endDateInput) return;
-    const startVal = (startDateInput.value || '').trim();
-    const endVal = (endDateInput.value || '').trim();
-    if (!startVal || !endVal) {
-        document.querySelectorAll('.date-range-btn').forEach(btn => {
-            btn.classList.remove('bg-blue-600', 'text-white');
-            btn.classList.add('bg-gray-100', 'text-gray-700');
-        });
-        return;
-    }
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const end = new Date(today);
-    end.setDate(end.getDate() - 1); // yesterday
-
+    const startVal = startDateInput.value.trim();
+    const endVal   = endDateInput.value.trim();
+    if (!startVal || !endVal) { document.querySelectorAll('.date-range-btn').forEach(b => { b.classList.remove('bg-blue-600','text-white'); b.classList.add('bg-gray-100','text-gray-700'); }); return; }
+    const today = new Date(); today.setHours(0,0,0,0);
+    const end   = new Date(today); end.setDate(end.getDate()-1);
     const expected = {
-        '7d': (() => { const s = new Date(end); s.setDate(s.getDate() - 7); return { s, e: end }; })(),
-        '14d': (() => { const s = new Date(end); s.setDate(s.getDate() - 14); return { s, e: end }; })(),
-        '1m': (() => { const s = new Date(end); s.setMonth(s.getMonth() - 1); return { s, e: end }; })(),
+        '7d':  (() => { const s = new Date(end); s.setDate(s.getDate()-7);  return {s,e:end}; })(),
+        '14d': (() => { const s = new Date(end); s.setDate(s.getDate()-14); return {s,e:end}; })(),
+        '1m':  (() => { const s = new Date(end); s.setMonth(s.getMonth()-1); return {s,e:end}; })(),
     };
-
-    const matched = Object.entries(expected).find(([key, v]) => (
-        formatDateString(v.s) === startVal && formatDateString(v.e) === endVal
-    ));
-
+    const matched = Object.entries(expected).find(([,v]) => formatDateString(v.s)===startVal && formatDateString(v.e)===endVal);
     const activeKey = matched ? matched[0] : null;
     document.querySelectorAll('.date-range-btn').forEach(btn => {
         const isActive = btn.getAttribute('data-range') === activeKey;
@@ -651,371 +481,677 @@ function syncQuickRangeSelection() {
 
 function getCurrentActiveRange() {
     if (!startDateInput || !endDateInput) return null;
-    const startVal = (startDateInput.value || '').trim();
-    const endVal = (endDateInput.value || '').trim();
-    if (!startVal || !endVal) return null;
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const end = new Date(today);
-    end.setDate(end.getDate() - 1);
-
+    const sv = startDateInput.value.trim(), ev = endDateInput.value.trim();
+    if (!sv || !ev) return null;
+    const today = new Date(); today.setHours(0,0,0,0);
+    const end   = new Date(today); end.setDate(end.getDate()-1);
     const expected = {
-        '7d': (() => { const s = new Date(end); s.setDate(s.getDate() - 7); return { s, e: end }; })(),
-        '14d': (() => { const s = new Date(end); s.setDate(s.getDate() - 14); return { s, e: end }; })(),
-        '1m': (() => { const s = new Date(end); s.setMonth(s.getMonth() - 1); return { s, e: end }; })(),
+        '7d':  (() => { const s = new Date(end); s.setDate(s.getDate()-7);  return {s,e:end}; })(),
+        '14d': (() => { const s = new Date(end); s.setDate(s.getDate()-14); return {s,e:end}; })(),
+        '1m':  (() => { const s = new Date(end); s.setMonth(s.getMonth()-1); return {s,e:end}; })(),
     };
-
-    const matched = Object.entries(expected).find(([k, v]) => (
-        formatDateString(v.s) === startVal && formatDateString(v.e) === endVal
-    ));
-
+    const matched = Object.entries(expected).find(([,v]) => formatDateString(v.s)===sv && formatDateString(v.e)===ev);
     return matched ? matched[0] : null;
 }
 
-function getRangeDuration(range) {
-    if (range === '7d') return 7;
-    if (range === '14d') return 14;
-    if (range === '1m') return 30;
-    return 1;
-}
+function getRangeDuration(range) { return range==='7d' ? 7 : range==='14d' ? 14 : range==='1m' ? 30 : 1; }
 
 function updateDateArrowStates() {
-    if (!startDateInput || !endDateInput) return;
-    
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    
+    if (!endDateInput || !nextEndDateBtn) return;
+    const today = new Date(); today.setHours(0,0,0,0);
     const endDate = endDateInput.value ? new Date(endDateInput.value + 'T00:00:00') : null;
-    
-    // Disable next end date arrow if end date is today or beyond
-    if (nextEndDateBtn && endDate && endDate >= today) {
-        nextEndDateBtn.disabled = true;
-        nextEndDateBtn.classList.add('opacity-50', 'cursor-not-allowed');
-    } else if (nextEndDateBtn) {
-        nextEndDateBtn.disabled = false;
-        nextEndDateBtn.classList.remove('opacity-50', 'cursor-not-allowed');
-    }
+    const past = endDate && endDate >= today;
+    nextEndDateBtn.disabled = past;
+    nextEndDateBtn.classList.toggle('opacity-50', past);
+    nextEndDateBtn.classList.toggle('cursor-not-allowed', past);
 }
 
 if (prevStartDateBtn) {
-    prevStartDateBtn.addEventListener('click', function (e) {
+    prevStartDateBtn.addEventListener('click', e => {
         e.preventDefault();
-        if (!startDateInput.value) return;
-        if (!endDateInput.value) return;
-
-        const activeRange = getCurrentActiveRange();
-        const duration = activeRange ? getRangeDuration(activeRange) : 1;
-        
-        const startDate = new Date(startDateInput.value + 'T00:00:00');
-        const endDate = new Date(endDateInput.value + 'T00:00:00');
-        startDate.setDate(startDate.getDate() - duration);
-        endDate.setDate(endDate.getDate() - duration);
-        startDateInput.value = formatDateString(startDate);
-        endDateInput.value = formatDateString(endDate);
-        updateDateArrowStates();
-        syncQuickRangeSelection();
+        if (!startDateInput.value || !endDateInput.value) return;
+        const dur = getRangeDuration(getCurrentActiveRange());
+        const s = new Date(startDateInput.value + 'T00:00:00');
+        const en = new Date(endDateInput.value + 'T00:00:00');
+        s.setDate(s.getDate() - dur); en.setDate(en.getDate() - dur);
+        startDateInput.value = formatDateString(s);
+        endDateInput.value   = formatDateString(en);
+        updateDateArrowStates(); syncQuickRangeSelection();
     });
 }
 
 if (nextEndDateBtn) {
-    nextEndDateBtn.addEventListener('click', function (e) {
+    nextEndDateBtn.addEventListener('click', e => {
         e.preventDefault();
-        if (!startDateInput.value) return;
-        if (!endDateInput.value) return;
-        
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-
-        const activeRange = getCurrentActiveRange();
-        const duration = activeRange ? getRangeDuration(activeRange) : 1;
-        
-        const startDate = new Date(startDateInput.value + 'T00:00:00');
-        const endDate = new Date(endDateInput.value + 'T00:00:00');
-        const newEndDate = new Date(endDate);
-        newEndDate.setDate(newEndDate.getDate() + duration);
-        
-        // Don't go beyond today
-        if (newEndDate > today) {
-            newEndDate.setTime(today.getTime());
-        }
-
-        startDate.setDate(startDate.getDate() + duration);
-        
-        startDateInput.value = formatDateString(startDate);
-        endDateInput.value = formatDateString(newEndDate);
-        updateDateArrowStates();
-        syncQuickRangeSelection();
+        if (!startDateInput.value || !endDateInput.value) return;
+        const today = new Date(); today.setHours(0,0,0,0);
+        const dur = getRangeDuration(getCurrentActiveRange());
+        const s  = new Date(startDateInput.value + 'T00:00:00');
+        const en = new Date(endDateInput.value + 'T00:00:00');
+        const newEnd = new Date(en); newEnd.setDate(newEnd.getDate() + dur);
+        if (newEnd > today) newEnd.setTime(today.getTime());
+        s.setDate(s.getDate() + dur);
+        startDateInput.value = formatDateString(s);
+        endDateInput.value   = formatDateString(newEnd);
+        updateDateArrowStates(); syncQuickRangeSelection();
     });
 }
 
-// Update arrow states on load and when dates change
 updateDateArrowStates();
-if (startDateInput) {
-    startDateInput.addEventListener('change', updateDateArrowStates);
-    startDateInput.addEventListener('change', syncQuickRangeSelection);
-}
-if (endDateInput) {
-    endDateInput.addEventListener('change', updateDateArrowStates);
-    endDateInput.addEventListener('change', syncQuickRangeSelection);
+if (startDateInput) { startDateInput.addEventListener('change', updateDateArrowStates); startDateInput.addEventListener('change', syncQuickRangeSelection); }
+if (endDateInput)   { endDateInput.addEventListener('change', updateDateArrowStates);   endDateInput.addEventListener('change', syncQuickRangeSelection); }
+
+// ── RAG helper (temperature) ─────────────────────────────────────────────────
+function ragColorTemp(v) {
+    if (v >= TEMP_THRESHOLD)     return '#c97c7c';
+    if (v >= TEMP_THRESHOLD / 2) return '#ceb76d';
+    return '#6bbc89';
 }
 
-// Chart initialization
+// ── Main chart ───────────────────────────────────────────────────────────────
 function setupTemperatureChart() {
     {% if chart_data.json %}
-    let chartData = {{ chart_data.json|safe }};
-    
-    if (chartData.vehicles && chartData.vehicles.length > 0) {
-        const chartTheme = getChartTheme();
+    const chartData = {{ chart_data.json|safe }};
+    const THRESHOLD = chartData.threshold || TEMP_THRESHOLD;
 
-        // Create trace for high diff count bar chart
-        let trace = {
-            x: chartData.vehicles,
-            y: chartData.high_diffs,
+    const xValues = chartData.type === 'vehicle_day' ? chartData.dates : chartData.vehicles;
+    if (!xValues || xValues.length === 0) return;
+
+    const chartTheme    = getChartTheme();
+    const viewport      = document.getElementById('temperatureChartViewport');
+    const chartContainer = document.getElementById('temperatureChart');
+    const viewportWidth = (viewport && viewport.clientWidth) ? viewport.clientWidth : 900;
+    const minBarWidth   = chartData.type !== 'multi_day' ? 120 : 80;
+    const plotWidth     = Math.max(viewportWidth, xValues.length * minBarWidth);
+
+    if (chartContainer) { chartContainer.style.width = plotWidth + 'px'; chartContainer.style.height = '100%'; }
+
+    const packDefs = [
+        { key: 'pack_a_diffs', name: 'Pack A' },
+        { key: 'pack_b_diffs', name: 'Pack B' },
+        { key: 'pack_c_diffs', name: 'Pack C' },
+    ];
+
+    function ragBarColor(v) {
+        if (v >= THRESHOLD)          return '#c96060'; // red
+        if (v >= THRESHOLD / 2)      return '#dfba79'; // amber
+        return '#72d596';                               // green
+    }
+
+    let traces, layout;
+
+    if (chartData.type === 'single_day' || chartData.type === 'vehicle_day') {
+        traces = packDefs.map(def => ({
+            name: def.name,
+            x: xValues,
+            y: chartData[def.key],
             type: 'bar',
             marker: {
-                color: chartData.high_diffs.map(val => val > 500 ? '#dc2626' : val > 200 ? '#f59e0b' : '#3b82f6')
+                color: chartData[def.key].map(ragBarColor),
+                line: { width: 1, color: '#333333' }
             },
-            text: chartData.high_diffs,
+            text: chartData[def.key].map(v => v.toFixed(1)),
             textposition: 'outside',
-            textfont: { color: chartTheme.text },
-            hovertemplate: '<b>%{x}</b><br>High Diff Count: %{y}<extra></extra>'
-        };
-        
-        const viewport = document.getElementById('temperatureChartViewport');
-        const chartContainer = document.getElementById('temperatureChart');
-        const viewportWidth = (viewport && viewport.clientWidth) ? viewport.clientWidth : 900;
-        const plotWidth = Math.max(viewportWidth, chartData.vehicles.length * 80);
+            textfont: { color: chartTheme.text, size: 10 },
+            hovertemplate: `<b>%{x}</b><br>${def.name} Diff: %{y:.1f}°C<extra></extra>`,
+        }));
 
-        if (chartContainer) {
-            chartContainer.style.width = plotWidth + 'px';
-            chartContainer.style.height = '100%';
-        }
-
-        let layout = {
-            title: {
-                text: 'Temperature Differential Events by Vehicle',
-                font: { size: 16, color: chartTheme.title }
-            },
+        layout = {
+            barmode: 'group',
             xaxis: {
-                title: 'Vehicle',
-                tickangle: -45,
-                titlefont: { color: chartTheme.text },
-                tickfont: { color: chartTheme.text },
-                gridcolor: chartTheme.grid,
-                zerolinecolor: chartTheme.grid
+                title: chartData.type === 'vehicle_day' ? 'Date' : 'Vehicle',
+                tickangle: xValues.length <= 6 ? 0 : -45,
+                titlefont: { color: chartTheme.text }, tickfont: { color: chartTheme.text },
+                gridcolor: chartTheme.grid, zerolinecolor: chartTheme.grid,
             },
             yaxis: {
-                title: 'High Diff Count',
-                titlefont: { color: chartTheme.text },
-                tickfont: { color: chartTheme.text },
-                gridcolor: chartTheme.grid,
-                zerolinecolor: chartTheme.grid
+                title: 'Temperature Differential (°C)',
+                titlefont: { color: chartTheme.text }, tickfont: { color: chartTheme.text },
+                gridcolor: chartTheme.grid, zerolinecolor: chartTheme.grid,
             },
-            margin: { b: 120, l: 60, r: 40, t: 60 },
+            legend: { orientation: 'h', y: 1.1, font: { color: chartTheme.text } },
+            margin: { b: 130, l: 65, r: 40, t: 40 },
             hovermode: 'closest',
-            hoverlabel: {
-                bgcolor: chartTheme.hoverBg,
-                bordercolor: chartTheme.hoverBorder,
-                font: { color: chartTheme.text }
-            },
+            hoverlabel: { bgcolor: chartTheme.hoverBg, bordercolor: chartTheme.hoverBorder, font: { color: chartTheme.text } },
             font: { color: chartTheme.text },
-            plot_bgcolor: chartTheme.plotBg,
-            paper_bgcolor: chartTheme.paperBg,
-            width: plotWidth,
-            autosize: false
+            plot_bgcolor: chartTheme.plotBg, paper_bgcolor: chartTheme.paperBg,
+            width: plotWidth, autosize: false,
+            shapes: [{ type: 'line', x0: 0, x1: 1, xref: 'paper', y0: THRESHOLD, y1: THRESHOLD, yref: 'y', line: { color: '#ee8383', width: 1.5, dash: 'dash' } }],
+            annotations: [{ x: 1, xref: 'paper', xanchor: 'right', y: THRESHOLD, yref: 'y', yanchor: 'bottom', text: `Threshold (${THRESHOLD}°C)`, showarrow: false, font: { size: 11, color: '#ef4444' }, bgcolor: 'rgba(255,255,255,0.75)', borderpad: 3 }],
         };
-        
-        let config = {
-            displayModeBar: false,
-            responsive: true
+
+    } else {
+        // multi_day: frequency chart
+        traces = [{
+            x: chartData.vehicles,
+            y: chartData.frequencies,
+            type: 'bar',
+            marker: { color: chartData.frequencies.map(v => v >= 20 ? '#d06d6d' : v >= 10 ? '#eec47b' : '#79d89c'), line: { width: 1.5, color: 'rgba(0,0,0,0.25)' } },
+            text: chartData.frequencies.map(String),
+            textposition: 'outside',
+            textfont: { color: chartTheme.text },
+            hovertemplate: '<b>%{x}</b><br>Days exceeded threshold: %{y}<extra></extra>',
+        }];
+        layout = {
+            xaxis: { title: 'Vehicle', tickangle: -45, titlefont: { color: chartTheme.text }, tickfont: { color: chartTheme.text }, gridcolor: chartTheme.grid, zerolinecolor: chartTheme.grid },
+            yaxis: { title: 'Days Exceeded Threshold', titlefont: { color: chartTheme.text }, tickfont: { color: chartTheme.text }, gridcolor: chartTheme.grid, zerolinecolor: chartTheme.grid, dtick: 1 },
+            margin: { b: 120, l: 65, r: 40, t: 40 },
+            hovermode: 'closest',
+            hoverlabel: { bgcolor: chartTheme.hoverBg, bordercolor: chartTheme.hoverBorder, font: { color: chartTheme.text } },
+            font: { color: chartTheme.text },
+            plot_bgcolor: chartTheme.plotBg, paper_bgcolor: chartTheme.paperBg,
+            width: plotWidth, autosize: false,
         };
-        
-        Plotly.newPlot('temperatureChart', [trace], layout, config).then(() => {
-            renderTemperatureChartBranding();
-            const chartEl = document.getElementById('temperatureChart');
-            if (chartEl && typeof chartEl.on === 'function') {
-                chartEl.on('plotly_afterplot', drawTemperatureChartBranding);
-                chartEl.on('plotly_relayout', drawTemperatureChartBranding);
+    }
+
+    Plotly.newPlot('temperatureChart', traces, layout, { displayModeBar: false, responsive: true }).then(() => {
+        renderTemperatureChartBranding();
+        const chartEl = document.getElementById('temperatureChart');
+        if (!chartEl || typeof chartEl.on !== 'function') return;
+        chartEl.on('plotly_afterplot', drawTemperatureChartBranding);
+        chartEl.on('plotly_relayout',  drawTemperatureChartBranding);
+        chartEl.querySelectorAll('.bars path, .bar path').forEach(el => el.style.cursor = 'pointer');
+        chartEl.on('plotly_afterplot', () => chartEl.querySelectorAll('.bars path, .bar path').forEach(el => el.style.cursor = 'pointer'));
+        chartEl.on('plotly_click', function(data) {
+            const clickedX    = data.points[0].x;
+            const packMap     = { 0: 'A', 1: 'B', 2: 'C' };
+            const clickedPack = packMap[data.points[0].curveNumber] || '';
+
+            if (chartData.type === 'multi_day') {
+                const vehicleInput = document.querySelector('[name="vehicle_search"]');
+                if (vehicleInput) vehicleInput.value = clickedX;
+                const form = document.getElementById('filterForm');
+                if (form) { showLoading(); if (typeof form.requestSubmit === 'function') form.requestSubmit(); else form.submit(); }
+            } else if (chartData.type === 'vehicle_day') {
+                const rec = ALL_TABLE_RECORDS.find(r => r.reg === chartData.vehicle && r.dt === clickedX);
+                if (rec) openFullDayModal(rec, clickedPack);
+            } else {
+                const rec = ALL_TABLE_RECORDS.find(r => r.reg === clickedX);
+                if (rec) openFullDayModal(rec, clickedPack);
             }
         });
-    }
+    });
     {% endif %}
 }
 
 function syncTemperatureChartTheme() {
     const chartEl = document.getElementById('temperatureChart');
     if (!chartEl || !chartEl.data || typeof Plotly === 'undefined') return;
-
-    const chartTheme = getChartTheme();
-    const newTextColors = chartEl.data[0]?.y ? chartEl.data[0].y.map(() => chartTheme.text) : [];
-
+    const ct = getChartTheme();
     Plotly.relayout(chartEl, {
-        'font.color': chartTheme.text,
-        'title.font.color': chartTheme.title,
-        'xaxis.titlefont.color': chartTheme.text,
-        'xaxis.tickfont.color': chartTheme.text,
-        'xaxis.gridcolor': chartTheme.grid,
-        'xaxis.zerolinecolor': chartTheme.grid,
-        'yaxis.titlefont.color': chartTheme.text,
-        'yaxis.tickfont.color': chartTheme.text,
-        'yaxis.gridcolor': chartTheme.grid,
-        'yaxis.zerolinecolor': chartTheme.grid,
-        'hoverlabel.bgcolor': chartTheme.hoverBg,
-        'hoverlabel.bordercolor': chartTheme.hoverBorder,
-        'hoverlabel.font.color': chartTheme.text,
-        'plot_bgcolor': chartTheme.plotBg,
-        'paper_bgcolor': chartTheme.paperBg,
+        'font.color': ct.text, 'xaxis.titlefont.color': ct.text, 'xaxis.tickfont.color': ct.text,
+        'xaxis.gridcolor': ct.grid, 'xaxis.zerolinecolor': ct.grid,
+        'yaxis.titlefont.color': ct.text, 'yaxis.tickfont.color': ct.text,
+        'yaxis.gridcolor': ct.grid, 'yaxis.zerolinecolor': ct.grid,
+        'legend.font.color': ct.text, 'hoverlabel.bgcolor': ct.hoverBg,
+        'hoverlabel.bordercolor': ct.hoverBorder, 'hoverlabel.font.color': ct.text,
+        'plot_bgcolor': ct.plotBg, 'paper_bgcolor': ct.paperBg,
     });
-
-    Plotly.restyle(chartEl, { 'textfont.color': [newTextColors] }, [0]);
     drawTemperatureChartBranding();
 }
 
-// Initialize on page load
+// ── Client-side table ────────────────────────────────────────────────────────
+const CLIENT_PAGE_SIZE = 50;
+let clientFiltered    = ALL_TABLE_RECORDS.slice();
+let clientFilteredIdx = ALL_TABLE_RECORDS.map((_,i) => i);
+let clientPage        = 1;
+
+function renderTableRow(r, ridx) {
+    const ft  = v => (v != null && v !== '') ? Number(v).toFixed(1) : '-';
+    const dcls = v => parseFloat(v) >= TEMP_THRESHOLD ? 'text-red-600 font-bold'
+                    : parseFloat(v) >= TEMP_THRESHOLD / 2 ? 'text-amber-600 font-semibold'
+                    : 'text-gray-700';
+    const mp   = r.pack || '';
+    const badge = mp==='A' ? 'bg-blue-100 text-blue-700'
+                : mp==='B' ? 'bg-emerald-100 text-emerald-700'
+                : mp==='C' ? 'bg-amber-100 text-amber-700'
+                :             'bg-gray-100 text-gray-600';
+
+    return `<tr class="hover:bg-gray-50 transition-colors cursor-pointer tbl-row" data-ridx="${ridx}">
+        <td class="px-4 py-3 font-medium text-gray-900 border-r border-gray-100 whitespace-nowrap tbl-reg" data-vehicle-number="${r.reg}">${r.reg}</td>
+        <td class="px-4 py-3 text-sm text-gray-500 border-r border-gray-100 whitespace-nowrap">${r.dt}</td>
+        <td class="px-4 py-3 text-center border-r border-gray-100">
+            <span class="inline-flex items-center justify-center w-7 h-7 rounded-full text-xs font-bold ${badge}">${mp||'-'}</span>
+        </td>
+        <td class="px-2 py-3 text-right text-gray-700 bg-blue-50">${ft(r.amax)}</td>
+        <td class="px-2 py-3 text-right text-gray-700 bg-blue-50">${ft(r.amin)}</td>
+        <td class="px-2 py-3 text-right bg-blue-50 ${dcls(r.adiff)}">${ft(r.adiff)}</td>
+        <td class="px-2 py-3 text-left text-xs text-gray-500 whitespace-nowrap bg-blue-50 border-r border-gray-100">${r.adt ? r.adt.slice(11,19) : '-'}</td>
+        <td class="px-2 py-3 text-right text-gray-700 bg-emerald-50">${ft(r.bmax)}</td>
+        <td class="px-2 py-3 text-right text-gray-700 bg-emerald-50">${ft(r.bmin)}</td>
+        <td class="px-2 py-3 text-right bg-emerald-50 ${dcls(r.bdiff)}">${ft(r.bdiff)}</td>
+        <td class="px-2 py-3 text-left text-xs text-gray-500 whitespace-nowrap bg-emerald-50 border-r border-gray-100">${r.bdt ? r.bdt.slice(11,19) : '-'}</td>
+        <td class="px-2 py-3 text-right text-gray-700 bg-amber-50">${ft(r.cmax)}</td>
+        <td class="px-2 py-3 text-right text-gray-700 bg-amber-50">${ft(r.cmin)}</td>
+        <td class="px-2 py-3 text-right bg-amber-50 ${dcls(r.cdiff)}">${ft(r.cdiff)}</td>
+        <td class="px-2 py-3 text-left text-xs text-gray-500 whitespace-nowrap bg-amber-50">${r.cdt ? r.cdt.slice(11,19) : '-'}</td>
+    </tr>`;
+}
+
+function renderClientTable() {
+    const tbody = document.getElementById('tableBody');
+    if (!tbody) return;
+    const total      = clientFiltered.length;
+    const totalPages = Math.max(1, Math.ceil(total / CLIENT_PAGE_SIZE));
+    if (clientPage > totalPages) clientPage = totalPages;
+    const start     = (clientPage - 1) * CLIENT_PAGE_SIZE;
+    const pageSlice = clientFiltered.slice(start, start + CLIENT_PAGE_SIZE);
+    const pageIdx   = clientFilteredIdx.slice(start, start + CLIENT_PAGE_SIZE);
+
+    if (pageSlice.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="15" class="px-4 py-10 text-center text-sm text-gray-400">No records match your search.</td></tr>';
+    } else {
+        tbody.innerHTML = pageSlice.map((r, i) => renderTableRow(r, pageIdx[i])).join('');
+    }
+
+    const label = document.getElementById('tableCountLabel');
+    if (label) {
+        const showing = Math.min(start + pageSlice.length, total);
+        let txt = `Showing ${showing} of ${total} record(s)`;
+        if (totalPages > 1) txt += ` · Page ${clientPage} of ${totalPages}`;
+        label.textContent = txt;
+    }
+
+    const pag = document.getElementById('clientPagination');
+    if (!pag) return;
+    if (totalPages <= 1) { pag.classList.add('hidden'); return; }
+    pag.classList.remove('hidden');
+    const btn = (label, disabled, onclick) => disabled
+        ? `<button disabled class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-gray-100 text-gray-400 cursor-not-allowed">${label}</button>`
+        : `<button onclick="${onclick}" class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition">${label}</button>`;
+    pag.innerHTML = `
+        <div class="text-sm text-gray-600">Page <span class="font-semibold">${clientPage}</span> of <span class="font-semibold">${totalPages}</span></div>
+        <div class="flex gap-2">
+            ${btn('« First',    clientPage<=1,         'clientGoPage(1)')}
+            ${btn('← Previous', clientPage<=1,         `clientGoPage(${clientPage-1})`)}
+            ${btn('Next →',     clientPage>=totalPages, `clientGoPage(${clientPage+1})`)}
+            ${btn('Last »',     clientPage>=totalPages, `clientGoPage(${totalPages})`)}
+        </div>`;
+}
+
+function clientGoPage(p) { clientPage = p; renderClientTable(); }
+
+function clientApplyFilter(term) {
+    const t = term.trim().toLowerCase();
+    if (!t) {
+        clientFiltered    = ALL_TABLE_RECORDS.slice();
+        clientFilteredIdx = ALL_TABLE_RECORDS.map((_,i) => i);
+    } else {
+        clientFiltered    = [];
+        clientFilteredIdx = [];
+        ALL_TABLE_RECORDS.forEach((r, i) => {
+            if ((r.reg||'').toLowerCase().includes(t) || (r.dt||'').includes(t) || (r.pack||'').toLowerCase() === t) {
+                clientFiltered.push(r); clientFilteredIdx.push(i);
+            }
+        });
+    }
+    clientPage = 1; renderClientTable();
+}
+
+document.addEventListener('click', function(e) {
+    const tr = e.target.closest('tr.tbl-row[data-ridx]');
+    if (!tr) return;
+    const r = ALL_TABLE_RECORDS[parseInt(tr.dataset.ridx)];
+    if (r) openFullDayModal(r, r.pack || '');
+});
+
+document.addEventListener('mouseover', function(e) {
+    const tr = e.target.closest('tr.tbl-row');
+    if (tr) { const td = tr.querySelector('.tbl-reg'); if (td) td.style.color = '#2563eb'; }
+});
+document.addEventListener('mouseout', function(e) {
+    const tr = e.target.closest('tr.tbl-row');
+    if (tr) { const td = tr.querySelector('.tbl-reg'); if (td) td.style.color = ''; }
+});
+
+function setupTableSearch() {
+    const searchInput = document.getElementById('tableSearch');
+    if (!searchInput) return;
+    if (ALL_TABLE_RECORDS.length > 0) renderClientTable();
+    searchInput.addEventListener('input', function() { clientApplyFilter(this.value); });
+}
+
+let currentSort = { column: null, direction: 'none' };
+const SORT_FIELD_MAP = {
+    0:  { field: 'reg',     type: 'string' },
+    1:  { field: 'dt',      type: 'string' },
+    2:  { field: 'pack',    type: 'string' },
+    3:  { field: 'amax',    type: 'number' },
+    4:  { field: 'amin',    type: 'number' },
+    5:  { field: 'adiff',   type: 'number' },
+    6:  { field: 'adt',     type: 'string' },
+    7:  { field: 'bmax',    type: 'number' },
+    8:  { field: 'bmin',    type: 'number' },
+    9:  { field: 'bdiff',   type: 'number' },
+    10: { field: 'bdt',     type: 'string' },
+    11: { field: 'cmax',    type: 'number' },
+    12: { field: 'cmin',    type: 'number' },
+    13: { field: 'cdiff',   type: 'number' },
+    14: { field: 'cdt',     type: 'string' },
+};
+
+function sortTable(columnIndex) {
+    if (currentSort.column === columnIndex) {
+        if      (currentSort.direction === 'none') currentSort.direction = 'asc';
+        else if (currentSort.direction === 'asc')  currentSort.direction = 'desc';
+        else                                        currentSort.direction = 'none';
+    } else {
+        currentSort.column    = columnIndex;
+        currentSort.direction = 'asc';
+    }
+    document.querySelectorAll('.sort-indicator').forEach(el => { el.textContent = '⇅'; el.classList.remove('text-blue-600'); });
+    if (currentSort.direction !== 'none') {
+        const th = document.querySelectorAll('th[onclick]')[columnIndex];
+        if (th) { const ind = th.querySelector('.sort-indicator'); if (ind) { ind.textContent = currentSort.direction==='asc'?'↑':'↓'; ind.classList.add('text-blue-600'); } }
+    }
+    const mapping = SORT_FIELD_MAP[columnIndex];
+    if (!mapping) return;
+    if (currentSort.direction === 'none') { const si = document.getElementById('tableSearch'); clientApplyFilter(si?si.value:''); return; }
+    const pairs = clientFiltered.map((r,i) => [r, clientFilteredIdx[i]]);
+    pairs.sort((a,b) => {
+        const av = a[0][mapping.field] ?? '', bv = b[0][mapping.field] ?? '';
+        const cmp = mapping.type==='number' ? parseFloat(av||0)-parseFloat(bv||0) : String(av).localeCompare(String(bv));
+        return currentSort.direction==='asc' ? cmp : -cmp;
+    });
+    clientFiltered    = pairs.map(p => p[0]);
+    clientFilteredIdx = pairs.map(p => p[1]);
+    clientPage = 1; renderClientTable();
+}
+
+// ── Full-Day Modal ────────────────────────────────────────────────────────────
+const PACK_STYLES_TEMP = {
+    a: { highColor: '#1e40af', lowColor: '#1d4ed8', fill: 'rgba(147,197,253,0.18)' },
+    b: { highColor: '#065f46', lowColor: '#047857', fill: 'rgba(110,231,183,0.18)' },
+    c: { highColor: '#78350f', lowColor: '#b45309', fill: 'rgba(252,211,77,0.18)'  },
+};
+
+function openFullDayModal(r, clickedPack) {
+    const modal = document.getElementById('fullDayModal');
+    modal.classList.remove('hidden');
+    document.getElementById('fullDayTitle').textContent    = `${r.reg} Temperature Differential Analysis`;
+    document.getElementById('fullDaySubtitle').textContent = r.dt;
+    document.getElementById('fullDayLoading').classList.remove('hidden');
+    document.getElementById('fullDayError').classList.add('hidden');
+    document.getElementById('fullDayContent').classList.add('hidden');
+    document.getElementById('fullDayComingSoon').classList.add('hidden');
+
+    ['fdPackA','fdPackB','fdPackC','fdTrend'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el && el.data) Plotly.purge(el);
+    });
+
+    fetch(`${FULLDAY_API_URL}?registration_number=${encodeURIComponent(r.reg)}&date=${encodeURIComponent(r.dt)}`)
+        .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
+        .then(data => {
+            document.getElementById('fullDayLoading').classList.add('hidden');
+            if (data.coming_soon) { document.getElementById('fullDayComingSoon').classList.remove('hidden'); return; }
+            document.getElementById('fullDayContent').classList.remove('hidden');
+
+            // 3-pack summary
+            const summaryEl = document.getElementById('fdDiffSummary');
+            if (summaryEl) {
+                const packs = [
+                    { label:'A', high:parseFloat(r.amax)||0, low:parseFloat(r.amin)||0, diff:parseFloat(r.adiff)||0, dtime:r.adt||'',
+                      bg:'bg-blue-50', border:'border-blue-200', hdr:'bg-blue-100', txt:'text-blue-700' },
+                    { label:'B', high:parseFloat(r.bmax)||0, low:parseFloat(r.bmin)||0, diff:parseFloat(r.bdiff)||0, dtime:r.bdt||'',
+                      bg:'bg-emerald-50', border:'border-emerald-200', hdr:'bg-emerald-100', txt:'text-emerald-700' },
+                    { label:'C', high:parseFloat(r.cmax)||0, low:parseFloat(r.cmin)||0, diff:parseFloat(r.cdiff)||0, dtime:r.cdt||'',
+                      bg:'bg-amber-50', border:'border-amber-200', hdr:'bg-amber-100', txt:'text-amber-700' },
+                ];
+                const isMaxPack = lbl => r.pack && r.pack.toUpperCase() === lbl;
+                const diffCls   = v => v >= TEMP_THRESHOLD ? 'text-red-600 font-bold' : v >= TEMP_THRESHOLD/2 ? 'text-amber-600 font-semibold' : 'text-emerald-600 font-semibold';
+                summaryEl.innerHTML = `
+                    <div class="w-full">
+                        <div class="flex items-center gap-2 mb-2 text-xs text-gray-500">
+                            <span class="font-medium text-gray-700">Max Diff Pack:</span>
+                            <span class="inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold
+                                ${r.pack==='A'?'bg-blue-100 text-blue-700':r.pack==='B'?'bg-emerald-100 text-emerald-700':r.pack==='C'?'bg-amber-100 text-amber-700':'bg-gray-100 text-gray-600'}">
+                                ${r.pack||'-'}
+                            </span>
+                            <div class="ml-auto flex flex-row items-end gap-3 text-xs text-gray-400">
+                                ${r.adt ? `<span>Pack A: <span class="text-blue-600 font-medium">${r.adt.slice(11,19)}</span></span>` : ''}
+                                ${r.bdt ? `<span>Pack B: <span class="text-emerald-600 font-medium">${r.bdt.slice(11,19)}</span></span>` : ''}
+                                ${r.cdt ? `<span>Pack C: <span class="text-amber-600 font-medium">${r.cdt.slice(11,19)}</span></span>` : ''}
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-3 gap-3">
+                            ${packs.map(({ label, high, low, diff, bg, border, hdr, txt }) => `
+                                <div class="${bg} border ${border} rounded-lg overflow-hidden ${isMaxPack(label)?'ring-2 ring-offset-1 '+border:''}">
+                                    <div class="${hdr} px-3 py-1.5 flex items-center justify-between">
+                                        <span class="text-xs font-bold ${txt} uppercase tracking-wide">Pack ${label}${isMaxPack(label)?' ★':''}</span>
+                                        <span class="text-xs ${diffCls(diff)}">${diff.toFixed(1)}°C diff</span>
+                                    </div>
+                                    <div class="px-3 py-2 space-y-1">
+                                        <div class="flex justify-between items-center">
+                                            <span class="text-xs text-gray-500">Highest Cell</span>
+                                            <span class="text-sm font-semibold text-gray-800">${high ? high.toFixed(1)+'°C' : '—'}</span>
+                                        </div>
+                                        <div class="flex justify-between items-center">
+                                            <span class="text-xs text-gray-500">Lowest Cell</span>
+                                            <span class="text-sm font-semibold text-gray-800">${low ? low.toFixed(1)+'°C' : '—'}</span>
+                                        </div>
+                                        <div class="flex justify-between items-center border-t border-opacity-50 pt-1 mt-1">
+                                            <span class="text-xs text-gray-500">Spread</span>
+                                            <span class="text-sm ${diffCls(diff)}">${diff.toFixed(1)}°C</span>
+                                        </div>
+                                    </div>
+                                </div>`).join('')}
+                        </div>
+                    </div>`;
+            }
+
+            const sorted = [...(data.fullday || [])].sort((a,b) => +a.gps_time - +b.gps_time);
+
+            function parseDiffMs(timeStr) {
+                if (!timeStr) return null;
+                const d = new Date(timeStr.replace(' ','T'));
+                return isNaN(d.getTime()) ? null : d.getTime();
+            }
+
+            const packDiffMs = { a: parseDiffMs(r.adt), b: parseDiffMs(r.bdt), c: parseDiffMs(r.cdt) };
+
+            ['a','b','c'].forEach(p => renderPackTempChart(`fdPack${p.toUpperCase()}`, sorted, p, r.dt, packDiffMs[p]));
+
+            if (data.history && data.history.length) render7DayTempTrend('fdTrend', data.history);
+        })
+        .catch(() => {
+            document.getElementById('fullDayLoading').classList.add('hidden');
+            document.getElementById('fullDayError').classList.remove('hidden');
+        });
+}
+
+function closeFullDayModal() { document.getElementById('fullDayModal').classList.add('hidden'); }
+
+document.getElementById('fullDayModal')?.addEventListener('click', function(e) {
+    if (e.target === this) closeFullDayModal();
+});
+
+function renderPackTempChart(divId, sorted, pack, dateStr, diffMs) {
+    const st     = PACK_STYLES_TEMP[pack];
+    const xMs    = sorted.map(d => +d.gps_time * 1000);
+    const highT  = sorted.map(d => { const v = parseFloat(d[`${pack}_cell_temperature_highest`]); return isNaN(v) ? null : v; });
+    const lowT   = sorted.map(d => { const v = parseFloat(d[`${pack}_cell_temperature_lowest`]);  return isNaN(v) ? null : v; });
+    const theme  = getChartTheme();
+    const isDark = isDarkThemePage();
+    const annotBg = isDark ? 'rgba(15,23,42,0.88)' : 'rgba(255,255,255,0.88)';
+
+    // IST day boundaries
+    let dayStart = null, dayEnd = null;
+    if (dateStr) {
+        const IST_MS = 5.5 * 60 * 60 * 1000;
+        const [y,m,d] = dateStr.split('-').map(Number);
+        dayStart = Date.UTC(y, m-1, d,  0, 0, 0) - IST_MS;
+        dayEnd   = Date.UTC(y, m-1, d, 23,59,59) - IST_MS;
+    }
+
+    // Find data point closest to diffMs
+    let peakX = null, peakHigh = null, peakLow = null;
+    if (diffMs != null && xMs.length > 0) {
+        let closestIdx = 0, minDist = Infinity;
+        xMs.forEach((t,i) => { const dist = Math.abs(t - diffMs); if (dist < minDist) { minDist = dist; closestIdx = i; } });
+        peakX    = xMs[closestIdx];
+        peakHigh = highT[closestIdx];
+        peakLow  = lowT[closestIdx];
+    }
+
+    // x-axis range: ±2h around peak
+    const ZOOM_MS        = 2 * 60 * 60 * 1000;
+    const MIN_WIN_POINTS = 5;
+    const validTs        = xMs.filter(Boolean);
+    const dataMin        = validTs.length ? Math.min(...validTs) : null;
+    const dataMax        = validTs.length ? Math.max(...validTs) : null;
+
+    let xRangeStart, xRangeEnd;
+    if (diffMs != null) {
+        const winStart = diffMs - ZOOM_MS;
+        const winEnd   = diffMs + ZOOM_MS;
+        const inWindow = validTs.filter(t => t >= winStart && t <= winEnd).length;
+        if (inWindow < MIN_WIN_POINTS && dataMin !== null) {
+            xRangeStart = Math.min(dataMin, diffMs - 15*60*1000);
+            xRangeEnd   = Math.max(dataMax, diffMs + 15*60*1000);
+        } else {
+            xRangeStart = winStart;
+            xRangeEnd   = winEnd;
+        }
+        if (dayStart !== null) { xRangeStart = Math.max(xRangeStart, dayStart); xRangeEnd = Math.min(xRangeEnd, dayEnd); }
+        xRangeStart = Math.min(xRangeStart, diffMs - 5*60*1000);
+        xRangeEnd   = Math.max(xRangeEnd,   diffMs + 5*60*1000);
+    } else {
+        xRangeStart = dayStart;
+        xRangeEnd   = dayEnd;
+        if (xRangeStart === null && dataMin !== null) { xRangeStart = dataMin - 30*60*1000; xRangeEnd = dataMax + 30*60*1000; }
+    }
+
+    const traces = [
+        { x: xMs, y: highT, name: 'Highest Cell °C', type: 'scatter', mode: 'lines', line: { color: st.highColor, width: 1.5 }, hovertemplate: '%{y:.1f}°C<extra>Highest</extra>' },
+        { x: xMs, y: lowT,  name: 'Lowest Cell °C',  type: 'scatter', mode: 'lines', line: { color: st.lowColor, width: 1.5, dash: 'dot' }, fill: 'tonexty', fillcolor: st.fill, hovertemplate: '%{y:.1f}°C<extra>Lowest</extra>' },
+    ];
+
+    const annotations = [];
+
+    // Peak markers
+    if (peakX !== null && peakHigh !== null) {
+        traces.push({ x:[peakX], y:[peakHigh], type:'scatter', mode:'markers', name:'Peak', showlegend:false,
+            marker:{ color:'#f18181', size:11, symbol:'circle', line:{ color:'#fff', width:2 } },
+            hovertemplate: `Peak High: ${peakHigh.toFixed(1)}°C<extra>Max Diff</extra>` });
+        annotations.push({ x:peakX, xref:'x', xanchor:'left', y:peakHigh, yref:'y', yanchor:'middle',
+            text:`↑ ${peakHigh.toFixed(1)}°C`, showarrow:true, arrowhead:2, arrowsize:0.7, arrowwidth:1.2,
+            arrowcolor:'#ef4444', ax:38, ay:-14, font:{ size:8, color:'#e18181' }, bgcolor:annotBg, borderpad:1 });
+    }
+    if (peakX !== null && peakLow !== null) {
+        traces.push({ x:[peakX], y:[peakLow], type:'scatter', mode:'markers', name:'Peak', showlegend:false,
+            marker:{ color:'#ef4444', size:11, symbol:'circle', line:{ color:'#fff', width:2 } },
+            hovertemplate: `Peak Low: ${peakLow.toFixed(1)}°C<extra>Max Diff</extra>` });
+        annotations.push({ x:peakX, xref:'x', xanchor:'left', y:peakLow, yref:'y', yanchor:'middle',
+            text:`↓ ${peakLow.toFixed(1)}°C`, showarrow:true, arrowhead:2, arrowsize:0.7, arrowwidth:1.2,
+            arrowcolor:'#ef4444', ax:38, ay:14, font:{ size:8, color:'#ef4444' }, bgcolor:annotBg, borderpad:1 });
+    }
+
+    Plotly.newPlot(divId, traces, {
+        margin: { t:8, b:50, l:55, r:15 },
+        xaxis: {
+            type: 'date', tickformat: '%H:%M',
+            tickfont: { color:theme.text, size:10 }, gridcolor:theme.grid, zerolinecolor:theme.grid,
+            range: xRangeStart !== null ? [xRangeStart, xRangeEnd] : undefined,
+        },
+        yaxis: {
+            title: '°C', tickfont: { color:theme.text, size:10 },
+            titlefont: { color:theme.text, size:11 }, gridcolor:theme.grid, zerolinecolor:theme.grid,
+        },
+        legend: { font:{ color:theme.text, size:10 }, orientation:'h', y:-0.28 },
+        hovermode: 'x unified',
+        plot_bgcolor: theme.plotBg, paper_bgcolor: 'rgba(0,0,0,0)',
+        font: { color:theme.text },
+        annotations,
+        autosize: true,
+    }, { displayModeBar:'hover', responsive:true, modeBarButtonsToRemove:['sendDataToCloud'] });
+}
+
+function render7DayTempTrend(divId, history) {
+    const theme = getChartTheme();
+    const packDefs = [
+        { key:'pack_a_diff', name:'Pack A', },
+        { key:'pack_b_diff', name:'Pack B', },
+        { key:'pack_c_diff', name:'Pack C', },
+    ];
+    const traces = packDefs.map(def => ({
+        name: def.name,
+        x: history.map(r => r.dt),
+        y: history.map(r => parseFloat((r[def.key] || 0).toFixed(2))),
+        type: 'bar',
+        marker: { color: history.map(r => ragColorTemp(r[def.key] || 0)), line: { color:'#334155', width:1.5 } },
+        text: history.map(r => (r[def.key] || 0).toFixed(1)),
+        textposition: 'outside',
+        textfont: { color:theme.text, size:9 },
+        hovertemplate: `<b>%{x}</b><br>${def.name} Diff: %{y:.1f}°C<extra></extra>`,
+    }));
+
+    Plotly.newPlot(divId, traces, {
+        barmode: 'group',
+        margin: { t:8, b:65, l:55, r:15 },
+        xaxis: { title:'Date', tickangle:-40, titlefont:{ color:theme.text, size:11 }, tickfont:{ color:theme.text, size:10 }, gridcolor:theme.grid },
+        yaxis: { title:'Diff (°C)', titlefont:{ color:theme.text, size:11 }, tickfont:{ color:theme.text, size:10 }, gridcolor:theme.grid },
+        legend: { font:{ color:theme.text, size:10 } },
+        plot_bgcolor: theme.plotBg, paper_bgcolor: 'rgba(0,0,0,0)',
+        font: { color:theme.text },
+        shapes: [{ type:'line', x0:0, x1:1, xref:'paper', y0:TEMP_THRESHOLD, y1:TEMP_THRESHOLD, yref:'y', line:{ color:'#e67a7a', width:1.5, dash:'dash' } }],
+        autosize: true,
+    }, { displayModeBar:false, responsive:true });
+}
+
+// ── CSV Download ──────────────────────────────────────────────────────────────
+function setupCsvDownload() {
+    const downloadBtn = document.getElementById('downloadCsvBtn');
+    if (!downloadBtn) return;
+    downloadBtn.addEventListener('click', function() {
+        const ft = v => (v != null && v !== '') ? Number(v).toFixed(1) : '-';
+        const headers = [
+            'Vehicle','Date','Max Pack',
+            'Pack A High (°C)','Pack A Low (°C)','Pack A Diff (°C)','Pack A Diff Time',
+            'Pack B High (°C)','Pack B Low (°C)','Pack B Diff (°C)','Pack B Diff Time',
+            'Pack C High (°C)','Pack C Low (°C)','Pack C Diff (°C)','Pack C Diff Time',
+        ];
+        const rows = clientFiltered.map(r => [
+            r.reg, r.dt, r.pack||'-',
+            ft(r.amax), ft(r.amin), ft(r.adiff), r.adt ? r.adt.slice(11,19) : '-',
+            ft(r.bmax), ft(r.bmin), ft(r.bdiff), r.bdt ? r.bdt.slice(11,19) : '-',
+            ft(r.cmax), ft(r.cmin), ft(r.cdiff), r.cdt ? r.cdt.slice(11,19) : '-',
+        ].map(v => `"${String(v).replace(/"/g,'""')}"`).join(','));
+        const blob = new Blob([headers.join(',') + '\n' + rows.join('\n')], { type:'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        link.setAttribute('href', URL.createObjectURL(blob));
+        link.setAttribute('download', `temperature_differential_${selectedDepot}_${new Date().toISOString().split('T')[0]}.csv`);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link); link.click(); document.body.removeChild(link);
+    });
+}
+
+// ── Init ─────────────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', function() {
     hideLoading();
     setupTableSearch();
     setupCsvDownload();
-
     window.addEventListener('resize', drawTemperatureChartBranding);
 
     {% if chart_data.json %}
     setupTemperatureChart();
-    const themeObserver = new MutationObserver(() => {
-        syncTemperatureChartTheme();
-    });
-    themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    const themeObserver = new MutationObserver(() => syncTemperatureChartTheme());
+    themeObserver.observe(document.body, { attributes:true, attributeFilter:['class'] });
     {% endif %}
 
     syncQuickRangeSelection();
-
-    // Quick range buttons
     document.querySelectorAll('.date-range-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.preventDefault();
-            const range = btn.getAttribute('data-range');
-            setQuickRange(range);
-        });
+        btn.addEventListener('click', e => { e.preventDefault(); setQuickRange(btn.getAttribute('data-range')); });
     });
+
+    const resetBtn = document.getElementById('resetChartBtn');
+    if (resetBtn) {
+        resetBtn.addEventListener('click', () => {
+            const chartDiv = document.getElementById('temperatureChart');
+            if (chartDiv) Plotly.relayout(chartDiv, { 'xaxis.autorange':true, 'yaxis.autorange':true });
+        });
+    }
 });
-
-// Table search functionality
-function setupTableSearch() {
-    const searchInput = document.getElementById('tableSearch');
-    if (!searchInput) return;
-    
-    searchInput.addEventListener('keyup', function() {
-        const searchTerm = this.value.toLowerCase();
-        const tableRows = document.querySelectorAll('#tableBody tr');
-        
-        tableRows.forEach(row => {
-            const text = row.textContent.toLowerCase();
-            row.style.display = text.includes(searchTerm) ? '' : 'none';
-        });
-    });
-}
-
-// Sort functionality
-let currentSort = { column: null, direction: 'none' };
-
-function sortTable(columnIndex, type) {
-    const tbody = document.getElementById('tableBody');
-    const rows = Array.from(tbody.querySelectorAll('tr'));
-    
-    // Determine sort direction
-    if (currentSort.column === columnIndex) {
-        if (currentSort.direction === 'none') currentSort.direction = 'asc';
-        else if (currentSort.direction === 'asc') currentSort.direction = 'desc';
-        else currentSort.direction = 'none';
-    } else {
-        currentSort.column = columnIndex;
-        currentSort.direction = 'asc';
-    }
-    
-    // Update indicators
-    document.querySelectorAll('.sort-indicator').forEach(el => {
-        el.textContent = '⇅';
-        el.classList.remove('text-blue-600');
-    });
-    
-    if (currentSort.direction !== 'none') {
-        const indicator = document.querySelectorAll('th')[columnIndex].querySelector('.sort-indicator');
-        if (indicator) {
-            indicator.textContent = currentSort.direction === 'asc' ? '↑' : '↓';
-            indicator.classList.add('text-blue-600');
-        }
-    }
-    
-    // Sort rows
-    if (currentSort.direction !== 'none') {
-        rows.sort((a, b) => {
-            const aVal = a.cells[columnIndex].textContent.trim();
-            const bVal = b.cells[columnIndex].textContent.trim();
-            
-            let comparison = 0;
-            if (type === 'number') {
-                comparison = parseFloat(aVal) - parseFloat(bVal);
-            } else {
-                comparison = aVal.localeCompare(bVal);
-            }
-            
-            return currentSort.direction === 'asc' ? comparison : -comparison;
-        });
-    }
-    
-    // Re-append sorted rows
-    rows.forEach(row => tbody.appendChild(row));
-}
-
-// CSV Download functionality
-function setupCsvDownload() {
-    const downloadBtn = document.getElementById('downloadCsvBtn');
-    if (!downloadBtn) return;
-    
-    downloadBtn.addEventListener('click', function() {
-        const rows = [];
-        const table = document.querySelector('table');
-        
-        // Build proper headers from column structure
-        const headers = [
-            'Vehicle',
-            'Pack A High', 'Pack A Low', 'Pack A Diff', 'Pack A Time',
-            'Pack B High', 'Pack B Low', 'Pack B Diff', 'Pack B Time',
-            'Pack C High', 'Pack C Low', 'Pack C Diff', 'Pack C Time',
-            'High Diff Count',
-            'Date'
-        ];
-        
-        // Get data rows - only from visible (not hidden by search) rows
-        document.querySelectorAll('#tableBody tr:not([style*="display: none"])').forEach(tr => {
-            const rowData = [];
-            tr.querySelectorAll('td').forEach((td, idx) => {
-                // Skip if hidden by display:none
-                if (td.offsetParent === null) return;
-                const text = td.textContent.trim().replace(/"/g, '""');
-                rowData.push(`"${text}"`);
-            });
-            if (rowData.length > 0) {
-                rows.push(rowData.join(','));
-            }
-        });
-        
-        // Create CSV content
-        let csvContent = headers.join(',') + '\n' + rows.join('\n');
-        
-        // Download
-        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement('a');
-        const url = URL.createObjectURL(blob);
-        link.setAttribute('href', url);
-        link.setAttribute('download', `temperature_differential_${selectedDepot}_${new Date().toISOString().split('T')[0]}.csv`);
-        link.style.visibility = 'hidden';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-    });
-}
 </script>
 
 {% endblock %}

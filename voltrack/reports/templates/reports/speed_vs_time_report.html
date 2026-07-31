@@ -163,7 +163,7 @@
         <div class="flex flex-wrap justify-between items-start gap-3 mb-2">
             <div>
                 <h2 class="text-sm font-semibold text-gray-700">
-                    Speed vs Time — <span id="chartRegNum">N/A</span>
+                    Speed vs Time — <span id="chartRegNum" data-vehicle-number="{{ registration_number }}">N/A</span>
                     <span class="font-normal text-gray-400">(<span id="chartDateRange">--</span>)</span>
                 </h2>
                 <p class="text-xs text-gray-400 mt-0.5">
@@ -489,6 +489,7 @@
 
             // Update chart title and date range
             document.getElementById('chartRegNum').textContent = reg;
+            document.getElementById('chartRegNum').setAttribute('data-vehicle-number', reg);
             document.getElementById('chartDateRange').textContent = date;
 
             // Update summary stats
@@ -518,6 +519,12 @@
         e.preventDefault();
         fetchAndRender();
     });
+
+    // Auto-fetch when arriving with a registration number pre-filled (e.g. via the
+    // vehicle right-click context menu) — mirrors the other per-vehicle report pages.
+    if (REG) {
+        fetchAndRender();
+    }
 
     (function () {
         const dateInput   = document.getElementById('dateInput');

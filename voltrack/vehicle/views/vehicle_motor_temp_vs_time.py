@@ -33,6 +33,10 @@ def vehicle_motor_temp_vs_time(request):
     spv = selected_project
     date = request.GET.get("date", "").strip()
 
+    # Default to today's date (IST) if not provided — mirrors battery_temp_vs_soc
+    if not date:
+        date = datetime.now(IST).strftime("%Y-%m-%d")
+
     ctx = _empty_ctx(vendor, reg, spv, date)
     ctx["is_embed"] = is_embed
 

@@ -112,6 +112,14 @@
                             class="project-option w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2">
                             <span class="w-2 h-2 rounded-full bg-teal-500 inline-block"></span> STAR_CEMENT
                         </button>
+                        <button data-vendor="eim" data-spv="GTI" data-label="GTI"
+                            class="project-option w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-pink-500 inline-block"></span> GTI
+                        </button>
+                        <button data-vendor="eim" data-spv="JM_BAXI" data-label="JM_BAXI"
+                            class="project-option w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-amber-500 inline-block"></span> JM_BAXI
+                        </button>
                     </div>
                 </div>
             </div>
@@ -272,8 +280,10 @@
     </button>
 </div>
 
-<!-- Loading Overlay -->
-<div id="loading-overlay" class="fixed inset-0 backdrop-blur-md flex items-center justify-center z-[900] hidden">
+<!-- Loading Overlay — visible from first paint (not "hidden" by default) so
+     the map never flashes empty before JS has a chance to show it itself;
+     toggleLoading(false) always fires once the initial load settles. -->
+<div id="loading-overlay" class="fixed inset-0 backdrop-blur-md flex items-center justify-center z-[900]">
     <div class="flex flex-col items-center justify-center">
         <dotlottie-wc
             src="https://lottie.host/1e2905e6-ff23-4ff9-ae98-785f049a219c/EQGNfqCSgN.lottie"
@@ -412,6 +422,10 @@ let geocodeCache = new Map();
 // Global filter state
 let currentStatusFilter = 'all';
 
+// Registration number to focus on (zoom + open popup) once it shows up in the
+// next successful vehicle load — set from a ?search= deep link.
+let pendingDeepLinkFocus = null;
+
 // Map view state preservation
 const MAP_STATE_KEY = 'mapViewState_' + ('{{ selected_project|default:"UMT" }}');
 let isInitialLoad = !sessionStorage.getItem(MAP_STATE_KEY + '_loaded');
@@ -426,7 +440,11 @@ const PROJECT_VENDOR_MAP = {
   'STAR_CEMENT': 'propel',
   'star_cement': 'propel',
   'starcement': 'propel',
-  'STARCEMENT': 'propel'
+  'STARCEMENT': 'propel',
+  'GTI': 'eim',
+  'gti': 'eim',
+  'JM_BAXI': 'eim',
+  'jm_baxi': 'eim'
 };
 const djangoVendor = PROJECT_VENDOR_MAP[djangoSelectedProject] || 'intangles';
 let activeProject = { vendor: djangoVendor, spv: djangoSelectedProject, label: djangoSelectedProject };
@@ -694,6 +712,11 @@ async function fetchReverseGeocode(lat, lng) {
     }
 }
 
+// Escape a value before interpolating it into an HTML string (popup/list markup below).
+function escHtml(str) {
+    return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
 // Create rich popup content
 function buildPopupHTML(displayNumber, latest, displayStatus, locationText, lastUpdateTime = null) {
     // Determine battery color based on SOC
@@ -719,8 +742,8 @@ function buildPopupHTML(displayNumber, latest, displayStatus, locationText, last
 <div style="min-width: 185px; max-width: 200px; font-family: system-ui, sans-serif; color: #111827; padding: 8px 9px; background: #ffffff; border-radius: 5px; border: 1px solid #e5e7eb;">
   
   <!-- Header -->
-  <div style="font-size: 13px; font-weight: 700; color: #111827; margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1.5px solid #e5e7eb;">
-    ${displayNumber}
+  <div style="font-size: 13px; font-weight: 700; color: #111827; margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1.5px solid #e5e7eb;" data-vehicle-number="${escHtml(displayNumber)}" data-vehicle-project="${escHtml(activeProject.spv)}">
+    ${escHtml(displayNumber)}
   </div>
 
   <!-- Metrics Row -->
@@ -1083,13 +1106,31 @@ async function loadVehicles(options = {}) {
         showLoading = true,
         showSuccessNotification = true,
         silentHealthCheck = false,
+        _retriedOnEmpty = false,
     } = options;
 
-    // First, check if backend is reachable
+    // First, check if backend is reachable. The loading overlay is visible by
+    // default (see HTML), so an early return here must explicitly hide it —
+    // otherwise a failed health check leaves it stuck covering the map forever.
     const isHealthy = await checkBackendHealth(!silentHealthCheck);
-    if (!isHealthy) return;
-    
-    const vehicles = await fetchAllVehicles(showLoading);
+    if (!isHealthy) {
+        if (showLoading) toggleLoading(false);
+        return;
+    }
+
+    let vehicles = await fetchAllVehicles(showLoading);
+
+    // A successful-but-empty response can happen on a cold cache / race on the
+    // very first load (this is the "map loads empty until I refresh" bug) —
+    // retry once, silently, before falling back to an actual empty state.
+    if (
+        Object.keys(vehicles).length === 0 &&
+        !_retriedOnEmpty &&
+        Object.keys(allVehicles).length === 0
+    ) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        return loadVehicles({ showLoading, showSuccessNotification, silentHealthCheck, _retriedOnEmpty: true });
+    }
     allVehicles = vehicles;
     
     const activeRegs = new Set();
@@ -1214,21 +1255,47 @@ async function loadVehicles(options = {}) {
         }
     });
     
-    // Keep map focused on majority vehicles area
+    // Keep map focused on majority vehicles area. Confined-space fleets (GTI,
+    // JM Baxi run within a single yard/depot) get a tighter max zoom than the
+    // default — otherwise fitBounds leaves them at an overly "consolidated",
+    // zoomed-out view even though every vehicle is close together.
     if (bounds.length > 0) {
+        const CONFINED_SPACE_PROJECTS = new Set(['GTI', 'JM_BAXI']);
+        const boundsMaxZoom = CONFINED_SPACE_PROJECTS.has((activeProject.spv || '').toUpperCase()) ? 15 : 13;
         const majorityBounds = getMajorityVehicleBounds(bounds);
         map.fitBounds(majorityBounds, {
             padding: [50, 50],
-            maxZoom: 13,
+            maxZoom: boundsMaxZoom,
             animate: false
         });
         isInitialLoad = false;
         sessionStorage.setItem(MAP_STATE_KEY + '_loaded', 'true');
         saveMapState();
     }
-    
+
     updateVehicleList(vehicles);
-    
+
+    // Re-apply whatever status/search filter was active before this reload —
+    // otherwise every refresh (manual or the 2-minute auto-refresh) silently
+    // resets the view to "show everything" regardless of the active filter.
+    applyFilters();
+
+    // One-shot: if we arrived here via a ?search= deep link, zoom to the
+    // matching vehicle and open its popup as soon as it appears.
+    if (pendingDeepLinkFocus) {
+        const matchedReg = Object.keys(vehicles).find(
+            reg => reg.toLowerCase() === pendingDeepLinkFocus.toLowerCase()
+        );
+        if (matchedReg && vehicleMarkers[matchedReg]) {
+            const point = vehicles[matchedReg].points?.[0];
+            if (point) {
+                map.setView([point.latitude, point.longitude], 15);
+                vehicleMarkers[matchedReg].openPopup();
+            }
+            pendingDeepLinkFocus = null;
+        }
+    }
+
     if (showSuccessNotification) {
         const count = Object.keys(vehicles).length;
         showNotification(`Loaded ${count} vehicles with trails from TWINS API`, 'success');
@@ -1301,11 +1368,11 @@ function updateVehicleList(vehicles) {
             'No data';
         
         const vehicleHtml = `
-            <div class="vehicle-card vehicle-item bg-white border border-slate-200 rounded-lg hover:border-blue-400 hover:shadow-lg hover:-translate-y-0.5 cursor-pointer transition-all duration-200" 
-                 data-reg="${regNo}">
+            <div class="vehicle-card vehicle-item bg-white border border-slate-200 rounded-lg hover:border-blue-400 hover:shadow-lg hover:-translate-y-0.5 cursor-pointer transition-all duration-200"
+                 data-reg="${escHtml(regNo)}">
                 <div class="p-2.5">
                     <div class="flex items-center justify-between mb-2">
-                        <h3 class="font-bold text-sm text-slate-900 truncate pr-2">${regNo}</h3>
+                        <h3 class="font-bold text-sm text-slate-900 truncate pr-2" data-vehicle-number="${escHtml(regNo)}" data-vehicle-project="${escHtml(activeProject.spv)}">${escHtml(regNo)}</h3>
                         <span class="text-xs px-2 py-0.5 rounded-full border ${stateClass} font-semibold flex items-center gap-1 whitespace-nowrap">
                             <i data-lucide="${stateIcon}" class="w-3 h-3"></i>
                             ${state}
@@ -1518,7 +1585,15 @@ document.addEventListener('DOMContentLoaded', function() {
     
     // Search functionality
     document.getElementById('vehicle-search').addEventListener('input', applyFilters);
-    
+
+    // Deep-link support: ?search=REG pre-fills the search box (used by the
+    // vehicle right-click context menu to land here with a vehicle ready-filtered).
+    const deepLinkSearch = new URLSearchParams(window.location.search).get('search');
+    if (deepLinkSearch) {
+        document.getElementById('vehicle-search').value = deepLinkSearch;
+        pendingDeepLinkFocus = deepLinkSearch;
+    }
+
     // Initial load
     loadVehicles({ showLoading: true, showSuccessNotification: true, silentHealthCheck: false });
     
@@ -2004,6 +2079,8 @@ function updateMapVisibility(visibleVehicleRegs) {
     };
 })();
 </script>
+
+{% include 'dashboard/partials/_vehicle_context_menu.html' %}
 
 </body>
 </html>

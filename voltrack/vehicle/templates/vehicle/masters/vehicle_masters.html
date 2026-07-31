@@ -184,7 +184,7 @@ body.theme-dark .vm-table code {
 
             <!-- Registration Number -->
             <td class="px-4 py-3">
-              <span class="vm-reg-number text-blue-700 text-sm">{{ vehicle.registration_number }}</span>
+              <span class="vm-reg-number text-blue-700 text-sm" data-vehicle-number="{{ vehicle.registration_number }}">{{ vehicle.registration_number }}</span>
               {% if vehicle.chassis_number %}
               <div class="text-xs text-gray-400 mt-0.5">Chassis: {{ vehicle.chassis_number }}</div>
               {% endif %}

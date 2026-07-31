@@ -1,5 +1,6 @@
 from django.shortcuts import render, get_object_or_404
 from django.contrib.auth.decorators import login_required
+from django.http import JsonResponse
 import json
 from dashboard.models import Vehicle
 from dashboard.project_routing import get_default_project_code, normalize_project_code
@@ -48,6 +49,76 @@ def _flatten_spec_items(value, prefix=""):
 
     items.append((prefix or "Value", str(value)))
     return items
+
+
+def _extract_vehicle_specs(vehicle):
+    """Parse a vehicle's model specification JSON into display-ready sections.
+
+    Shared by the full detail page and the compact detail-tab API so both
+    stay in sync with a single parsing implementation.
+    Returns (specification, spec_sections, flat_specs, csv_specs).
+    """
+    specification = None
+    spec_sections = []
+    flat_specs = []
+    csv_specs = []
+
+    if vehicle.model and hasattr(vehicle.model, "specification"):
+        try:
+            specification = vehicle.model.specification
+            if specification and hasattr(specification, "specs"):
+                raw_specs = specification.specs
+
+                if isinstance(raw_specs, str):
+                    try:
+                        raw_specs = json.loads(raw_specs)
+                    except (json.JSONDecodeError, TypeError, ValueError):
+                        raw_specs = {}
+
+                if isinstance(raw_specs, dict):
+                    specs_dict = _normalize_spec_value(raw_specs)
+
+                    for key, value in specs_dict.items():
+                        title = str(key).replace("_", " ").title()
+
+                        if isinstance(value, (dict, list)):
+                            section_items = []
+                            for item_key, item_value in _flatten_spec_items(value):
+                                section_items.append(
+                                    {
+                                        "label": str(item_key).replace("_", " ").title(),
+                                        "value": item_value,
+                                    }
+                                )
+                                csv_specs.append(
+                                    {
+                                        "key": f"{title} - {str(item_key).replace('_', ' ').title()}",
+                                        "value": item_value,
+                                    }
+                                )
+
+                            if section_items:
+                                spec_sections.append(
+                                    {"title": title, "items": section_items}
+                                )
+                        else:
+                            display_value = str(value)
+                            flat_specs.append(
+                                {
+                                    "key": title,
+                                    "value": display_value,
+                                }
+                            )
+                            csv_specs.append(
+                                {
+                                    "key": title,
+                                    "value": display_value,
+                                }
+                            )
+        except Exception:
+            pass
+
+    return specification, spec_sections, flat_specs, csv_specs
 
 
 @login_required
@@ -120,76 +191,70 @@ def vehicle_detail(request, registration_number):
     # Get vehicle type images
     images = vehicle.model.images.all() if vehicle.model else []
 
-    # Get specification (OneToOne relationship)
-    specification = None
-    specs_dict = {}
-    spec_sections = []
-    flat_specs = []
-    csv_specs = []
-
-    if vehicle.model and hasattr(vehicle.model, "specification"):
-        try:
-            specification = vehicle.model.specification
-            if specification and hasattr(specification, "specs"):
-                raw_specs = specification.specs
-
-                if isinstance(raw_specs, str):
-                    try:
-                        raw_specs = json.loads(raw_specs)
-                    except (json.JSONDecodeError, TypeError, ValueError):
-                        raw_specs = {}
-
-                if isinstance(raw_specs, dict):
-                    specs_dict = _normalize_spec_value(raw_specs)
-
-                    for key, value in specs_dict.items():
-                        title = str(key).replace("_", " ").title()
-
-                        if isinstance(value, (dict, list)):
-                            section_items = []
-                            for item_key, item_value in _flatten_spec_items(value):
-                                section_items.append(
-                                    {
-                                        "label": str(item_key).replace("_", " ").title(),
-                                        "value": item_value,
-                                    }
-                                )
-                                csv_specs.append(
-                                    {
-                                        "key": f"{title} - {str(item_key).replace('_', ' ').title()}",
-                                        "value": item_value,
-                                    }
-                                )
-
-                            if section_items:
-                                spec_sections.append(
-                                    {"title": title, "items": section_items}
-                                )
-                        else:
-                            display_value = str(value)
-                            flat_specs.append(
-                                {
-                                    "key": title,
-                                    "value": display_value,
-                                }
-                            )
-                            csv_specs.append(
-                                {
-                                    "key": title,
-                                    "value": display_value,
-                                }
-                            )
-        except Exception:
-            pass
+    specification, spec_sections, flat_specs, csv_specs = _extract_vehicle_specs(vehicle)
 
     context = {
         "vehicle": vehicle,
         "images": images,
         "specification": specification,
-        "specs_dict": specs_dict,
         "spec_sections": spec_sections,
         "flat_specs": flat_specs,
         "csv_specs": csv_specs,
     }
 
     return render(request, "dashboard/vehicle_master/vehicle_detail.html", context)
+
+
+@login_required
+def vehicle_detail_api(request, registration_number):
+    """JSON: same data as vehicle_detail, for the tear sheet's inline
+    "Vehicle Detail" tab (avoids a full-page redirect to /vehicles/<reg>/).
+    """
+    vehicle = (
+        Vehicle.objects.select_related(
+            "model", "model__vendor", "model__specification"
+        )
+        .prefetch_related("model__images")
+        .filter(registration_number__iexact=registration_number)
+        .first()
+    )
+    if not vehicle:
+        return JsonResponse({"success": False, "error": "Vehicle not found"}, status=404)
+
+    images = vehicle.model.images.all() if vehicle.model else []
+    _specification, spec_sections, flat_specs, _csv_specs = _extract_vehicle_specs(vehicle)
+
+    vendor = None
+    if vehicle.model and vehicle.model.vendor:
+        v = vehicle.model.vendor
+        vendor = {
+            "vendor_name": v.vendor_name,
+            "vendor_support_email": v.vendor_support_email,
+            "transvolt_contact_email": v.transvolt_contact_email,
+            "vendor_support_site": v.vendor_support_site,
+        }
+
+    return JsonResponse(
+        {
+            "success": True,
+            "vehicle": {
+                "registration_number": vehicle.registration_number,
+                "project_name": vehicle.project_name,
+                "model_number": vehicle.model.model_number if vehicle.model else None,
+                "vehicle_type": vehicle.vehicle_type,
+                "vehicle_category": vehicle.vehicle_category,
+                "depot": vehicle.depot,
+                "length": vehicle.length,
+                "battery_type": vehicle.battery_type,
+                "battery_capacity": vehicle.battery_capacity,
+                "updated_date": vehicle.updated_date.strftime("%d %b %Y, %H:%M")
+                if vehicle.updated_date
+                else None,
+            },
+            "vendor": vendor,
+            "images": [img.image.url for img in images if img.image],
+            "spec_sections": spec_sections,
+            "flat_specs": flat_specs,
+            "edit_url": f"/admin/dashboard/vehicle/{vehicle.pk}/change/",
+        }
+    )

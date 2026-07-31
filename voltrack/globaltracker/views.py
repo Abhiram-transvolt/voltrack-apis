@@ -25,16 +25,55 @@ from .models import Geofence
 logger = logging.getLogger(__name__)
 
 
+# Valid project (spv) codes selectable in the Global Tracker project switcher,
+# in the exact casing the dashboard template's dropdown/JS expect.
+VALID_GLOBAL_TRACKER_PROJECTS = {'UMT', 'MBMT', 'nagpur', 'VECV', 'STAR_CEMENT', 'GTI', 'JM_BAXI'}
+
+# request.project_code (set by dashboard.middleware.ProjectURLMiddleware from the
+# site-wide URL prefix, e.g. /mbmt/globaltracker/ -> "MBMT") uses the canonical
+# uppercase codes in vendor_spv_list.VENDOR_SPV_LIST. Map those to the casing
+# this dashboard's own JS/dropdown use. ULTRATECH is intentionally absent —
+# Global Tracker has no depot switcher entry for it; IPLT/Ultratech vehicles
+# keep using the vehicle-wise Live Tracker instead.
+PROJECT_CODE_TO_GLOBAL_TRACKER_SPV = {
+    'UMT': 'UMT',
+    'MBMT': 'MBMT',
+    'NAGPUR': 'nagpur',
+    'VECV': 'VECV',
+    'STAR_CEMENT': 'STAR_CEMENT',
+    'GTI': 'GTI',
+    'JM_BAXI': 'JM_BAXI',
+}
+
+
 @login_required
 def dashboard_view(request):
     """
     Main dashboard showing all vehicles with real-time positions on map.
     Uses same external API proxy pattern as livetracker.
+
+    The depot is selected via the site-wide project-prefixed URL, e.g.
+    /mbmt/globaltracker/ (ProjectURLMiddleware resolves the "mbmt" prefix into
+    request.project_code = "MBMT" before this view runs). An optional
+    ?project=<SPV> query param is kept as a fallback for direct/legacy links,
+    and ?search=<registration_number> (read client-side) lets other
+    features — e.g. the vehicle right-click context menu — deep-link straight
+    into the correct depot's map with a vehicle pre-searched.
     """
     context = {
         'page_title': 'Global Tracker Dashboard - Testing EKA Nagpur'
     }
-    
+
+    selected_project = PROJECT_CODE_TO_GLOBAL_TRACKER_SPV.get(getattr(request, 'project_code', None))
+
+    if not selected_project:
+        requested_project = request.GET.get('project', '').strip()
+        if requested_project in VALID_GLOBAL_TRACKER_PROJECTS:
+            selected_project = requested_project
+
+    if selected_project:
+        context['selected_project'] = selected_project
+
     return render(request, 'globaltracker/dashboard.html', context)
 
 
@@ -92,6 +131,10 @@ def twins_api_proxy(request):
             'STARCEMENT':    (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
             'vecv':         (getattr(settings, 'TWINS_VECV_VENDOR', 'intangles'),         getattr(settings, 'TWINS_VECV_SPV', 'vecv')),
             'VECV':         (getattr(settings, 'TWINS_VECV_VENDOR', 'intangles'),         getattr(settings, 'TWINS_VECV_SPV', 'vecv')),
+            'gti':          (getattr(settings, 'TWINS_GTI_VENDOR', 'eim'),                getattr(settings, 'TWINS_GTI_SPV', 'GTI')),
+            'GTI':          (getattr(settings, 'TWINS_GTI_VENDOR', 'eim'),                getattr(settings, 'TWINS_GTI_SPV', 'GTI')),
+            'jm_baxi':      (getattr(settings, 'TWINS_JM_BAXI_VENDOR', 'eim'),            getattr(settings, 'TWINS_JM_BAXI_SPV', 'JM_BAXI')),
+            'JM_BAXI':      (getattr(settings, 'TWINS_JM_BAXI_VENDOR', 'eim'),            getattr(settings, 'TWINS_JM_BAXI_SPV', 'JM_BAXI')),
         }
         raw_spv = request.GET.get('spv', 'UMT').strip()
         raw_vendor = request.GET.get('vendor', 'intangles').strip()
@@ -255,6 +298,10 @@ def twins_24hr_route_proxy(request):
             'STARCEMENT':    (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
             'vecv':         (getattr(settings, 'TWINS_VECV_VENDOR', 'intangles'),         getattr(settings, 'TWINS_VECV_SPV', 'vecv')),
             'VECV':         (getattr(settings, 'TWINS_VECV_VENDOR', 'intangles'),         getattr(settings, 'TWINS_VECV_SPV', 'vecv')),
+            'gti':          (getattr(settings, 'TWINS_GTI_VENDOR', 'eim'),                getattr(settings, 'TWINS_GTI_SPV', 'GTI')),
+            'GTI':          (getattr(settings, 'TWINS_GTI_VENDOR', 'eim'),                getattr(settings, 'TWINS_GTI_SPV', 'GTI')),
+            'jm_baxi':      (getattr(settings, 'TWINS_JM_BAXI_VENDOR', 'eim'),            getattr(settings, 'TWINS_JM_BAXI_SPV', 'JM_BAXI')),
+            'JM_BAXI':      (getattr(settings, 'TWINS_JM_BAXI_VENDOR', 'eim'),            getattr(settings, 'TWINS_JM_BAXI_SPV', 'JM_BAXI')),
         }
         raw_spv = request.GET.get('spv', 'UMT').strip()
         if raw_spv in PROJECT_TO_TWINS:

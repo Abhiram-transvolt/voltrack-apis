@@ -3,6 +3,7 @@ import re
 import requests
 import json
 import csv
+import logging
 from collections import Counter
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -12,6 +13,9 @@ from django.http import HttpResponse, JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
+from dashboard.services.live_obd_service import compute_live_alerts, extract_min_soc
+
+logger = logging.getLogger(__name__)
 
 LOW_SOC_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/low-soc-sessions"
 LIVE_ALERTS_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/livealerts"
@@ -32,7 +36,9 @@ def to_ist(dt_str):
     try:
         dt = datetime.fromisoformat(str(dt_str))
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=ZoneInfo("UTC"))
+            # API already returns IST-local timestamps; treat naive values as IST
+            # instead of UTC so we don't add the +5:30 offset a second time.
+            dt = dt.replace(tzinfo=IST)
         dt_ist = dt.astimezone(IST)
         return dt_ist.strftime("%d %b %Y, %I:%M %p")
     except Exception:
@@ -48,7 +54,9 @@ def format_duration(duration_val):
             if len(parts) == 3:
                 h, m, s = int(parts[0]), int(parts[1]), int(float(parts[2]))
                 return f"{h:02d}:{m:02d}:{s:02d}"
-        total_seconds = int(float(duration_val))
+        # API returns duration in minutes (e.g. '10.37' -> 10 min 22 s), so
+        # convert to seconds before breaking down into HH:MM:SS.
+        total_seconds = int(round(float(duration_val) * 60))
         h = total_seconds // 3600
         m = (total_seconds % 3600) // 60
         s = total_seconds % 60
@@ -230,23 +238,21 @@ def low_soc_report(request):
             "chart_freq_counts": json.dumps(chart_freq_counts),
         })
 
-    except requests.exceptions.ConnectionError:
-        context["error"] = "Could not connect to the API. Make sure the local server is running."
-    except requests.exceptions.Timeout:
-        context["error"] = "API request timed out after 15 seconds. Please try again."
+    except requests.exceptions.ConnectionError as e:
+        logger.warning("low_soc_report: connection error: %s", e)
+        context["error"] = "No data found."
+    except requests.exceptions.Timeout as e:
+        logger.warning("low_soc_report: timeout: %s", e)
+        context["error"] = "No data found. Please try again."
     except requests.exceptions.HTTPError as e:
-        status_code = e.response.status_code if e.response else "unknown"
-        error_detail = ""
-        try:
-            if e.response and e.response.text:
-                error_detail = f" Details: {e.response.text[:200]}"
-        except Exception:
-            pass
-        context["error"] = f"API returned HTTP {status_code}. Please check your filters.{error_detail}"
+        logger.warning("low_soc_report: HTTP error: %s", e)
+        context["error"] = "No data found."
     except (ValueError, KeyError) as e:
-        context["error"] = f"Unexpected response format from API: {str(e)}"
+        logger.warning("low_soc_report: unexpected response format: %s", e)
+        context["error"] = "No data found."
     except Exception as e:
-        context["error"] = f"An unexpected error occurred: {str(e)}"
+        logger.exception("low_soc_report: unexpected error: %s", e)
+        context["error"] = "No data found."
 
     return render(request, "reports/low_soc_report.html", context)
 
@@ -314,7 +320,11 @@ def low_soc_live_api(request):
             except (ValueError, TypeError):
                 soc = None
 
-            ts = telemetry.get("timestamp") or item.get("triggered_at") or item.get("received_at")
+            ts = telemetry.get("timestamp")
+            if ts is None:
+                ts = item.get("triggered_at")
+            if ts is None:
+                ts = item.get("received_at")
             try:
                 ts = int(ts) if ts is not None else None
             except (ValueError, TypeError):
@@ -356,6 +366,10 @@ def low_soc_live_api(request):
                 "first_time": _epoch_ms_to_ist_str(entry["_first_ms"]),
                 "last_time": _epoch_ms_to_ist_str(entry["_last_ms"]),
                 "duration": _format_span(entry["_first_ms"], entry["_last_ms"]),
+                "first_ts": entry["_first_ms"],
+                "last_ts": entry["_last_ms"],
+                "duration_secs": (max(0, int((entry["_last_ms"] - entry["_first_ms"]) / 1000))
+                                  if entry["_first_ms"] is not None and entry["_last_ms"] is not None else None),
                 "events": [{"time": e["time"], "value": e["value"], "message": e["message"]} for e in entry["events"]],
             })
 
@@ -374,6 +388,51 @@ def low_soc_live_api(request):
         })
 
     except requests.exceptions.RequestException as e:
-        return JsonResponse({"success": False, "error": f"Live alerts API error: {str(e)[:200]}"}, status=502)
+        logger.warning("low_soc_live_api: request to livealerts API failed: %s", e)
+        return JsonResponse({"success": False, "error": "No data found."}, status=502)
     except Exception as e:
-        return JsonResponse({"success": False, "error": f"Unexpected error: {str(e)[:200]}"}, status=500)
+        logger.exception("low_soc_live_api: unexpected error: %s", e)
+        return JsonResponse({"success": False, "error": "No data found."}, status=500)
+
+
+def _live_obd_soc_severity(val):
+    if val is None:
+        return "normal"
+    if val <= 10:
+        return "critical"
+    if val <= 20:
+        return "warning"
+    return "normal"
+
+
+@login_required
+def low_soc_live_obd_api(request):
+    """
+    Live low-SOC vehicles from the TWINS latest_points_obd feed.
+
+    Separate from low_soc_live_api (which serves the existing "Last 24 hrs"
+    livealerts card). Vehicles whose latest reading drops to 20 % SOC or below are
+    kept for one hour (see dashboard.services.live_obd_service), giving a rolling
+    last-hour view. The frontend polls this every 5 minutes.
+    """
+    spv = request.session.get("selected_project", "ULTRATECH")
+    mapped_vendors = VENDOR_SPV_LIST.get(spv, [])
+    vendor = (mapped_vendors[0] if mapped_vendors else "intangles").strip().lower()
+
+    try:
+        payload = compute_live_alerts(
+            spv, vendor,
+            metric="soc",
+            threshold=20,
+            mode="low",
+            value_fn=extract_min_soc,
+            severity_fn=_live_obd_soc_severity,
+            snapshot_only_qualifying=True,  # never plot a vehicle above 20 %
+        )
+        return JsonResponse(payload)
+    except requests.exceptions.RequestException as e:
+        logger.warning("low_soc_live_obd_api: request failed: %s", e)
+        return JsonResponse({"success": False, "error": "No data found."}, status=502)
+    except Exception as e:
+        logger.exception("low_soc_live_obd_api: unexpected error: %s", e)
+        return JsonResponse({"success": False, "error": "No data found."}, status=500)

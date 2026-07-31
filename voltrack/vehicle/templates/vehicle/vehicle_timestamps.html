@@ -1,7 +1,7 @@
 {% extends 'dashboard/base/base.html' %}
 {% load static %}
 
-{% block title %}Vehicle Timestamps - Voltrack{% endblock %}
+{% block title %}Last Connected - Voltrack{% endblock %}
 
 {% block content %}
 <div class="space-y-6">
@@ -9,7 +9,7 @@
     <!-- Header -->
     <div class="flex justify-between items-center">
         <div>
-            <h1 class="text-2xl font-bold">Vehicle Timestamps</h1>
+            <h1 class="text-2xl font-bold">Last Connected</h1>
             <p class="text-gray-600">Most recent telemetry data timestamps for each vehicle.</p>
         </div>
         <div>
@@ -64,7 +64,7 @@
     <!-- Data Table -->
     <div class="bg-white rounded-lg border shadow-sm overflow-hidden">
         <div class="px-6 py-4 border-b flex justify-between items-center">
-            <h2 class="font-semibold text-gray-700">Latest Timestamps ({{ data|length }} Vehicles)</h2>
+            <h2 class="font-semibold text-gray-700">Latest Timestamps ({{ total_count }} Vehicles)</h2>
         </div>
 
         <div class="overflow-x-auto">
@@ -98,7 +98,7 @@
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none group"
                             onclick="sortTable({% if show_vendor_column %}2{% else %}1{% endif %}, 'text', this)">
                             <div class="flex items-center">
-                                Status
+                                Geo Status
                                 <svg class="ml-1 w-4 h-4 sort-icon text-gray-400 group-hover:text-gray-500 transition-colors"
                                     fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -107,7 +107,18 @@
                             </div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none group"
-                            onclick="sortTable({% if show_vendor_column %}3{% else %}2{% endif %}, 'date', this)">
+                            onclick="sortTable({% if show_vendor_column %}3{% else %}2{% endif %}, 'text', this)">
+                            <div class="flex items-center">
+                                OBD Status
+                                <svg class="ml-1 w-4 h-4 sort-icon text-gray-400 group-hover:text-gray-500 transition-colors"
+                                    fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+                                </svg>
+                            </div>
+                        </th>
+                        <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none group"
+                            onclick="sortTable({% if show_vendor_column %}4{% else %}3{% endif %}, 'date', this)">
                             <div class="flex items-center">
                                 Last Geo Timestamp
                                 <svg class="ml-1 w-4 h-4 sort-icon text-gray-400 group-hover:text-gray-500 transition-colors"
@@ -118,7 +129,7 @@
                             </div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none group"
-                            onclick="sortTable({% if show_vendor_column %}4{% else %}3{% endif %}, 'date', this)">
+                            onclick="sortTable({% if show_vendor_column %}5{% else %}4{% endif %}, 'date', this)">
                             <div class="flex items-center">
                                 Last CAN Timestamp
                                 <svg class="ml-1 w-4 h-4 sort-icon text-gray-400 group-hover:text-gray-500 transition-colors"
@@ -133,7 +144,7 @@
                 <tbody class="bg-white divide-y divide-gray-100" id="timestampsTableBody">
                     {% for row in data %}
                     <tr class="hover:bg-gray-50 transition-colors">
-                        <td class="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">{{ row.registration_number }}
+                        <td class="px-4 py-3 font-medium text-gray-900 whitespace-nowrap" data-vehicle-number="{{ row.registration_number }}">{{ row.registration_number }}
                         </td>
                         {% if show_vendor_column %}
                         <td class="px-4 py-3 text-gray-600 whitespace-nowrap font-medium">
@@ -142,10 +153,18 @@
                         {% endif %}
                         <td class="px-4 py-3 whitespace-nowrap">
                             <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold
-                                {% if row.status == 'Available' %}bg-green-100 text-green-800
-                                {% elif row.status == 'Unavailable' %}bg-red-100 text-red-800
+                                {% if row.geo_status == 'Available' %}bg-green-100 text-green-800
+                                {% elif row.geo_status == 'Unavailable' %}bg-red-100 text-red-800
                                 {% else %}bg-gray-100 text-gray-600{% endif %}">
-                                {{ row.status }}
+                                {{ row.geo_status }}
+                            </span>
+                        </td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold
+                                {% if row.obd_status == 'Available' %}bg-green-100 text-green-800
+                                {% elif row.obd_status == 'Unavailable' %}bg-red-100 text-red-800
+                                {% else %}bg-gray-100 text-gray-600{% endif %}">
+                                {{ row.obd_status }}
                             </span>
                         </td>
                         <td class="px-4 py-3 text-gray-600 whitespace-nowrap" data-raw="{{ row.raw_geo_ts }}">
@@ -157,7 +176,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="4" class="px-4 py-8 text-center text-gray-500">
+                        <td colspan="5" class="px-4 py-8 text-center text-gray-500">
                             No vehicles found matching your criteria.
                         </td>
                     </tr>
@@ -165,6 +184,40 @@
                 </tbody>
             </table>
         </div>
+
+        <!-- Pagination -->
+        {% if page_obj.paginator.num_pages > 1 %}
+        <div class="px-6 py-4 border-t border-gray-200 bg-white flex flex-col md:flex-row items-center justify-between">
+            <div class="text-sm text-gray-600 mb-4 md:mb-0">
+                Page <span class="font-medium text-gray-900">{{ page_obj.number }}</span> of <span
+                    class="font-medium text-gray-900">{{ page_obj.paginator.num_pages }}</span>
+            </div>
+
+            <div class="flex items-center space-x-2">
+                {% if page_obj.has_previous %}
+                <a href="?page=1{% if selected_reg_no %}&registration_number={{ selected_reg_no|urlencode }}{% endif %}{% if selected_vendor %}&vendor={{ selected_vendor|urlencode }}{% endif %}{% if selected_status %}&status={{ selected_status|urlencode }}{% endif %}"
+                    class="px-3 py-1 border border-gray-300 rounded text-sm text-gray-600 hover:bg-gray-50 transition-colors">
+                    First
+                </a>
+                <a href="?page={{ page_obj.previous_page_number }}{% if selected_reg_no %}&registration_number={{ selected_reg_no|urlencode }}{% endif %}{% if selected_vendor %}&vendor={{ selected_vendor|urlencode }}{% endif %}{% if selected_status %}&status={{ selected_status|urlencode }}{% endif %}"
+                    class="px-3 py-1 border border-gray-300 rounded text-sm text-gray-600 hover:bg-gray-50 transition-colors">
+                    Previous
+                </a>
+                {% endif %}
+
+                {% if page_obj.has_next %}
+                <a href="?page={{ page_obj.next_page_number }}{% if selected_reg_no %}&registration_number={{ selected_reg_no|urlencode }}{% endif %}{% if selected_vendor %}&vendor={{ selected_vendor|urlencode }}{% endif %}{% if selected_status %}&status={{ selected_status|urlencode }}{% endif %}"
+                    class="px-3 py-1 border border-gray-300 rounded text-sm text-gray-600 hover:bg-gray-50 transition-colors">
+                    Next
+                </a>
+                <a href="?page={{ page_obj.paginator.num_pages }}{% if selected_reg_no %}&registration_number={{ selected_reg_no|urlencode }}{% endif %}{% if selected_vendor %}&vendor={{ selected_vendor|urlencode }}{% endif %}{% if selected_status %}&status={{ selected_status|urlencode }}{% endif %}"
+                    class="px-3 py-1 border border-gray-300 rounded text-sm text-gray-600 hover:bg-gray-50 transition-colors">
+                    Last
+                </a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
     </div>
 </div>
 
@@ -206,9 +259,23 @@
             if (type === 'date') {
                 valA = a.cells[columnIndex].getAttribute('data-raw') || "";
                 valB = b.cells[columnIndex].getAttribute('data-raw') || "";
+
+                let isNoDataA = (valA === "-" || valA === "" || valA === "None" || valA === "null");
+                let isNoDataB = (valB === "-" || valB === "" || valB === "None" || valB === "null");
+
+                if (isNoDataA && !isNoDataB) return -1;
+                if (!isNoDataA && isNoDataB) return 1;
+                if (isNoDataA && isNoDataB) return 0;
             } else {
                 valA = a.cells[columnIndex].textContent.trim();
                 valB = b.cells[columnIndex].textContent.trim();
+
+                let isNoDataA = (valA === "No Data" || valA === "-" || valA === "");
+                let isNoDataB = (valB === "No Data" || valB === "-" || valB === "");
+
+                if (isNoDataA && !isNoDataB) return -1;
+                if (!isNoDataA && isNoDataB) return 1;
+                if (isNoDataA && isNoDataB) return 0;
             }
 
             if (valA === valB) return 0;
@@ -231,8 +298,8 @@
     }
 
     // Default sort by Last CAN Timestamp (ascending)
-    document.addEventListener('DOMContentLoaded', function() {
-        const canColumnIndex = parseInt("{% if show_vendor_column %}4{% else %}3{% endif %}", 10);
+    document.addEventListener('DOMContentLoaded', function () {
+        const canColumnIndex = parseInt("{% if show_vendor_column %}5{% else %}4{% endif %}", 10);
         const thElements = document.querySelectorAll('thead th');
         if (thElements[canColumnIndex]) {
             thElements[canColumnIndex].click();

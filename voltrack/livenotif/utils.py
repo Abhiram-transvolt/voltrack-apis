@@ -16,6 +16,11 @@ Legacy functions (backward compatibility):
 
 from .models import EventType, Event
 from datetime import datetime
+from django.utils import timezone as dj_timezone
+
+# Alerts whose real trigger time is older than this are recorded for history
+# but never surfaced as a "live" toast (is_active=False on creation).
+STALE_ALERT_THRESHOLD_MINUTES = 30
 
 
 def high(alert_code, content, timestamp=None, lat=None, lon=None):
@@ -45,6 +50,13 @@ def _push_alert(alert_code, content, severity, timestamp=None, lat=None, lon=Non
             alert_time = datetime.now()
     else:
         alert_time = timestamp
+
+    # Normalize to naive so it can be diffed against datetime.now() below;
+    # timestamps with an explicit offset (e.g. a trailing "Z") otherwise
+    # come out timezone-aware and raise TypeError when subtracted from a
+    # naive "now".
+    if alert_time.tzinfo is not None:
+        alert_time = dj_timezone.localtime(alert_time).replace(tzinfo=None)
     
     # Extract title and description from content
     # New format: VehicleNo | EventName | Location: ... | Time: ...
@@ -83,7 +95,7 @@ def _push_alert(alert_code, content, severity, timestamp=None, lat=None, lon=Non
     
     # Note: LiveNotif manages its own database through Event/EventType models
     # This function just pushes the alert data - LiveNotif handles persistence
-    
+
     # Get or create event type
     event_type, created = EventType.objects.get_or_create(
         event_id=alert_code,
@@ -93,23 +105,42 @@ def _push_alert(alert_code, content, severity, timestamp=None, lat=None, lon=Non
             'severity': severity,
         }
     )
-    
+
     # Update event type if it already exists
     if not created:
         event_type.event_name = title
         event_type.event_description = description
         event_type.severity = severity
         event_type.save()
-    
-    # Create active event instance with location data
+
+    # Determine whether this alert's real trigger time is too old to treat
+    # as "live" (e.g. a backlogged/redelivered SQS message). created_at is
+    # auto_now_add, so it always reflects processing time, not event time -
+    # is_active is what actually gates whether the toast is shown, so gate
+    # on that instead.
+    now = datetime.now()
+    is_stale = (now - alert_time).total_seconds() > STALE_ALERT_THRESHOLD_MINUTES * 60
+
+    # Create event instance with location data. Stale events are still
+    # recorded for history/audit but are never surfaced as a live toast.
     event = Event.objects.create(
         event_type=event_type,
-        is_active=True,
+        is_active=not is_stale,
         source='alert_service',  # Source of this event
         latitude=lat,
         longitude=lon
     )
-    
+
+    # Backdate created_at to the real trigger time so the event's age is
+    # accurate (auto_now_add ignores any value passed to create(), so this
+    # has to be a follow-up update).
+    if alert_time and alert_time <= now:
+        aware_alert_time = alert_time
+        if dj_timezone.is_naive(aware_alert_time):
+            aware_alert_time = dj_timezone.make_aware(aware_alert_time)
+        Event.objects.filter(pk=event.pk).update(created_at=aware_alert_time)
+        event.created_at = aware_alert_time
+
     return event
 
 

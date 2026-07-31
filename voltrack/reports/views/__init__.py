@@ -13,7 +13,8 @@ from .speed_violation import *
 from .speed_vs_time_report import *
 from .soc_jumps_drops_report import *
 from .temperature_differential_events import *
-from .high_temperature_events import *
+from .high_temperature_events import high_temperature_events_report, high_temperature_events_download_csv
 from .voltage_differential_report import *
 from .voltage_fullday_api import *
+from .temperature_fullday_api import *
 from .battery_intervention_report import *

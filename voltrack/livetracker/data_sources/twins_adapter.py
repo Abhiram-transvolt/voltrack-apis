@@ -30,13 +30,13 @@ class TwinsAPIAdapter:
             auth_token: JWT Bearer token for TWINS API authentication
                        If not provided, will use TWINS_API_TOKEN from settings
         """
-        self.api_url = getattr(settings, 'TWINS_API_URL', 'http://127.0.0.1:9000/latest_points_combined')
-        # Be resilient to base URL in settings/env; append latest_points_combined endpoint if needed
+        self.api_url = getattr(settings, 'TWINS_API_URL', 'http://127.0.0.1:9000/latest_points')
+        # Be resilient to base URL in settings/env; append latest_points endpoint if needed
         try:
             if isinstance(self.api_url, str):
                 url = self.api_url.strip()
-                if url.endswith('/') and 'latest_points_combined' not in url:
-                    self.api_url = url.rstrip('/') + '/latest_points_combined'
+                if url.endswith('/') and 'latest_points' not in url:
+                    self.api_url = url.rstrip('/') + '/latest_points'
         except Exception:
             pass
         # Default query param values (can be overridden per call)

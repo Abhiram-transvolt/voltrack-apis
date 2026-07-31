@@ -11,7 +11,7 @@ from .project_routing import (
 
 PROJECT_RENDER_GROUPS = {
     "show_iplt_links": {"ULTRATECH"},
-    "show_globaltracker_links": {"MBMT", "UMT", "NAGPUR", "STAR_CEMENT", "VECV"},
+    "show_globaltracker_links": {"MBMT", "UMT", "NAGPUR", "STAR_CEMENT", "VECV", "JM_BAXI", "GTI"},
 }
 
 
@@ -168,9 +168,17 @@ def rbac_context(request):
         # In future, this can be made project-specific if needed
         selected_project_page_codes = user_page_codes
         
+        # Groups allowed to see the efficiency / energy-consumption KPI.
+        # Normalised (case, underscores, spacing) so "BFI CORE", "BFI_CORE",
+        # "bfi core" etc. all match — comparing raw names in templates has
+        # already caused headings to silently disappear for some groups.
+        group_name_norm = " ".join((user_group.name or "").upper().replace("_", " ").replace("-", " ").split())
+        show_efficiency_kpi = group_name_norm in ("BFI", "BFI CORE", "SR FINANCE")
+
         return {
             "user_group": user_group,
             "user_group_name": user_group.name,
+            "show_efficiency_kpi": show_efficiency_kpi,
             "user_projects": user_projects,
             "user_project_ids": user_project_ids,
             "user_project_codes": user_project_codes,

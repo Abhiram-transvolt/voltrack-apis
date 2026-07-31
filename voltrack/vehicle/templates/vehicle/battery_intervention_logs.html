@@ -121,6 +121,15 @@
         color: #f1f5f9 !important;
     }
 
+    body.theme-dark #applyRangeBtn {
+        background-color: #2563eb !important;
+        color: #ffffff !important;
+    }
+
+    body.theme-dark #applyRangeBtn:hover {
+        background-color: #1d4ed8 !important;
+    }
+
     body.theme-dark #prevStartDateBtn:disabled,
     body.theme-dark #nextEndDateBtn:disabled {
         background-color: #0f172a !important;
@@ -654,6 +663,11 @@
                 </div>
             </div>
 
+            <button type="button" id="applyRangeBtn"
+                class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded transition-colors text-sm font-medium">
+                Apply
+            </button>
+
             <button type="button" id="resetRangeBtn"
                 class="bg-gray-200 hover:bg-gray-300 hover:text-gray-900 text-gray-700 px-3 py-1.5 rounded transition-colors text-sm">
                 Reset
@@ -833,7 +847,7 @@
                         <td class="px-3 py-2 whitespace-nowrap font-medium text-gray-900">{{ log.issue_id }}</td>
                         <td class="px-3 py-2 whitespace-nowrap text-gray-600"
                             data-date="{{ log.issue_reported_date|date:'Y-m-d' }}">{{ log.issue_reported_date }}</td>
-                        <td class="px-3 py-2 whitespace-nowrap font-medium text-gray-900">{{ log.vehicle_number }}</td>
+                        <td class="px-3 py-2 whitespace-nowrap font-medium text-gray-900" data-vehicle-number="{{ log.vehicle_number }}">{{ log.vehicle_number }}</td>
                         <td class="px-3 py-2 whitespace-nowrap text-gray-600">{{ log.depot }}</td>
                         <td class="px-3 py-2 whitespace-nowrap text-gray-600">{{ log.project_depot|default:"—" }}</td>
                         <td class="px-3 py-2 text-gray-600 whitespace-normal break-words max-w-[160px]" title="{{ log.alarm_type|default:'—' }}" style="max-width: 160px; word-break: break-word;">
@@ -1719,6 +1733,7 @@
 </div>
 <!-- Vehicle Registration Number Suggester -->
 <script src="{% static 'js/vehicle-suggester.js' %}"></script>
+
 <script>
 
     // ── Toast helper ─────────────────────────────────────────────────────────
@@ -1872,6 +1887,7 @@
                 document.getElementById('modalReportedDate').textContent = log.issue_reported_date;
                 document.getElementById('modalResolvedDate').textContent = log.issue_resolved_date;
                 document.getElementById('modalVehicle').textContent = log.vehicle_number;
+                document.getElementById('modalVehicle').setAttribute('data-vehicle-number', log.vehicle_number || '');
                 document.getElementById('modalVehicleModel').textContent = log.vehicle_model;
                 document.getElementById('modalDepot').textContent = log.depot;
                 document.getElementById('modalAlarmType').textContent = log.alarm_type;
@@ -2688,6 +2704,7 @@
         const prevStartDateBtn = document.getElementById('prevStartDateBtn');
         const nextEndDateBtn = document.getElementById('nextEndDateBtn');
         const resetRangeBtn = document.getElementById('resetRangeBtn');
+        const applyRangeBtn = document.getElementById('applyRangeBtn');
         const rangeDisplay = document.getElementById('rangeDisplay');
         const filterForm = document.getElementById('filterForm');
         const filterDateFrom = document.getElementById('filterDateFrom');
@@ -2876,6 +2893,20 @@
         resetRangeBtn.addEventListener('click', () => {
             setQuickRange('7d');
         });
+
+        if (applyRangeBtn) {
+            applyRangeBtn.addEventListener('click', () => {
+                syncFilterDates();
+                if (filterForm) {
+                    showLoading();
+                    if (typeof filterForm.requestSubmit === 'function') {
+                        filterForm.requestSubmit();
+                    } else {
+                        filterForm.submit();
+                    }
+                }
+            });
+        }
 
         rangeFromDate.addEventListener('change', () => {
             syncFilterDates();

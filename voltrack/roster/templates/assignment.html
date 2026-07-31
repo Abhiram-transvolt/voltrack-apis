@@ -361,7 +361,7 @@
                     <td class="px-3 py-2">
                         <div class="flex items-center gap-1.5">
                             <i data-lucide="truck" class="w-3.5 h-3.5 text-blue-600"></i>
-                            <span class="font-medium text-slate-900 text-xs">{{ assignment.horse_number }}</span>
+                            <span class="font-medium text-slate-900 text-xs" data-vehicle-number="{{ assignment.horse_number }}">{{ assignment.horse_number }}</span>
                         </div>
                     </td>
                     <td class="px-3 py-2 text-xs text-slate-600">
@@ -1248,6 +1248,7 @@
                     if (assignmentData.driver_assignment) {
                         const assignment = assignmentData.driver_assignment;
                         document.getElementById('driverCurrentVehicle').textContent = assignment.horse_number;
+                        document.getElementById('driverCurrentVehicle').setAttribute('data-vehicle-number', assignment.horse_number);
                         document.getElementById('driverCurrentRoute').textContent = assignment.route ? assignment.route.replace('_', ' ') : '—';
                         document.getElementById('driverCurrentPlace').textContent = assignment.place || '—';
                         assignmentInfo.classList.remove('hidden');

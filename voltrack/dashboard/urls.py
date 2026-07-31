@@ -58,6 +58,9 @@ urlpatterns = [
     path("vehicle-dashboard/api/global-search/", views.vehicle_dashboard_global_search_api, name="vehicle_dashboard_global_search_api"),
     path("vehicle-dashboard/api/alerts-summary/", views.vehicle_dashboard_alerts_summary_api, name="vehicle_dashboard_alerts_summary_api"),
     path("vehicle-dashboard/api/dtc-summary/", views.vehicle_dashboard_dtc_summary_api, name="vehicle_dashboard_dtc_summary_api"),
+    # Live Fleet Alerts (under Tear Sheet)
+    path("live-fleet-alerts/", views.live_fleet_alerts, name="live_fleet_alerts"),
+    path("live-fleet-alerts/api/", views.live_fleet_alerts_api, name="live_fleet_alerts_api"),
     path("profile/", views.profile, name="profile"),
     path("login/", views.login_view, name="login"),
     path("logout/", views.logout_view, name="logout"),
@@ -113,6 +116,11 @@ urlpatterns = [
         vehicle_views.vehicle_detail,
         name="vehicle_detail",
     ),
+    path(
+        "api/vehicle-detail/<str:registration_number>/",
+        vehicle_views.vehicle_detail_api,
+        name="api_vehicle_detail",
+    ),
     path("feedbacklist/", views.view_feedback, name="view_feedback"),
     path(
         "feedback/<int:feedback_id>/update-status/",
@@ -149,7 +157,6 @@ urlpatterns = [
         admin_delete_feedback,
         name="admin_delete_feedback",
     ),
-    # ML Models - Executive Summary
     path("access-denied/", views.access_denied, name="access_denied"),
     path("set-theme/", views.set_theme, name="set_theme"),
 ]

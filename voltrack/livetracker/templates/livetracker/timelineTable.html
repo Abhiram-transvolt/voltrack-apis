@@ -199,7 +199,7 @@
                             <!-- Vehicle Number Column -->
                             <td class="px-2 py-2">
                                 <div class="flex flex-col gap-1">
-                                    <span class="font-bold text-base text-slate-800">{{ truck.vehicle_number }}</span>
+                                    <span class="font-bold text-base text-slate-800" data-vehicle-number="{{ truck.vehicle_number }}">{{ truck.vehicle_number }}</span>
                                     <span class="text-xs font-semibold px-2 py-1 rounded-full inline-block w-fit
                                         {% if truck.route == 'dhule_to_dhar' %}
                                             bg-amber-100 text-amber-700

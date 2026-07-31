@@ -269,7 +269,7 @@
                 <tbody class="bg-white divide-y divide-gray-100">
                     {% for row in data %}
                     <tr class="hover:bg-gray-50 transition-colors">
-                        <td class="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">{{ row.registration_number }}</td>
+                        <td class="px-4 py-3 font-medium text-gray-900 whitespace-nowrap" data-vehicle-number="{{ row.registration_number }}">{{ row.registration_number }}</td>
                         <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ row.spv|default:"-" }}</td>
                         <td class="px-4 py-3 whitespace-nowrap">
                             {% if row.event_class == "JUMP" %}

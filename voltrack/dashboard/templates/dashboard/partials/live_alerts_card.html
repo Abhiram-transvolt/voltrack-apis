@@ -1,0 +1,361 @@
+{% comment %}
+Live rule-alerts card (last 24 h) — shared by the Pack SoC Imbalance, Pack
+Voltage Imbalance and Speed Violation dashboards, mirroring the "Live Low SOC
+Events" and "Live High Temperature" cards on those reports.
+
+Backed by dashboard.services.live_rule_alerts_service. Include with:
+  {% include 'dashboard/partials/live_alerts_card.html' with
+       live_api_url='/battery/api/pack-soc-imbalance/live/'
+       live_title='Live Pack SoC Imbalance Alerts (last 24 hrs)'
+       live_unit='%' live_value_label='SoC spread' live_empty='No pack SoC imbalance alerts in the last 24 hours.' %}
+{% endcomment %}
+
+<style>
+    .pil-blinker { display:inline-block; width:9px; height:9px; border-radius:9999px; background:#ef4444;
+        box-shadow:0 0 0 0 rgba(239,68,68,0.7); animation:pil-pulse 1.6s infinite; }
+    @keyframes pil-pulse { 0%{box-shadow:0 0 0 0 rgba(239,68,68,0.7);} 70%{box-shadow:0 0 0 8px rgba(239,68,68,0);} 100%{box-shadow:0 0 0 0 rgba(239,68,68,0);} }
+    #pilToggleIcon { transition: transform 0.2s ease; }
+</style>
+
+<div class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm" id="pilCard">
+    <div class="flex items-center justify-between">
+        <button id="pilToggleBtn" type="button" class="flex items-center gap-2 text-left"
+            aria-controls="pilSection" aria-expanded="true">
+            <span id="pilToggleIcon" class="inline-flex" style="transform: rotate(90deg);">
+                <svg class="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                </svg>
+            </span>
+            <span class="pil-blinker"></span>
+            <h2 class="text-base font-semibold text-gray-800">{{ live_title }}</h2>
+            <span id="pilTitleStats" class="hidden flex items-center gap-2">
+                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800"
+                    id="pilCriticalBadge">0 critical</span>
+                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800"
+                    id="pilWorstBadge">Worst --</span>
+            </span>
+        </button>
+        <button id="pilRefreshBtn" type="button" title="Refresh live data"
+            class="hidden p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+        </button>
+    </div>
+
+    <div id="pilSection" class="mt-3">
+        <div id="pilLoading" class="flex items-center justify-center py-10">
+            <div class="w-8 h-8 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+            <span class="ml-3 text-sm text-gray-500">Fetching live alerts…</span>
+        </div>
+        <div id="pilError" class="hidden bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm"></div>
+        <div id="pilEmpty" class="hidden py-10 text-center text-gray-400 text-sm">{{ live_empty }}</div>
+
+        <div id="pilContent" class="hidden">
+            <div class="bg-white rounded-lg border shadow-sm p-3">
+                <h3 class="text-sm font-semibold text-gray-700 mb-2">Worst {{ live_value_label }} per Vehicle (live)</h3>
+                <div id="pilChartWrap" style="overflow-x:auto;">
+                    <canvas id="pilChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Per-vehicle table — collapsible (closed by default), sortable columns. -->
+            <div class="mt-4 border rounded-lg overflow-hidden">
+                <button id="pilTableToggle" type="button" aria-expanded="false"
+                    class="w-full flex items-center justify-between px-4 py-2 bg-gray-50 hover:bg-gray-100 transition-colors text-left">
+                    <span class="flex items-center gap-2 text-sm font-semibold text-gray-700">
+                        <svg id="pilTableToggleIcon" class="w-4 h-4 text-gray-500 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                        </svg>
+                        Affected vehicles (<span id="pilTableCount">0</span>)
+                    </span>
+                    <span class="text-xs text-gray-400">Click to expand</span>
+                </button>
+                <div id="pilTableWrap" class="overflow-x-auto" style="display:none;">
+                    <table class="min-w-full divide-y divide-gray-200 text-sm" id="pilTable">
+                        <thead class="bg-gray-50">
+                            <tr class="text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="count" data-type="num"><div class="flex items-center gap-1">Alerts <span class="sort-ind text-gray-400">⇅</span></div></th>
+                                <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="registration_number" data-type="str"><div class="flex items-center gap-1">Registration <span class="sort-ind text-gray-400">⇅</span></div></th>
+                                <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="value" data-type="num"><div class="flex items-center gap-1">Max {{ live_value_label }} <span class="sort-ind text-gray-400">⇅</span></div></th>
+                                <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="first_ts" data-type="num"><div class="flex items-center gap-1">First Seen <span class="sort-ind text-gray-400">⇅</span></div></th>
+                                <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="last_ts" data-type="num"><div class="flex items-center gap-1">Last Seen <span class="sort-ind text-gray-400">⇅</span></div></th>
+                                <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="duration_secs" data-type="num"><div class="flex items-center gap-1">Active Duration <span class="sort-ind text-gray-400">⇅</span></div></th>
+                            </tr>
+                        </thead>
+                        <tbody id="pilTableBody" class="bg-white divide-y divide-gray-100"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// Live rule-alerts card — self-contained; open by default, table collapsed.
+document.addEventListener('DOMContentLoaded', function () {
+    const toggleBtn = document.getElementById('pilToggleBtn');
+    const section = document.getElementById('pilSection');
+    const toggleIcon = document.getElementById('pilToggleIcon');
+    const refreshBtn = document.getElementById('pilRefreshBtn');
+    if (!toggleBtn || !section) return;
+
+    // live_api_url is app-rooted (/battery/… , /reports/…). Pages can also be
+    // served under a project prefix (/nagpur/battery/…) — keep it if present.
+    const RAW_URL = "{{ live_api_url }}";
+    const APP_SEG = '/' + RAW_URL.split('/')[1] + '/';
+    const segAt = window.location.pathname.indexOf(APP_SEG);
+    const API_URL = segAt > 0 ? window.location.pathname.slice(0, segAt) + RAW_URL : RAW_URL;
+    const UNIT = "{{ live_unit }}";
+    const VALUE_LABEL = "{{ live_value_label }}";
+
+    let loaded = false, chart = null, vehicles = [], threshold = null, criticalAt = null;
+    let sortKey = 'value', sortDir = 'desc';
+
+    const $ = id => document.getElementById(id);
+    const show = id => $(id)?.classList.remove('hidden');
+    const hide = id => $(id)?.classList.add('hidden');
+    const esc = v => { const d = document.createElement('div'); d.textContent = (v == null ? '' : v); return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
+    const fmt = v => (v === null || v === undefined) ? '—' : (v + ' ' + UNIT);
+
+    function theme() {
+        const dark = document.body.classList.contains('theme-dark');
+        return {
+            axisText: dark ? '#cbd5e1' : '#4b5563',
+            gridColor: dark ? 'rgba(148,163,184,0.22)' : 'rgba(0,0,0,0.08)',
+            tooltipBg: dark ? '#0b1220' : '#111827',
+            tooltipText: '#f8fafc',
+        };
+    }
+    // Severity colour mirrors the backend thresholds sent with the payload.
+    function valueColor(v, alpha) {
+        alpha = alpha === undefined ? 0.8 : alpha;
+        if (v === null || v === undefined) return `rgba(156,163,175,${alpha})`;
+        if (criticalAt != null && v >= criticalAt) return `rgba(220,38,38,${alpha})`;
+        if (threshold != null && v >= threshold) return `rgba(217,119,6,${alpha})`;
+        return `rgba(37,99,235,${alpha})`;
+    }
+    function badgeClass(sev) {
+        if (sev === 'critical') return 'bg-red-100 text-red-800';
+        if (sev === 'warning') return 'bg-yellow-100 text-yellow-800';
+        return 'bg-blue-100 text-blue-800';
+    }
+    function packsHtml(packs) {
+        if (!packs || !packs.length) return '';
+        return '<div class="flex flex-wrap gap-1.5 mt-1">' + packs.map(p =>
+            `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border text-xs text-gray-700">Pack ${esc(p.pack)}: <span class="font-semibold">${esc(p.value)} ${esc(UNIT)}</span></span>`
+        ).join('') + '</div>';
+    }
+    // Over-speed readings are geotagged; link the point out to Google Maps.
+    function locationHtml(loc) {
+        if (!loc || loc.lat == null || loc.lon == null) return '';
+        const q = encodeURIComponent(loc.lat + ',' + loc.lon);
+        return `<a href="https://www.google.com/maps?q=${q}" target="_blank" rel="noopener"
+            class="inline-flex items-center gap-1 mt-1 text-xs text-blue-600 hover:text-blue-800 hover:underline">
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a2 2 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            ${esc(loc.lat)}, ${esc(loc.lon)}</a>`;
+    }
+
+    function updateTitleStats(critical, worst) {
+        $('pilCriticalBadge').textContent = critical + ' critical';
+        $('pilWorstBadge').textContent = 'Worst ' + fmt(worst);
+        $('pilTitleStats')?.classList.remove('hidden');
+    }
+
+    function applySortIndicators() {
+        document.querySelectorAll('#pilTable th[data-sort]').forEach(th => {
+            const ind = th.querySelector('.sort-ind');
+            if (!ind) return;
+            ind.textContent = th.dataset.sort === sortKey ? (sortDir === 'asc' ? '↑' : '↓') : '⇅';
+            ind.classList.toggle('text-gray-700', th.dataset.sort === sortKey);
+        });
+    }
+
+    function renderTable() {
+        const body = $('pilTableBody');
+        $('pilTableCount').textContent = vehicles.length;
+        const rows = vehicles.slice().sort((a, b) => {
+            let x = a[sortKey], y = b[sortKey];
+            if (sortKey === 'registration_number') {
+                x = (x || '').toString(); y = (y || '').toString();
+                return sortDir === 'asc' ? x.localeCompare(y) : y.localeCompare(x);
+            }
+            x = x ?? -Infinity; y = y ?? -Infinity;
+            return sortDir === 'asc' ? x - y : y - x;
+        });
+        body.innerHTML = '';
+        rows.forEach(v => {
+            const tr = document.createElement('tr');
+            tr.className = 'hover:bg-gray-50 transition-colors cursor-pointer';
+            tr.innerHTML = `
+                <td class="px-3 py-2">
+                    <span class="inline-flex items-center gap-1 font-semibold text-gray-700">
+                        <svg class="pil-caret w-3.5 h-3.5 text-gray-400 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                        <span class="inline-flex items-center justify-center min-w-[1.5rem] px-1.5 py-0.5 rounded-full text-xs bg-blue-100 text-blue-700">${v.count}</span>
+                    </span>
+                </td>
+                <td class="px-3 py-2 font-mono font-semibold text-gray-900">${esc(v.registration_number)}</td>
+                <td class="px-3 py-2"><span class="font-semibold inline-flex items-center px-2 py-0.5 rounded-full text-xs ${badgeClass(v.severity)}">${fmt(v.value)}</span></td>
+                <td class="px-3 py-2 text-gray-600 whitespace-nowrap">${esc(v.first_time || '—')}</td>
+                <td class="px-3 py-2 text-gray-600 whitespace-nowrap">${esc(v.last_time || '—')}</td>
+                <td class="px-3 py-2 text-gray-600 whitespace-nowrap">${esc(v.duration || '—')}</td>`;
+
+            const detail = document.createElement('tr');
+            detail.style.display = 'none';
+            const eventsHtml = (v.events || []).map(e => `
+                <div class="flex items-start gap-3 py-1.5">
+                    <div class="mt-1 w-2 h-2 rounded-full flex-shrink-0" style="background:${valueColor(e.value, 1)}"></div>
+                    <div class="flex-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-xs font-mono text-gray-700">${esc(e.time || '—')}</span>
+                            <span class="text-xs font-semibold text-gray-700">${fmt(e.value)}</span>
+                        </div>
+                        <p class="text-xs text-gray-500">${esc(e.message || '')}</p>
+                        ${packsHtml(e.packs)}${locationHtml(e.location)}
+                    </div>
+                </div>`).join('');
+            detail.innerHTML = `
+                <td colspan="6" class="px-3 py-0 bg-gray-50">
+                    <div class="pl-6 py-3 border-l-2 border-blue-200 ml-2">
+                        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Event timeline (${(v.events || []).length})</p>
+                        ${eventsHtml || '<p class="text-xs text-gray-400">No individual events.</p>'}
+                    </div>
+                </td>`;
+
+            tr.addEventListener('click', () => {
+                const open = detail.style.display === 'none';
+                detail.style.display = open ? '' : 'none';
+                const caret = tr.querySelector('.pil-caret');
+                if (caret) caret.style.transform = open ? 'rotate(90deg)' : 'rotate(0deg)';
+            });
+
+            body.appendChild(tr);
+            body.appendChild(detail);
+        });
+        applySortIndicators();
+    }
+
+    // Chart.js is already on every host page, but load it on demand if not.
+    function ensureChart(cb) {
+        if (window.Chart) { cb(); return; }
+        const existing = document.getElementById('pilChartJsLoader');
+        if (existing) { existing.addEventListener('load', cb); return; }
+        const s = document.createElement('script');
+        s.id = 'pilChartJsLoader';
+        s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
+        s.onload = cb;
+        document.head.appendChild(s);
+    }
+    function hasAnnotationPlugin() {
+        try { return !!Chart.registry.plugins.get('annotation'); } catch (e) { return false; }
+    }
+
+    function drawChart() {
+        const c = $('pilChart');
+        if (!c) return;
+        const labels = vehicles.map(v => v.registration_number);
+        const values = vehicles.map(v => v.value);
+        if (chart) { try { chart.destroy(); } catch (e) {} chart = null; }
+        // Fixed card, fixed bar width — canvas grows + scrolls horizontally.
+        const wrap = c.parentElement;
+        const w = Math.max(wrap ? wrap.clientWidth : 500, labels.length * 44);
+        c.width = w; c.style.width = w + 'px'; c.height = 320; c.style.height = '320px';
+        const t = theme();
+        const annotation = (threshold != null && hasAnnotationPlugin()) ? {
+            annotations: { thr: { type: 'line', yMin: threshold, yMax: threshold,
+                borderColor: 'rgba(220,38,38,0.6)', borderWidth: 1.5, borderDash: [6, 4],
+                label: { display: true, content: threshold + ' ' + UNIT, position: 'end',
+                    color: '#dc2626', backgroundColor: 'transparent', font: { size: 9, weight: 'bold' } } } }
+        } : undefined;
+        chart = new Chart(c.getContext('2d'), {
+            type: 'bar',
+            data: { labels, datasets: [{ label: VALUE_LABEL + ' (' + UNIT + ')', data: values,
+                backgroundColor: values.map(v => valueColor(v, 0.8)),
+                borderColor: values.map(v => valueColor(v, 1)), borderWidth: 1, borderRadius: 4, maxBarThickness: 42 }] },
+            options: {
+                responsive: false, maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    annotation: annotation,
+                    tooltip: {
+                        backgroundColor: t.tooltipBg, titleColor: t.tooltipText, bodyColor: t.tooltipText,
+                        callbacks: {
+                            label: ctx => VALUE_LABEL + ': ' + ctx.parsed.y + ' ' + UNIT,
+                            afterLabel: ctx => 'Alerts: ' + (vehicles[ctx.dataIndex]?.count ?? 0)
+                        }
+                    }
+                },
+                scales: {
+                    y: { beginAtZero: true, title: { display: true, text: VALUE_LABEL + ' (' + UNIT + ')', color: t.axisText },
+                         ticks: { callback: v => v + ' ' + UNIT, color: t.axisText }, grid: { color: t.gridColor } },
+                    x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false, color: t.axisText, font: { size: 9 } }, grid: { color: t.gridColor } }
+                }
+            }
+        });
+    }
+    function renderChart() { ensureChart(drawChart); }
+
+    function loadLive() {
+        hide('pilError'); hide('pilEmpty'); hide('pilContent');
+        show('pilLoading');
+        fetch(API_URL, { credentials: 'same-origin' })
+            .then(r => r.json())
+            .then(data => {
+                hide('pilLoading');
+                if (!data.success) {
+                    const el = $('pilError');
+                    el.textContent = data.error || 'Unable to load live alerts.';
+                    el.classList.remove('hidden');
+                    return;
+                }
+                vehicles = data.vehicles || [];
+                threshold = data.threshold ?? null;
+                criticalAt = data.critical_at ?? null;
+                updateTitleStats(data.critical_count ?? 0, data.fleet_value);
+                loaded = true;
+                if (!vehicles.length) { show('pilEmpty'); return; }
+                show('pilContent');
+                renderChart();
+                renderTable();
+            })
+            .catch(() => {
+                hide('pilLoading');
+                const el = $('pilError');
+                el.textContent = 'Unable to load live alerts right now. Please try again.';
+                el.classList.remove('hidden');
+            });
+    }
+
+    function setOpen(isOpen) {
+        section.style.display = isOpen ? '' : 'none';
+        toggleBtn.setAttribute('aria-expanded', String(isOpen));
+        if (toggleIcon) toggleIcon.style.transform = isOpen ? 'rotate(90deg)' : 'rotate(0deg)';
+        refreshBtn?.classList.toggle('hidden', !isOpen);
+        if (isOpen && !loaded) loadLive();
+    }
+
+    // Collapsible affected-vehicles table (closed by default).
+    const tableToggle = $('pilTableToggle'), tableWrap = $('pilTableWrap'), tableIcon = $('pilTableToggleIcon');
+    tableToggle?.addEventListener('click', () => {
+        const open = tableWrap.style.display === 'none';
+        tableWrap.style.display = open ? '' : 'none';
+        tableToggle.setAttribute('aria-expanded', String(open));
+        if (tableIcon) tableIcon.style.transform = open ? 'rotate(90deg)' : 'rotate(0deg)';
+    });
+
+    document.querySelectorAll('#pilTable th[data-sort]').forEach(th => {
+        th.addEventListener('click', () => {
+            const key = th.dataset.sort;
+            if (sortKey === key) sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+            else { sortKey = key; sortDir = key === 'registration_number' ? 'asc' : 'desc'; }
+            renderTable();
+        });
+    });
+
+    toggleBtn.addEventListener('click', () => setOpen(toggleBtn.getAttribute('aria-expanded') !== 'true'));
+    refreshBtn?.addEventListener('click', e => { e.stopPropagation(); loadLive(); });
+
+    setOpen(true);
+});
+</script>

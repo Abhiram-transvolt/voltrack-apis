@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from django.core.cache import cache
 
 from ..vendor_spv_list import VENDOR_SPV_LIST
+from ..vendor_spv_list import VENDOR_SPV_LIST_SOH
 from ..services.dashboard_kpi_services import (
     fetch_fleet_average_temperature,
     fetch_active_vehicle_kpi,
@@ -13,7 +14,23 @@ from ..services.dashboard_kpi_services import (
 
 logger = logging.getLogger(__name__)
 
-projects = ['ULTRATECH', 'MBMT', 'UMT', 'NAGPUR', 'VECV', 'STAR_CEMENT']
+projects = ['ULTRATECH', 'MBMT', 'UMT', 'NAGPUR', 'VECV', 'STAR_CEMENT', 'GTI', 'JM_BAXI']
+
+# Total fleet size per project — the denominator shown in the "Active / Total
+# vehicles" KPI card. This is fixed fleet capacity (contracted/rostered
+# vehicle count), not something any live API reports, so it lives here as a
+# single source of truth instead of being hardcoded per-project in the
+# dashboard template. Update here when a project's fleet size changes.
+TOTAL_VEHICLE_COUNTS = {
+    'ULTRATECH': 70,
+    'MBMT': 57,
+    'UMT': 20,
+    'NAGPUR': 250,
+    'VECV': 65,
+    'STAR_CEMENT': 5,
+    'JM_BAXI': 18,
+    'GTI': 30,
+}
 
 
 # Live cache key timeout: 5 hours (18000s) — longer than the 4-hour refresh
@@ -32,10 +49,15 @@ def refresh_dashboard_cache():
     """
     logger.info("[DashboardCache] Starting cache refresh…")
     try:
-        jobs = [
+        eff_jobs = [
             (spv, vendor)
             for spv in projects
             for vendor in VENDOR_SPV_LIST.get(spv, [])
+        ]
+        soh_jobs = [
+            (spv, vendor)
+            for spv in projects
+            for vendor in VENDOR_SPV_LIST_SOH.get(spv, [])
         ]
         active_vehicle_data = fetch_active_vehicle_kpi() or {}
         raw_active_counts = active_vehicle_data.get("total_vehicles", {})
@@ -51,10 +73,12 @@ def refresh_dashboard_cache():
         eff_sum   = {p: 0.0 for p in projects}
         eff_count = {p: 0   for p in projects}
 
-        with ThreadPoolExecutor(max_workers=min(len(jobs), 15) or 1) as executor:
+        total_jobs = len(eff_jobs) + len(soh_jobs)
+        with ThreadPoolExecutor(max_workers=min(total_jobs, 15) or 1) as executor:
             future_map = {}
-            for spv, vendor in jobs:
+            for spv, vendor in soh_jobs:
                 future_map[executor.submit(fetch_average_soh_kpi,    spv=spv, vendor=vendor)]  = ("soh",    spv)
+            for spv, vendor in eff_jobs:
                 future_map[executor.submit(fetch_avg_efficiency_kpi, spv=spv, vendor=vendor)]  = ("eff",    spv)
 
             for future in as_completed(future_map):
@@ -100,6 +124,7 @@ def refresh_dashboard_cache():
         # Build new payload completely before touching the live key.
         new_data = {
             "active_vehicle_counts":    active_vehicle_counts,
+            "total_vehicle_counts":     TOTAL_VEHICLE_COUNTS,
             "average_soh_values":       average_soh_values,
             "average_efficiency_values": average_efficiency_values,
             "fleet_average_temperature": fleet_temp_data.get("fleet_average_temperature", 0),

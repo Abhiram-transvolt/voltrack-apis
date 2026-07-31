@@ -206,7 +206,7 @@
                     <tr class="hover:bg-gray-50 transition-colors">
                         <td class="px-6 py-4 whitespace-nowrap">
                             <a href="{% url 'dashboard:vehicle_detail' vehicle.registration_number %}" class="block">
-                                <div class="text-sm font-semibold text-blue-600 hover:text-blue-800 hover:underline">{{ vehicle.registration_number }}</div>
+                                <div class="text-sm font-semibold text-blue-600 hover:text-blue-800 hover:underline" data-vehicle-number="{{ vehicle.registration_number }}" data-vehicle-project="{{ selected_project }}">{{ vehicle.registration_number }}</div>
                                 <div class="text-xs text-gray-500">{{ vehicle.vehicle_category|default:"--" }}</div>
                             </a>
                         </td>

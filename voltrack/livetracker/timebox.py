@@ -400,6 +400,53 @@ def _build_phases_from_intervals(intervals: List[Dict[str, Any]], direction: Opt
     return phases
 
 
+_YARD_TO_CHARGING = {
+    'manawar_yard': 'manawar_charging',
+    'jhulwania_yard': 'jhulwania_charging',
+    'dhule_yard': 'dhule_charging',
+}
+
+def _reclassify_charging_from_soc(intervals: List[Dict[str, Any]], records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Reclassify *_yard intervals to *_charging when SOC increases by >= 2%
+    during that interval. Needed because fetch_points does not return vehicle_status.
+    """
+    # Build sorted (datetime, soc) pairs from records that have soc
+    soc_timeline = []
+    for rec in records:
+        soc_raw = rec.get('soc')
+        if soc_raw is None:
+            continue
+        ts_str = rec.get('last_connected')
+        if not ts_str:
+            continue
+        try:
+            dt = datetime.fromisoformat(str(ts_str).replace('Z', '+00:00'))
+            soc_timeline.append((dt, float(soc_raw)))
+        except Exception:
+            continue
+    soc_timeline.sort(key=lambda x: x[0])
+
+    if not soc_timeline:
+        return intervals
+
+    for interval in intervals:
+        if interval.get('phase') not in _YARD_TO_CHARGING:
+            continue
+        try:
+            iv_start = datetime.fromisoformat(interval['start'].replace('Z', '+00:00'))
+            iv_end = datetime.fromisoformat(interval['end'].replace('Z', '+00:00'))
+        except Exception:
+            continue
+        socs = [soc for dt, soc in soc_timeline if iv_start <= dt <= iv_end]
+        if len(socs) < 2:
+            continue
+        if socs[-1] - socs[0] >= 2:
+            interval['phase'] = _YARD_TO_CHARGING[interval['phase']]
+
+    return intervals
+
+
 def build_timebox_for_vehicle(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     """
     Build timebox for a single vehicle from multi-day records.
@@ -409,6 +456,7 @@ def build_timebox_for_vehicle(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     - Trip duration shows M→D (forward) or D→M (return) time for the latest complete trip; otherwise current segment duration.
     """
     intervals = _build_intervals(records)
+    intervals = _reclassify_charging_from_soc(intervals, records)
     visits = _build_cluster_visits(intervals)
     trips = _detect_trips(visits)
 

@@ -128,6 +128,7 @@ def fetch_timebox_data_from_fetch_geo(
                     'event_datetime': point.get('event_datetime'),
                     'speed': point.get('speed', 0),
                     'odometer': point.get('odometer', 0),
+                    'soc': point.get('soc'),
                     'registration_number': reg_no,
                     'last_connected': point.get('gps_time'),  # Use gps_time as last_connected
                     'gps_location': f"{point.get('latitude', 0)},{point.get('longitude', 0)}",
@@ -3111,10 +3112,19 @@ def twins_api_proxy(request):
         # Build URL using configured vendor/spv from settings
         vendor = getattr(settings, 'TWINS_VENDOR', 'intangles')
         spv = getattr(settings, 'TWINS_SPV', 'ultratech')
-        api_url = f"{twins_url}latest_points_combined?vendor={vendor}&spv={spv}&limit={limit}"
-        
-        logger.info(f"🔄 Proxying TWINS API request: vendor={vendor}, spv={spv}, limit={limit}")
-        
+        api_url = f"{twins_url}latest_points?vendor={vendor}&spv={spv}&limit={limit}"
+
+        # Global shared cache — all users get the same snapshot, TWINS is hit once per TTL
+        _CACHE_KEY = f'livetracker_latest_points_{vendor}_{spv}_{limit}'
+        _CACHE_TTL = 30  # seconds
+
+        cached = cache.get(_CACHE_KEY)
+        if cached is not None:
+            logger.info(f"✅ Serving latest_points from cache ({vendor}/{spv}, {cached.get('total_vehicles', '?')} vehicles)")
+            return JsonResponse(cached, safe=True)
+
+        logger.info(f"🔄 Fetching latest_points from TWINS API: vendor={vendor}, spv={spv}, limit={limit}")
+
         # Make request to TWINS API with token
         response = requests.get(
             api_url,
@@ -3123,9 +3133,9 @@ def twins_api_proxy(request):
             },
             timeout=20  # 20 second timeout
         )
-        
+
         response.raise_for_status()
-        
+
         data = response.json()
         logger.info(f"✅ TWINS API response: {data.get('total_vehicles', '?')} vehicles (spv=ultratech)")
 
@@ -3143,6 +3153,7 @@ def twins_api_proxy(request):
                     pt['gps_time'] = datetime.fromtimestamp(raw_gps, tz=_ist_tz).strftime('%Y-%m-%dT%H:%M:%S')
                 pt['last_connected'] = pt.get('gps_time') or pt.get('event_datetime')
 
+        cache.set(_CACHE_KEY, data, _CACHE_TTL)
         return JsonResponse(data, safe=True)
         
     except requests.Timeout:

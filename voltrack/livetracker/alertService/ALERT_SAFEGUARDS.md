@@ -156,6 +156,44 @@ UNPLANNED_STOP_SECONDS = 10 * 60  # 10 minutes
 
 ---
 
+## 5. Staleness Guard (Live Toast Freshness)
+
+Prevents old/backlogged alerts from appearing as if they just happened.
+
+**The bug this guards against**: alerts were always timestamped with
+*processing* time (`datetime.now()`), never the alert's real trigger time.
+So a backlogged, redelivered, or late-arriving SQS message (e.g. from
+`process_vendor_alerts` / `sqs_script.py`) processed today would show up in
+the live toast as brand new, even if the underlying event was days old.
+`Event.created_at` is `auto_now_add=True`, so it silently always reflects
+"now", not the event's actual age — this is easy to reintroduce if a new
+code path creates `Event` rows without going through the guard below.
+
+**Implementation** (`livenotif/utils.py::_push_alert`):
+- The real event time (`event_trigger_timestamp` from the SQS payload,
+  threaded through `notification_service.py::_send_livenotif`) is used to
+  compute the alert's actual age.
+- If older than `STALE_ALERT_THRESHOLD_MINUTES` (30 min), the `Event` is
+  created with `is_active=False` — recorded for history/audit, but never
+  shown as a live toast.
+- `created_at` is backdated to the real trigger time (via a follow-up
+  `.update()`, since `auto_now_add` ignores any value passed to `create()`).
+
+**Defense in depth** (`livenotif/views.py`): `get_active_toasts` and
+`get_latest_alerts` additionally require `created_at` within a rolling
+4-hour window on top of `is_active=True`, so even a future bug that creates
+a stale `Event` with `is_active=True` still can't resurface as live.
+
+**Rule for any new alert-creation code path**: never call
+`Event.objects.create(...)` directly for something that should be
+"live". Always go through `livenotif.high/medium/low(...)` (which calls
+`_push_alert`) and always pass the real trigger timestamp — don't default
+to `datetime.now()` unless the alert is genuinely happening right now.
+
+**Regression tests**: `livenotif/tests.py::StaleAlertRegressionTests`.
+
+---
+
 ## Alert Metrics Logging
 
 System logs detailed metrics for monitoring and debugging.

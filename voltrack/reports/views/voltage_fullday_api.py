@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 # Projects that have cell-wise data available via unified API
 UNIFIED_PROJECTS  = {'MBMT', 'UMT'}
 # Projects that have cell-wise data available via raw-parsed API
-RAW_PARSED_PROJECTS = {'NAGPUR'}
+RAW_PARSED_PROJECTS = {'NAGPUR', 'JM_BAXI', 'GTI'}
 # Projects where cell-wise data is not yet available
 COMING_SOON_PROJECTS = {'ULTRATECH', 'VECV', 'STAR_CEMENT'}
 

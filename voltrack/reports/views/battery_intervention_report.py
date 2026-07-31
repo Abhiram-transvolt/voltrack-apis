@@ -8,9 +8,11 @@ from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Avg, Count, F, FloatField, Max, Min, Q, Sum
 from django.db.models.functions import TruncMonth, TruncWeek
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import render
+from django.template.loader import render_to_string
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
 from vehicle.models.capa_action import CAPAAction
@@ -23,6 +25,8 @@ __all__ = [
     'battery_intervention_report_download_full_csv',
     'battery_intervention_vehicle_api',
     'battery_intervention_drilldown_api',
+    'battery_intervention_bulk_status_update',
+    'battery_intervention_logs_partial',
 ]
 
 
@@ -41,7 +45,11 @@ def _apply_filters(qs, request):
     vehicle         = request.GET.get('vehicle', '').strip()
 
     if status_filter:
-        qs = qs.filter(status=status_filter)
+        # Supports a single value ("open") or comma-separated multiple
+        # ("resolved,closed") — the latter powers the "Resolved / Closed"
+        # KPI card, which represents two statuses at once.
+        statuses = [s.strip() for s in status_filter.split(',') if s.strip()]
+        qs = qs.filter(status__in=statuses)
     if severity_filter:
         qs = qs.filter(severity=severity_filter)
     if alarm_filter:
@@ -69,6 +77,74 @@ def _apply_filters(qs, request):
 
 def _safe_pct(a, b):
     return round(a / b * 100, 1) if b else 0
+
+
+def _paginate_logs(filtered_qs, request, per_page=25):
+    """Paginate a filtered BatteryInterventionLog queryset and build the
+    compact page-range + query-string context shared by the full report page
+    and the AJAX logs-table partial.
+    """
+    paginator = Paginator(filtered_qs, per_page)
+    page_num  = request.GET.get('page', 1)
+    page_obj  = paginator.get_page(page_num)
+
+    # Force-evaluate so prefetch_related runs on the actual page slice
+    # (prefetch_related silently no-ops on an unevaluated sliced queryset).
+    page_obj.object_list = list(page_obj.object_list)
+
+    current    = page_obj.number
+    num_pages  = paginator.num_pages
+    delta      = 2  # pages on each side of current
+    page_range = {
+        'left':   list(range(max(1, current - delta), current)),
+        'right':  list(range(current + 1, min(num_pages + 1, current + delta + 1))),
+        'show_left_ellipsis':  (current - delta) > 2,
+        'show_right_ellipsis': (current + delta) < num_pages - 1,
+    }
+
+    # Preserve all current GET params except 'page' for paginator links
+    params = request.GET.copy()
+    params.pop('page', None)
+    query_string = params.urlencode()
+
+    return page_obj, page_range, paginator.num_pages, query_string
+
+
+# ---------------------------------------------------------------------------
+# AJAX: logs table only — powers the clickable KPI cards / status pills /
+# pagination without a full page reload. Deliberately skips the heavy
+# analytics (charts, pivots, CAPA/risk aggregates) that the main view builds.
+# ---------------------------------------------------------------------------
+
+@login_required
+def battery_intervention_logs_partial(request):
+    base_qs = BatteryInterventionLog.objects.select_related(
+        'reported_by', 'last_updated_by'
+    ).prefetch_related('capa_actions', 'attachments')
+
+    filtered_qs = _apply_filters(base_qs, request).order_by('-issue_reported_date')
+    total = filtered_qs.count()
+
+    page_obj, page_range, total_pages, query_string = _paginate_logs(filtered_qs, request)
+
+    table_html = render_to_string('reports/_battery_intervention_logs_table.html', {
+        'page_obj': page_obj,
+        'page_range': page_range,
+        'total_pages': total_pages,
+        'query_string': query_string,
+        'is_staff': request.user.is_staff,
+    }, request=request)
+
+    if page_obj.paginator.count:
+        count_html = (
+            f'Showing <span class="font-semibold text-gray-800">'
+            f'{page_obj.start_index()}–{page_obj.end_index()}</span> '
+            f'of <span class="font-semibold text-gray-800">{total}</span> log(s)'
+        )
+    else:
+        count_html = 'Showing <span class="font-semibold text-gray-800">0</span> log(s)'
+
+    return JsonResponse({'table_html': table_html, 'count_html': count_html, 'total': total})
 
 
 # ---------------------------------------------------------------------------
@@ -136,7 +212,7 @@ def battery_intervention_report(request):
             severity_map.get('high', 0),
             severity_map.get('critical', 0),
         ],
-        'colors': ['#22c55e', '#f59e0b', '#f97316', '#dc2626'],
+        'colors': ['#22c55e', '#f59e0b', '#fb923c', '#ef4444'],
     }
 
     # ── Status Breakdown ───────────────────────────────────────────────────
@@ -156,7 +232,7 @@ def battery_intervention_report(request):
             status_map.get('resolved', 0),
             status_map.get('closed', 0),
         ],
-        'colors': ['#ef4444', '#f59e0b', '#8b5cf6', '#22c55e', '#6b7280'],
+        'colors': ['#ef4444', '#f59e0b', '#a78bfa', '#22c55e', '#9ca3af'],
     }
 
     # ── Monthly trend ──────────────────────────────────────────────────────
@@ -420,36 +496,9 @@ def battery_intervention_report(request):
     )
 
     # ── Pagination (25 rows per page) ──────────────────────────────────────
-    # Note: prefetch_related on a sliced queryset requires forcing evaluation
-    # before the template renders, otherwise prefetch silently fails.
-    PER_PAGE   = 25
-    paginator  = Paginator(filtered_qs, PER_PAGE)
-    page_num   = request.GET.get('page', 1)
-    page_obj   = paginator.get_page(page_num)
+    page_obj, page_range, total_pages, query_string = _paginate_logs(filtered_qs, request)
 
-    # Force-evaluate so prefetch_related runs on the actual page slice
-    page_obj.object_list = list(page_obj.object_list)
-
-
-    # Build a compact page range (e.g. 1 … 4 5 6 … 20)
-    current    = page_obj.number
-    num_pages  = paginator.num_pages
-    delta      = 2                          # pages on each side of current
-    left_pages  = range(max(1, current - delta), current)
-    right_pages = range(current + 1, min(num_pages + 1, current + delta + 1))
-    show_left_ellipsis  = (current - delta) > 2
-    show_right_ellipsis = (current + delta) < num_pages - 1
-    page_range = {
-        'left':   list(left_pages),
-        'right':  list(right_pages),
-        'show_left_ellipsis':  show_left_ellipsis,
-        'show_right_ellipsis': show_right_ellipsis,
-    }
-
-    # Preserve all current GET params except 'page' for paginator links
-    params = request.GET.copy()
-    params.pop('page', None)
-    query_string = params.urlencode()
+    under_review = filtered_qs.filter(status='under_review').count()
 
     context = {
         'spv': spv,
@@ -457,6 +506,7 @@ def battery_intervention_report(request):
         'total': total,
         'open_count': open_count,
         'in_progress': in_progress,
+        'under_review': under_review,
         'resolved': resolved,
         'closed': closed,
         'critical': critical,
@@ -468,7 +518,7 @@ def battery_intervention_report(request):
         # Pagination — 25 rows per page
         'page_obj': page_obj,
         'page_range': page_range,
-        'total_pages': paginator.num_pages,
+        'total_pages': total_pages,
         'query_string': query_string,
         'vehicle_stats': vehicle_stats,
         'alarm_stats': alarm_stats,
@@ -513,6 +563,10 @@ def battery_intervention_report(request):
         'status_choices':   BatteryInterventionLog._meta.get_field('status').choices,
         'severity_choices': BatteryInterventionLog._meta.get_field('severity').choices,
         'all_alarms': all_alarms,
+
+        # Admin-only control: bulk status change (auto-close rule is
+        # configured from Django admin only — see InterventionAutoCloseRule)
+        'is_staff': request.user.is_staff,
     }
     return render(request, 'reports/battery_intervention_report.html', context)
 
@@ -539,10 +593,10 @@ def battery_intervention_vehicle_api(request):
 @login_required
 def battery_intervention_drilldown_api(request):
     """
-    Generic drilldown API: filter by reporter / resolver / vehicle / month.
+    Generic drilldown API: filter by reporter / resolver / vehicle / month / severity / status.
     GET params:
-        filter_type = reporter | resolver | vehicle | month
-        filter_value = <name or month string>
+        filter_type = reporter | resolver | vehicle | month | severity | status
+        filter_value = <name, month string, severity label, or status label>
     """
     ftype  = request.GET.get('filter_type', '').strip()
     fvalue = request.GET.get('filter_value', '').strip()
@@ -582,6 +636,22 @@ def battery_intervention_drilldown_api(request):
             )
         except ValueError:
             return JsonResponse({'error': f'Invalid month format: {fvalue}'}, status=400)
+    elif ftype == 'severity':
+        # fvalue = chart label, e.g. "Critical" — matches the model value case-insensitively
+        qs = qs.filter(severity__iexact=fvalue)
+    elif ftype == 'status':
+        # fvalue = chart label, e.g. "In Progress" — map back to the stored status code
+        status_key_map = {
+            'open': 'open',
+            'in progress': 'in_progress',
+            'under review': 'under_review',
+            'resolved': 'resolved',
+            'closed': 'closed',
+        }
+        status_key = status_key_map.get(fvalue.strip().lower())
+        if not status_key:
+            return JsonResponse({'error': f'Invalid status: {fvalue}'}, status=400)
+        qs = qs.filter(status=status_key)
     else:
         return JsonResponse({'error': f'Unknown filter_type: {ftype}'}, status=400)
 
@@ -877,3 +947,41 @@ def battery_intervention_report_download_full_csv(request):
         ])
 
     return response
+
+
+# ---------------------------------------------------------------------------
+# Admin-only: bulk status change
+# ---------------------------------------------------------------------------
+
+@login_required
+@require_POST
+def battery_intervention_bulk_status_update(request):
+    """Change the status of many BatteryInterventionLog rows in one click.
+
+    POST JSON body: {"issue_ids": ["A1B2C3", ...], "status": "closed"}
+    """
+    if not request.user.is_staff:
+        return HttpResponseForbidden('Only admins can change status in bulk.')
+
+    try:
+        payload = json.loads(request.body or '{}')
+    except (ValueError, TypeError):
+        return JsonResponse({'error': 'Invalid JSON body'}, status=400)
+
+    issue_ids = payload.get('issue_ids') or []
+    new_status = (payload.get('status') or '').strip()
+
+    valid_statuses = dict(BatteryInterventionLog.STATUS_CHOICES)
+    if new_status not in valid_statuses:
+        return JsonResponse({'error': f'Invalid status: {new_status}'}, status=400)
+    if not issue_ids:
+        return JsonResponse({'error': 'No logs selected'}, status=400)
+
+    logs = BatteryInterventionLog.objects.filter(issue_id__in=issue_ids)
+    updated = 0
+    for log in logs:
+        log.status = new_status
+        log.save(user=request.user)
+        updated += 1
+
+    return JsonResponse({'success': True, 'updated': updated, 'status': new_status})

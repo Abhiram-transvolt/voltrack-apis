@@ -405,8 +405,13 @@ def fetch_mcu_raw_parsed(vendor, spv, reg, date, columns=None, cursor=None):
     return _fetch(url)
 
 
-def fetch_twins(vendor, spv, reg, date, page_size=1000, cursor=None, timeout=30):
-    """Fetch live/near-live OBD data from TWINS API and normalize to our raw format.
+def fetch_twins_temp_soc(vendor, spv, reg, date, page_size=5000, cursor=None, timeout=30):
+    """Fetch live/near-live temp-vs-SOC data from the TWINS /fetch_temp_soc endpoint.
+
+    The records returned already use the same field names as the VOLTRACK
+    bms-raw-parsed API (soc/temperature_highest/voltage/current for intangles,
+    a_/b_/c_ pack fields + soh_*_battery for eka), so they feed straight into
+    _records_to_chart_series without extra normalization.
 
     Returns a dict like: {"data": [...records...], "pagination": {"has_more": bool, "next_cursor": str}}
     """
@@ -426,7 +431,7 @@ def fetch_twins(vendor, spv, reg, date, page_size=1000, cursor=None, timeout=30)
         # include both common cursor names just in case the service expects one
         params += f"&cursor={cursor}&next_cursor={cursor}"
 
-    url = f"{base}/fetch_obd?{params}"
+    url = f"{base}/fetch_temp_soc?{params}"
 
     headers = {}
     if token:
@@ -742,7 +747,7 @@ def battery_temp_vs_soc_api(request):
             try:
                 # Pass the TWINS-specific spv (lowercase/overridden) so the API
                 # receives the correct value regardless of session project casing.
-                raw = fetch_twins(vendor, twins_spv, reg, date, page_size=1000, cursor=cursor)
+                raw = fetch_twins_temp_soc(vendor, twins_spv, reg, date, page_size=5000, cursor=cursor)
                 raw.setdefault("api_used", "twins")
             except requests.exceptions.RequestException:
                 # Fallback to regular VOLTRACK APIs if TWINS fails

@@ -230,7 +230,9 @@ def fetch_active_vehicle_kpi(**params):
         "vecv": 0,
         "ultratech": 0,
         "star_cement": 0,
-        "nagpur": 0
+        "nagpur": 0,
+        "gti": 0,
+        "jm_baxi": 0,
     }
 
     # --- intangles ---
@@ -248,13 +250,18 @@ def fetch_active_vehicle_kpi(**params):
     propel = vendors.get("propel", {}).get("spv_breakdown", {})
     result["star_cement"] = propel.get("star_cement", 0)
 
+    # --- eim ---
+    eim = vendors.get("eim", {}).get("spv_breakdown", {})
+    result["gti"] = eim.get("gti", 0)
+    result["jm_baxi"] = eim.get("jm_baxi", 0)
+
     return {
         "total_vehicles": result
     }
 
 def fetch_average_soh_kpi(**params):
     api_response = fetch_voltrack_api(
-        endpoint="/analytics/vehicle-soh-daily",
+        endpoint="/analytics/daily-soh/all-soh",
         params=params
     )
 

@@ -172,9 +172,10 @@ def _fetch_all_pages(params, headers, timeout=15):
 
 @login_required
 def vehicle_min_max_voltage(request):
-    selected_date = request.GET.get("date", "").strip()
-    spv           = request.session.get("selected_project", "ULTRATECH")
-    export_csv    = request.GET.get("export_csv", "")
+    start_date = request.GET.get("start_date", "").strip()
+    end_date   = request.GET.get("end_date", "").strip()
+    spv        = request.session.get("selected_project", "ULTRATECH")
+    export_csv = request.GET.get("export_csv", "")
 
     # Derive vendor from SPV so the correct data is fetched for each project
     SPV_VENDOR_MAP = {
@@ -188,11 +189,12 @@ def vehicle_min_max_voltage(request):
 
     # New API uses cursor pagination — no page param needed in the view
     context = {
-        "vendor":        vendor,
-        "selected_date": selected_date,
-        "spv":           spv,
-        "data":          [],
-        "total":         0,
+        "vendor":     vendor,
+        "start_date": start_date,
+        "end_date":   end_date,
+        "spv":        spv,
+        "data":       [],
+        "total":      0,
         "error":         None,
         "stats": {
             "total_vehicles":  "--",
@@ -211,8 +213,13 @@ def vehicle_min_max_voltage(request):
         "actual_data_date":   "",
     }
 
-    if not selected_date:
+    if not start_date or not end_date:
         return render(request, "vehicle/vehicle_min_max_voltage.html", context)
+
+    if start_date > end_date:
+        start_date, end_date = end_date, start_date
+        context["start_date"] = start_date
+        context["end_date"]   = end_date
 
     headers = {'x-api-key': settings.PROCESSED_API_TOKEN}
 
@@ -220,8 +227,8 @@ def vehicle_min_max_voltage(request):
         params = {
             "vendor":     vendor,
             "spv":        spv,
-            "start_date": selected_date,
-            "end_date":   selected_date,
+            "start_date": start_date,
+            "end_date":   end_date,
         }
 
         # Fetch all cursor-paginated results
@@ -232,11 +239,12 @@ def vehicle_min_max_voltage(request):
         # if the returned "dt" values genuinely differ from what was requested.
         date_mismatch    = False
         actual_data_date = ""
-        if selected_date and rows:
+        if rows:
             dates_in_response = set(r.get("dt", "") for r in rows if r.get("dt"))
-            # Only flag a mismatch when ALL returned rows are on a different date
-            # (i.e. the API fell back to latest data and ignored the date param)
-            if dates_in_response and not any(d == selected_date for d in dates_in_response):
+            # Only flag a mismatch when ALL returned rows fall outside the
+            # requested range (i.e. the API fell back to latest data and
+            # ignored the date filter).
+            if dates_in_response and not any(start_date <= d <= end_date for d in dates_in_response):
                 date_mismatch    = True
                 actual_data_date = sorted(dates_in_response)[-1]
 
@@ -257,7 +265,8 @@ def vehicle_min_max_voltage(request):
         # ── CSV Export ───────────────────────────────────────────────────────
         if export_csv:
             response = HttpResponse(content_type="text/csv")
-            filename = f"battery_voltages_{vendor}_{selected_date or 'all'}.csv"
+            date_label = start_date if start_date == end_date else f"{start_date}_to_{end_date}"
+            filename = f"battery_voltages_{vendor}_{date_label}.csv"
             response["Content-Disposition"] = f'attachment; filename="{filename}"'
             writer = csv.writer(response)
             writer.writerow([

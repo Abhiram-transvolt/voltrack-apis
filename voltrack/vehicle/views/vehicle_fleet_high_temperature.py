@@ -3,6 +3,7 @@ import requests
 import json
 import csv
 import re
+import logging
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from django.http import HttpResponse, JsonResponse
@@ -13,6 +14,9 @@ from django.conf import settings
 
 from vehicle.vendor_spv_list import SPV_VENDOR_MAP
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
+from dashboard.services.live_obd_service import compute_live_alerts, extract_max_temp
+
+logger = logging.getLogger(__name__)
 
 HIGH_TEMP_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/high-temperature"
 LIVE_ALERTS_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/livealerts"
@@ -291,26 +295,21 @@ def vehicle_fleet_high_temperature(request):
             "chart_dates": json.dumps(chart_dates),
         })
 
-    except requests.exceptions.ConnectionError:
-        context["error"] = (
-            "Could not connect to the API. "
-            "Make sure the local server is running on port 9099."
-        )
-    except requests.exceptions.Timeout:
-        context["error"] = "API request timed out after 15 seconds. Please try again."
+    except requests.exceptions.ConnectionError as e:
+        logger.warning("vehicle_fleet_high_temperature: connection error: %s", e)
+        context["error"] = "No data found."
+    except requests.exceptions.Timeout as e:
+        logger.warning("vehicle_fleet_high_temperature: timeout: %s", e)
+        context["error"] = "No data found. Please try again."
     except requests.exceptions.HTTPError as e:
-        status_code = e.response.status_code if e.response else "unknown"
-        error_detail = ""
-        try:
-            if e.response and e.response.text:
-                error_detail = f" Details: {e.response.text[:200]}"
-        except Exception:
-            pass
-        context["error"] = f"API returned HTTP {status_code}. Please check your filters.{error_detail}"
+        logger.warning("vehicle_fleet_high_temperature: HTTP error: %s", e)
+        context["error"] = "No data found."
     except (ValueError, KeyError) as e:
-        context["error"] = f"Unexpected response format from API: {str(e)}"
+        logger.warning("vehicle_fleet_high_temperature: unexpected response format: %s", e)
+        context["error"] = "No data found."
     except Exception as e:
-        context["error"] = f"An unexpected error occurred: {str(e)}"
+        logger.exception("vehicle_fleet_high_temperature: unexpected error: %s", e)
+        context["error"] = "No data found."
 
     return render(request, "vehicle/vehicle_fleet_high_temperature.html", context)
 
@@ -390,7 +389,11 @@ def vehicle_live_high_temp_api(request):
             except (ValueError, TypeError):
                 temp = None
 
-            ts = telemetry.get("timestamp") or item.get("triggered_at") or item.get("received_at")
+            ts = telemetry.get("timestamp")
+            if ts is None:
+                ts = item.get("triggered_at")
+            if ts is None:
+                ts = item.get("received_at")
             try:
                 ts = int(ts) if ts is not None else None
             except (ValueError, TypeError):
@@ -432,6 +435,10 @@ def vehicle_live_high_temp_api(request):
                 "first_time": _epoch_ms_to_ist_str(entry["_first_ms"]),
                 "last_time": _epoch_ms_to_ist_str(entry["_last_ms"]),
                 "duration": _format_span(entry["_first_ms"], entry["_last_ms"]),
+                "first_ts": entry["_first_ms"],
+                "last_ts": entry["_last_ms"],
+                "duration_secs": (max(0, int((entry["_last_ms"] - entry["_first_ms"]) / 1000))
+                                  if entry["_first_ms"] is not None and entry["_last_ms"] is not None else None),
                 "events": [{"time": e["time"], "value": e["value"], "message": e["message"]} for e in entry["events"]],
             })
 
@@ -450,9 +457,53 @@ def vehicle_live_high_temp_api(request):
         })
 
     except requests.exceptions.RequestException as e:
-        return JsonResponse({"success": False, "error": f"Live alerts API error: {str(e)[:200]}"}, status=502)
+        logger.warning("vehicle_live_high_temp_api: request to livealerts API failed: %s", e)
+        return JsonResponse({"success": False, "error": "No data found."}, status=502)
     except Exception as e:
-        return JsonResponse({"success": False, "error": f"Unexpected error: {str(e)[:200]}"}, status=500)
+        logger.exception("vehicle_live_high_temp_api: unexpected error: %s", e)
+        return JsonResponse({"success": False, "error": "No data found."}, status=500)
+
+
+def _live_obd_temp_severity(val):
+    if val is None:
+        return "normal"
+    if val >= 40:
+        return "critical"
+    if val >= 35:
+        return "warning"
+    return "normal"
+
+
+@login_required
+def vehicle_live_obd_high_temp_api(request):
+    """
+    Live high-temperature vehicles from the TWINS latest_points_obd feed.
+
+    Separate from vehicle_live_high_temp_api (which serves the existing "Last 24
+    hrs" livealerts card). Vehicles whose latest reading crosses 40 °C are kept
+    for one hour (see dashboard.services.live_obd_service), so the chart shows a
+    rolling last-hour view of high-temperature events rather than a single
+    instant. The frontend polls this every 5 minutes.
+    """
+    spv = request.GET.get("spv", "").strip() or request.session.get("selected_project", "ULTRATECH")
+    vendor = SPV_VENDOR_MAP.get(spv, "intangles")
+
+    try:
+        payload = compute_live_alerts(
+            spv, vendor,
+            metric="temp",
+            threshold=40,
+            mode="high",
+            value_fn=extract_max_temp,
+            severity_fn=_live_obd_temp_severity,
+        )
+        return JsonResponse(payload)
+    except requests.exceptions.RequestException as e:
+        logger.warning("vehicle_live_obd_high_temp_api: request failed: %s", e)
+        return JsonResponse({"success": False, "error": "No data found."}, status=502)
+    except Exception as e:
+        logger.exception("vehicle_live_obd_high_temp_api: unexpected error: %s", e)
+        return JsonResponse({"success": False, "error": "No data found."}, status=500)
 
 
 @login_required
@@ -532,6 +583,8 @@ def vehicle_temp_history_api(request):
         })
 
     except requests.exceptions.RequestException as e:
-        return JsonResponse({"error": f"API error: {str(e)[:200]}"}, status=500)
+        logger.warning("vehicle_temp_history_api: request failed: %s", e)
+        return JsonResponse({"error": "No data found."}, status=502)
     except Exception as e:
-        return JsonResponse({"error": f"Unexpected error: {str(e)[:200]}"}, status=500)
+        logger.exception("vehicle_temp_history_api: unexpected error: %s", e)
+        return JsonResponse({"error": "No data found."}, status=500)

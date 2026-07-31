@@ -6,6 +6,7 @@ from import_export import resources
 from .models.batteryInterventionLogs import (
     BatteryInterventionAttachment,
     BatteryInterventionLog,
+    InterventionAutoCloseRule,
 )
 from .models.resolver_name import ResolverName
 from .models.fault_models.fault_master import FaultMaster
@@ -17,7 +18,21 @@ class BatteryInterventionLogResource(resources.ModelResource):
         model = BatteryInterventionLog
         skip_unchanged = True
         report_skipped = True
-        import_id_fields = ('issue_id',)  
+        import_id_fields = ('issue_id',)
+
+    def _user_label(self, user):
+        if not user:
+            return ''
+        return user.get_full_name() or user.username
+
+    def dehydrate_reported_by(self, obj):
+        return self._user_label(obj.reported_by)
+
+    def dehydrate_last_updated_by(self, obj):
+        return self._user_label(obj.last_updated_by)
+
+    def dehydrate_closed_by(self, obj):
+        return self._user_label(obj.closed_by)
 
 
 class BatteryInterventionAttachmentInline(admin.TabularInline):
@@ -184,6 +199,27 @@ class BatteryInterventionLogAdmin(ImportExportModelAdmin):
         self.message_user(request, f'{updated} alarm(s) marked as closed.')
 
     mark_as_closed.short_description = 'Mark selected as Closed'
+
+
+# -------------------- INTERVENTION AUTO-CLOSE RULE (singleton) --------------------
+@admin.register(InterventionAutoCloseRule)
+class InterventionAutoCloseRuleAdmin(admin.ModelAdmin):
+    """Singleton config editable here or from the Battery Intervention Report page."""
+
+    list_display = ('enabled', 'days', 'updated_by', 'updated_at')
+    fields = ('enabled', 'days', 'updated_by', 'updated_at')
+    readonly_fields = ('updated_by', 'updated_at')
+
+    def has_add_permission(self, request):
+        # Only one row ever exists — block manual "Add" once it's been created.
+        return not InterventionAutoCloseRule.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def save_model(self, request, obj, form, change):
+        obj.updated_by = request.user
+        obj.save()
 
 
 # -------------------- ATTACHMENT ADMIN --------------------

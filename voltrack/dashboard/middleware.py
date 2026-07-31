@@ -151,6 +151,8 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
 
             # -------------------- LOG --------------------
             try:
+                full_path_to_log = request.build_absolute_uri()[:500]
+                logger.debug(f"DEBUG LOGGING ACTION: URL is {full_path_to_log}")
                 UserActionLog.objects.create(
                     user=request.user,
                     role=role,
@@ -159,7 +161,7 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
                     session_id=session_id,
                     section=section,
                     action=action,
-                    path=request.path,
+                    path=full_path_to_log,
                     method=request.method,
                     response_status=response.status_code,
                     duration_ms=duration_ms,

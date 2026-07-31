@@ -1,0 +1,39 @@
+{% load static %}
+<script>
+    // Full menu shown for every vehicle, on every depot. Only "Live Tracker"'s
+    // destination changes by depot: IPLT/Ultratech has its own vehicle-wise
+    // Live Tracker page (ultratechUrl); every other depot (UMT, MBMT, Nagpur,
+    // VECV, STAR_CEMENT, GTI, JM_BAXI, ...) has no such page, so it opens the
+    // Global Tracker instead, pre-selected and pre-searched for the vehicle
+    // (globalUrl, via the site-wide project-prefixed URL convention, e.g.
+    // /mbmt/globaltracker/?search=...). See vehicle-context-menu.js for how
+    // ultratechUrl vs globalUrl is picked per click.
+    window.VEHICLE_CONTEXT_MENU_PAGES = [
+        { group: 'Overview', label: 'Vehicle Detail', url: "{% url 'dashboard:vehicle_detail' registration_number='__REG__' %}" },
+        {
+            group: 'Overview', label: 'Live Tracker',
+            ultratechUrl: "{% url 'livetracker:vehicle' registration_number='__REG__' %}",
+            globalUrl: "/__PROJECT_SLUG__/globaltracker/?search=__REG__"
+        },
+        { group: 'Overview', label: 'Tear Sheet', url: "{% url 'dashboard:vehicle_dashboard' %}?registration_number=__REG__" },
+        { group: 'Issues', label: 'DTC / Alerts History', url: "{% url 'vehicle:vehicle_alerts' %}?vehicle_number=__REG__" },
+        { group: 'Issues', label: 'Intervention Logs', url: "{% url 'vehicle:battery_intervention_logs' %}?search=__REG__" },
+        { group: 'Reports', label: 'Temp vs SOC', url: "{% url 'battery:battery_temp_vs_soc' %}?registration_number=__REG__" },
+        { group: 'Reports', label: 'Motor Temp vs Time', url: "{% url 'vehicle:motor_temp_vs_time' %}?registration_number=__REG__" },
+        { group: 'Reports', label: 'Low SOC Report', url: "{% url 'reports:low_soc_report' %}?registration_number=__REG__" },
+        { group: 'Reports', label: 'Speed vs Time', url: "{% url 'reports:speed_vs_time_report' %}?registration_number=__REG__" },
+        { group: 'Reports', label: 'Speed Violations', url: "{% url 'reports:speed_violation_report' %}?registration_number=__REG__" },
+    ];
+
+    // Default depot context for elements on THIS page that don't carry their
+    // own data-vehicle-project (i.e. almost everything — a page's vehicles
+    // all belong to whichever single project that page itself is scoped to).
+    // show_iplt_links / selected_project_slug come from the same
+    // project_spv_context (dashboard/context_processors.py) that the
+    // sidebar's own IPLT-vs-Global-Tracker nav-link split uses, so "Live
+    // Tracker" resolves correctly for any page browsed under e.g. /mbmt/...
+    // without needing every such page to separately tag each element.
+    window.VEHICLE_CONTEXT_MENU_DEFAULT_IS_ULTRATECH = {{ show_iplt_links|yesno:"true,false" }};
+    window.VEHICLE_CONTEXT_MENU_DEFAULT_PROJECT_SLUG = "{{ selected_project_slug|default:'' }}";
+</script>
+<script src="{% static 'js/vehicle-context-menu.js' %}"></script>

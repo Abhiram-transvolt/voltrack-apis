@@ -30,7 +30,7 @@
     <div class="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
         <div>
             <p class="text-xs text-gray-400">Vehicle</p>
-            <p class="font-bold font-mono text-gray-900">{{ stats.registration_number }}</p>
+            <p class="font-bold font-mono text-gray-900" data-vehicle-number="{{ stats.registration_number }}">{{ stats.registration_number }}</p>
         </div>
         <div>
             <p class="text-xs text-gray-400">Date</p>
@@ -303,6 +303,8 @@ if (PAGE_HAS_MORE && PAGE_CURSOR) {
 }
 </script>
 {% endif %}
+
+{% include 'dashboard/partials/_vehicle_context_menu.html' %}
 
 </body>
 </html>

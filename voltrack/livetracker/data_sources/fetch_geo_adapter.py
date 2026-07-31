@@ -28,7 +28,7 @@ class FetchGeoAdapter:
     - Direct integration with timebox journey detection
     """
 
-    BASE_URL = os.getenv('TWINS_API_URL')
+    BASE_URL = os.getenv('TWINS_API_URL', '').rstrip('/') + '/fetch_points'
     BATCH_WINDOW_HOURS = 1  # Split into 1-hour windows to avoid server chunking issues
     TIMEOUT_SECONDS = 120
 
@@ -169,50 +169,59 @@ class FetchGeoAdapter:
             'vendor': vendor,
             'spv': spv,
             'start_time': start_time.strftime('%Y-%m-%d %H:%M:%S'),
-            'end_time': end_time.strftime('%Y-%m-%d %H:%M:%S')
+            'end_time': end_time.strftime('%Y-%m-%d %H:%M:%S'),
+            'page_size': 1000,
         }
 
-        response = requests.get(
-            self.BASE_URL,
-            headers=self.headers,
-            params=params,
-            timeout=self.TIMEOUT_SECONDS,
-            stream=False
-        )
+        all_vehicles = defaultdict(list)
+        cursor = None
 
-        response.raise_for_status()
-        data = response.json()
+        while True:
+            if cursor:
+                params['cursor'] = cursor
+            elif 'cursor' in params:
+                del params['cursor']
 
-        # Extract vehicles from response
-        vehicles = data.get('vehicles', {})
-        processed_vehicles = {}
+            response = requests.get(
+                self.BASE_URL,
+                headers=self.headers,
+                params=params,
+                timeout=self.TIMEOUT_SECONDS,
+                stream=False
+            )
 
-        for reg_no, points in vehicles.items():
-            processed_points = []
+            response.raise_for_status()
+            data = response.json()
 
-            for point in points:
-                try:
-                    processed_point = {
-                        'latitude': float(point.get('latitude', 0)),
-                        'longitude': float(point.get('longitude', 0)),
-                        'vehicle_status': self._normalize_vehicle_status(
-                            point.get('vehicle_status', 'traveling')
-                        ),
-                        'gps_time': self._parse_datetime(point.get('gps_time')),
-                        'event_datetime': self._parse_datetime(point.get('event_datetime')),
-                        'speed': float(point.get('speed', 0)),
-                        'odometer': float(point.get('odometer', 0)),
-                        'registration_number': reg_no
-                    }
-                    processed_points.append(processed_point)
-                except (ValueError, TypeError) as e:
-                    logger.warning(f"Failed to process point for {reg_no}: {str(e)}")
-                    continue
+            for reg_no, points in data.get('vehicles', {}).items():
+                for point in points:
+                    try:
+                        soc_raw = point.get('soc')
+                        processed_point = {
+                            'latitude': float(point.get('latitude', 0)),
+                            'longitude': float(point.get('longitude', 0)),
+                            'vehicle_status': self._normalize_vehicle_status(
+                                point.get('vehicle_status', 'traveling')
+                            ),
+                            'gps_time': self._parse_datetime(point.get('gps_time')),
+                            'event_datetime': self._parse_datetime(point.get('event_datetime')),
+                            'speed': float(point.get('speed', 0)),
+                            'odometer': float(point.get('vcu_odometer') or point.get('odometer') or 0),
+                            'soc': float(soc_raw) if soc_raw is not None else None,
+                            'registration_number': reg_no,
+                        }
+                        all_vehicles[reg_no].append(processed_point)
+                    except (ValueError, TypeError) as e:
+                        logger.warning(f"Failed to process point for {reg_no}: {str(e)}")
+                        continue
 
-            if processed_points:
-                processed_vehicles[reg_no] = processed_points
+            if not data.get('has_more'):
+                break
+            cursor = data.get('next_cursor')
+            if not cursor:
+                break
 
-        return processed_vehicles
+        return {reg: pts for reg, pts in all_vehicles.items() if pts}
 
     @staticmethod
     def _normalize_vehicle_status(status: str) -> str:

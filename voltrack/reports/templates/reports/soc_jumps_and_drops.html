@@ -382,7 +382,7 @@
                     {% for event in events %}
                     <tr class="hover:bg-gray-50 transition-colors">
                         <td class="px-6 py-4">
-                            <span class="font-medium text-gray-900">{{ event.registration_number }}</span>
+                            <span class="font-medium text-gray-900" data-vehicle-number="{{ event.registration_number }}">{{ event.registration_number }}</span>
                         </td>
                         <td class="px-6 py-4">
                             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold {% if event.event_type == 'jump' %}bg-orange-100 text-orange-800{% else %}bg-red-100 text-red-800{% endif %}">

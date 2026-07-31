@@ -30,9 +30,25 @@
         color: #991b1b;
     }
     
+    .status-badge-unknown {
+        background-color: #f1f5f9;
+        color: #475569;
+    }
+
     .health-bar-green { background-color: #22c55e; }
     .health-bar-yellow { background-color: #d97706; }
     .health-bar-red { background-color: #ef4444; }
+    .health-bar-gray { background-color: #cbd5e1; }
+
+    /* Vehicles reporting SOH but no odometer — excluded from the scatter,
+       pinned to the top of the table and tinted so they stand out. */
+    .no-odo-row {
+        background-color: #fffbeb;
+        box-shadow: inset 3px 0 0 #f59e0b;
+    }
+    .no-odo-row:hover {
+        background-color: #fef3c7 !important;
+    }
     
     .loading-spinner {
         border: 3px solid #f3f4f6;
@@ -256,6 +272,30 @@
         color: #fca5a5;
     }
 
+    body.theme-dark #pageContent .status-badge-unknown {
+        background-color: rgba(148, 163, 184, 0.22);
+        color: #cbd5e1;
+    }
+
+    body.theme-dark #pageContent #degradationInfoPanel {
+        border-color: #334155;
+        box-shadow: 0 20px 60px rgba(2, 6, 23, 0.65);
+    }
+
+    body.theme-dark #pageContent #degradationInfoBtn:hover,
+    body.theme-dark #pageContent #degradationInfoClose:hover {
+        background-color: #1e293b;
+    }
+
+    body.theme-dark #pageContent .no-odo-row {
+        background-color: rgba(245, 158, 11, 0.12);
+        box-shadow: inset 3px 0 0 #f59e0b;
+    }
+
+    body.theme-dark #pageContent .no-odo-row:hover {
+        background-color: rgba(245, 158, 11, 0.2) !important;
+    }
+
     body.theme-dark #trendlineStats .bg-blue-50 {
         background-color: #1e293b !important;
         border-color: #334155 !important;
@@ -440,6 +480,11 @@
             <div>
                 <h2 class="text-lg font-semibold text-gray-900">SOH vs Odometer Reading</h2>
                 <p class="text-xs text-gray-500 mt-0.5">Includes 7-day moving average of fleet SOH over the last 30 days (right axis)</p>
+                {% if scatter_missing_odometer %}
+                <p class="text-xs text-gray-400 mt-0.5">
+                    {{ scatter_missing_odometer }} vehicle{{ scatter_missing_odometer|pluralize }} hidden — no odometer reading available
+                </p>
+                {% endif %}
             </div>
             <div class="flex items-center gap-3">
                 <button id="scatterOdoOutlierBtn" type="button"
@@ -521,7 +566,7 @@
                         <tbody class="divide-y divide-gray-100">
                             {% for v in outlier_stats.outliers %}
                             <tr class="hover:bg-gray-50">
-                                <td class="py-2 font-semibold text-blue-600">{{ v.registration_number }}</td>
+                                <td class="py-2 font-semibold text-blue-600" data-vehicle-number="{{ v.registration_number }}">{{ v.registration_number }}</td>
                                 <td class="py-2">{{ v.soh }}%</td>
                                 <td class="py-2">{{ v.odometer|default:"N/A" }} km</td>
                                 <td class="py-2 font-mono">{{ v.deviation }}σ</td>
@@ -546,6 +591,135 @@
                 </p>
             </div>
             {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Fast SOH Degradation vs Fleet -->
+    {% if total_vehicles > 0 %}
+    <div class="bg-white p-3 rounded-lg shadow-sm border border-gray-200" id="degradationCard">
+        <div class="relative flex items-start justify-between gap-3 mb-2">
+            <div>
+                <h2 class="text-lg font-semibold text-gray-900">Fastest SOH Degradation vs Fleet</h2>
+                <p id="degradationSummary" class="text-xs text-gray-500 mt-0.5"></p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+                <span id="degradationModeBadge" class="hidden px-2 py-1 text-xs font-semibold rounded-full"></span>
+                <button id="degradationInfoBtn" type="button"
+                        class="p-1.5 rounded-lg border border-gray-300 text-gray-500 hover:bg-gray-50 transition-colors"
+                        aria-label="About this chart" aria-expanded="false" aria-controls="degradationInfoPanel">
+                    <i data-lucide="info" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div id="degradationInfoPanel" role="dialog" aria-label="About this chart"
+                 style="display: none;"
+                 class="absolute right-0 top-10 z-30 w-[min(34rem,calc(100vw-3rem))] max-h-[70vh] overflow-y-auto
+                        bg-white border border-gray-200 rounded-lg shadow-lg p-4 text-left">
+                <div class="flex items-start justify-between gap-3 mb-2">
+                    <h3 class="text-sm font-semibold text-gray-900">About this chart</h3>
+                    <button id="degradationInfoClose" type="button" class="p-1 rounded hover:bg-gray-100" aria-label="Close">
+                        <i data-lucide="x" class="w-4 h-4 text-gray-500"></i>
+                    </button>
+                </div>
+
+                <dl class="space-y-3 text-xs text-gray-600 leading-relaxed">
+                    <div>
+                        <dt class="font-semibold text-gray-900">What you are looking at</dt>
+                        <dd>The vehicles losing State of Health fastest, plotted over the last year. The dashed grey
+                            line is the fleet median — a vehicle pulling away below it is degrading faster than its peers.
+                            Hover a line to see that vehicle alone.</dd>
+                    </div>
+                    <div>
+                        <dt class="font-semibold text-gray-900">Why it matters</dt>
+                        <dd>A pack degrading faster than the fleet is the earliest warning of a cell or thermal problem —
+                            it shows up here long before the vehicle's absolute SOH falls far enough to register as
+                            Critical. <span class="font-medium">Months to 80%</span> projects when it reaches the
+                            replacement threshold if nothing changes.</dd>
+                    </div>
+                    <div>
+                        <dt class="font-semibold text-gray-900">How the rate is measured</dt>
+                        <dd>SOH is sampled twice a week. Isolated bad readings — sensor dropouts that collapse and
+                            recover — are removed with a rolling median<span id="degradationInfoSpikes"></span>, then a
+                            least-squares line is fitted to what remains. Its slope is the rate, in %SOH lost per 30 days.
+                            The drawn curve is smoothed further for readability; that smoothing never affects the numbers,
+                            and hovering shows the reading behind it.</dd>
+                    </div>
+                    <div>
+                        <dt class="font-semibold text-gray-900">Robust z-score</dt>
+                        <dd>How far a vehicle sits from the fleet median, in robust standard deviations. It uses the
+                            median and MAD (median absolute deviation) rather than mean and standard deviation, because
+                            the fast-degrading vehicles we are hunting would themselves inflate a mean-based threshold
+                            and so hide from it. <span class="font-medium">z ≥ 3</span> marks a genuine statistical
+                            outlier<span id="degradationInfoThreshold"></span>.</dd>
+                    </div>
+                    <div id="degradationInfoFallback" style="display: none;">
+                        <dt class="font-semibold text-gray-900">Why nothing is flagged as an outlier</dt>
+                        <dd>Every vehicle in this fleet is degrading at a similar pace, so none stands apart
+                            statistically. Rather than show an empty chart, the section falls back to ranking and lists
+                            the fastest vehicles — worth watching, but not abnormal.</dd>
+                    </div>
+                    <div>
+                        <dt class="font-semibold text-gray-900">Reading the table</dt>
+                        <dd><span class="font-medium">vs Fleet</span> is the multiple of the fleet median rate.
+                            <span class="font-medium">R²</span> is how well a straight line fits — a low value means the
+                            vehicle is erratic rather than steadily degrading, so treat its rate with caution.
+                            <span class="font-medium">Observed drop</span> is the actual SOH lost between the first and
+                            latest sample, as opposed to the fitted rate.</dd>
+                    </div>
+                </dl>
+            </div>
+        </div>
+
+        <div id="degradationLoader" class="h-96 flex flex-col items-center justify-center bg-gray-50 rounded-lg">
+            <div class="loading-spinner mb-3"></div>
+            <p class="text-sm text-gray-500 font-medium">Analysing a year of SOH history...</p>
+            <p class="text-xs text-gray-400 mt-1">This can take up to a minute on first load</p>
+        </div>
+        <div id="degradationWrap" style="display: none;" class="h-96">
+            <canvas id="degradationChart"></canvas>
+        </div>
+        <div id="degradationEmpty" style="display: none;" class="h-96 flex items-center justify-center bg-gray-50 rounded-lg">
+            <div class="empty-state">
+                <i data-lucide="trending-down" class="empty-state-icon"></i>
+                <p class="text-gray-600 font-medium">Not enough SOH history</p>
+                <p class="text-sm text-gray-500 mt-1" id="degradationEmptyDetail">Vehicles need at least 6 weeks of readings before a degradation rate can be fitted</p>
+            </div>
+        </div>
+
+        <div id="degradationTableBlock" style="display: none;" class="mt-3 pt-3 border-t border-gray-100">
+            <button id="degradationTableToggle" type="button"
+                    class="flex items-center gap-2 text-left w-full"
+                    aria-controls="degradationTableSection" aria-expanded="false">
+                <span id="degradationTableIcon" class="inline-flex">
+                    <i data-lucide="chevron-right" class="w-4 h-4 text-gray-500"></i>
+                </span>
+                <span class="text-sm font-semibold text-gray-900">Degradation details</span>
+                <span id="degradationTableCount" class="text-xs text-gray-500 font-normal"></span>
+            </button>
+
+            <div id="degradationTableSection" class="mt-3 overflow-x-auto" style="display: none;">
+                <table class="w-full text-sm">
+                    <thead class="bg-gray-50 border-b border-gray-200">
+                        <tr class="text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                            <th class="px-3 py-2">Registration No.</th>
+                            <th class="px-3 py-2" title="SOH percentage points lost per 30 days">Rate (%/month)</th>
+                            <th class="px-3 py-2" title="Projected loss over 12 months at the same rate">Rate (%/year)</th>
+                            <th class="px-3 py-2" title="How many times the fleet median rate">vs Fleet</th>
+                            <th class="px-3 py-2" title="Robust z-score against the fleet median (median/MAD)">Robust z</th>
+                            <th class="px-3 py-2" title="Goodness of the straight-line fit">R²</th>
+                            <th class="px-3 py-2">Latest SOH</th>
+                            <th class="px-3 py-2" title="Drop between the first and latest sampled point">Observed drop</th>
+                            <th class="px-3 py-2" title="Months until 80% SOH if the current rate continues">Months to 80%</th>
+                        </tr>
+                    </thead>
+                    <tbody id="degradationTableBody" class="divide-y divide-gray-200"></tbody>
+                </table>
+                <p class="text-xs text-gray-400 mt-2">
+                    Rates are least-squares fits over half-weekly averages after despiking. A low R² means the vehicle's SOH is
+                    genuinely erratic rather than steadily degrading, so treat its rate with caution.
+                </p>
+            </div>
         </div>
     </div>
     {% endif %}
@@ -589,7 +763,21 @@
     <div class="bg-white rounded-lg shadow-sm border border-gray-200">
         <div class="p-3 border-b border-gray-200">
             <div class="flex items-center justify-between">
-                <h2 class="text-lg font-semibold text-gray-900">Battery Details</h2>
+                <div>
+                    <h2 class="text-lg font-semibold text-gray-900">Battery Details</h2>
+                    {% if table_missing_odometer or table_no_data %}
+                    <p class="text-xs text-gray-500 mt-0.5">
+                        {% if table_missing_odometer %}
+                        <span class="inline-block w-2 h-2 rounded-sm align-middle" style="background-color:#f59e0b"></span>
+                        {{ table_missing_odometer }} vehicle{{ table_missing_odometer|pluralize }} with SOH but no odometer (listed first, not on the scatter)
+                        {% endif %}
+                        {% if table_missing_odometer and table_no_data %} · {% endif %}
+                        {% if table_no_data %}
+                        {{ table_no_data }} with no SOH reading (status NA)
+                        {% endif %}
+                    </p>
+                    {% endif %}
+                </div>
                 <div class="flex gap-2">
                     <input type="text" id="searchInput" placeholder="Search vehicles..." class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
                     <select id="statusFilter" class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
@@ -597,6 +785,8 @@
                         <option value="healthy">Healthy</option>
                         <option value="warning">Warning</option>
                         <option value="critical">Critical</option>
+                        <option value="unknown">NA (no SOH)</option>
+                        <option value="no-odometer">No Odometer</option>
                     </select>
                     <button id="downloadCsvBtn" title="Download CSV" aria-label="Download CSV" class="p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center">
                         <i data-lucide="download" class="w-4 h-4"></i>
@@ -632,15 +822,16 @@
                 <tbody id="batteryTableBody" class="bg-white divide-y divide-gray-200">
                     {% if table_data %}
                         {% for vehicle in table_data %}
-                        <tr class="hover:bg-gray-50 vehicle-row" 
-                            data-status="{{ vehicle.status_class }}" 
-                            data-registration="{{ vehicle.registration_number_sort }}" 
-                            data-vendor="{{ vehicle.vendor|lower }}" 
+                        <tr class="hover:bg-gray-50 vehicle-row{% if vehicle.missing_odometer %} no-odo-row{% endif %}"
+                            data-status="{{ vehicle.status_class }}"
+                            data-registration="{{ vehicle.registration_number_sort }}"
+                            data-vendor="{{ vehicle.vendor|lower }}"
                             data-spv="{{ vehicle.spv_sort }}"
                             data-soh="{{ vehicle.soh_value|default:'' }}"
+                            data-no-odo="{% if vehicle.missing_odometer %}1{% else %}0{% endif %}"
                             data-date="{{ vehicle.snapshot_datetime_sort }}">
                             <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                                <span class="registration-link" data-vehicle="{{ vehicle.registration_number }}">
+                                <span class="registration-link" data-vehicle="{{ vehicle.registration_number }}" data-vehicle-number="{{ vehicle.registration_number }}">
                                     {{ vehicle.registration_number }}
                                 </span>
                             </td>
@@ -981,11 +1172,11 @@
                 ],
                 type: 'doughnut',
                 data: {
-                    labels: ['Healthy (>95%)', 'Warning (90-95%)', 'Critical (<90%)'],
+                    labels: ['Healthy (>95%)', 'Warning (90-95%)', 'Critical (<90%)'{% if health_distribution.unknown %}, 'NA (no reading)'{% endif %}],
                     datasets: [{
-                        data: [{{ health_distribution.healthy }}, {{ health_distribution.warning }}, {{ health_distribution.critical }}],
-                        backgroundColor: ['rgb(34,197,94)', 'rgb(217,119,6)', 'rgb(239,68,68)'],
-                        borderColor:     ['rgb(22,163,74)',  'rgb(202,138,4)', 'rgb(220,38,38)'],
+                        data: [{{ health_distribution.healthy }}, {{ health_distribution.warning }}, {{ health_distribution.critical }}{% if health_distribution.unknown %}, {{ health_distribution.unknown }}{% endif %}],
+                        backgroundColor: ['rgb(34,197,94)', 'rgb(217,119,6)', 'rgb(239,68,68)'{% if health_distribution.unknown %}, 'rgb(148,163,184)'{% endif %}],
+                        borderColor:     ['rgb(22,163,74)',  'rgb(202,138,4)', 'rgb(220,38,38)'{% if health_distribution.unknown %}, 'rgb(100,116,139)'{% endif %}],
                         borderWidth: 2
                     }]
                 },
@@ -1821,6 +2012,303 @@
         }
         {% endif %}
 
+        // ── Fastest SOH Degradation vs Fleet ─────────────────────────────────
+        {% if total_vehicles > 0 %}
+        (function initDegradationSection() {
+            const loader     = document.getElementById('degradationLoader');
+            const wrap       = document.getElementById('degradationWrap');
+            const emptyDiv   = document.getElementById('degradationEmpty');
+            const emptyMsg   = document.getElementById('degradationEmptyDetail');
+            const canvas     = document.getElementById('degradationChart');
+            const summaryEl  = document.getElementById('degradationSummary');
+            const badgeEl    = document.getElementById('degradationModeBadge');
+            const tableBlock = document.getElementById('degradationTableBlock');
+            const tableBody  = document.getElementById('degradationTableBody');
+            const tableCount = document.getElementById('degradationTableCount');
+            const toggleBtn  = document.getElementById('degradationTableToggle');
+            const tableSect  = document.getElementById('degradationTableSection');
+            const toggleIcon = document.getElementById('degradationTableIcon');
+            if (!canvas) return;
+
+            const isDark = document.body.classList.contains('theme-dark');
+
+            // Categorical slots 1-5 and 7 of the validated palette (red/green are
+            // reserved for health status elsewhere on this page). Both columns pass
+            // the CVD, normal-vision and lightness checks on their own surface.
+            const SERIES_COLORS = isDark
+                ? ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#9085e9']
+                : ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#4a3aa7'];
+            const REFERENCE_COLOR = isDark ? '#94a3b8' : '#64748b';
+            const GRID_COLOR      = isDark ? 'rgba(148,163,184,0.16)' : 'rgba(148,163,184,0.22)';
+            const TICK_COLOR      = isDark ? '#cbd5e1' : '#6b7280';
+
+            function showEmpty(message) {
+                if (loader)   loader.style.display = 'none';
+                if (wrap)     wrap.style.display = 'none';
+                if (emptyDiv) emptyDiv.style.display = 'flex';
+                if (message && emptyMsg) emptyMsg.textContent = message;
+            }
+
+            function fmt(value, digits) {
+                return value === null || value === undefined ? '—' : Number(value).toFixed(digits);
+            }
+
+            function renderTable(rows) {
+                if (!tableBody) return;
+                tableBody.innerHTML = rows.map(row => `
+                    <tr class="hover:bg-gray-50">
+                        <td class="px-3 py-2 whitespace-nowrap font-medium text-gray-900">
+                            <span class="registration-link" data-vehicle="${row.registration_number}">${row.registration_number}</span>
+                            ${row.is_outlier ? '<span class="ml-1.5 px-1.5 py-0.5 text-[10px] font-semibold rounded-full status-badge-critical">OUTLIER</span>' : ''}
+                        </td>
+                        <td class="px-3 py-2 whitespace-nowrap font-semibold text-gray-900">${fmt(row.rate_per_month, 2)}</td>
+                        <td class="px-3 py-2 whitespace-nowrap text-gray-500">${fmt(row.rate_per_year, 1)}</td>
+                        <td class="px-3 py-2 whitespace-nowrap text-gray-500">${row.times_fleet != null ? row.times_fleet.toFixed(2) + '×' : '—'}</td>
+                        <td class="px-3 py-2 whitespace-nowrap text-gray-500">${fmt(row.robust_z, 2)}</td>
+                        <td class="px-3 py-2 whitespace-nowrap text-gray-500">${fmt(row.r_squared, 2)}</td>
+                        <td class="px-3 py-2 whitespace-nowrap text-gray-500">${fmt(row.latest_soh, 2)}%</td>
+                        <td class="px-3 py-2 whitespace-nowrap text-gray-500">${fmt(row.soh_drop, 2)}%</td>
+                        <td class="px-3 py-2 whitespace-nowrap text-gray-500">${row.months_to_80 != null ? row.months_to_80.toFixed(1) : '—'}</td>
+                    </tr>
+                `).join('');
+
+                // These rows are injected after the page-load binding pass, so
+                // wire their registration links to the SOH modal here.
+                tableBody.querySelectorAll('.registration-link').forEach(link => {
+                    link.addEventListener('click', function(e) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const vehicleReg = this.getAttribute('data-vehicle');
+                        if (vehicleReg) openVehicleSohModal(vehicleReg);
+                    });
+                });
+            }
+
+            fetch('{% url "battery:fleet_soh_degradation_api" %}')
+                .then(r => { if (!r.ok) throw new Error(r.statusText); return r.json(); })
+                .then(data => {
+                    if (data && data.error) throw new Error(data.error);
+
+                    const stats  = data.stats || {};
+                    const rows   = data.flagged || [];
+                    const series = data.series || [];
+
+                    if (stats.insufficient || !rows.length || !series.length) {
+                        showEmpty(stats.insufficient
+                            ? `Only ${stats.analysed || 0} vehicle(s) have enough SOH history to fit a trend`
+                            : 'No vehicle is losing SOH over the analysed window');
+                        return;
+                    }
+
+                    // Shared category axis across every series
+                    const allDates = new Set();
+                    series.forEach(s => s.points.forEach(p => allDates.add(p.date)));
+                    (data.fleet_median || []).forEach(p => allDates.add(p.date));
+                    const sortedDates = Array.from(allDates).sort();
+
+                    const datasets = series.map((s, idx) => {
+                        const byDate = Object.fromEntries(s.points.map(p => [p.date, p.soh]));
+                        const rawByDate = Object.fromEntries(s.points.map(p => [p.date, p.raw]));
+                        const color  = SERIES_COLORS[idx % SERIES_COLORS.length];
+                        return {
+                            label: `${s.registration_number} (${s.rate_per_month.toFixed(2)} %/mo)`,
+                            data: sortedDates.map(d => byDate[d] ?? null),
+                            _raw: sortedDates.map(d => rawByDate[d] ?? null),
+                            borderColor: color,
+                            backgroundColor: color,
+                            borderWidth: 2,
+                            pointRadius: 0,
+                            pointHoverRadius: 5,
+                            pointHoverBorderWidth: 2,
+                            pointHoverBorderColor: isDark ? '#0f172a' : '#ffffff',
+                            // Monotone cubic: curves the line without the bezier
+                            // overshoot that would push a 100% vehicle above the axis.
+                            cubicInterpolationMode: 'monotone',
+                            fill: false,
+                            spanGaps: true
+                        };
+                    });
+
+                    if ((data.fleet_median || []).length) {
+                        const medianByDate = Object.fromEntries(data.fleet_median.map(p => [p.date, p.soh]));
+                        datasets.push({
+                            label: 'Fleet median',
+                            data: sortedDates.map(d => medianByDate[d] ?? null),
+                            borderColor: REFERENCE_COLOR,
+                            backgroundColor: REFERENCE_COLOR,
+                            borderWidth: 2,
+                            borderDash: [6, 4],
+                            pointRadius: 0,
+                            pointHoverRadius: 4,
+                            // Monotone cubic: curves the line without the bezier
+                            // overshoot that would push a 100% vehicle above the axis.
+                            cubicInterpolationMode: 'monotone',
+                            fill: false,
+                            spanGaps: true,
+                            order: 99
+                        });
+                    }
+
+                    const plotted = datasets
+                        .flatMap(d => d.data)
+                        .filter(v => v !== null && v !== undefined);
+                    const yMin = plotted.length ? Math.max(0, Math.floor(Math.min(...plotted) - 1)) : 0;
+                    const yMax = plotted.length ? Math.min(100, Math.ceil(Math.max(...plotted) + 1)) : 100;
+
+                    if (loader) loader.style.display = 'none';
+                    if (wrap)   wrap.style.display = '';
+
+                    new Chart(canvas, {
+                        plugins: [
+                            createWatermarkPlugin({
+                                id: 'watermark-degradation',
+                                scale: 0.28,
+                                minFontSize: 20,
+                                maxFontSize: 60,
+                                alpha: 0.07
+                            })
+                        ],
+                        type: 'line',
+                        data: { labels: sortedDates, datasets },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            animation: { duration: 400 },
+                            // Nearest single point, so hovering a line reports only
+                            // that vehicle instead of every series at the same date.
+                            interaction: { mode: 'nearest', intersect: false },
+                            plugins: {
+                                legend: {
+                                    position: 'bottom',
+                                    labels: {
+                                        usePointStyle: true,
+                                        pointStyle: 'line',
+                                        boxWidth: 24,
+                                        padding: 12,
+                                        color: TICK_COLOR,
+                                        font: { size: 11 }
+                                    }
+                                },
+                                tooltip: {
+                                    callbacks: {
+                                        title: ctx => ctx.length ? `Week of ${ctx[0].label}` : '',
+                                        label: ctx => {
+                                            if (ctx.parsed.y == null) return null;
+                                            const smoothed = `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(2)}%`;
+                                            const raw = ctx.dataset._raw ? ctx.dataset._raw[ctx.dataIndex] : null;
+                                            // Only call out the reading when smoothing actually moved it.
+                                            return (raw != null && Math.abs(raw - ctx.parsed.y) >= 0.05)
+                                                ? `${smoothed} (reading ${raw.toFixed(2)}%)`
+                                                : smoothed;
+                                        }
+                                    },
+                                    filter: item => item.parsed.y != null
+                                }
+                            },
+                            scales: {
+                                x: {
+                                    title: { display: true, text: 'Date', color: TICK_COLOR, font: { size: 12, weight: 'bold' } },
+                                    grid: { display: false },
+                                    ticks: {
+                                        color: TICK_COLOR,
+                                        maxTicksLimit: 12,
+                                        autoSkip: true,
+                                        maxRotation: 0
+                                    }
+                                },
+                                y: {
+                                    title: { display: true, text: 'SOH (%)', color: TICK_COLOR, font: { size: 12, weight: 'bold' } },
+                                    min: yMin,
+                                    max: yMax,
+                                    grid: { color: GRID_COLOR },
+                                    ticks: { color: TICK_COLOR, callback: v => v + '%' }
+                                }
+                            }
+                        }
+                    });
+
+                    // Header summary + how the set was chosen
+                    const isOutlierMode = stats.selection_mode === 'outlier';
+                    if (summaryEl) {
+                        summaryEl.textContent =
+                            `Fleet median ${Number(stats.fleet_median_rate).toFixed(2)} %/month` +
+                            ` · ${rows.length} ${isOutlierMode ? 'flagged' : 'fastest'} of ${stats.analysed} vehicles` +
+                            (series.length < rows.length ? ` · ${series.length} charted` : '');
+                    }
+
+                    // Details that used to crowd the header now live in the info panel.
+                    const spikesEl    = document.getElementById('degradationInfoSpikes');
+                    const thresholdEl = document.getElementById('degradationInfoThreshold');
+                    const fallbackEl  = document.getElementById('degradationInfoFallback');
+                    if (spikesEl && stats.spikes_removed) {
+                        spikesEl.textContent = ` (${stats.spikes_removed} filtered out across this fleet)`;
+                    }
+                    if (thresholdEl && stats.threshold_rate != null) {
+                        thresholdEl.textContent = `, which for this fleet means losing more than ` +
+                            `${Number(stats.threshold_rate).toFixed(2)} %/month`;
+                    }
+                    if (fallbackEl && !isOutlierMode) {
+                        fallbackEl.style.display = '';
+                    }
+                    if (badgeEl) {
+                        badgeEl.textContent = isOutlierMode
+                            ? `${stats.outlier_count} statistical outlier${stats.outlier_count === 1 ? '' : 's'}`
+                            : 'No statistical outliers';
+                        badgeEl.className = isOutlierMode
+                            ? 'px-2 py-1 text-xs font-semibold rounded-full status-badge-critical'
+                            : 'px-2 py-1 text-xs font-semibold rounded-full status-badge-healthy';
+                    }
+
+                    renderTable(rows);
+                    if (tableCount) tableCount.textContent = `(${rows.length} vehicle${rows.length === 1 ? '' : 's'})`;
+                    if (tableBlock) tableBlock.style.display = '';
+                    if (window.lucide && lucide.createIcons) lucide.createIcons();
+                })
+                .catch(err => {
+                    console.error('SOH degradation load error:', err);
+                    showEmpty('Could not load the degradation analysis. Try refreshing the page.');
+                });
+
+            if (toggleBtn && tableSect) {
+                toggleBtn.addEventListener('click', function() {
+                    const isOpen = toggleBtn.getAttribute('aria-expanded') === 'true';
+                    tableSect.style.display = isOpen ? 'none' : '';
+                    toggleBtn.setAttribute('aria-expanded', String(!isOpen));
+                    if (toggleIcon) toggleIcon.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(90deg)';
+                });
+            }
+
+            // ── Info panel ───────────────────────────────────────────────
+            const infoBtn   = document.getElementById('degradationInfoBtn');
+            const infoPanel = document.getElementById('degradationInfoPanel');
+            const infoClose = document.getElementById('degradationInfoClose');
+
+            if (infoBtn && infoPanel) {
+                const setInfoOpen = (isOpen) => {
+                    infoPanel.style.display = isOpen ? '' : 'none';
+                    infoBtn.setAttribute('aria-expanded', String(isOpen));
+                };
+
+                infoBtn.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    setInfoOpen(infoBtn.getAttribute('aria-expanded') !== 'true');
+                });
+                if (infoClose) {
+                    infoClose.addEventListener('click', () => setInfoOpen(false));
+                }
+                // Click anywhere outside, or Escape, dismisses it.
+                document.addEventListener('click', function(e) {
+                    if (infoPanel.style.display !== 'none' && !infoPanel.contains(e.target)) {
+                        setInfoOpen(false);
+                    }
+                });
+                document.addEventListener('keydown', function(e) {
+                    if (e.key === 'Escape' && infoPanel.style.display !== 'none') setInfoOpen(false);
+                });
+            }
+        })();
+        {% endif %}
+
         // ── Table Filtering ──────────────────────────────────────────────────
         const searchInput    = document.getElementById('searchInput');
         const statusFilter   = document.getElementById('statusFilter');
@@ -1834,7 +2322,11 @@
                 const matchSearch = row.dataset.registration.includes(term) ||
                                     row.dataset.vendor.includes(term) ||
                                     row.dataset.spv.includes(term);
-                const matchStatus = status === 'all' || row.dataset.status === status;
+                const matchStatus = status === 'all'
+                    ? true
+                    : status === 'no-odometer'
+                        ? row.dataset.noOdo === '1'
+                        : row.dataset.status === status;
                 row.style.display = matchSearch && matchStatus ? '' : 'none';
             });
         }

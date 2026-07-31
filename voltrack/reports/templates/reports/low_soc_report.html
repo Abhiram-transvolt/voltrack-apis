@@ -223,12 +223,100 @@
     </div>
     {% endif %}
 
+    <!-- ════════════════════════════════════════════════════════════════════════
+         Live SOC (TWINS latest_points_obd) — open by default, auto-refresh.
+         Separate from the "Last 24 hrs" livealerts card below. Plots vehicles whose
+         live reading is ≤20% SOC; each low-SOC event is server-cached for 1 hour.
+         ════════════════════════════════════════════════════════════════════════ -->
+    <div class="bg-white p-3 rounded-lg border shadow-sm" id="liveObdCard">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+                <span class="live-blinker"></span>
+                <h2 class="text-base font-semibold text-gray-800">Live SOC</h2>
+                <span id="obdTitleStats" class="hidden flex items-center gap-2">
+                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800"
+                        id="obdCountBadge">Low SOC: 0</span>
+                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800"
+                        id="obdLowBadge">Lowest: --%</span>
+                </span>
+            </div>
+            <div class="flex items-center gap-2">
+                <span id="obdUpdated" class="text-xs text-gray-400"></span>
+                <button id="obdDownloadBtn" type="button" title="Download live table (CSV)"
+                    class="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                </button>
+                <button id="obdRefreshBtn" type="button" title="Refresh live data"
+                    class="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <div class="mt-3">
+            <div id="obdLoading" class="flex items-center justify-center py-10">
+                <div class="w-8 h-8 border-4 border-yellow-200 border-t-yellow-600 rounded-full animate-spin"></div>
+                <span class="ml-3 text-sm text-gray-500">Fetching live data…</span>
+            </div>
+            <div id="obdError" class="hidden bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm"></div>
+            <div id="obdEmpty" class="hidden py-3 text-sm text-gray-400">
+                No low SOC vehicles right now.
+            </div>
+
+            <div id="obdContent" class="hidden">
+                <!-- Fixed-size chart: bars spread evenly across the full width. -->
+                <div class="bg-white rounded-lg border shadow-sm p-3">
+                    <div class="flex items-center justify-between mb-2">
+                        <h3 class="text-sm font-semibold text-gray-700">Live SOC per Vehicle (≤20%)</h3>
+                        <span class="text-xs text-gray-400">Auto-updates every 5 min</span>
+                    </div>
+                    <div id="obdChartWrap" style="overflow-x:auto;">
+                        <canvas id="obdSocChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Per-vehicle table — collapsible, closed by default. -->
+                <div class="mt-4 border rounded-lg overflow-hidden">
+                    <button id="obdTableToggle" type="button" aria-expanded="false"
+                        class="w-full flex items-center justify-between px-4 py-2 bg-gray-50 hover:bg-gray-100 transition-colors text-left">
+                        <span class="flex items-center gap-2 text-sm font-semibold text-gray-700">
+                            <svg id="obdTableToggleIcon" class="w-4 h-4 text-gray-500 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                            </svg>
+                            Affected vehicles (<span id="obdTableCount">0</span>)
+                        </span>
+                        <span class="text-xs text-gray-400">Click to expand</span>
+                    </button>
+                    <div id="obdTableWrap" class="overflow-x-auto" style="display:none;">
+                        <table class="min-w-full divide-y divide-gray-200 text-sm" id="obdTable">
+                            <thead class="bg-gray-50">
+                                <tr class="text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                    <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="registration_number" data-type="str"><div class="flex items-center gap-1">Registration <span class="sort-ind text-gray-400">⇅</span></div></th>
+                                    <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="value" data-type="num"><div class="flex items-center gap-1">Min SOC <span class="sort-ind text-gray-400">⇅</span></div></th>
+                                    <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="first_ts" data-type="num"><div class="flex items-center gap-1">First Seen <span class="sort-ind text-gray-400">⇅</span></div></th>
+                                    <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="last_ts" data-type="num"><div class="flex items-center gap-1">Last Seen <span class="sort-ind text-gray-400">⇅</span></div></th>
+                                </tr>
+                            </thead>
+                            <tbody id="obdTableBody" class="bg-white divide-y divide-gray-100"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Live Low SOC Events (last 24h) — collapsible -->
     <div class="bg-white p-3 rounded-lg border shadow-sm" id="liveSocCard">
         <div class="flex items-center justify-between">
             <button id="liveToggleBtn" type="button" class="flex items-center gap-2 text-left"
-                aria-controls="liveSection" aria-expanded="false">
-                <span id="liveToggleIcon" class="inline-flex">
+                aria-controls="liveSection" aria-expanded="true">
+                <span id="liveToggleIcon" class="inline-flex" style="transform: rotate(90deg);">
                     <svg class="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
                     </svg>
@@ -251,7 +339,7 @@
             </button>
         </div>
 
-        <div id="liveSection" class="mt-3" style="display: none;">
+        <div id="liveSection" class="mt-3">
             <div id="liveLoading" class="flex items-center justify-center py-10">
                 <div class="w-8 h-8 border-4 border-yellow-200 border-t-yellow-600 rounded-full animate-spin"></div>
                 <span class="ml-3 text-sm text-gray-500">Fetching live alerts…</span>
@@ -262,27 +350,41 @@
             </div>
 
             <div id="liveContent" class="hidden">
+                <!-- Fixed-size chart: bars spread evenly across the full width. -->
                 <div class="bg-white rounded-lg border shadow-sm p-3">
                     <h3 class="text-sm font-semibold text-gray-700 mb-2">Minimum SOC per Vehicle (live)</h3>
-                    <div style="overflow-x:auto;">
-                        <div id="liveChartWrap"><canvas id="liveSocChart"></canvas></div>
+                    <div id="liveChartWrap" style="overflow-x:auto;">
+                        <canvas id="liveSocChart"></canvas>
                     </div>
                 </div>
 
-                <div class="mt-4 overflow-x-auto">
-                    <table class="min-w-full divide-y divide-gray-200 text-sm">
-                        <thead class="bg-gray-50">
-                            <tr class="text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                <th class="px-3 py-2 text-left">Alerts</th>
-                                <th class="px-3 py-2 text-left">Registration</th>
-                                <th class="px-3 py-2 text-left">Min SOC</th>
-                                <th class="px-3 py-2 text-left">First Seen</th>
-                                <th class="px-3 py-2 text-left">Last Seen</th>
-                                <th class="px-3 py-2 text-left">Active Duration</th>
-                            </tr>
-                        </thead>
-                        <tbody id="liveTableBody" class="bg-white divide-y divide-gray-100"></tbody>
-                    </table>
+                <!-- Per-vehicle table — collapsible (closed by default), sortable columns. -->
+                <div class="mt-4 border rounded-lg overflow-hidden">
+                    <button id="liveTableToggle" type="button" aria-expanded="false"
+                        class="w-full flex items-center justify-between px-4 py-2 bg-gray-50 hover:bg-gray-100 transition-colors text-left">
+                        <span class="flex items-center gap-2 text-sm font-semibold text-gray-700">
+                            <svg id="liveTableToggleIcon" class="w-4 h-4 text-gray-500 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                            </svg>
+                            Affected vehicles (<span id="liveTableCount">0</span>)
+                        </span>
+                        <span class="text-xs text-gray-400">Click to expand</span>
+                    </button>
+                    <div id="liveTableWrap" class="overflow-x-auto" style="display:none;">
+                        <table class="min-w-full divide-y divide-gray-200 text-sm" id="liveTable">
+                            <thead class="bg-gray-50">
+                                <tr class="text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                    <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="count" data-type="num"><div class="flex items-center gap-1">Alerts <span class="sort-ind text-gray-400">⇅</span></div></th>
+                                    <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="registration_number" data-type="str"><div class="flex items-center gap-1">Registration <span class="sort-ind text-gray-400">⇅</span></div></th>
+                                    <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="value" data-type="num"><div class="flex items-center gap-1">Min SOC <span class="sort-ind text-gray-400">⇅</span></div></th>
+                                    <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="first_ts" data-type="num"><div class="flex items-center gap-1">First Seen <span class="sort-ind text-gray-400">⇅</span></div></th>
+                                    <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="last_ts" data-type="num"><div class="flex items-center gap-1">Last Seen <span class="sort-ind text-gray-400">⇅</span></div></th>
+                                    <th class="px-3 py-2 text-left cursor-pointer select-none hover:bg-gray-100" data-sort="duration_secs" data-type="num"><div class="flex items-center gap-1">Active Duration <span class="sort-ind text-gray-400">⇅</span></div></th>
+                                </tr>
+                            </thead>
+                            <tbody id="liveTableBody" class="bg-white divide-y divide-gray-100"></tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>
@@ -418,7 +520,7 @@
                 <tbody class="bg-white divide-y divide-gray-100">
                     {% for row in data %}
                     <tr class="hover:bg-gray-50 transition-colors">
-                        <td class="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">{{ row.registration_number }}</td>
+                        <td class="px-4 py-3 font-medium text-gray-900 whitespace-nowrap" data-vehicle-number="{{ row.registration_number }}">{{ row.registration_number }}</td>
                         <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ row.spv|default:"-" }}</td>
                         <td class="px-4 py-3 text-gray-600">
                             {% if row.start_time != "-" %}
@@ -1195,6 +1297,8 @@
     const LIVE_API_URL = window.location.pathname.replace(/low-soc\/?$/, 'low-soc/api/live/');
     let liveLoaded = false;
     let liveChart = null;
+    let liveVehicles = [];
+    let liveSortKey = 'value', liveSortDir = 'asc';
 
     function isDark() { return document.body.classList.contains('theme-dark'); }
     function theme() {
@@ -1245,8 +1349,25 @@
         document.head.appendChild(s);
     }
 
-    function renderTable(vehicles) {
+    function applyLiveSortIndicators() {
+        document.querySelectorAll('#liveTable th[data-sort]').forEach(th => {
+            const ind = th.querySelector('.sort-ind');
+            if (!ind) return;
+            ind.textContent = th.dataset.sort === liveSortKey ? (liveSortDir === 'asc' ? '↑' : '↓') : '⇅';
+            ind.classList.toggle('text-gray-700', th.dataset.sort === liveSortKey);
+        });
+    }
+
+    function renderTable() {
         const body = document.getElementById('liveTableBody');
+        const countEl = document.getElementById('liveTableCount');
+        if (countEl) countEl.textContent = liveVehicles.length;
+        const vehicles = liveVehicles.slice().sort((a, b) => {
+            let x = a[liveSortKey], y = b[liveSortKey];
+            if (liveSortKey === 'registration_number') { x = (x || '').toString(); y = (y || '').toString(); return liveSortDir === 'asc' ? x.localeCompare(y) : y.localeCompare(x); }
+            x = x ?? Infinity; y = y ?? Infinity;
+            return liveSortDir === 'asc' ? x - y : y - x;
+        });
         body.innerHTML = '';
         vehicles.forEach(v => {
             const tr = document.createElement('tr');
@@ -1258,7 +1379,7 @@
                         <span class="inline-flex items-center justify-center min-w-[1.5rem] px-1.5 py-0.5 rounded-full text-xs bg-blue-100 text-blue-700">${v.count}</span>
                     </span>
                 </td>
-                <td class="px-3 py-2 font-mono font-semibold text-gray-900">${escHtml(v.registration_number)}</td>
+                <td class="px-3 py-2 font-mono font-semibold text-gray-900" data-vehicle-number="${escHtml(v.registration_number)}">${escHtml(v.registration_number)}</td>
                 <td class="px-3 py-2"><span class="font-semibold inline-flex items-center px-2 py-0.5 rounded-full text-xs ${badgeClass(v.severity)}">${v.value !== null ? v.value + '%' : '—'}</span></td>
                 <td class="px-3 py-2 text-gray-600 whitespace-nowrap">${escHtml(v.first_time || '—')}</td>
                 <td class="px-3 py-2 text-gray-600 whitespace-nowrap">${escHtml(v.last_time || '—')}</td>
@@ -1295,6 +1416,7 @@
             body.appendChild(tr);
             body.appendChild(detail);
         });
+        applyLiveSortIndicators();
     }
 
     function renderChart(vehicles) {
@@ -1305,12 +1427,14 @@
             const c = document.getElementById('liveSocChart');
             if (!c) return;
             if (liveChart) { try { liveChart.destroy(); } catch (e) {} liveChart = null; }
-            const w = Math.max(400, labels.length * 44);
-            c.width = w; c.style.width = w + 'px'; c.height = 300; c.style.height = '300px';
+            // Fixed card, fixed bar width — canvas grows + scrolls horizontally.
+            const wrap = c.parentElement;
+            const w = Math.max(wrap ? wrap.clientWidth : 500, labels.length * 44);
+            c.width = w; c.style.width = w + 'px'; c.height = 320; c.style.height = '320px';
             const t = theme();
             liveChart = new Chart(c.getContext('2d'), {
                 type: 'bar',
-                data: { labels, datasets: [{ label: 'Min SOC (%)', data: values, backgroundColor: colors, borderColor: values.map(v => socColor(v, 1)), borderWidth: 1, borderRadius: 4 }] },
+                data: { labels, datasets: [{ label: 'Min SOC (%)', data: values, backgroundColor: colors, borderColor: values.map(v => socColor(v, 1)), borderWidth: 1, borderRadius: 4, maxBarThickness: 42 }] },
                 options: {
                     responsive: false, maintainAspectRatio: false,
                     plugins: {
@@ -1324,7 +1448,7 @@
                         }
                     },
                     scales: {
-                        y: { beginAtZero: true, max: 100, title: { display: true, text: 'SOC (%)', color: t.axisText }, ticks: { callback: v => v + '%', color: t.axisText }, grid: { color: t.gridColor } },
+                        y: { beginAtZero: true, max: 25, title: { display: true, text: 'SOC (%)', color: t.axisText }, ticks: { callback: v => v + '%', color: t.axisText }, grid: { color: t.gridColor } },
                         x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false, color: t.axisText, font: { size: 9 } }, grid: { color: t.gridColor } }
                     }
                 }
@@ -1345,12 +1469,12 @@
                     el.classList.remove('hidden');
                     return;
                 }
-                const vehicles = data.vehicles || [];
+                liveVehicles = data.vehicles || [];
                 updateTitleStats(data.critical_count ?? 0, data.fleet_value);
-                if (!vehicles.length) { show('liveEmpty'); return; }
+                if (!liveVehicles.length) { show('liveEmpty'); return; }
                 show('liveContent');
-                renderChart(vehicles);
-                renderTable(vehicles);
+                renderChart(liveVehicles);
+                renderTable();
                 liveLoaded = true;
             })
             .catch(() => {
@@ -1369,9 +1493,215 @@
         if (isOpen && !liveLoaded) loadLive();
     }
 
+    // Collapsible affected-vehicles table (closed by default).
+    const liveTableToggle = document.getElementById('liveTableToggle');
+    const liveTableWrap = document.getElementById('liveTableWrap');
+    const liveTableToggleIcon = document.getElementById('liveTableToggleIcon');
+    liveTableToggle?.addEventListener('click', () => {
+        const open = liveTableWrap.style.display === 'none';
+        liveTableWrap.style.display = open ? '' : 'none';
+        liveTableToggle.setAttribute('aria-expanded', String(open));
+        if (liveTableToggleIcon) liveTableToggleIcon.style.transform = open ? 'rotate(90deg)' : 'rotate(0deg)';
+    });
+
+    // Sortable columns.
+    document.querySelectorAll('#liveTable th[data-sort]').forEach(th => {
+        th.addEventListener('click', () => {
+            const key = th.dataset.sort;
+            if (liveSortKey === key) { liveSortDir = liveSortDir === 'asc' ? 'desc' : 'asc'; }
+            else { liveSortKey = key; liveSortDir = (key === 'registration_number' || key === 'value') ? 'asc' : 'desc'; }
+            renderTable();
+        });
+    });
+
     toggleBtn.addEventListener('click', () => setOpen(toggleBtn.getAttribute('aria-expanded') !== 'true'));
     refreshBtn?.addEventListener('click', (e) => { e.stopPropagation(); loadLive(); });
+
+    // Open by default (chart visible; table dropdown stays collapsed).
+    setOpen(true);
 })();
+
+// ── Live SOC card (TWINS latest_points_obd) ──────────────────────────────────
+// Self-contained: open by default, fixed-size chart, collapsible table, polls
+// the new /reports/low-soc/api/live-obd/ endpoint every 5 minutes.
+document.addEventListener('DOMContentLoaded', function () {
+    const card = document.getElementById('liveObdCard');
+    if (!card || typeof Chart === 'undefined') return;
+
+    const OBD_API_URL = window.location.pathname.replace(/low-soc\/?$/, 'low-soc/api/live-obd/');
+    const REFRESH_MS = 5 * 60 * 1000;
+
+    let obdChart = null;
+    let loaded = false;
+    let obdRows = [];                 // current table rows (vehicles ≤20%)
+    let sortKey = 'value', sortDir = 'asc';
+
+    const $ = id => document.getElementById(id);
+    const show = id => $(id)?.classList.remove('hidden');
+    const hide = id => $(id)?.classList.add('hidden');
+    const esc = v => { const d = document.createElement('div'); d.textContent = (v == null ? '' : v); return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
+
+    function socColor(s) {
+        if (s == null) return 'rgba(156,163,175,0.85)';
+        if (s <= 10) return 'rgba(239,68,68,0.85)';
+        if (s <= 20) return 'rgba(249,115,22,0.85)';
+        return 'rgba(234,179,8,0.85)';
+    }
+    function chartTheme() {
+        if (typeof getChartTheme === 'function') {
+            const t = getChartTheme();
+            return { text: t.axisText || t.text || '#374151', grid: t.gridColor || t.grid || 'rgba(0,0,0,0.06)' };
+        }
+        const dark = document.body.classList.contains('theme-dark');
+        return { text: dark ? '#cbd5e1' : '#374151', grid: dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)' };
+    }
+
+    function renderChart(rows) {
+        // Low-SOC chart shows only vehicles ≤20% (same set as the table).
+        const labels = rows.map(v => v.registration_number);
+        const values = rows.map(v => v.value);
+        const colors = values.map(socColor);
+        const c = $('obdSocChart');
+        if (!c) return;
+        if (obdChart) { try { obdChart.destroy(); } catch (e) {} obdChart = null; }
+        // Fixed card, fixed bar width — canvas grows + scrolls horizontally.
+        const wrap = c.parentElement;
+        const w = Math.max(wrap ? wrap.clientWidth : 500, labels.length * 44);
+        c.width = w; c.style.width = w + 'px'; c.height = 320; c.style.height = '320px';
+        const th = chartTheme();
+        obdChart = new Chart(c.getContext('2d'), {
+            type: 'bar',
+            data: { labels, datasets: [{ label: 'Min SOC (%)', data: values, backgroundColor: colors, borderColor: colors.map(x => x.replace('0.85', '1')), borderWidth: 1, borderRadius: 4, maxBarThickness: 42 }] },
+            options: {
+                responsive: false, maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: { label: ctx => 'Min SOC: ' + ctx.parsed.y + '%' } }
+                },
+                scales: {
+                    y: { beginAtZero: true, max: 25, title: { display: true, text: 'SOC (%)', color: th.text }, ticks: { color: th.text, callback: v => v + '%' }, grid: { color: th.grid } },
+                    x: { ticks: { color: th.text, maxRotation: 90, minRotation: 45, autoSkip: false, font: { size: 9 } }, grid: { color: th.grid } }
+                }
+            }
+        });
+    }
+
+    function applySortIndicators() {
+        document.querySelectorAll('#obdTable th[data-sort]').forEach(th => {
+            const ind = th.querySelector('.sort-ind');
+            if (!ind) return;
+            ind.textContent = th.dataset.sort === sortKey ? (sortDir === 'asc' ? '↑' : '↓') : '⇅';
+            ind.classList.toggle('text-gray-700', th.dataset.sort === sortKey);
+        });
+    }
+
+    function renderTable() {
+        // Table lists only the low-SOC vehicles (≤20%, persisted 1 h).
+        const body = $('obdTableBody');
+        const countEl = $('obdTableCount');
+        if (countEl) countEl.textContent = obdRows.length;
+        if (!body) return;
+        const rows = obdRows.slice().sort((a, b) => {
+            let x = a[sortKey], y = b[sortKey];
+            if (sortKey === 'registration_number') { x = (x || '').toString(); y = (y || '').toString(); return sortDir === 'asc' ? x.localeCompare(y) : y.localeCompare(x); }
+            x = x ?? Infinity; y = y ?? Infinity;
+            return sortDir === 'asc' ? x - y : y - x;
+        });
+        body.innerHTML = '';
+        rows.forEach(v => {
+            const badge = v.value <= 10 ? 'bg-red-100 text-red-800' : 'bg-orange-100 text-orange-800';
+            const tr = document.createElement('tr');
+            tr.className = 'hover:bg-gray-50 transition-colors';
+            tr.innerHTML = `
+                <td class="px-3 py-2 font-mono font-semibold text-gray-900" data-vehicle-number="${esc(v.registration_number)}">${esc(v.registration_number)}</td>
+                <td class="px-3 py-2"><span class="font-semibold inline-flex items-center px-2 py-0.5 rounded-full text-xs ${badge}">${v.value != null ? v.value + '%' : '—'}</span></td>
+                <td class="px-3 py-2 text-gray-600 whitespace-nowrap">${esc(v.first_time || '—')}</td>
+                <td class="px-3 py-2 text-gray-600 whitespace-nowrap">${esc(v.last_time || '—')}</td>`;
+            body.appendChild(tr);
+        });
+        applySortIndicators();
+    }
+
+    document.querySelectorAll('#obdTable th[data-sort]').forEach(th => {
+        th.addEventListener('click', () => {
+            const key = th.dataset.sort;
+            if (sortKey === key) { sortDir = sortDir === 'asc' ? 'desc' : 'asc'; }
+            else { sortKey = key; sortDir = (key === 'value') ? 'asc' : (key === 'registration_number' ? 'asc' : 'desc'); }
+            renderTable();
+        });
+    });
+
+    function updateStats(count, lowest) {
+        const cb = $('obdCountBadge'), lb = $('obdLowBadge');
+        if (cb) cb.textContent = 'Low SOC: ' + count;
+        if (lb) lb.textContent = 'Lowest: ' + (lowest != null ? lowest + '%' : '--');
+        $('obdTitleStats')?.classList.remove('hidden');
+    }
+
+    function load(silent) {
+        hide('obdError');
+        if (!silent) { hide('obdEmpty'); hide('obdContent'); show('obdLoading'); }
+        fetch(OBD_API_URL)
+            .then(r => r.json())
+            .then(data => {
+                hide('obdLoading');
+                if (!data.success) {
+                    if (!silent) { const e = $('obdError'); e.textContent = data.error || 'Unable to load live data.'; e.classList.remove('hidden'); }
+                    return;
+                }
+                const snapshot = data.snapshot || [];   // current live readings ≤20 → chart
+                obdRows = data.vehicles || [];          // current live low-SOC → table + badges
+                updateStats(data.total_vehicles ?? obdRows.length, data.fleet_value);
+                const u = $('obdUpdated'); if (u) u.textContent = 'Updated ' + new Date().toLocaleTimeString();
+                if (!snapshot.length) {
+                    if (obdChart) { try { obdChart.destroy(); } catch (e) {} obdChart = null; }
+                    hide('obdContent'); show('obdEmpty'); loaded = true; return;
+                }
+                hide('obdEmpty'); show('obdContent');
+                renderChart(snapshot); renderTable(); loaded = true;
+            })
+            .catch(() => {
+                hide('obdLoading');
+                if (!silent) { const e = $('obdError'); e.textContent = 'Unable to load live data right now. Please try again.'; e.classList.remove('hidden'); }
+            });
+    }
+
+    // Collapsible table (closed by default).
+    const tToggle = $('obdTableToggle'), tWrap = $('obdTableWrap'), tIcon = $('obdTableToggleIcon');
+    tToggle?.addEventListener('click', () => {
+        const open = tWrap.style.display === 'none';
+        tWrap.style.display = open ? '' : 'none';
+        tToggle.setAttribute('aria-expanded', String(open));
+        if (tIcon) tIcon.style.transform = open ? 'rotate(90deg)' : 'rotate(0deg)';
+    });
+    $('obdRefreshBtn')?.addEventListener('click', () => load(false));
+
+    // Download the live table (current low-SOC vehicles) as CSV.
+    function todayStr() {
+        const d = new Date();
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    function downloadCSV(filename, header, rows) {
+        const cell = s => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
+        const lines = [header.map(cell).join(',')].concat(rows.map(r => r.map(cell).join(',')));
+        const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        URL.revokeObjectURL(a.href);
+    }
+    $('obdDownloadBtn')?.addEventListener('click', () => {
+        if (!obdRows.length) return;
+        const rows = obdRows.map(v => [v.registration_number, v.value, v.first_time, v.last_time]);
+        downloadCSV('live_low_soc_' + todayStr() + '.csv',
+            ['Registration', 'Min SOC (%)', 'First Seen', 'Last Seen'], rows);
+    });
+
+    // Open by default — load now and auto-refresh every 5 minutes.
+    load(false);
+    setInterval(() => load(true), REFRESH_MS);
+});
 </script>
 
 {% endblock %}

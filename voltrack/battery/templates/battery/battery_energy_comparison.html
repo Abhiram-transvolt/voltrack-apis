@@ -68,7 +68,7 @@
                 <tbody class="divide-y">
                     {% for row in comparison_data.comparison_table %}
                     <tr class="hover:bg-gray-50">
-                        <td class="px-6 py-4 font-medium">{{ row.vehicle_no }}</td>
+                        <td class="px-6 py-4 font-medium" data-vehicle-number="{{ row.vehicle_no }}">{{ row.vehicle_no }}</td>
                         <td class="px-6 py-4 text-right">{{ row.cms_energy }}</td>
                         <td class="px-6 py-4 text-right">{{ row.bms_energy }}</td>
                         <td class="px-6 py-4 text-right">{{ row.cms_soc_per_kwh }}</td>

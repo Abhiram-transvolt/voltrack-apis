@@ -61,6 +61,16 @@ def set_project(request):
     current_path = request.POST.get("next", "").strip() or request.META.get(
         "HTTP_REFERER", ""
     )
+    
+    # Remove 'page' parameter when switching projects to prevent carrying over pagination
+    from urllib.parse import urlparse, urlencode, parse_qs, urlunparse
+    parsed_url = urlparse(current_path)
+    query_params = parse_qs(parsed_url.query)
+    if 'page' in query_params:
+        del query_params['page']
+    new_query = urlencode(query_params, doseq=True)
+    current_path = urlunparse(parsed_url._replace(query=new_query))
+
     redirect_url = build_project_prefixed_path(current_path, project)
 
     return JsonResponse(

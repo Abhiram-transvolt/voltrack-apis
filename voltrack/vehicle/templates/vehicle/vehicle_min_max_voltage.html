@@ -31,7 +31,8 @@
 
     body.theme-dark #filterForm input,
     body.theme-dark #tableSearch,
-    body.theme-dark #dateInput {
+    body.theme-dark #startDateInput,
+    body.theme-dark #endDateInput {
         background-color: #111827 !important;
         color: #e2e8f0 !important;
         border-color: #475569 !important;
@@ -133,24 +134,32 @@
     <div class="flex flex-col md:flex-row md:items-end gap-2">
 
         <div class="flex items-end gap-2">
-            <button type="button" id="prevDateBtn" 
+            <button type="button" id="prevDateBtn"
                     class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition"
-                    title="Previous day">
+                    title="Previous period">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
                 </svg>
             </button>
             <div>
-                <label class="block text-xs font-medium text-gray-700 mb-1">Date</label>
+                <label class="block text-xs font-medium text-gray-700 mb-1">Start Date</label>
                 <input type="date"
-                       name="date"
-                       value="{{ selected_date }}"
-                       class="border border-gray-300 rounded px-2 py-1.5 text-sm w-48 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                       id="dateInput">
+                       name="start_date"
+                       value="{{ start_date }}"
+                       class="border border-gray-300 rounded px-2 py-1.5 text-sm w-40 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                       id="startDateInput">
             </div>
-            <button type="button" id="nextDateBtn" 
+            <div>
+                <label class="block text-xs font-medium text-gray-700 mb-1">End Date</label>
+                <input type="date"
+                       name="end_date"
+                       value="{{ end_date }}"
+                       class="border border-gray-300 rounded px-2 py-1.5 text-sm w-40 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                       id="endDateInput">
+            </div>
+            <button type="button" id="nextDateBtn"
                     class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition"
-                    title="Next day">
+                    title="Next period">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
                 </svg>
@@ -184,7 +193,7 @@
             <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
         </svg>
         <div>
-            <p class="font-medium">No data available for {{ selected_date }}</p>
+            <p class="font-medium">No data available for {{ start_date }}{% if end_date != start_date %} – {{ end_date }}{% endif %}</p>
             <p class="text-sm mt-0.5">Showing last available data for date: <span class="font-semibold">{{ actual_data_date }}</span></p>
         </div>
     </div>
@@ -273,7 +282,7 @@
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
                     </svg>
                 </div>
-                <a href="?vendor={{ vendor }}&date={{ selected_date }}&export_csv=1"
+                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&export_csv=1"
                    class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-green-600 hover:bg-green-700 text-white rounded-md transition-colors whitespace-nowrap ml-auto">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
@@ -327,7 +336,7 @@
                 <tbody class="bg-white divide-y divide-gray-100">
                     {% for row in data %}
                     <tr class="hover:bg-gray-50 transition-colors">
-                        <td class="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">
+                        <td class="px-4 py-3 font-medium text-gray-900 whitespace-nowrap" data-vehicle-number="{{ row.registration_number }}">
                             <button type="button"
                                 onclick="openVehicleModal('{{ row.registration_number }}')"
                                 class="font-mono font-semibold text-blue-600 hover:text-blue-800 hover:underline focus:outline-none">
@@ -381,11 +390,11 @@
             </p>
             <div class="flex gap-2">
                 {% if page > 1 %}
-                <a href="?vendor={{ vendor }}&date={{ selected_date }}&page={{ page|add:"-1" }}"
+                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&page={{ page|add:"-1" }}"
                    class="px-3 py-1.5 text-sm border rounded-md hover:bg-gray-50">← Prev</a>
                 {% endif %}
                 {% if page < total_pages %}
-                <a href="?vendor={{ vendor }}&date={{ selected_date }}&page={{ page|add:"1" }}"
+                <a href="?vendor={{ vendor }}&start_date={{ start_date }}&end_date={{ end_date }}&page={{ page|add:"1" }}"
                    class="px-3 py-1.5 text-sm border rounded-md hover:bg-gray-50">Next →</a>
                 {% endif %}
             </div>
@@ -397,9 +406,9 @@
             <svg class="w-12 h-12 mx-auto mb-3 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
             </svg>
-            {% if selected_date %}
-            <p class="text-sm font-medium text-gray-500">No data available for {{ selected_date }}.</p>
-            <p class="text-xs mt-1">Try selecting a different date.</p>
+            {% if start_date %}
+            <p class="text-sm font-medium text-gray-500">No data available for {{ start_date }}{% if end_date != start_date %} – {{ end_date }}{% endif %}.</p>
+            <p class="text-xs mt-1">Try selecting a different date range.</p>
             {% else %}
             <p class="text-sm">No voltage data found for the selected filters.</p>
             {% endif %}
@@ -573,21 +582,30 @@
             loadingOverlay.classList.remove('flex');
         }
 
-        // Date picker arrow functionality
-        const dateInput = document.getElementById('dateInput');
+        // Date range picker arrow functionality — shifts the whole
+        // start/end window back or forward by its own length.
+        const startDateInput = document.getElementById('startDateInput');
+        const endDateInput = document.getElementById('endDateInput');
         const prevDateBtn = document.getElementById('prevDateBtn');
         const nextDateBtn = document.getElementById('nextDateBtn');
-        
+
+        function formatDate(date) {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
         function updateDateArrows() {
-            if (!dateInput) return;
-            
+            if (!endDateInput || !nextDateBtn) return;
+
             const today = new Date();
             today.setHours(0, 0, 0, 0);
-            
-            const selectedDate = dateInput.value ? new Date(dateInput.value + 'T00:00:00') : null;
-            
-            // Disable next arrow if date is today or beyond
-            if (selectedDate && selectedDate >= today) {
+
+            const endDate = endDateInput.value ? new Date(endDateInput.value + 'T00:00:00') : null;
+
+            // Disable next arrow if the range's end is today or beyond
+            if (endDate && endDate >= today) {
                 nextDateBtn.disabled = true;
                 nextDateBtn.classList.add('opacity-50', 'cursor-not-allowed');
             } else {
@@ -595,76 +613,85 @@
                 nextDateBtn.classList.remove('opacity-50', 'cursor-not-allowed');
             }
         }
-        
-        function formatDate(date) {
-            const year = date.getFullYear();
-            const month = String(date.getMonth() + 1).padStart(2, '0');
-            const day = String(date.getDate()).padStart(2, '0');
-            return `${year}-${month}-${day}`;
+
+        function rangeDurationDays() {
+            if (!startDateInput.value || !endDateInput.value) return 1;
+            const start = new Date(startDateInput.value + 'T00:00:00');
+            const end = new Date(endDateInput.value + 'T00:00:00');
+            const diffDays = Math.round((end - start) / 86400000);
+            return diffDays >= 0 ? diffDays + 1 : 1;
         }
-        
+
         if (prevDateBtn) {
             prevDateBtn.addEventListener('click', function (e) {
                 e.preventDefault();
-                if (!dateInput.value) return;
-                
-                const date = new Date(dateInput.value + 'T00:00:00');
-                date.setDate(date.getDate() - 1);
-                dateInput.value = formatDate(date);
-                updateDateArrows();
-            });
-        }
-        
-        if (nextDateBtn) {
-            nextDateBtn.addEventListener('click', function (e) {
-                e.preventDefault();
-                if (!dateInput.value) return;
-                
-                const today = new Date();
-                today.setHours(0, 0, 0, 0);
-                
-                const date = new Date(dateInput.value + 'T00:00:00');
-                date.setDate(date.getDate() + 1);
-                
-                // Don't go beyond today
-                if (date > today) {
-                    date.setTime(today.getTime());
-                }
-                
-                dateInput.value = formatDate(date);
+                if (!startDateInput.value || !endDateInput.value) return;
+
+                const shift = rangeDurationDays();
+                const start = new Date(startDateInput.value + 'T00:00:00');
+                const end = new Date(endDateInput.value + 'T00:00:00');
+                start.setDate(start.getDate() - shift);
+                end.setDate(end.getDate() - shift);
+                startDateInput.value = formatDate(start);
+                endDateInput.value = formatDate(end);
                 updateDateArrows();
             });
         }
 
-        // Set default date to yesterday and auto-submit if no date is present
+        if (nextDateBtn) {
+            nextDateBtn.addEventListener('click', function (e) {
+                e.preventDefault();
+                if (!startDateInput.value || !endDateInput.value) return;
+
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+
+                const shift = rangeDurationDays();
+                const start = new Date(startDateInput.value + 'T00:00:00');
+                const end = new Date(endDateInput.value + 'T00:00:00');
+                start.setDate(start.getDate() + shift);
+                end.setDate(end.getDate() + shift);
+
+                // Don't go beyond today
+                if (end > today) {
+                    const overshoot = end.getTime() - today.getTime();
+                    end.setTime(today.getTime());
+                    start.setTime(start.getTime() - overshoot);
+                }
+
+                startDateInput.value = formatDate(start);
+                endDateInput.value = formatDate(end);
+                updateDateArrows();
+            });
+        }
+
+        // Default to yesterday (single day) and auto-submit if no range is present
         const hasData = {{ data|length|default:0 }} > 0;
         const hasError = {{ error|yesno:"true,false" }};
-        
-        if (dateInput && !dateInput.value && !hasData && !hasError) {
-            // Calculate yesterday's date
+
+        if (startDateInput && endDateInput && !startDateInput.value && !endDateInput.value && !hasData && !hasError) {
             const today = new Date();
             const yesterday = new Date(today);
             yesterday.setDate(yesterday.getDate() - 1);
-            
-            // Format as YYYY-MM-DD
-            const year = yesterday.getFullYear();
-            const month = String(yesterday.getMonth() + 1).padStart(2, '0');
-            const day = String(yesterday.getDate()).padStart(2, '0');
-            dateInput.value = `${year}-${month}-${day}`;
-            
+            const yesterdayStr = formatDate(yesterday);
+
+            startDateInput.value = yesterdayStr;
+            endDateInput.value = yesterdayStr;
+
             if (filterForm) {
                 loadingOverlay.classList.remove('hidden');
                 loadingOverlay.classList.add('flex');
                 filterForm.submit();
             }
         }
-        
+
         // Update arrow states on load
-        if (dateInput) {
+        if (startDateInput && endDateInput) {
             updateDateArrows();
-            
-            // Update arrow states when date changes
-            dateInput.addEventListener('change', updateDateArrows);
+
+            // Update arrow states when either date changes
+            startDateInput.addEventListener('change', updateDateArrows);
+            endDateInput.addEventListener('change', updateDateArrows);
         }
 
         // Table search
@@ -1168,7 +1195,7 @@ const barBorders = data.map(d => {
     // ── Vehicle detail modal — voltage vs time for the selected day ──
     const vehiclePackData = {{ vehicle_pack_data|safe }};
     const VOLT_TS_API = "{% url 'vehicle:vehicle_voltage_timeseries_api' %}";
-    const SELECTED_DATE  = "{{ selected_date|escapejs }}";
+    const SELECTED_DATE  = "{{ end_date|escapejs }}";
     let vehicleModalChart = null;
 
     function openVehicleModal(reg) {

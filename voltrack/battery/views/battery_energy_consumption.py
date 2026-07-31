@@ -1,11 +1,13 @@
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
+from django.urls import reverse
 from datetime import datetime, timedelta, date
 import requests
 import logging
 from django.conf import settings
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
+from dashboard.project_routing import build_project_prefixed_path
 
 logger = logging.getLogger(__name__)
 
@@ -24,11 +26,15 @@ def battery_energy_consumption(request):
     # Get selected project from session (set by context processor)
     selected_project = request.session.get('selected_project', 'ULTRATECH')
     
+    vehicle_dashboard_url = build_project_prefixed_path(
+        reverse('dashboard:vehicle_dashboard'), selected_project
+    )
     context = {
         'title': 'Battery Energy Consumption',
         'energy_data': None,
         'errors': [],
-        'selected_project': selected_project
+        'selected_project': selected_project,
+        'vehicle_dashboard_url': vehicle_dashboard_url,
     }
 
     
@@ -99,6 +105,8 @@ def battery_energy_consumption(request):
                             'dt': dt_value,
                             'date': dt_value,
                             'energy_consumed_kwh': round(float(vehicle.get('energy_consumed_kwh', 0)), 2),
+                            'energy_idle_kwh': round(float(vehicle.get('energy_idle_kwh', 0)), 2),
+                            'energy_moving_kwh': round(float(vehicle.get('energy_moving_kwh', 0)), 2),
                             'energy_efficiency_kwh_per_km': round(float(vehicle.get('efficiency_kwh_per_km', 0)), 2),
                             'distance_km': round(float(vehicle.get('distance_km', 0)), 2),
                             'total_discharge_percent': round(float(vehicle.get('total_discharge_pct', 0)), 2),
@@ -126,11 +134,11 @@ def battery_energy_consumption(request):
 
                     context['vehicles'] = sorted_vehicles
                     context['showing_daily_records'] = True
-                    
-                    # Calculate summary only from included (non-excluded) records
-                    included_records = [v for v in filtered_by_search if float(v.get('distance_km', 0)) >= 10 and float(v.get('total_discharge_pct', 0)) >= 10]
+
+                    # Calculate summary only from included (non-excluded, non-outlier) records
+                    included_records = [v for v in sorted_vehicles if not v['is_excluded'] and not v['is_outlier']]
                     total_energy_kwh = sum(float(v.get('energy_consumed_kwh', 0)) for v in included_records)
-                    avg_efficiency = sum(float(v.get('efficiency_kwh_per_km', 0)) for v in included_records) / len(included_records) if included_records else 0
+                    avg_efficiency = sum(float(v.get('energy_efficiency_kwh_per_km', 0)) for v in included_records) / len(included_records) if included_records else 0
                     total_vehicles = 1  # Selected vehicle count
                     
                     context['summary'] = {
@@ -153,6 +161,8 @@ def battery_energy_consumption(request):
                         context['chart_data'] = efficiency_values
                         context['chart_colors'] = chart_colors
                         context['chart_type'] = 'daily_records'
+                        context['chart_idle_data'] = [float(v.get('energy_idle_kwh', 0)) for v in sorted_vehicles]
+                        context['chart_moving_data'] = [float(v.get('energy_moving_kwh', 0)) for v in sorted_vehicles]
                     
             else:
                     # No specific vehicle - show aggregated data by vehicle
@@ -168,6 +178,8 @@ def battery_energy_consumption(request):
                                 'registration_number': reg_number,
                                 'dt': dt_value,
                                 'energy_consumed_kwh': 0,
+                                'energy_idle_kwh': 0,
+                                'energy_moving_kwh': 0,
                                 'energy_efficiency_kwh_per_km_sum': 0,
                                 'distance_km': 0,
                                 'total_discharge_percent': 0,
@@ -184,6 +196,8 @@ def battery_energy_consumption(request):
 
                         # Sum metrics across multiple days for this vehicle
                         vehicle_aggregates[reg_number]['energy_consumed_kwh'] += float(vehicle.get('energy_consumed_kwh', 0))
+                        vehicle_aggregates[reg_number]['energy_idle_kwh'] += float(vehicle.get('energy_idle_kwh', 0))
+                        vehicle_aggregates[reg_number]['energy_moving_kwh'] += float(vehicle.get('energy_moving_kwh', 0))
                         vehicle_aggregates[reg_number]['distance_km'] += daily_dist
                         vehicle_aggregates[reg_number]['total_discharge_percent'] += daily_discharge
                         vehicle_aggregates[reg_number]['record_count'] += 1
@@ -207,6 +221,8 @@ def battery_energy_consumption(request):
                             'dt': data.get('dt', ''),
                             'date': data.get('dt', ''),
                             'energy_consumed_kwh': round(data['energy_consumed_kwh'], 2),
+                            'energy_idle_kwh': round(data['energy_idle_kwh'], 2),
+                            'energy_moving_kwh': round(data['energy_moving_kwh'], 2),
                             'energy_efficiency_kwh_per_km': round(avg_efficiency, 2),
                             'distance_km': round(total_dist, 2),
                             'total_discharge_percent': round(avg_discharge, 2),
@@ -235,9 +251,9 @@ def battery_energy_consumption(request):
                             context['outlier_high'] = outlier_high
 
                         context['vehicles'] = sorted_vehicles
-                        
-                        # Summaries only from non-excluded vehicles; total_vehicles counts all
-                        included_agg = [v for v in sorted_vehicles if not v['is_excluded']]
+
+                        # Summaries only from non-excluded, non-outlier vehicles; total_vehicles counts all
+                        included_agg = [v for v in sorted_vehicles if not v['is_excluded'] and not v['is_outlier']]
                         total_energy_kwh = sum(float(v['energy_consumed_kwh']) for v in included_agg)
                         total_vehicles = len(sorted_vehicles)
                         avg_efficiency = sum(float(v['energy_efficiency_kwh_per_km']) for v in included_agg) / len(included_agg) if included_agg else 0
@@ -261,6 +277,8 @@ def battery_energy_consumption(request):
                         context['chart_data'] = efficiency_values
                         context['chart_colors'] = chart_colors
                         context['chart_type'] = 'single_vendor'
+                        context['chart_idle_data'] = [float(v.get('energy_idle_kwh', 0)) for v in sorted_vehicles]
+                        context['chart_moving_data'] = [float(v.get('energy_moving_kwh', 0)) for v in sorted_vehicles]
                     else:
                         context['errors'].append('No vehicle data found for the selected date range and project.')
         else:

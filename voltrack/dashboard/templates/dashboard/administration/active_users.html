@@ -135,8 +135,7 @@
                     <i data-lucide="filter" class="w-4 h-4 text-blue-600"></i>
                     <h2 class="text-sm font-semibold text-slate-800">Active Users</h2>
                     <span class="text-xs text-slate-500">·</span>
-                    <span class="text-xs text-slate-600"><span class="font-semibold text-slate-900" id="total-count">{{
-                            users|length }}</span> Total</span>
+                    <span class="text-xs text-slate-600"><span class="font-semibold text-slate-900" id="total-count">{{ users|length }}</span> Total</span>
                 </div>
                 <div class="flex items-center gap-2">
                     <button onclick="window.location.reload();"
@@ -220,8 +219,7 @@
             <span id="total-records" class="font-semibold text-slate-900">{{ users|length }}</span> users
         </div>
         <div class="text-[11px] text-slate-500">
-            <i data-lucide="clock" class="w-3 h-3 inline mr-1"></i>Updated: <span class="font-medium">{{
-                current_time|date:"d M Y, h:i A" }}</span>
+            <i data-lucide="clock" class="w-3 h-3 inline mr-1"></i>Updated: <span class="font-medium">{{ current_time|date:"d M Y, h:i A" }}</span>
         </div>
     </div>
 

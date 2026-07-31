@@ -31,7 +31,11 @@ __all__ = [
 ]
 
 HISTORY_DAYS = 15
-INTERVENTION_LOOKBACK_DAYS = 90
+
+# Safety cap on the tear sheet's intervention log dump — full history is wanted,
+# not a recent window, but an unbounded query would serialize a vehicle's
+# entire lifetime of logs into one JSON response.
+INTERVENTION_LOGS_MAX = 500
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -192,6 +196,7 @@ def vehicle_dashboard(request):
         # Deep links to existing detail pages
         "tear_sheet_url": prefixed("vehicle:vehicle_tear_sheet"),
         "vehicle_detail_base_url": build_project_prefixed_path("/vehicles/", selected_project),
+        "vehicle_detail_api_base_url": build_project_prefixed_path("/api/vehicle-detail/", selected_project),
         "temp_vs_soc_url": prefixed("battery:temp_vs_soc"),
         "health_overview_url": prefixed("battery:health_overview"),
         "extras_url": prefixed("dashboard:vehicle_dashboard_extras_api"),
@@ -226,6 +231,7 @@ def vehicle_dashboard_live_api(request):
 
     try:
         point = TwinsAPIService().get_latest_points_combined(vendor, spv, reg)
+        # print("fetching live data",point)
     except Exception as e:
         return JsonResponse({"error": f"Live data error: {str(e)[:200]}"}, status=500)
 
@@ -463,14 +469,21 @@ def _fetch_soc_jump_drop_history(spv, reg, start_date, end_date):
     return out
 
 
-def _fetch_intervention_logs(reg, days=INTERVENTION_LOOKBACK_DAYS, limit=10):
-    end = date.today()
-    start = end - timedelta(days=days)
-    qs = BatteryInterventionLog.objects.filter(
-        vehicle_number=reg,
-        issue_reported_date__gte=start,
-        issue_reported_date__lte=end,
-    ).order_by("-issue_reported_date")[:limit]
+def _fetch_intervention_logs(reg, days=None, limit=None):
+    """Battery intervention logs for the vehicle, most recent first.
+
+    `days` is an optional narrowing filter for future callers — the tear
+    sheet itself wants the complete history, not a recent window. `limit`
+    is still respected so callers can cap the response size.
+    """
+    qs = BatteryInterventionLog.objects.filter(vehicle_number=reg)
+    if days is not None:
+        end = date.today()
+        start = end - timedelta(days=days)
+        qs = qs.filter(issue_reported_date__gte=start, issue_reported_date__lte=end)
+    qs = qs.order_by("-issue_reported_date")
+    if limit is not None:
+        qs = qs[:limit]
     out = []
     for log in qs:
         out.append({
@@ -580,40 +593,77 @@ def _fetch_mileage_history(project, reg, start_date, end_date):
 DTC_LOOKBACK_DAYS = 7
 
 
-def _fetch_dtc_events(reg, project, days=DTC_LOOKBACK_DAYS):
-    """Recent DTC alert events for one vehicle (rows for the DTC table).
+def _fetch_dtc_summary(reg, project, days=DTC_LOOKBACK_DAYS):
+    """Per-DTC-code summary for one vehicle (rows for the tear-sheet table).
 
-    Returns all events within the window (no client-side truncation) so that
-    the table and the side-panel summary are always derived from the same set.
+    Uses the events-summary API (one row per dtc_code with first/last
+    occurrence) merged with the dtc-alarm-counts API for occurrence counts.
+    The two upstream calls are independent and run in parallel.
     """
     try:
-        from vehicle.service.webhook_Service import fetch_alerts_page
-        vendor = SPV_VENDOR_MAP.get(project, "intangles")
-        end = date.today()
-        start = end - timedelta(days=days)
-        resp = fetch_alerts_page(
-            vendor=vendor,
-            spv=project,
-            vehicle_number=reg,
-            start_date=start.strftime("%Y-%m-%d"),
-            end_date=end.strftime("%Y-%m-%d"),
-            page_size=1000,
+        from vehicle.service.webhook_Service import (
+            fetch_dtc_alarm_counts,
+            fetch_events_summary,
         )
+        vendor = SPV_VENDOR_MAP.get(project, "intangles")
+        # IST window, matching the DTC Alerts page
+        end = datetime.now(IST).date()
+        start = end - timedelta(days=days)
+        sd, ed = start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d")
+
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            summary_future = ex.submit(
+                fetch_events_summary,
+                vendor=vendor, spv=project, vehicle_number=reg,
+                start_date=sd, end_date=ed, page_size=1000,
+            )
+            counts_future = ex.submit(
+                fetch_dtc_alarm_counts,
+                vendor=vendor, spv=project, vehicle_number=reg,
+                start_date=sd, end_date=ed,
+            )
+            summary_resp = summary_future.result()
+            counts_resp  = counts_future.result()
     except Exception:
         return []
 
-    out = []
-    if resp.get("success"):
-        for a in resp.get("results", []) or []:
-            out.append({
-                "timestamp": a.get("event_timestamp") or "",
-                "dtc_code": a.get("dtc_code") or "",
-                "description": a.get("description") or a.get("name") or "",
-                "severity": (a.get("severity") or "").strip().title(),
-                "system": a.get("system") or a.get("subsystem") or "",
+    counts_by_code = {}
+    if counts_resp.get("success"):
+        raw = counts_resp.get("data", {})
+        raw_results = raw.get("results", []) if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+        for item in raw_results:
+            code = item.get("dtc_code") or item.get("code") or ""
+            if code:
+                counts_by_code[code] = item.get("count", 0)
+
+    # Same severity normalisation as the DTC Alerts page (Major/Minor → High/Low)
+    sev_alias = {"Major": "High", "Minor": "Low"} if vendor == "intangles" else {}
+
+    rows = []
+    if summary_resp.get("success"):
+        for a in summary_resp.get("results", []) or []:
+            sev  = (a.get("severity") or "").strip().title()
+            code = a.get("dtc_code") or ""
+            rows.append({
+                "dtc_code":         code,
+                "description":      a.get("description") or a.get("name") or "",
+                "severity":         sev_alias.get(sev, sev),
+                "system":           a.get("system") or a.get("subsystem") or "",
+                "first_occurrence": a.get("first_occurrence") or "",
+                "last_occurrence":  a.get("last_occurrence") or "",
+                "count":            counts_by_code.get(code),
             })
-    out.sort(key=lambda x: str(x["timestamp"]), reverse=True)
-    return out
+
+    # Critical/High first (severity priority), and within each severity the
+    # alarms seen TODAY come before older ones, then count desc.
+    today_str = end.isoformat()
+    sev_ord = {"Critical": 0, "High": 1, "Medium": 2, "Med": 2, "Low": 3}
+    rows.sort(key=lambda r: (
+        sev_ord.get(r["severity"], 4),
+        0 if str(r["last_occurrence"])[:10] == today_str else 1,
+        -(r["count"] or 0),
+    ))
+    return rows
 
 
 def _fetch_vehicle_meta(reg, project):
@@ -649,6 +699,7 @@ def _fetch_vehicle_meta(reg, project):
             "company_name": v.company_name,
             "vehicle_type": v.vehicle_type,
             "vehicle_category": v.vehicle_category,
+            "length": v.length,
             "battery_type": v.battery_type,
             "battery_capacity": v.battery_capacity,
             "model_name": model_name,
@@ -696,7 +747,7 @@ def vehicle_dashboard_extras_api(request):
         f_volt = ex.submit(_fetch_voltage_history, selected_project, reg, start_dt, end_dt)
         f_socjd = ex.submit(_fetch_soc_jump_drop_history, selected_project, reg, start_dt, end_dt)
         f_mileage = ex.submit(_fetch_mileage_history, selected_project, reg, start_dt, end_dt)
-        f_logs = ex.submit(_fetch_intervention_logs, reg)
+        f_logs = ex.submit(_fetch_intervention_logs, reg, limit=INTERVENTION_LOGS_MAX)
         f_snap = ex.submit(_fetch_soh_snapshot, reg, selected_project)
         f_lowsoc = ex.submit(_fetch_low_soc_events, selected_project, reg, low_soc_start, low_soc_end)
         f_imbal = ex.submit(_fetch_cell_imbalance_history, selected_project, reg, start_dt, end_dt)
@@ -994,8 +1045,8 @@ def vehicle_dashboard_alerts_summary_api(request):
 def vehicle_dashboard_dtc_summary_api(request):
     """JSON: per-vehicle DTC overview for the last 7 days.
 
-    Both the side-panel counts (total, top codes) and the table events are
-    derived from the same _fetch_dtc_events call so they always agree.
+    Both the side-panel counts (total, top codes) and the table rows are
+    derived from the same _fetch_dtc_summary call so they always agree.
     """
     reg = request.GET.get("registration_number", "").strip().upper()
     if not reg:
@@ -1007,20 +1058,16 @@ def vehicle_dashboard_dtc_summary_api(request):
         or get_default_project_code()
     )
 
-    events = _fetch_dtc_events(reg, selected_project)
+    rows = _fetch_dtc_summary(reg, selected_project)
 
-    # Aggregate codes + total from the same event list.
-    code_map: dict = {}
-    for e in events:
-        code = e.get("dtc_code") or ""
-        if not code:
-            continue
-        if code not in code_map:
-            code_map[code] = {"code": code, "name": e.get("description") or "", "count": 0}
-        code_map[code]["count"] += 1
-
-    codes = sorted(code_map.values(), key=lambda x: x["count"], reverse=True)
-    total = sum(c["count"] for c in codes)
+    # Side-panel top codes from the same summary rows (already sorted by
+    # severity, count desc). Total = event occurrences when counts are
+    # available, otherwise the number of alarm types.
+    codes = [
+        {"code": r["dtc_code"], "name": r["description"], "count": r["count"] or 0}
+        for r in rows if r["dtc_code"]
+    ]
+    total = sum(c["count"] for c in codes) or len(codes)
 
     return JsonResponse({
         "success": True,
@@ -1029,5 +1076,5 @@ def vehicle_dashboard_dtc_summary_api(request):
         "total": total,
         "open": total,
         "codes": codes[:8],
-        "events": events,
+        "events": rows,
     })

@@ -1,0 +1,2275 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}Battery Pack Imbalance Dashboard — Voltrack{% endblock %}
+
+{% block content %}
+<div class="px-4 py-6 md:px-6 lg:px-8 space-y-6">
+
+    <!-- Header & Filters -->
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900 ">Pack Voltage Imbalance</h1>
+            <p class="text-sm text-gray-500 ">Monitor battery pack voltage imbalance across the fleet</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 bg-white p-3 rounded-lg border border-gray-200 shadow-sm">
+            <!-- Filters -->
+            <div class="flex items-center gap-2">
+                <input type="text" id="filter-reg-no" placeholder="Registration No." data-vehicle-suggester
+                    class="border border-gray-300 rounded-md px-3 py-1.5 text-sm w-52 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div class="flex items-center gap-2">
+                <input type="date" id="filter-start-date"
+                    class="text-sm border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500   " />
+                <span class="text-gray-500">to</span>
+                <input type="date" id="filter-end-date"
+                    class="text-sm border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500   " />
+            </div>
+
+            <button id="applyFiltersBtn"
+                class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md shadow-sm transition-colors">Apply
+                Filters</button>
+            <button id="resetFiltersBtn"
+                class="px-3 py-2 text-gray-600 bg-gray-100 hover:bg-gray-200   :bg-gray-600 text-sm font-medium rounded-md transition-colors"><i
+                    data-lucide="rotate-ccw" class="w-4 h-4"></i></button>
+        </div>
+    </div>
+
+
+
+    <!-- Live PackVoltageImbalance alerts (last 24 h) from the livealerts feed -->
+    {% include 'dashboard/partials/live_alerts_card.html' with live_api_url='/battery/api/pack-voltage-imbalance/live/' live_title='Live Pack Voltage Imbalance Alerts (last 24 hrs)' live_unit='V' live_value_label='Voltage spread' live_empty='No pack voltage imbalance alerts in the last 24 hours.' %}
+
+    <!-- KPI Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- Card 1 -->
+        <div
+            class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+            <div>
+                <p class="text-sm font-medium text-gray-500">Vehicles Requiring Attention</p>
+                <p class="text-xs text-gray-400 mt-0.5">Threshold &gt; 10V</p>
+            </div>
+            <h3 class="text-3xl font-bold text-gray-900 mt-2" id="kpi-attention-count">-</h3>
+        </div>
+        <!-- Card 2 -->
+        <div
+            class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+            <div>
+                <p class="text-sm font-medium text-gray-500">Critical Vehicles</p>
+                <p class="text-xs text-gray-400 mt-0.5">Exceeds critical threshold (&gt; 25V)</p>
+            </div>
+            <h3 class="text-3xl font-bold text-red-600 mt-2" id="kpi-critical-count">-</h3>
+        </div>
+
+        <!-- Card 4 -->
+        <div
+            class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+            <div>
+                <p class="text-sm font-medium text-gray-500">Highest Recorded Delta</p>
+                <p class="text-xs text-gray-400 mt-0.5" id="kpi-highest-delta-vehicle">--</p>
+            </div>
+            <h3 class="text-3xl font-bold text-gray-900 mt-2" id="kpi-highest-delta">-</h3>
+        </div>
+        <!-- Card 5 -->
+        <div
+            class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+            <p class="text-sm font-medium text-gray-500">Most Affected Pack</p>
+            <div class="mt-2 flex items-end gap-2">
+                <h3 class="text-2xl font-bold text-gray-900" id="kpi-worst-pack">-</h3>
+                <span class="text-md font-medium text-gray-500 mb-0.5" id="kpi-worst-pack-pct"></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts Container -->
+    <div id="chartsContainer" class="relative space-y-6">
+        <!-- Global Loading Overlay for Charts -->
+        <div id="chartsLoadingOverlay"
+            class="hidden absolute inset-0 bg-white/50 backdrop-blur-[2px] z-10 flex flex-col items-center justify-center rounded-xl"
+            style="min-height: 300px;">
+            <i data-lucide="loader-2" class="w-10 h-10 animate-spin text-blue-600 mb-3"></i>
+            <span class="text-sm font-semibold text-gray-700">Loading charts...</span>
+        </div>
+
+        <!-- Charts Row 1 -->
+        <div class="grid grid-cols-1 gap-6" id="dailyMaxTrendContainer">
+            <!-- Daily Max Voltage Difference Trend -->
+            <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-sm font-semibold text-gray-800">Fleet Daily Max Voltage Difference Trend</h3>
+                    <button onclick="dailyMaxTrendChart && dailyMaxTrendChart.resetZoom()" class="text-xs text-blue-600 hover:text-blue-800 px-2 py-1 rounded border border-blue-200 hover:bg-blue-50 transition-colors">Reset Zoom</button>
+                </div>
+                <div class="w-full overflow-x-auto">
+                    <div class="relative h-72 w-full" id="dailyMaxTrendChartWrapper" style="min-width: 100%;">
+                        <canvas id="dailyMaxTrendChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-6 hidden" id="singleDayVehiclesContainer">
+            <!-- Single Day Vehicles Trend -->
+            <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-sm font-semibold text-gray-800" id="singleDayVehiclesTitle">Imbalance Events</h3>
+                    <div class="flex items-center gap-4">
+                        <button onclick="singleDayVehiclesChart && singleDayVehiclesChart.resetZoom()" class="text-xs text-blue-600 hover:text-blue-800 px-2 py-1 rounded border border-blue-200 hover:bg-blue-50 transition-colors">Reset Zoom</button>
+                        <label class="flex items-center text-sm text-gray-700 font-medium">
+                            <input type="checkbox" id="singleDayShowBalancedToggle" class="mr-2 rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                            Show Balanced Fleet
+                        </label>
+                    </div>
+                </div>
+                <div class="w-full overflow-x-auto">
+                    <div class="relative h-72 w-full" id="singleDayVehiclesChartContainer" style="min-width: 100%;">
+                        <canvas id="singleDayVehiclesChart"></canvas>
+                    </div>
+                </div>
+                <div id="singleDayVehiclesEmptyState" class="hidden h-72 flex-col items-center justify-center text-gray-500">
+                    <i data-lucide="inbox" class="w-12 h-12 mb-3 opacity-20"></i>
+                    <p>No imbalance events found for this day.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Charts Row 2 -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6" id="chartsRow2">
+            <!-- Top Priority Vehicles Chart -->
+            <div id="topPriorityContainer" class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm lg:col-span-1">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-sm font-semibold text-gray-800">Top Vehicles Requiring Maintenance</h3>
+                    <button onclick="topPriorityChart && topPriorityChart.resetZoom()" class="text-xs text-blue-600 hover:text-blue-800 px-2 py-1 rounded border border-blue-200 hover:bg-blue-50 transition-colors">Reset Zoom</button>
+                </div>
+                <div class="w-full overflow-x-auto">
+                    <div class="relative h-64 w-full" id="topPriorityChartWrapper" style="min-width: 100%;">
+                        <canvas id="topPriorityChart"></canvas>
+                    </div>
+                </div>
+            </div>
+            <!-- Top Repeat Offenders -->
+            <div id="repeatOffendersContainer" class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-sm font-semibold text-gray-800">Vehicles with Highest Number of Imbalance Events</h3>
+                    <button onclick="repeatOffendersChart && repeatOffendersChart.resetZoom()" class="text-xs text-blue-600 hover:text-blue-800 px-2 py-1 rounded border border-blue-200 hover:bg-blue-50 transition-colors">Reset Zoom</button>
+                </div>
+                <div class="w-full overflow-x-auto">
+                    <div class="relative h-64 w-full" id="repeatOffendersChartWrapper" style="min-width: 100%;">
+                        <canvas id="repeatOffendersChart"></canvas>
+                    </div>
+                </div>
+            </div>
+            <!-- Pack Failure Distribution -->
+            <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
+                <h3 class="text-sm font-semibold text-gray-800 mb-4">Most Frequently Affected Pack</h3>
+                <div class="relative h-64 w-full">
+                    <canvas id="packFailureChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Table Section -->
+    <div class="bg-white  rounded-xl border border-gray-200  shadow-sm overflow-hidden">
+        <div class="p-4 border-b border-gray-200  flex justify-between items-center bg-gray-50 ">
+            <h3 class="text-md font-semibold text-gray-800 ">Vehicle Data</h3>
+            <div class="flex items-center gap-2">
+                <div class="relative">
+                    <input type="text" id="tableSearch" placeholder="Search vehicles..." data-vehicle-suggester
+                        class="border border-gray-300 rounded-md pl-8 pr-3 py-1.5 text-sm w-52 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                    <i data-lucide="search" class="w-4 h-4 absolute left-2.5 top-2.5 text-gray-400"></i>
+                </div>
+                <button id="exportCsvBtn"
+                    class="p-2 bg-white  border border-gray-300  rounded-md shadow-sm hover:bg-gray-50 :bg-gray-600"
+                    title="Export CSV">
+                    <i data-lucide="download" class="w-4 h-4 text-gray-600 "></i>
+                </button>
+            </div>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left text-gray-500 " id="dataTable">
+                <thead class="text-xs text-gray-700 uppercase bg-gray-50  ">
+                    <tr>
+                        <th scope="col" class="px-4 py-3 text-left cursor-pointer hover:bg-gray-100"
+                            data-sort="registration_number">Registration No <i data-lucide="chevrons-up-down"
+                                class="w-3 h-3 inline"></i></th>
+                        <th scope="col" class="px-4 py-3 text-left cursor-pointer hover:bg-gray-100"
+                            data-sort="max_diff">Max Delta (V) <i data-lucide="chevrons-up-down"
+                                class="w-3 h-3 inline"></i></th>
+                        <th scope="col" class="px-4 py-3 text-left cursor-pointer hover:bg-gray-100"
+                            data-sort="pack_a">Pack A (V) <i data-lucide="chevrons-up-down"
+                                class="w-3 h-3 inline"></i></th>
+                        <th scope="col" class="px-4 py-3 text-left cursor-pointer hover:bg-gray-100"
+                            data-sort="pack_b">Pack B (V) <i data-lucide="chevrons-up-down"
+                                class="w-3 h-3 inline"></i></th>
+                        <th scope="col" class="px-4 py-3 text-left cursor-pointer hover:bg-gray-100"
+                            data-sort="pack_c">Pack C (V) <i data-lucide="chevrons-up-down"
+                                class="w-3 h-3 inline"></i></th>
+                        <th scope="col" class="px-4 py-3 text-left cursor-pointer hover:bg-gray-100"
+                            data-sort="latest_dt">Latest Detection <i data-lucide="chevrons-up-down"
+                                class="w-3 h-3 inline"></i></th>
+                        <th scope="col" class="px-4 py-3 text-left">Status</th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody">
+                    <!-- Rows will be injected here -->
+                </tbody>
+            </table>
+            <!-- Empty State / Loading State -->
+            <div id="tableEmptyState" class="hidden p-8 text-center text-gray-500 ">
+                <i data-lucide="inbox" class="w-12 h-12 mx-auto mb-3 opacity-20"></i>
+                <p>No data available for selected filters.</p>
+            </div>
+            <div id="tableLoadingState" class="p-8 text-center text-gray-500 ">
+                <i data-lucide="loader-2" class="w-8 h-8 mx-auto mb-3 animate-spin text-blue-500"></i>
+                <p>Loading data...</p>
+            </div>
+        </div>
+        <!-- Pagination -->
+        <div class="p-3 border-t border-gray-200  flex justify-between items-center bg-gray-50 ">
+            <span class="text-sm text-gray-600 " id="paginationInfo">Showing 0 to 0 of 0 entries</span>
+            <div class="flex gap-1">
+                <button id="prevPageBtn"
+                    class="px-3 py-1 border border-gray-300  rounded bg-white  disabled:opacity-50 text-sm hover:bg-gray-50 :bg-gray-600">Previous</button>
+                <button id="nextPageBtn"
+                    class="px-3 py-1 border border-gray-300  rounded bg-white  disabled:opacity-50 text-sm hover:bg-gray-50 :bg-gray-600">Next</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Vehicle Detail Modal -->
+<div id="vehicleDrawerOverlay"
+    class="fixed inset-0 bg-black bg-opacity-50 z-[55] hidden transition-opacity opacity-0 flex items-center justify-center">
+    <div id="vehicleDrawer"
+        class="bg-white rounded-xl shadow-2xl w-full max-w-5xl mx-4 max-h-[90vh] flex flex-col transform scale-95 transition-transform duration-300">
+        <div class="p-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
+            <div>
+                <div class="flex items-center gap-2">
+                    <h2 class="text-lg font-bold text-gray-900" id="drawerRegNum">Vehicle Details</h2>
+                    <div id="drawerPriorityBadge"></div>
+                </div>
+                <p class="text-xs text-gray-500 mt-1" id="drawerTimestamp">--</p>
+            </div>
+            <div class="flex items-center gap-2">
+                <button id="btnOpenDrawerInTab" class="p-1.5 rounded-md text-gray-500 hover:text-gray-700 hover:bg-gray-200 transition-colors" title="Open in new tab">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                    </svg>
+                </button>
+                <button id="closeDrawerBtn"
+                    class="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-200 rounded-full transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+        </div>
+        <div class="flex-1 overflow-y-auto p-6 flex flex-col h-[60vh]">
+
+            <!-- Pack Level Chart -->
+            <div class="bg-white rounded-lg border border-gray-200 shadow-sm p-4 flex-1 flex flex-col mb-4 relative">
+                <div class="flex justify-between items-center mb-4">
+                    <h4 class="text-sm font-semibold text-gray-800" id="drawerPackTitle">Pack Trend</h4>
+                    <button onclick="drawerPackChart && drawerPackChart.resetZoom()" class="text-xs text-blue-600 hover:text-blue-800 px-2 py-1 rounded border border-blue-200 hover:bg-blue-50 transition-colors">Reset Zoom</button>
+                </div>
+                <div class="relative flex-1 w-full min-h-[300px]">
+                    <canvas id="drawerPackChart"></canvas>
+                    <div id="drawerPackLoader" class="absolute inset-0 bg-white bg-opacity-75 flex items-center justify-center z-10 hidden">
+                        <svg class="animate-spin h-8 w-8 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Historical Trend Chart -->
+            <div class="bg-white rounded-lg border border-gray-200 shadow-sm p-4 flex-1 flex flex-col">
+                <div class="flex justify-between items-center mb-4">
+                    <h4 class="text-sm font-semibold text-gray-800">Historical Trend</h4>
+                    <button onclick="drawerTrendChart && drawerTrendChart.resetZoom()" class="text-xs text-blue-600 hover:text-blue-800 px-2 py-1 rounded border border-blue-200 hover:bg-blue-50 transition-colors">Reset Zoom</button>
+                </div>
+                <div class="relative flex-1 w-full min-h-[300px]">
+                    <canvas id="drawerTrendChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Vehicle Table Modal -->
+<div id="vehicleTableModalOverlay"
+    class="fixed inset-0 bg-black bg-opacity-50 z-[55] hidden transition-opacity opacity-0 flex items-center justify-center">
+    <div id="vehicleTableModal" class="bg-white rounded-xl shadow-2xl w-full max-w-5xl mx-4 max-h-[90vh] flex flex-col transform scale-95 transition-transform duration-300">
+    <div class="p-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
+        <div>
+            <div class="flex items-center gap-2">
+                <h2 class="text-lg font-bold text-gray-900" id="tableModalRegNum">Vehicle Details</h2>
+                <div id="tableModalPriorityBadge"></div>
+            </div>
+            <p class="text-xs text-gray-500 mt-1" id="tableModalTimestamp">--</p>
+        </div>
+        <div class="flex items-center gap-2">
+            <button id="btnOpenTableModalInTab" class="p-1.5 rounded-md text-gray-500 hover:text-gray-700 hover:bg-gray-200 transition-colors" title="Open in new tab">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                </svg>
+            </button>
+            <button id="closeTableModalBtn"
+                class="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-200 rounded-full transition-colors">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+    </div>
+    <div class="flex-1 overflow-y-auto p-6 space-y-6">
+        <!-- Top Stats Row -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div class="bg-gray-50 rounded-lg p-3 border border-gray-200">
+                <p class="text-xs text-gray-500 uppercase font-semibold tracking-wider">Status</p>
+                <div id="tableModalStatus" class="mt-2">--</div>
+            </div>
+            <div class="bg-gray-50 rounded-lg p-3 border border-gray-200">
+                <p class="text-xs text-gray-500 uppercase font-semibold tracking-wider">Most Affected Pack</p>
+                <p class="text-lg font-bold text-gray-900 mt-1" id="tableModalWorstPack">--</p>
+            </div>
+            <div class="bg-gray-50 rounded-lg p-3 border border-gray-200">
+                <p class="text-xs text-gray-500 uppercase font-semibold tracking-wider">Total Occurrences</p>
+                <p class="text-lg font-bold text-gray-900 mt-1" id="tableModalTotalEvents">--</p>
+            </div>
+            <div class="bg-blue-50 rounded-lg p-3 border border-blue-100">
+                <p class="text-xs text-blue-600 uppercase font-semibold tracking-wider">Max Voltage Diff</p>
+                <p class="text-xl font-bold text-blue-900 mt-1"><span id="tableModalDiff">--</span> V</p>
+            </div>
+        </div>
+
+        <!-- Middle Row: Pack Details & Timeline -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Left Column: Voltages -->
+            <div class="space-y-6">
+                <!-- Pack Voltages -->
+                <div class="bg-white rounded-lg p-4 border border-gray-200 shadow-sm">
+                    <h4 class="text-sm font-semibold text-gray-800 mb-3 border-b border-gray-100 pb-2">Pack Voltages (Worst Event)</h4>
+                    <div class="space-y-3">
+                        <div class="flex justify-between items-center bg-gray-50 p-2 rounded">
+                            <span class="text-sm text-gray-600">Pack A</span>
+                            <span class="text-sm font-medium text-gray-900" id="tableModalPackA">-- V</span>
+                        </div>
+                        <div class="flex justify-between items-center bg-gray-50 p-2 rounded">
+                            <span class="text-sm text-gray-600">Pack B</span>
+                            <span class="text-sm font-medium text-gray-900" id="tableModalPackB">-- V</span>
+                        </div>
+                        <div class="flex justify-between items-center bg-gray-50 p-2 rounded">
+                            <span class="text-sm text-gray-600">Pack C</span>
+                            <span class="text-sm font-medium text-gray-900" id="tableModalPackC">-- V</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Max / Min -->
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="bg-gray-50 rounded-lg p-4 border border-gray-200 text-center shadow-sm">
+                        <p class="text-xs text-gray-500 uppercase font-semibold mb-1">Overall Max Voltage</p>
+                        <p class="text-xl font-bold text-gray-900" id="tableModalMax">-- V</p>
+                    </div>
+                    <div class="bg-gray-50 rounded-lg p-4 border border-gray-200 text-center shadow-sm">
+                        <p class="text-xs text-gray-500 uppercase font-semibold mb-1">Overall Min Voltage</p>
+                        <p class="text-xl font-bold text-gray-900" id="tableModalMin">-- V</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Recent Timeline -->
+            <div class="bg-white rounded-lg border border-gray-200 shadow-sm flex flex-col">
+                <div class="p-4 border-b border-gray-100 bg-gray-50 rounded-t-lg">
+                    <h4 class="text-sm font-semibold text-gray-800">Recent Detections</h4>
+                </div>
+                <div class="flex-1 overflow-y-auto p-4 max-h-[300px]" id="tableModalTimeline">
+                    <!-- Timeline items injected via JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Historical Trend Chart -->
+        <div class="bg-white rounded-lg border border-gray-200 shadow-sm p-4 relative">
+            <div class="flex justify-between items-center mb-4">
+                <h4 class="text-sm font-semibold text-gray-800" id="tableModalTrendTitle">Historical Trend</h4>
+                <button onclick="tableModalTrendChart && tableModalTrendChart.resetZoom()" class="text-xs text-blue-600 hover:text-blue-800 px-2 py-1 rounded border border-blue-200 hover:bg-blue-50 transition-colors">Reset Zoom</button>
+            </div>
+            <div class="relative h-64 w-full">
+                <canvas id="tableModalTrendChart"></canvas>
+                <div id="tableModalPackLoader" class="absolute inset-0 bg-white bg-opacity-75 flex items-center justify-center z-10 hidden">
+                    <svg class="animate-spin h-8 w-8 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+</div>
+
+<!-- Daily Events Modal -->
+<div id="dailyModalOverlay"
+    class="fixed inset-0 bg-black bg-opacity-50 z-[60] hidden transition-opacity opacity-0 flex items-center justify-center">
+    <div id="dailyModal"
+        class="bg-white rounded-xl shadow-2xl w-full max-w-4xl mx-4 max-h-[90vh] flex flex-col transform scale-95 transition-transform duration-300">
+        <div class="p-4 border-b border-gray-200 flex justify-between items-center bg-gray-50 rounded-t-xl">
+            <h2 class="text-lg font-bold text-gray-900" id="dailyModalTitle">Imbalance Events - YYYY-MM-DD</h2>
+            <div class="flex items-center gap-4">
+                <button onclick="dailyModalChartInstance && dailyModalChartInstance.resetZoom()" class="text-xs text-blue-600 hover:text-blue-800 px-2 py-1 rounded border border-blue-200 hover:bg-blue-50 transition-colors">Reset Zoom</button>
+                <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="dailyModalShowBalancedToggle" class="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500">
+                    <span class="text-sm font-medium text-gray-700">Show Balanced Fleet</span>
+                </label>
+                <button onclick="openDailyChartInNewTab()" class="p-1.5 rounded-md text-gray-500 hover:text-gray-700 hover:bg-gray-200 transition-colors" title="Open in new tab">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                    </svg>
+                </button>
+                <button id="closeDailyModalBtn"
+                    class="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-200 rounded-full transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+        </div>
+        <div class="flex-1 p-4 flex flex-col w-full overflow-x-auto">
+            <div id="dailyModalChartContainer" class="relative h-96 w-full">
+                <canvas id="dailyModalChart"></canvas>
+            </div>
+            <div id="dailyModalEmptyState" class="hidden flex-1 flex-col items-center justify-center text-gray-500 h-96">
+                <i data-lucide="inbox" class="w-12 h-12 mb-3 opacity-20"></i>
+                <p>No imbalance events found for this day.</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<!-- Include Chart.js (Assuming it's available globally or via CDN, if not we fall back to standard project inclusions) -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<!-- Load Chart.js Zoom Plugin -->
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+<!-- Load Chart.js Annotation Plugin -->
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@2.1.0/dist/chartjs-plugin-annotation.min.js"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        let rawData = [];
+        let aggregatedData = [];
+        let filteredData = [];
+        let currentPage = 1;
+        const itemsPerPage = 10;
+        let currentSort = { col: 'max_diff', asc: false };
+
+        // Configurable Thresholds
+        const THRESHOLDS = {
+            HEALTHY: 10,
+            MODERATE: 15,
+            HIGH: 25
+        };
+
+        // Charts Instances
+        let topPriorityChart, dailyMaxTrendChart, repeatOffendersChart, packFailureChart, drawerTrendChart, dailyModalChartInstance;
+
+        // Global filter state for chart-to-table filtering
+        let activeSeverityFilter = null;
+
+        // UI Elements
+        const elements = {
+            applyFiltersBtn: document.getElementById('applyFiltersBtn'),
+            resetFiltersBtn: document.getElementById('resetFiltersBtn'),
+            searchInput: document.getElementById('tableSearch'),
+            exportCsvBtn: document.getElementById('exportCsvBtn'),
+            dataTable: document.getElementById('dataTable'),
+            tableBody: document.getElementById('tableBody'),
+            tableEmptyState: document.getElementById('tableEmptyState'),
+            tableLoadingState: document.getElementById('tableLoadingState'),
+            prevPageBtn: document.getElementById('prevPageBtn'),
+            nextPageBtn: document.getElementById('nextPageBtn'),
+            drawer: document.getElementById('vehicleDrawer'),
+            drawerOverlay: document.getElementById('vehicleDrawerOverlay'),
+            closeDrawerBtn: document.getElementById('closeDrawerBtn'),
+            dailyModalOverlay: document.getElementById('dailyModalOverlay'),
+            dailyModal: document.getElementById('dailyModal'),
+            closeDailyModalBtn: document.getElementById('closeDailyModalBtn'),
+            tableModalOverlay: document.getElementById('vehicleTableModalOverlay'),
+            tableModal: document.getElementById('vehicleTableModal'),
+            closeTableModalBtn: document.getElementById('closeTableModalBtn')
+        };
+
+        // Initialize Default Dates (From yesterday to a week before)
+        const today = new Date();
+        const yesterday = new Date(today);
+        yesterday.setDate(today.getDate() - 1);
+        const lastWeek = new Date(yesterday);
+        lastWeek.setDate(yesterday.getDate() - 7);
+        document.getElementById('filter-end-date').value = yesterday.toISOString().split('T')[0];
+        document.getElementById('filter-start-date').value = lastWeek.toISOString().split('T')[0];
+
+        // Helper: Badge Classes
+        function getSeverity(diff) {
+            if (diff < THRESHOLDS.HEALTHY) return 'Healthy';
+            if (diff < THRESHOLDS.MODERATE) return 'Moderate';
+            if (diff < THRESHOLDS.HIGH) return 'High';
+            return 'Critical';
+        }
+
+        function getPriorityBadgeHTML(diff) {
+            const severity = getSeverity(diff);
+            if (severity === 'Healthy') return '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-800">Healthy</span>';
+            if (severity === 'Moderate') return '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Moderate</span>';
+            if (severity === 'High') return '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-orange-100 text-orange-800">High</span>';
+            return '<span class="px-2 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-800 shadow-sm border border-red-200">Critical</span>';
+        }
+
+        function getSeverityColor(diff) {
+            const severity = getSeverity(diff);
+            if (severity === 'Healthy') return '#047857'; // emerald-700
+            if (severity === 'Moderate') return '#b45309'; // amber-700
+            if (severity === 'High') return '#c2410c'; // orange-700
+            return '#b91c1c'; // red-700
+        }
+
+        function getStatusBadgeClass(status) {
+            if (status === 'BALANCED') return 'bg-green-100 text-green-800';
+            return 'bg-red-100 text-red-800';
+        }
+
+        // Expose filterByAttention globally for the alert banner
+        window.filterByAttention = function () {
+            activeSeverityFilter = 'Attention';
+            applyLocalFilters();
+            // Scroll to table
+            elements.dataTable.scrollIntoView({ behavior: 'smooth' });
+        };
+
+        // Chart Options Base
+        const chartOptionsBase = {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { 
+                legend: { labels: { color: '#6b7280' } },
+                zoom: {
+                    zoom: {
+                        drag: {
+                            enabled: true,
+                            backgroundColor: 'rgba(37, 99, 235, 0.2)'
+                        },
+                        mode: 'x',
+                    },
+                    pan: {
+                        enabled: true,
+                        mode: 'x',
+                        modifierKey: 'shift',
+                    }
+                }
+            },
+            scales: {
+                x: { ticks: { color: '#6b7280' }, grid: { color: 'rgba(156, 163, 175, 0.1)' } },
+                y: { ticks: { color: '#6b7280' }, grid: { color: 'rgba(156, 163, 175, 0.1)' } }
+            }
+        };
+
+        const thresholdAnnotationY = {
+            annotations: {
+                threshold: {
+                    type: 'line',
+                    yMin: THRESHOLDS.HEALTHY,
+                    yMax: THRESHOLDS.HEALTHY,
+                    borderColor: 'rgb(239, 68, 68)',
+                    borderWidth: 2,
+                    borderDash: [5, 5],
+                    label: {
+                        content: 'Threshold (' + THRESHOLDS.HEALTHY + 'V)',
+                        display: true,
+                        position: 'end',
+                        backgroundColor: 'rgba(239, 68, 68, 0.8)',
+                        color: 'white',
+                        font: { size: 10 }
+                    }
+                }
+            }
+        };
+
+        const thresholdAnnotationX = {
+            annotations: {
+                threshold: {
+                    type: 'line',
+                    xMin: THRESHOLDS.HEALTHY,
+                    xMax: THRESHOLDS.HEALTHY,
+                    borderColor: 'rgb(239, 68, 68)',
+                    borderWidth: 2,
+                    borderDash: [5, 5],
+                    label: {
+                        content: 'Threshold (' + THRESHOLDS.HEALTHY + 'V)',
+                        display: true,
+                        position: 'end',
+                        backgroundColor: 'rgba(239, 68, 68, 0.8)',
+                        color: 'white',
+                        font: { size: 10 }
+                    }
+                }
+            }
+        };
+
+        // Fetch Data
+        async function fetchData() {
+            elements.tableLoadingState.classList.remove('hidden');
+            elements.dataTable.classList.add('hidden');
+            elements.tableEmptyState.classList.add('hidden');
+
+            const chartsLoader = document.getElementById('chartsLoadingOverlay');
+            if (chartsLoader) chartsLoader.classList.remove('hidden');
+
+            try {
+                const start_date = document.getElementById('filter-start-date').value;
+                const end_date = document.getElementById('filter-end-date').value;
+                const reg_no = document.getElementById('filter-reg-no').value;
+
+                let url = `/battery/api/pack-voltage-imbalance/?start_date=${start_date}&end_date=${end_date}`;
+                if (reg_no) {
+                    url += `&registration_number=${encodeURIComponent(reg_no)}`;
+                }
+
+                const response = await fetch(url, { cache: 'no-store' });
+                const json = await response.json();
+
+                if (json.status === 'success') {
+                    rawData = json.data;
+                    aggregateByVehicle();
+                    applyLocalFilters();
+                } else {
+                    console.error("API returned error:", json.message);
+                    rawData = [];
+                    applyLocalFilters();
+                }
+            } catch (error) {
+                console.error("Error fetching pack voltage data:", error);
+                rawData = [];
+                applyLocalFilters();
+            } finally {
+                const chartsLoader = document.getElementById('chartsLoadingOverlay');
+                if (chartsLoader) chartsLoader.classList.add('hidden');
+            }
+        }
+
+        function aggregateByVehicle() {
+            const vehicleMap = {};
+            rawData.forEach(d => {
+                if (!vehicleMap[d.registration_number]) {
+                    vehicleMap[d.registration_number] = {
+                        registration_number: d.registration_number,
+                        total_logs: 0,
+                        imbalance_freq: 0,
+                        max_diff: 0,
+                        sum_diff: 0,
+                        logs: [],
+                        pack_counts: {}
+                    };
+                }
+                const v = vehicleMap[d.registration_number];
+                v.total_logs++;
+
+                // Occurrence based on any imbalanced status
+                if (!['BALANCED', 'HEALTHY'].includes(String(d.status).toUpperCase())) {
+                    v.imbalance_freq++;
+                }
+
+                // Track the most affected pack whenever it is provided by the API
+                if (d.max_imbalance_pack) {
+                    const pack = String(d.max_imbalance_pack).toUpperCase();
+                    v.pack_counts[pack] = (v.pack_counts[pack] || 0) + 1;
+                }
+
+                if (d.voltage_pack_diff > v.max_diff) {
+                    v.max_diff = d.voltage_pack_diff;
+                    v.max_diff_dt = d.dt;
+                }
+                v.sum_diff += d.voltage_pack_diff;
+                v.logs.push(d);
+            });
+
+            aggregatedData = Object.values(vehicleMap).map(v => {
+                v.avg_diff = v.sum_diff / v.total_logs;
+                v.status = v.imbalance_freq > 0 ? "IMBALANCED" : "BALANCED";
+                v.severity = getSeverity(v.max_diff);
+
+                // Find most affected pack
+                let worst_pack = "N/A";
+                let max_pack_count = 0;
+                for (let p in v.pack_counts) {
+                    if (v.pack_counts[p] > max_pack_count) {
+                        max_pack_count = v.pack_counts[p];
+                        worst_pack = p;
+                    }
+                }
+                v.worst_pack = worst_pack;
+
+                // Sort internal logs chronologically for the drawer
+                v.logs.sort((a, b) => new Date(a.dt) - new Date(b.dt));
+                v.latest_dt = v.logs[v.logs.length - 1].dt;
+                return v;
+            });
+
+            // Default sort by max_diff desc
+            currentSort = { col: 'max_diff', asc: false };
+        }
+
+        // Apply local table filtering (search, severity filter) and pagination
+        function applyLocalFilters() {
+            const term = elements.searchInput.value.toLowerCase();
+            const filterRegNo = document.getElementById('filter-reg-no').value.toLowerCase();
+
+            filteredData = rawData.filter(d => {
+                const matchesSearch = d.registration_number.toLowerCase().includes(term);
+                const matchesRegFilter = filterRegNo ? d.registration_number.toLowerCase().includes(filterRegNo) : true;
+                let matchesSeverity = true;
+                if (activeSeverityFilter === 'Attention') {
+                    matchesSeverity = d.status === 'IMBALANCED';
+                } else if (activeSeverityFilter === 'Critical') {
+                    matchesSeverity = d.voltage_pack_diff >= 25;
+                } else if (activeSeverityFilter) {
+                    matchesSeverity = getSeverity(d.voltage_pack_diff) === activeSeverityFilter;
+                }
+                return matchesSearch && matchesRegFilter && matchesSeverity;
+            });
+
+            // Sorting
+            filteredData.sort((a, b) => {
+                let sortCol = currentSort.col;
+                if (sortCol === 'max_diff') sortCol = 'voltage_pack_diff';
+                if (sortCol === 'latest_dt') sortCol = 'dt';
+                
+                let valA = a[sortCol] !== undefined ? a[sortCol] : 0;
+                let valB = b[sortCol] !== undefined ? b[sortCol] : 0;
+                
+                if (valA < valB) return currentSort.asc ? -1 : 1;
+                if (valA > valB) return currentSort.asc ? 1 : -1;
+                return 0;
+            });
+
+            currentPage = 1;
+            updateDashboard();
+        }
+
+        function updateDashboard() {
+            updateCards();
+            updateCharts();
+            renderTable();
+        }
+
+        // Update KPI Cards and Banner
+        function updateCards() {
+            if (aggregatedData.length === 0) {
+                document.getElementById('kpi-attention-count').textContent = '0';
+                document.getElementById('kpi-critical-count').textContent = '0';
+                document.getElementById('kpi-highest-delta').textContent = '0';
+                document.getElementById('kpi-highest-delta-vehicle').textContent = '--';
+                document.getElementById('kpi-worst-pack').textContent = '-';
+                document.getElementById('kpi-worst-pack-pct').textContent = '';
+                return;
+            }
+
+            const attentionVehicles = aggregatedData.filter(v => v.max_diff > THRESHOLDS.HEALTHY);
+            const criticalVehicles = aggregatedData.filter(v => v.max_diff >= 25);
+            const maxDeltaObj = aggregatedData.reduce((prev, curr) => (prev.max_diff > curr.max_diff) ? prev : curr);
+
+            // Worst pack across fleet (using pack_counts of attention vehicles or all)
+            const globalPackCounts = { 'A': 0, 'B': 0, 'C': 0 };
+            let totalPackOccurrences = 0;
+            aggregatedData.forEach(v => {
+                for (let p in v.pack_counts) {
+                    if (globalPackCounts[p] !== undefined) {
+                        globalPackCounts[p] += v.pack_counts[p];
+                        totalPackOccurrences += v.pack_counts[p];
+                    }
+                }
+            });
+
+            let worstPackGlobal = "-";
+            let worstPackPct = 0;
+            if (totalPackOccurrences > 0) {
+                let maxCount = 0;
+                for (let p in globalPackCounts) {
+                    if (globalPackCounts[p] > maxCount) {
+                        maxCount = globalPackCounts[p];
+                        worstPackGlobal = `Pack ${p}`;
+                        worstPackPct = Math.round((maxCount / totalPackOccurrences) * 100);
+                    }
+                }
+            }
+
+            document.getElementById('kpi-attention-count').textContent = attentionVehicles.length;
+            document.getElementById('kpi-critical-count').textContent = criticalVehicles.length;
+
+            document.getElementById('kpi-highest-delta').textContent = maxDeltaObj.max_diff.toFixed(2) + " V";
+            document.getElementById('kpi-highest-delta-vehicle').textContent = maxDeltaObj.registration_number || '--';
+            if (maxDeltaObj.registration_number) {
+                document.getElementById('kpi-highest-delta-vehicle').setAttribute('data-vehicle-number', maxDeltaObj.registration_number);
+            }
+
+            document.getElementById('kpi-worst-pack').textContent = worstPackGlobal;
+            document.getElementById('kpi-worst-pack-pct').textContent = worstPackPct > 0 ? `(${worstPackPct}%)` : '';
+        }
+
+        // Render Table
+        function renderTable() {
+            elements.tableBody.innerHTML = '';
+            elements.tableLoadingState.classList.add('hidden');
+
+            if (filteredData.length === 0) {
+                elements.tableEmptyState.classList.remove('hidden');
+                elements.dataTable.classList.add('hidden');
+                return;
+            }
+
+            elements.tableEmptyState.classList.add('hidden');
+            elements.dataTable.classList.remove('hidden');
+
+            const start = (currentPage - 1) * itemsPerPage;
+            const end = start + itemsPerPage;
+            const pageData = filteredData.slice(start, end);
+
+            pageData.forEach(d => {
+                const packA = d.pack_a_voltage !== null ? d.pack_a_voltage.toFixed(2) : '-';
+                const packB = d.pack_b_voltage !== null ? d.pack_b_voltage.toFixed(2) : '-';
+                const packC = d.pack_c_voltage !== null ? d.pack_c_voltage.toFixed(2) : '-';
+                
+                let worst_pack = d.max_imbalance_pack ? String(d.max_imbalance_pack).toUpperCase() : 'N/A';
+                
+                const packAClass = worst_pack === 'A' ? 'text-red-700 font-bold bg-red-50' : 'text-gray-600';
+                const packBClass = worst_pack === 'B' ? 'text-red-700 font-bold bg-red-50' : 'text-gray-600';
+                const packCClass = worst_pack === 'C' ? 'text-red-700 font-bold bg-red-50' : 'text-gray-600';
+
+                const tr = document.createElement('tr');
+                tr.className = 'border-b  hover:bg-gray-50 :bg-gray-700/50 cursor-pointer transition-colors';
+                
+                tr.onclick = () => {
+                     const vehicle = aggregatedData.find(v => v.registration_number === d.registration_number);
+                     if (vehicle) openDrawer(vehicle, d.dt);
+                };
+
+                tr.innerHTML = `
+                <td class="px-4 py-3 text-left font-medium text-gray-900" data-vehicle-number="${d.registration_number}">${d.registration_number}</td>
+                <td class="px-4 py-3 text-left font-bold text-gray-900">${d.voltage_pack_diff.toFixed(2)}</td>
+                <td class="px-4 py-3 text-left ${packAClass}">${packA}</td>
+                <td class="px-4 py-3 text-left ${packBClass}">${packB}</td>
+                <td class="px-4 py-3 text-left ${packCClass}">${packC}</td>
+                <td class="px-4 py-3 text-left text-gray-500 text-xs">${new Date(d.dt).toLocaleString()}</td>
+                <td class="px-4 py-3 text-left">
+                    <span class="px-2 py-1 rounded-full text-xs font-semibold ${getStatusBadgeClass(d.status)}">${d.status}</span>
+                </td>
+            `;
+                elements.tableBody.appendChild(tr);
+            });
+
+            updatePaginationInfo();
+        }
+
+        function updatePaginationInfo() {
+            const total = filteredData.length;
+            const start = (currentPage - 1) * itemsPerPage + 1;
+            const end = Math.min(currentPage * itemsPerPage, total);
+
+            document.getElementById('paginationInfo').textContent = `Showing ${total > 0 ? start : 0} to ${end} of ${total} entries`;
+            elements.prevPageBtn.disabled = currentPage === 1;
+            elements.nextPageBtn.disabled = end >= total;
+        }
+
+        // Chart Initializations & Updates
+        let singleDayVehiclesChart;
+        function renderSingleDayVehiclesChart() {
+            const sDate = document.getElementById('filter-start-date').value || Object.keys(dailyMaxMap)[0] || new Date().toISOString().substring(0,10);
+            const showBalanced = document.getElementById('singleDayShowBalancedToggle').checked;
+
+            document.getElementById('singleDayVehiclesTitle').textContent = `Imbalance Events - ${sDate}`;
+
+            const vehicleMaxMap = {};
+            const vehicleStatusMap = {};
+            rawData.forEach(d => {
+                let dKey = "";
+                const dStr = String(d.dt);
+                if (/^\d{2}-\d{2}-\d{4}/.test(dStr)) {
+                    const parts = dStr.substring(0, 10).split('-');
+                    dKey = `${parts[2]}-${parts[1]}-${parts[0]}`;
+                } else if (/^\d{4}-\d{2}-\d{2}/.test(dStr)) {
+                    dKey = dStr.substring(0, 10);
+                } else {
+                    const pDate = new Date(d.dt);
+                    if (!isNaN(pDate)) {
+                        dKey = `${pDate.getFullYear()}-${String(pDate.getMonth() + 1).padStart(2, '0')}-${String(pDate.getDate()).padStart(2, '0')}`;
+                    } else {
+                        dKey = dStr.substring(0, 10);
+                    }
+                }
+                
+                if (dKey === sDate) {
+                    if (!vehicleMaxMap[d.registration_number] || d.voltage_pack_diff > vehicleMaxMap[d.registration_number]) {
+                        vehicleMaxMap[d.registration_number] = d.voltage_pack_diff;
+                        vehicleStatusMap[d.registration_number] = d.status;
+                    }
+                }
+            });
+
+            let finalData = [];
+            for (let reg in vehicleMaxMap) {
+                const isImbalanced = vehicleStatusMap[reg] && !['BALANCED', 'HEALTHY'].includes(vehicleStatusMap[reg].toUpperCase());
+                if (showBalanced || isImbalanced) {
+                    finalData.push({ reg, max_diff: vehicleMaxMap[reg] });
+                }
+            }
+            finalData.sort((a, b) => b.max_diff - a.max_diff);
+
+            if (finalData.length === 0) {
+                document.getElementById('singleDayVehiclesEmptyState').classList.remove('hidden');
+                document.getElementById('singleDayVehiclesEmptyState').classList.add('flex');
+                document.getElementById('singleDayVehiclesChartContainer').classList.add('hidden');
+                return;
+            } else {
+                document.getElementById('singleDayVehiclesEmptyState').classList.add('hidden');
+                document.getElementById('singleDayVehiclesEmptyState').classList.remove('flex');
+                document.getElementById('singleDayVehiclesChartContainer').classList.remove('hidden');
+            }
+
+            const singleDayWidth = finalData.length * 50;
+            document.getElementById('singleDayVehiclesChartContainer').style.minWidth = `${singleDayWidth}px`;
+
+            if (singleDayVehiclesChart) singleDayVehiclesChart.destroy();
+            singleDayVehiclesChart = new Chart(document.getElementById('singleDayVehiclesChart'), {
+                type: 'bar',
+                data: {
+                    labels: finalData.map(v => v.reg),
+                    datasets: [{
+                        label: 'Max Voltage Difference (V)',
+                        data: finalData.map(v => v.max_diff),
+                        backgroundColor: '#2563eb',
+                        borderRadius: 2
+                    }]
+                },
+                options: {
+                    ...chartOptionsBase,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        ...chartOptionsBase.plugins,
+                        legend: { display: false },
+                        annotation: thresholdAnnotationY,
+                        tooltip: {
+                            callbacks: {
+                                label: function (context) {
+                                    return `Max Delta: ${context.parsed.y} V`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        ...chartOptionsBase.scales,
+                        x: {
+                            ...chartOptionsBase.scales.x,
+                            title: { display: true, text: 'Vehicle Registration Number' },
+                            ticks: { maxRotation: 45, minRotation: 45 }
+                        },
+                        y: {
+                            ...chartOptionsBase.scales.y,
+                            title: { display: true, text: 'Max Voltage Difference (V)' },
+                            beginAtZero: true
+                        }
+                    },
+                    onClick: (event, elements, chart) => {
+                        if (elements.length > 0) {
+                            const idx = elements[0].index;
+                            const reg = chart.data.labels[idx];
+                            const vehicle = aggregatedData.find(v => v.registration_number === reg);
+                            if (vehicle) {
+                                openDrawer(vehicle, null);
+                            }
+                        }
+                    },
+                    onHover: (event, chartElement) => {
+                        event.native.target.style.cursor = chartElement[0] ? 'pointer' : 'default';
+                    }
+                }
+            });
+        }
+
+        document.getElementById('singleDayShowBalancedToggle').addEventListener('change', () => {
+            renderSingleDayVehiclesChart();
+        });
+
+        function updateCharts() {
+            if (!aggregatedData.length) return;
+
+            const sDate = document.getElementById('filter-start-date').value;
+            const eDate = document.getElementById('filter-end-date').value;
+            
+            let isBelowTwoDays = false;
+            if (sDate && eDate) {
+                const diffDays = Math.abs(new Date(eDate) - new Date(sDate)) / (1000 * 60 * 60 * 24);
+                if (diffDays < 2) isBelowTwoDays = true;
+            } else {
+                isBelowTwoDays = true; // if only one date or no date
+            }
+
+            const filterRegNo = document.getElementById('filter-reg-no').value.toLowerCase();
+            let chartAggData = aggregatedData;
+            if (filterRegNo) {
+                chartAggData = aggregatedData.filter(v => v.registration_number.toLowerCase().includes(filterRegNo));
+                isBelowTwoDays = false; // Show complete page (minus top priority) when vehicle is searched
+            }
+            
+            const repeatOffendersContainer = document.getElementById('repeatOffendersContainer');
+            const topPriorityContainer = document.getElementById('topPriorityContainer');
+            const dailyMaxTrendContainer = document.getElementById('dailyMaxTrendContainer');
+            const singleDayVehiclesContainer = document.getElementById('singleDayVehiclesContainer');
+
+            if (isBelowTwoDays) {
+                repeatOffendersContainer.classList.add('hidden');
+                dailyMaxTrendContainer.classList.add('hidden');
+                
+                if (chartAggData.length > 1) {
+                    singleDayVehiclesContainer.classList.remove('hidden');
+                    renderSingleDayVehiclesChart();
+                    topPriorityContainer.classList.remove('hidden');
+                    topPriorityContainer.classList.remove('lg:col-span-1');
+                    topPriorityContainer.classList.add('lg:col-span-2');
+                } else {
+                    singleDayVehiclesContainer.classList.add('hidden');
+                    topPriorityContainer.classList.add('hidden');
+                }
+            } else {
+                repeatOffendersContainer.classList.remove('hidden');
+                dailyMaxTrendContainer.classList.remove('hidden');
+                singleDayVehiclesContainer.classList.add('hidden');
+                
+                if (filterRegNo) {
+                    topPriorityContainer.classList.add('hidden');
+                    repeatOffendersContainer.classList.add('hidden');
+                } else {
+                    topPriorityContainer.classList.remove('hidden');
+                    topPriorityContainer.classList.remove('lg:col-span-2');
+                    topPriorityContainer.classList.add('lg:col-span-1');
+                    repeatOffendersContainer.classList.remove('hidden');
+                    repeatOffendersContainer.classList.remove('lg:col-span-2');
+                }
+            }
+            // 1. Top Priority Vehicles
+            const priorityData = [...chartAggData].filter(v => v.max_diff >= THRESHOLDS.HEALTHY)
+                .sort((a, b) => b.max_diff - a.max_diff).slice(0, 15);
+
+            if (topPriorityChart) topPriorityChart.destroy();
+            topPriorityChart = new Chart(document.getElementById('topPriorityChart'), {
+                type: 'bar',
+                data: {
+                    labels: priorityData.map(v => v.registration_number),
+                    datasets: [{
+                        label: 'Max Voltage Diff (V)',
+                        data: priorityData.map(v => v.max_diff),
+                        backgroundColor: priorityData.map(v => getSeverityColor(v.max_diff)),
+                        maxBarThickness: 50
+                    }]
+                },
+                options: {
+                    ...chartOptionsBase,
+                    indexAxis: 'y',
+                    plugins: {
+                        ...chartOptionsBase.plugins,
+                        annotation: thresholdAnnotationX,
+                        tooltip: {
+                            callbacks: {
+                                label: function (context) {
+                                    const val = context.raw;
+                                    const reg = context.label;
+                                    const vehicle = priorityData.find(v => v.registration_number === reg);
+                                    let dtStr = '';
+                                    if (vehicle && vehicle.max_diff_dt) {
+                                        dtStr = ' (Event Date: ' + new Date(vehicle.max_diff_dt).toLocaleString() + ')';
+                                    }
+                                    return `Max Diff: ${val.toFixed(2)} V${dtStr}`;
+                                }
+                            }
+                        }
+                    },
+                    onClick: (event, elements, chart) => {
+                        if (elements.length > 0) {
+                            const idx = elements[0].index;
+                            const reg = chart.data.labels[idx];
+                            const vehicle = aggregatedData.find(v => v.registration_number === reg);
+                            if (vehicle) openTableModal(vehicle);
+                        }
+                    },
+                    onHover: (event, chartElement) => {
+                        event.native.target.style.cursor = chartElement[0] ? 'pointer' : 'default';
+                    }
+                }
+            });
+
+            // 3. Fleet Daily Max Voltage Difference Trend
+            const dailyMaxMap = {};
+            const startDateStr = document.getElementById('filter-start-date').value;
+            const endDateStr = document.getElementById('filter-end-date').value;
+
+            if (startDateStr && endDateStr) {
+                let curr = new Date(startDateStr);
+                const end = new Date(endDateStr);
+                while (curr <= end) {
+                    dailyMaxMap[curr.toISOString().substring(0, 10)] = { max_diff: 0, max_reg: "" };
+                    curr.setDate(curr.getDate() + 1);
+                }
+            }
+
+            rawData.forEach(d => {
+                let dateKey = "";
+                const dStr = String(d.dt);
+                if (/^\d{2}-\d{2}-\d{4}/.test(dStr)) {
+                    const parts = dStr.substring(0, 10).split('-');
+                    dateKey = `${parts[2]}-${parts[1]}-${parts[0]}`;
+                } else if (/^\d{4}-\d{2}-\d{2}/.test(dStr)) {
+                    dateKey = dStr.substring(0, 10);
+                } else {
+                    const pDate = new Date(d.dt);
+                    if (!isNaN(pDate)) {
+                        const y = pDate.getFullYear();
+                        const m = String(pDate.getMonth() + 1).padStart(2, '0');
+                        const day = String(pDate.getDate()).padStart(2, '0');
+                        dateKey = `${y}-${m}-${day}`;
+                    } else {
+                        dateKey = dStr.substring(0, 10);
+                    }
+                }
+
+                if (dailyMaxMap[dateKey] === undefined) {
+                    dailyMaxMap[dateKey] = { max_diff: d.voltage_pack_diff, max_reg: d.registration_number };
+                } else if (d.voltage_pack_diff > dailyMaxMap[dateKey].max_diff) {
+                    dailyMaxMap[dateKey].max_diff = d.voltage_pack_diff;
+                    dailyMaxMap[dateKey].max_reg = d.registration_number;
+                }
+            });
+            const sortedDates = Object.keys(dailyMaxMap).sort();
+            const dailyMaxData = sortedDates.map(date => dailyMaxMap[date].max_diff);
+            const dailyMaxRegs = sortedDates.map(date => dailyMaxMap[date].max_reg);
+
+            const dailyMaxWidth = sortedDates.length * 50;
+            document.getElementById('dailyMaxTrendChartWrapper').style.minWidth = `${dailyMaxWidth}px`;
+
+            if (dailyMaxTrendChart) dailyMaxTrendChart.destroy();
+            dailyMaxTrendChart = new Chart(document.getElementById('dailyMaxTrendChart'), {
+                type: 'bar',
+                data: {
+                    labels: sortedDates,
+                    datasets: [{
+                        label: 'Max Voltage Diff (V)',
+                        data: dailyMaxData,
+                        backgroundColor: '#1d4ed8', // blue-700
+                        borderColor: '#1e40af', // blue-800
+                        borderWidth: 1,
+                        maxBarThickness: 50
+                    }]
+                },
+                options: {
+                    ...chartOptionsBase,
+                    scales: {
+                        ...chartOptionsBase.scales,
+                        y: { ...chartOptionsBase.scales.y, beginAtZero: true }
+                    },
+                    plugins: {
+                        ...chartOptionsBase.plugins,
+                        legend: { display: false },
+                        annotation: thresholdAnnotationY,
+                        tooltip: {
+                            callbacks: {
+                                label: function (context) {
+                                    let label = context.dataset.label || '';
+                                    if (label) label += ': ';
+                                    if (context.parsed.y !== null) label += context.parsed.y + ' V';
+                                    const reg = dailyMaxRegs[context.dataIndex];
+                                    if (reg) label += ` (${reg})`;
+                                    return label;
+                                }
+                            }
+                        }
+                    },
+                    onClick: (event, elements, chart) => {
+                        if (elements.length > 0) {
+                            const idx = elements[0].index;
+                            const clickedDate = chart.data.labels[idx];
+                            openDailyModal(clickedDate);
+                        }
+                    },
+                    onHover: (event, chartElement) => {
+                        event.native.target.style.cursor = chartElement[0] ? 'pointer' : 'default';
+                    }
+                }
+            });
+
+            // 4. Top Repeat Offenders
+            const offendersData = [...aggregatedData].filter(v => v.imbalance_freq > 0)
+                .sort((a, b) => b.imbalance_freq - a.imbalance_freq).slice(0, 10);
+
+            if (repeatOffendersChart) repeatOffendersChart.destroy();
+            repeatOffendersChart = new Chart(document.getElementById('repeatOffendersChart'), {
+                type: 'bar',
+                data: {
+                    labels: offendersData.map(v => v.registration_number),
+                    datasets: [{
+                        label: 'Imbalance Occurrences',
+                        data: offendersData.map(v => v.imbalance_freq),
+                        backgroundColor: offendersData.map(v => getSeverityColor(v.max_diff)),
+                        maxBarThickness: 50
+                    }]
+                },
+                options: {
+                    ...chartOptionsBase,
+                    indexAxis: 'y',
+                    onClick: (event, elements, chart) => {
+                        if (elements.length > 0) {
+                            const idx = elements[0].index;
+                            const reg = chart.data.labels[idx];
+                            const vehicle = aggregatedData.find(v => v.registration_number === reg);
+                            if (vehicle) openTableModal(vehicle);
+                        }
+                    },
+                    onHover: (event, chartElement) => {
+                        event.native.target.style.cursor = chartElement[0] ? 'pointer' : 'default';
+                    }
+                }
+            });
+
+            // 5. Pack Failure Distribution
+            const globalPackCounts = { 'A': 0, 'B': 0, 'C': 0 };
+            aggregatedData.forEach(v => {
+                for (let p in v.pack_counts) {
+                    if (globalPackCounts[p] !== undefined) {
+                        globalPackCounts[p] += v.pack_counts[p];
+                    }
+                }
+            });
+
+            if (packFailureChart) packFailureChart.destroy();
+            packFailureChart = new Chart(document.getElementById('packFailureChart'), {
+                type: 'pie',
+                data: {
+                    labels: ['Pack A', 'Pack B', 'Pack C'],
+                    datasets: [{
+                        data: [globalPackCounts['A'], globalPackCounts['B'], globalPackCounts['C']],
+                        backgroundColor: ['#1e40af', '#0369a1', '#475569'] // blue-800, sky-700, slate-600
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: 'bottom', labels: { color: '#6b7280' } } }
+                }
+            });
+        }
+
+        let drawerPackChart;
+
+        // Drawer Logic
+        function openDrawer(v, focusDt = null) {
+            document.getElementById('drawerRegNum').textContent = v.registration_number;
+            document.getElementById('drawerRegNum').setAttribute('data-vehicle-number', v.registration_number);
+            document.getElementById('drawerPriorityBadge').innerHTML = getPriorityBadgeHTML(v.max_diff);
+            document.getElementById('drawerTimestamp').textContent = `Total Logs Analyzed: ${v.total_logs}`;
+            
+            const openDrawerBtn = document.getElementById('btnOpenDrawerInTab');
+            if (openDrawerBtn) {
+                openDrawerBtn.onclick = function() {
+                    if (!drawerTrendChart) return;
+                    
+                    const modalHtml = document.getElementById('vehicleDrawer').innerHTML;
+                    const chartData = drawerTrendChart.data;
+                    const modalTitle = document.getElementById('drawerRegNum').textContent;
+                    
+                    const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>${modalTitle} - Details</title>
+    <script src="https://cdn.tailwindcss.com"><\/script>
+    <script src="https://unpkg.com/lucide@latest"><\/script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"><\/script>
+    <style>
+        body { background-color: #f8fafc; padding: 24px; font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box; }
+        .modal-container { background: white; border-radius: 12px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); max-width: 1200px; margin: 0 auto; width: 100%; overflow: hidden; display: flex; flex-direction: column; flex: 1; }
+        #closeDrawerBtn, #btnOpenDrawerInTab { display: none !important; }
+        .flex-1.overflow-y-auto { overflow-y: visible !important; flex: none !important; }
+    </style>
+</head>
+<body>
+    <div class="modal-container">
+        ${modalHtml}
+    </div>
+    <script>
+        lucide.createIcons();
+        window.onload = function() {
+            const ctx = document.getElementById('drawerTrendChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'bar',
+                data: ${JSON.stringify(chartData)},
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { beginAtZero: true }
+                    }
+                }
+            });
+            
+            ${ 'drawerPackChart && drawerPackChart.data' ? `
+            const packData = ${JSON.stringify(drawerPackChart ? drawerPackChart.data : null)};
+            if (packData) {
+                const packCtx = document.getElementById('drawerPackChart').getContext('2d');
+                new Chart(packCtx, {
+                    type: 'line',
+                    data: packData,
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { position: 'bottom', labels: { color: '#6b7280' } } }
+                    }
+                });
+            }
+            ` : '' }
+        };
+    <\/script>
+</body>
+</html>`;
+                    const newWin = window.open('', '_blank');
+                    newWin.document.write(html);
+                    newWin.document.close();
+                };
+            }
+
+            let worstLog = v.logs[0];
+            if (focusDt) {
+                const found = v.logs.find(l => l.dt === focusDt);
+                if (found) worstLog = found;
+            } else {
+                v.logs.forEach(l => {
+                    if (l.voltage_pack_diff > worstLog.voltage_pack_diff) worstLog = l;
+                });
+            }
+            
+            const worstDateObj = new Date(worstLog.dt);
+            const y = worstDateObj.getFullYear();
+            const m = String(worstDateObj.getMonth() + 1).padStart(2, '0');
+            const day = String(worstDateObj.getDate()).padStart(2, '0');
+            const worstDateStr = `${y}-${m}-${day}`;
+            
+            let focusTimeFormatted = null;
+            if (focusDt) {
+                const fd = new Date(focusDt);
+                focusTimeFormatted = `${String(fd.getHours()).padStart(2, '0')}:${String(fd.getMinutes()).padStart(2, '0')}`;
+            }
+
+            let metaStr = `Logs: ${v.total_logs} | Event: ${worstDateStr}`;
+            if (focusTimeFormatted) metaStr += ` ${focusTimeFormatted}`;
+            if (worstLog.voltage_pack_diff !== undefined) metaStr += ` | Delta: ${worstLog.voltage_pack_diff.toFixed(2)} V`;
+            if (worstLog.pack_a_voltage !== undefined) metaStr += ` | Pack A: ${worstLog.pack_a_voltage.toFixed(2)} V`;
+            if (worstLog.pack_b_voltage !== undefined) metaStr += ` | Pack B: ${worstLog.pack_b_voltage.toFixed(2)} V`;
+            if (worstLog.pack_c_voltage !== undefined) metaStr += ` | Pack C: ${worstLog.pack_c_voltage.toFixed(2)} V`;
+            document.getElementById('drawerTimestamp').textContent = metaStr;
+
+            elements.drawerOverlay.classList.remove('hidden');
+            // Force reflow
+            void elements.drawerOverlay.offsetWidth;
+            elements.drawerOverlay.classList.add('opacity-100');
+            elements.drawer.classList.remove('scale-95');
+            elements.drawer.classList.add('scale-100');
+
+            // Historical trend chart for this vehicle (Max delta per day)
+            const vehicleDailyMap = {};
+            v.logs.forEach(l => {
+                let dKey = "";
+                const dStr = String(l.dt);
+                if (/^\d{2}-\d{2}-\d{4}/.test(dStr)) {
+                    const parts = dStr.substring(0, 10).split('-');
+                    dKey = `${parts[2]}-${parts[1]}-${parts[0]}`;
+                } else if (/^\d{4}-\d{2}-\d{2}/.test(dStr)) {
+                    dKey = dStr.substring(0, 10);
+                } else {
+                    const pDate = new Date(l.dt);
+                    if (!isNaN(pDate)) {
+                        const y = pDate.getFullYear();
+                        const m = String(pDate.getMonth() + 1).padStart(2, '0');
+                        const day = String(pDate.getDate()).padStart(2, '0');
+                        dKey = `${y}-${m}-${day}`;
+                    } else {
+                        dKey = dStr.substring(0, 10);
+                    }
+                }
+
+                if (!vehicleDailyMap[dKey] || l.voltage_pack_diff > vehicleDailyMap[dKey]) {
+                    vehicleDailyMap[dKey] = l.voltage_pack_diff;
+                }
+            });
+
+            const labels = Object.keys(vehicleDailyMap).sort();
+            const dataPoints = labels.map(date => vehicleDailyMap[date]);
+
+            if (drawerTrendChart) drawerTrendChart.destroy();
+            drawerTrendChart = new Chart(document.getElementById('drawerTrendChart'), {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Voltage Diff (V)',
+                        data: dataPoints,
+                        backgroundColor: '#1d4ed8',
+                        borderColor: '#1e40af',
+                        borderWidth: 1,
+                        maxBarThickness: 50
+                    }]
+                },
+                options: { 
+                    ...chartOptionsBase, 
+                    maintainAspectRatio: false,
+                    plugins: {
+                        ...chartOptionsBase.plugins,
+                        annotation: thresholdAnnotationY
+                    }
+                }
+            });
+
+            // --- Trend Chart for Worst Day (Full Day Fetch) ---
+            let sDate = document.getElementById('filter-start-date').value;
+            let eDate = document.getElementById('filter-end-date').value;
+            let diffDays = 7;
+            if (sDate && eDate) {
+                diffDays = (new Date(eDate) - new Date(sDate)) / (1000 * 3600 * 24);
+            }
+            
+            if (diffDays < 7) {
+                let newStart = new Date(worstDateObj);
+                newStart.setDate(worstDateObj.getDate() - 5);
+                let newEnd = new Date(worstDateObj);
+                newEnd.setDate(worstDateObj.getDate() + 5);
+                let fetchUrl = `/battery/api/imbalance-events/?start_date=${newStart.toISOString().split('T')[0]}&end_date=${newEnd.toISOString().split('T')[0]}`;
+                
+                fetch(fetchUrl).then(r => r.json()).then(data => {
+                    const vehicleData = data.find(item => item.registration_number === v.registration_number);
+                    if (vehicleData && vehicleData.logs) {
+                        const newMap = {};
+                        vehicleData.logs.forEach(l => {
+                            let dKey = "";
+                            const dStr = String(l.dt);
+                            if (/^\d{2}-\d{2}-\d{4}/.test(dStr)) {
+                                const parts = dStr.substring(0, 10).split('-');
+                                dKey = `${parts[2]}-${parts[1]}-${parts[0]}`;
+                            } else if (/^\d{4}-\d{2}-\d{2}/.test(dStr)) {
+                                dKey = dStr.substring(0, 10);
+                            } else {
+                                const pDate = new Date(l.dt);
+                                if (!isNaN(pDate)) dKey = `${pDate.getFullYear()}-${String(pDate.getMonth() + 1).padStart(2, '0')}-${String(pDate.getDate()).padStart(2, '0')}`;
+                                else dKey = dStr.substring(0, 10);
+                            }
+                            if (!newMap[dKey] || l.voltage_pack_diff > newMap[dKey]) newMap[dKey] = l.voltage_pack_diff;
+                        });
+                        const newLabels = Object.keys(newMap).sort();
+                        const newDataPoints = newLabels.map(date => newMap[date]);
+                        drawerTrendChart.data.labels = newLabels;
+                        drawerTrendChart.data.datasets[0].data = newDataPoints;
+                        drawerTrendChart.update();
+                    }
+                });
+            }
+            
+            document.getElementById('drawerPackTitle').textContent = `Fetching full day trend for ${worstDateStr}...`;
+
+            const drawerVerticalLinePlugin = {
+                id: 'verticalLine',
+                afterDraw: chart => {
+                    const idx = chart.focusIdx;
+                    if (idx !== undefined && idx >= 0) {
+                        const meta1 = chart.getDatasetMeta(1);
+                        const meta2 = chart.getDatasetMeta(2);
+                        const meta3 = chart.getDatasetMeta(3);
+                        const yValues = [];
+                        if (meta1 && meta1.data[idx] && meta1.data[idx].y) yValues.push({y: meta1.data[idx].y, x: meta1.data[idx].x});
+                        if (meta2 && meta2.data[idx] && meta2.data[idx].y) yValues.push({y: meta2.data[idx].y, x: meta2.data[idx].x});
+                        if (meta3 && meta3.data[idx] && meta3.data[idx].y) yValues.push({y: meta3.data[idx].y, x: meta3.data[idx].x});
+                        
+                        if (yValues.length > 0) {
+                            const x = yValues[0].x;
+                            const yVals = yValues.map(v => v.y);
+                            const minY = Math.min(...yVals);
+                            const maxY = Math.max(...yVals);
+                            const ctx = chart.ctx;
+                            ctx.save();
+                            ctx.beginPath();
+                            ctx.setLineDash([5, 5]);
+                            ctx.moveTo(x, minY);
+                            ctx.lineTo(x, maxY);
+                            ctx.lineWidth = 1.5;
+                            ctx.strokeStyle = '#ef4444';
+                            ctx.stroke();
+                            ctx.restore();
+                        }
+                    }
+                }
+            };
+
+            if (drawerPackChart) drawerPackChart.destroy();
+            drawerPackChart = new Chart(document.getElementById('drawerPackChart'), {
+                type: 'line',
+                data: { labels: [], datasets: [] },
+                options: {
+                    ...chartOptionsBase,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    scales: {
+                        x: { display: true },
+                        yDelta: {
+                            type: 'linear', display: true, position: 'left',
+                            title: { display: true, text: 'Delta (V)' }
+                        },
+                        yPack: {
+                            type: 'linear', display: true, position: 'right',
+                            title: { display: true, text: 'Pack Voltage (V)' },
+                            grid: { drawOnChartArea: false }
+                        }
+                    },
+                    plugins: {
+                        legend: { display: true, position: 'top' },
+                        tooltip: { mode: 'index', intersect: false },
+                        zoom: {
+                            zoom: { 
+                                wheel: { enabled: true }, 
+                                pinch: { enabled: true }, 
+                                drag: { enabled: true, backgroundColor: 'rgba(37, 99, 235, 0.2)' },
+                                mode: 'x' 
+                            },
+                            pan: { enabled: true, mode: 'x', modifierKey: 'shift' }
+                        }
+                    },
+                    interaction: { mode: 'index', intersect: false }
+                },
+                plugins: [drawerVerticalLinePlugin]
+            });
+
+            async function fetchFullDayData() {
+                const loader = document.getElementById('drawerPackLoader');
+                loader.classList.remove('hidden');
+                
+                try {
+                    let url = `/battery/api/temp-vs-soc/?registration_number=${encodeURIComponent(v.registration_number)}&date=${encodeURIComponent(worstDateStr)}`;
+                    let cursor = null;
+                    let raw_timestamps = [];
+                    let timestamps = [];
+                    let pack_a = [];
+                    let pack_b = [];
+                    let pack_c = [];
+
+                    while (true) {
+                        let currentUrl = url + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
+                        const resp = await fetch(currentUrl, { credentials: 'same-origin' });
+                        if (!resp.ok) break;
+                        const data = await resp.json();
+                        if (data.error) break;
+
+                        if (data.chart_timestamps) {
+                            raw_timestamps.push(...data.chart_timestamps);
+                            timestamps.push(...data.chart_timestamps.map(t => {
+                                const d = new Date(t);
+                                return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                            }));
+                            pack_a.push(...(data.pack_volt_a || []));
+                            pack_b.push(...(data.pack_volt_b || []));
+                            pack_c.push(...(data.pack_volt_c || []));
+                        }
+
+                        if (!data.has_more) break;
+                        cursor = data.next_cursor;
+                    }
+
+                    document.getElementById('drawerPackTitle').textContent = `Full Day Trend (${worstDateStr})`;
+                    
+                    let delta = [];
+                    for(let i=0; i<pack_a.length; i++) {
+                        let arr = [pack_a[i], pack_b[i], pack_c[i]].filter(val => val !== null && val !== undefined);
+                        if(arr.length > 0) {
+                            delta.push(Math.max(...arr) - Math.min(...arr));
+                        } else {
+                            delta.push(null);
+                        }
+                    }
+
+                    let pointRadiiA = timestamps.map(() => 0);
+                    let pointRadiiB = timestamps.map(() => 0);
+                    let pointRadiiC = timestamps.map(() => 0);
+                    let pointBgA = timestamps.map(() => 'transparent');
+                    let pointBgB = timestamps.map(() => 'transparent');
+                    let pointBgC = timestamps.map(() => 'transparent');
+
+                    if (focusDt) {
+                        const focusTime = new Date(focusDt).getTime();
+                        let focusIdx = raw_timestamps.findIndex(t => new Date(t).getTime() === focusTime);
+                        
+                        if (focusIdx >= 0) {
+                            drawerPackChart.focusIdx = focusIdx;
+                            const valA = pack_a[focusIdx];
+                            const valB = pack_b[focusIdx];
+                            const valC = pack_c[focusIdx];
+                            const arr = [
+                                { val: valA, radArray: pointRadiiA, bgArray: pointBgA },
+                                { val: valB, radArray: pointRadiiB, bgArray: pointBgB },
+                                { val: valC, radArray: pointRadiiC, bgArray: pointBgC }
+                            ].filter(item => item.val !== null && item.val !== undefined);
+                            
+                            if (arr.length > 0) {
+                                let minVal = Math.min(...arr.map(i => i.val));
+                                let maxVal = Math.max(...arr.map(i => i.val));
+                                arr.forEach(item => {
+                                    if (item.val === minVal || item.val === maxVal) {
+                                        item.radArray[focusIdx] = 6;
+                                        item.bgArray[focusIdx] = '#ef4444';
+                                    }
+                                });
+                            }
+                        } else {
+                            drawerPackChart.focusIdx = -1;
+                        }
+                    } else {
+                        drawerPackChart.focusIdx = -1;
+                    }
+
+                    drawerPackChart.data.labels = timestamps;
+                    drawerPackChart.data.datasets = [
+                        {
+                            label: 'Delta (V)',
+                            data: delta,
+                            borderColor: '#8b5cf6',
+                            backgroundColor: 'rgba(139, 92, 246, 0.1)',
+                            fill: true,
+                            tension: 0.1,
+                            pointRadius: 0,
+                            borderWidth: 1.5,
+                            yAxisID: 'yDelta'
+                        },
+                        {
+                            label: 'Pack A (V)',
+                            data: pack_a,
+                            borderColor: '#0ea5e9',
+                            backgroundColor: 'transparent',
+                            borderWidth: 1.5,
+                            tension: 0.1,
+                            pointRadius: pointRadiiA,
+                            pointBackgroundColor: pointBgA,
+                            pointBorderColor: pointBgA,
+                            yAxisID: 'yPack'
+                        },
+                        {
+                            label: 'Pack B (V)',
+                            data: pack_b,
+                            borderColor: '#10b981',
+                            backgroundColor: 'transparent',
+                            borderWidth: 1.5,
+                            tension: 0.1,
+                            pointRadius: pointRadiiB,
+                            pointBackgroundColor: pointBgB,
+                            pointBorderColor: pointBgB,
+                            yAxisID: 'yPack'
+                        },
+                        {
+                            label: 'Pack C (V)',
+                            data: pack_c,
+                            borderColor: '#ec4899',
+                            backgroundColor: 'transparent',
+                            borderWidth: 1.5,
+                            tension: 0.1,
+                            pointRadius: pointRadiiC,
+                            pointBackgroundColor: pointBgC,
+                            pointBorderColor: pointBgC,
+                            yAxisID: 'yPack'
+                        }
+                    ];
+                    drawerPackChart.update();
+                } catch(e) {
+                    console.error("Error fetching full day data:", e);
+                    document.getElementById('drawerPackTitle').textContent = `Failed to fetch data for ${worstDateStr}`;
+                } finally {
+                    loader.classList.add('hidden');
+                }
+            }
+            fetchFullDayData();
+        }
+
+        function closeDrawer() {
+            elements.drawer.classList.remove('scale-100');
+            elements.drawer.classList.add('scale-95');
+            elements.drawerOverlay.classList.remove('opacity-100');
+            setTimeout(() => {
+                elements.drawerOverlay.classList.add('hidden');
+                document.body.style.overflow = '';
+            }, 300);
+        }
+
+        // --- Table Modal Logic ---
+        let tableModalTrendChart;
+        
+        function openTableModal(v) {
+            document.getElementById('tableModalRegNum').textContent = v.registration_number;
+            document.getElementById('tableModalRegNum').setAttribute('data-vehicle-number', v.registration_number);
+            document.getElementById('tableModalPriorityBadge').innerHTML = getPriorityBadgeHTML(v.max_diff);
+            document.getElementById('tableModalTimestamp').textContent = `Total Logs Analyzed: ${v.total_logs}`;
+
+            const openTabBtn = document.getElementById('btnOpenTableModalInTab');
+            if (openTabBtn) {
+                openTabBtn.onclick = function() {
+                    if (!tableModalTrendChart) return;
+                    
+                    const modalHtml = document.getElementById('vehicleTableModal').innerHTML;
+                    const chartData = tableModalTrendChart.data;
+                    const modalTitle = document.getElementById('tableModalRegNum').textContent;
+                    
+                    const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>${modalTitle} - Details</title>
+    <script src="https://cdn.tailwindcss.com"><\/script>
+    <script src="https://unpkg.com/lucide@latest"><\/script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"><\/script>
+    <style>
+        body { background-color: #f8fafc; padding: 24px; font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box; }
+        .modal-container { background: white; border-radius: 12px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); max-width: 1200px; margin: 0 auto; width: 100%; overflow: hidden; display: flex; flex-direction: column; flex: 1; }
+        #closeTableModalBtn, #btnOpenTableModalInTab { display: none !important; }
+        .flex-1.overflow-y-auto { overflow-y: visible !important; flex: none !important; } /* Allow full scrolling in new tab */
+    </style>
+</head>
+<body>
+    <div class="modal-container">
+        ${modalHtml}
+    </div>
+    <script>
+        lucide.createIcons();
+        window.onload = function() {
+            const ctx = document.getElementById('tableModalTrendChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'bar',
+                data: ${JSON.stringify(chartData)},
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { beginAtZero: true }
+                    }
+                }
+            });
+        };
+    <\/script>
+</body>
+</html>`;
+                    const newWin = window.open('', '_blank');
+                    newWin.document.write(html);
+                    newWin.document.close();
+                };
+            }
+
+            const statusEl = document.getElementById('tableModalStatus');
+            statusEl.innerHTML = `<span class="px-2 py-1 rounded-full text-xs font-semibold ${getStatusBadgeClass(v.status)}">${v.status}</span>`;
+
+            document.getElementById('tableModalWorstPack').textContent = v.worst_pack !== 'N/A' ? `Pack ${v.worst_pack}` : '--';
+            document.getElementById('tableModalTotalEvents').textContent = v.imbalance_freq;
+            document.getElementById('tableModalDiff').textContent = v.max_diff.toFixed(2);
+
+            let worstLog = v.logs[0];
+            v.logs.forEach(l => {
+                if (l.voltage_pack_diff > worstLog.voltage_pack_diff) worstLog = l;
+            });
+
+            document.getElementById('tableModalPackA').textContent = worstLog.pack_a_voltage !== null ? (worstLog.pack_a_voltage + " V") : "N/A";
+            document.getElementById('tableModalPackB').textContent = worstLog.pack_b_voltage !== null ? (worstLog.pack_b_voltage + " V") : "N/A";
+            document.getElementById('tableModalPackC').textContent = worstLog.pack_c_voltage !== null ? (worstLog.pack_c_voltage + " V") : "N/A";
+
+            document.getElementById('tableModalMax').textContent = worstLog.max_voltage !== null ? (worstLog.max_voltage + " V") : "N/A";
+            document.getElementById('tableModalMin').textContent = worstLog.min_voltage !== null ? (worstLog.min_voltage + " V") : "N/A";
+
+            const timelineEl = document.getElementById('tableModalTimeline');
+            timelineEl.innerHTML = '';
+            const recentLogs = [...v.logs].reverse().slice(0, 10);
+            recentLogs.forEach(l => {
+                const item = document.createElement('div');
+                item.className = 'flex justify-between items-center py-2 border-b border-gray-100 last:border-0';
+                const packTxt = l.max_imbalance_pack ? `(Pack ${l.max_imbalance_pack.toUpperCase()})` : '';
+                const pA = l.pack_a_voltage !== null ? l.pack_a_voltage : (l.pack_a !== undefined ? l.pack_a : '--');
+                const pB = l.pack_b_voltage !== null ? l.pack_b_voltage : (l.pack_b !== undefined ? l.pack_b : '--');
+                const pC = l.pack_c_voltage !== null ? l.pack_c_voltage : (l.pack_c !== undefined ? l.pack_c : '--');
+                
+                item.innerHTML = `
+                <div class="flex flex-col">
+                    <span class="text-xs font-semibold text-gray-900">${new Date(l.dt).toLocaleString()}</span>
+                    <span class="text-xs text-gray-500 mt-1">Pack A: ${pA}V | Pack B: ${pB}V | Pack C: ${pC}V</span>
+                </div>
+                <div class="text-right flex flex-col">
+                    <span class="text-sm font-bold text-blue-600">${l.voltage_pack_diff.toFixed(2)} V</span>
+                    <span class="text-xs text-gray-500">${packTxt}</span>
+                </div>
+            `;
+                timelineEl.appendChild(item);
+            });
+
+            elements.tableModalOverlay.classList.remove('hidden');
+            void elements.tableModalOverlay.offsetWidth;
+            elements.tableModalOverlay.classList.add('opacity-100');
+            elements.tableModal.classList.remove('scale-95');
+            elements.tableModal.classList.add('scale-100');
+            document.body.style.overflow = 'hidden';
+
+            // --- Trend Chart for Worst Day ---
+            const worstDateObj = new Date(worstLog.dt);
+            const y = worstDateObj.getFullYear();
+            const m = String(worstDateObj.getMonth() + 1).padStart(2, '0');
+            const day = String(worstDateObj.getDate()).padStart(2, '0');
+            const worstDateStr = `${y}-${m}-${day}`;
+            
+            document.getElementById('tableModalTrendTitle').textContent = `Trend for Worst Day (${worstDateStr})`;
+
+            // Filter logs for this date and sort chronologically
+            const logsForWorstDate = v.logs.filter(l => {
+                let dKey = "";
+                const dStr = String(l.dt);
+                if (/^\d{2}-\d{2}-\d{4}/.test(dStr)) {
+                    const parts = dStr.substring(0, 10).split('-');
+                    dKey = `${parts[2]}-${parts[1]}-${parts[0]}`;
+                } else if (/^\d{4}-\d{2}-\d{2}/.test(dStr)) {
+                    dKey = dStr.substring(0, 10);
+                } else {
+                    const pDate = new Date(l.dt);
+                    if (!isNaN(pDate)) {
+                        const yr = pDate.getFullYear();
+                        const mo = String(pDate.getMonth() + 1).padStart(2, '0');
+                        const da = String(pDate.getDate()).padStart(2, '0');
+                        dKey = `${yr}-${mo}-${da}`;
+                    } else {
+                        dKey = dStr.substring(0, 10);
+                    }
+                }
+                return dKey === worstDateStr;
+            });
+            logsForWorstDate.sort((a, b) => new Date(a.dt) - new Date(b.dt));
+
+            const timeLabels = logsForWorstDate.map(l => {
+                const d = new Date(l.dt);
+                return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+            });
+
+            if (tableModalTrendChart) tableModalTrendChart.destroy();
+            tableModalTrendChart = new Chart(document.getElementById('tableModalTrendChart'), {
+                type: 'line',
+                data: { labels: [], datasets: [] },
+                options: {
+                    ...chartOptionsBase,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    scales: {
+                        x: { display: true },
+                        yDelta: {
+                            type: 'linear', display: true, position: 'left',
+                            title: { display: true, text: 'Delta (V)' }
+                        }
+                    },
+                    plugins: {
+                        legend: { display: true, position: 'top' },
+                        tooltip: { mode: 'index', intersect: false },
+                        annotation: thresholdAnnotationY,
+                        zoom: {
+                            zoom: { 
+                                wheel: { enabled: true }, 
+                                pinch: { enabled: true }, 
+                                drag: { enabled: true, backgroundColor: 'rgba(37, 99, 235, 0.2)' },
+                                mode: 'x' 
+                            },
+                            pan: { enabled: true, mode: 'x', modifierKey: 'shift' }
+                        }
+                    },
+                    interaction: { mode: 'index', intersect: false }
+                }
+            });
+
+            document.getElementById('tableModalTrendTitle').textContent = `Fetching full day trend for ${worstDateStr}...`;
+
+            async function fetchTableModalFullDayData() {
+                const loader = document.getElementById('tableModalPackLoader');
+                loader.classList.remove('hidden');
+                
+                try {
+                    let url = `/battery/api/temp-vs-soc/?registration_number=${encodeURIComponent(v.registration_number)}&date=${encodeURIComponent(worstDateStr)}`;
+                    let cursor = null;
+                    let timestamps = [];
+                    let pack_a = [];
+                    let pack_b = [];
+                    let pack_c = [];
+
+                    while (true) {
+                        let currentUrl = url + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
+                        const resp = await fetch(currentUrl, { credentials: 'same-origin' });
+                        if (!resp.ok) break;
+                        const data = await resp.json();
+                        if (data.error) break;
+
+                        if (data.chart_timestamps) {
+                            timestamps.push(...data.chart_timestamps.map(t => {
+                                const d = new Date(t);
+                                return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                            }));
+                            pack_a.push(...(data.pack_volt_a || []));
+                            pack_b.push(...(data.pack_volt_b || []));
+                            pack_c.push(...(data.pack_volt_c || []));
+                        }
+
+                        if (!data.has_more) break;
+                        cursor = data.next_cursor;
+                    }
+
+                    document.getElementById('tableModalTrendTitle').innerHTML = `Full Day Trend (${worstDateStr}) <span class="text-xs text-gray-500 font-normal ml-2">(Scroll to zoom, drag to pan)</span>`;
+                    
+                    let delta = [];
+                    for(let i=0; i<pack_a.length; i++) {
+                        let arr = [pack_a[i], pack_b[i], pack_c[i]].filter(val => val !== null && val !== undefined);
+                        if(arr.length > 0) {
+                            delta.push(Math.max(...arr) - Math.min(...arr));
+                        } else {
+                            delta.push(null);
+                        }
+                    }
+
+                    tableModalTrendChart.data.labels = timestamps;
+                    tableModalTrendChart.data.datasets = [
+                        {
+                            label: 'Delta (V)',
+                            data: delta,
+                            borderColor: '#8b5cf6',
+                            backgroundColor: 'rgba(139, 92, 246, 0.1)',
+                            fill: true,
+                            tension: 0.1,
+                            pointRadius: 0,
+                            borderWidth: 1.5,
+                            yAxisID: 'yDelta'
+                        }
+                    ];
+                    tableModalTrendChart.update();
+                } catch(e) {
+                    console.error("Error fetching full day data for table modal:", e);
+                    document.getElementById('tableModalTrendTitle').textContent = `Failed to fetch data for ${worstDateStr}`;
+                } finally {
+                    loader.classList.add('hidden');
+                }
+            }
+            fetchTableModalFullDayData();
+        }
+
+        function closeTableModal() {
+            elements.tableModal.classList.remove('scale-100');
+            elements.tableModal.classList.add('scale-95');
+            elements.tableModalOverlay.classList.remove('opacity-100');
+            elements.tableModalOverlay.classList.add('opacity-0');
+            setTimeout(() => {
+                elements.tableModalOverlay.classList.add('hidden');
+                document.body.style.overflow = '';
+            }, 300);
+        }
+
+        // --- Daily Events Modal Logic ---
+        function openDailyModal(dateStr) {
+            document.getElementById('dailyModalTitle').textContent = `Imbalance Events - ${dateStr}`;
+            
+            const showBalanced = document.getElementById('dailyModalShowBalancedToggle').checked;
+
+            // Aggregate max diff per vehicle for the clicked date
+            const vehicleMaxMap = {};
+            const vehicleStatusMap = {};
+            rawData.forEach(d => {
+                let dKey = "";
+                const dStr = String(d.dt);
+                if (/^\d{2}-\d{2}-\d{4}/.test(dStr)) {
+                    const parts = dStr.substring(0, 10).split('-');
+                    dKey = `${parts[2]}-${parts[1]}-${parts[0]}`;
+                } else if (/^\d{4}-\d{2}-\d{2}/.test(dStr)) {
+                    dKey = dStr.substring(0, 10);
+                } else {
+                    const pDate = new Date(d.dt);
+                    if (!isNaN(pDate)) {
+                        const y = pDate.getFullYear();
+                        const m = String(pDate.getMonth() + 1).padStart(2, '0');
+                        const day = String(pDate.getDate()).padStart(2, '0');
+                        dKey = `${y}-${m}-${day}`;
+                    } else {
+                        dKey = dStr.substring(0, 10);
+                    }
+                }
+                
+                if (dKey === dateStr) {
+                    if (!vehicleMaxMap[d.registration_number] || d.voltage_pack_diff > vehicleMaxMap[d.registration_number]) {
+                        vehicleMaxMap[d.registration_number] = d.voltage_pack_diff;
+                        vehicleStatusMap[d.registration_number] = d.status;
+                    }
+                }
+            });
+
+            let labels = [];
+            for (let reg in vehicleMaxMap) {
+                const isImbalanced = vehicleStatusMap[reg] && !['BALANCED', 'HEALTHY'].includes(vehicleStatusMap[reg].toUpperCase());
+                if (showBalanced || isImbalanced) {
+                    labels.push(reg);
+                }
+            }
+
+            // Sort labels by max_diff descending
+            labels.sort((a, b) => vehicleMaxMap[b] - vehicleMaxMap[a]);
+            const data = labels.map(reg => vehicleMaxMap[reg]);
+
+            if (labels.length === 0) {
+                document.getElementById('dailyModalEmptyState').classList.remove('hidden');
+                document.getElementById('dailyModalEmptyState').classList.add('flex');
+                document.getElementById('dailyModalChartContainer').classList.add('hidden');
+            } else {
+                document.getElementById('dailyModalEmptyState').classList.add('hidden');
+                document.getElementById('dailyModalEmptyState').classList.remove('flex');
+                document.getElementById('dailyModalChartContainer').classList.remove('hidden');
+                
+                const dailyModalWidth = labels.length * 30;
+                document.getElementById('dailyModalChartContainer').style.minWidth = `${dailyModalWidth}px`;
+
+                if (dailyModalChartInstance) dailyModalChartInstance.destroy();
+                dailyModalChartInstance = new Chart(document.getElementById('dailyModalChart'), {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Max Voltage Diff (V)',
+                        data: data,
+                        backgroundColor: '#1d4ed8',
+                        borderColor: '#1e40af',
+                        borderWidth: 1,
+                        maxBarThickness: 50
+                    }]
+                },
+                options: {
+                    ...chartOptionsBase,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        ...chartOptionsBase.plugins,
+                        legend: { display: false },
+                        annotation: thresholdAnnotationY,
+                        tooltip: {
+                            callbacks: {
+                                label: function (context) {
+                                    return `Max Delta: ${context.parsed.y} V`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: { display: true, text: 'Vehicle Registration Number' }
+                        },
+                        y: {
+                            title: { display: true, text: 'Max Voltage Difference (V)' },
+                            beginAtZero: true,
+                            grid: { color: 'rgba(156, 163, 175, 0.1)' }
+                        }
+                    },
+                    onClick: (event, elements, chart) => {
+                        if (elements.length > 0) {
+                            const idx = elements[0].index;
+                            const reg = chart.data.labels[idx];
+                            const vehicle = aggregatedData.find(v => v.registration_number === reg);
+                            if (vehicle) {
+                                closeDailyModal();
+                                setTimeout(() => openDrawer(vehicle), 300);
+                            }
+                        }
+                    },
+                    onHover: (event, chartElement) => {
+                        event.native.target.style.cursor = chartElement[0] ? 'pointer' : 'default';
+                    }
+                }
+            });
+            } // Close the else block
+
+            elements.dailyModalOverlay.classList.remove('hidden');
+            setTimeout(() => {
+                elements.dailyModalOverlay.classList.remove('opacity-0');
+                elements.dailyModalOverlay.classList.add('opacity-100');
+                elements.dailyModal.classList.remove('scale-95');
+                elements.dailyModal.classList.add('scale-100');
+            }, 10);
+        }
+
+        function closeDailyModal() {
+            elements.dailyModalOverlay.classList.remove('opacity-100');
+            elements.dailyModalOverlay.classList.add('opacity-0');
+            elements.dailyModal.classList.remove('scale-100');
+            elements.dailyModal.classList.add('scale-95');
+            setTimeout(() => elements.dailyModalOverlay.classList.add('hidden'), 300);
+        }
+
+        elements.closeDailyModalBtn.addEventListener('click', closeDailyModal);
+        elements.dailyModalOverlay.addEventListener('click', (e) => {
+            if (e.target === elements.dailyModalOverlay) closeDailyModal();
+        });
+        
+        document.getElementById('dailyModalShowBalancedToggle').addEventListener('change', () => {
+            const titleText = document.getElementById('dailyModalTitle').textContent;
+            const dateStr = titleText.replace('Imbalance Events - ', '');
+            openDailyModal(dateStr);
+        });
+
+        // Event Listeners
+        elements.applyFiltersBtn.addEventListener('click', fetchData);
+        elements.resetFiltersBtn.addEventListener('click', () => {
+            const today = new Date();
+            const yesterday = new Date(today);
+            yesterday.setDate(today.getDate() - 1);
+            const lastWeek = new Date(yesterday);
+            lastWeek.setDate(yesterday.getDate() - 7);
+            document.getElementById('filter-end-date').value = yesterday.toISOString().split('T')[0];
+            document.getElementById('filter-start-date').value = lastWeek.toISOString().split('T')[0];
+            document.getElementById('filter-reg-no').value = '';
+            elements.searchInput.value = '';
+            fetchData();
+        });
+
+        elements.searchInput.addEventListener('input', applyLocalFilters);
+
+        elements.prevPageBtn.addEventListener('click', () => {
+            if (currentPage > 1) { currentPage--; renderTable(); }
+        });
+
+        elements.nextPageBtn.addEventListener('click', () => {
+            if (currentPage * itemsPerPage < filteredData.length) { currentPage++; renderTable(); }
+        });
+
+        // Sorting
+        document.querySelectorAll('th[data-sort]').forEach(th => {
+            th.addEventListener('click', () => {
+                const col = th.getAttribute('data-sort');
+                if (currentSort.col === col) {
+                    currentSort.asc = !currentSort.asc;
+                } else {
+                    currentSort.col = col;
+                    currentSort.asc = true;
+                }
+                applyLocalFilters();
+            });
+        });
+
+        elements.closeDrawerBtn.addEventListener('click', closeDrawer);
+        elements.drawerOverlay.addEventListener('click', (e) => {
+            if (e.target === elements.drawerOverlay) closeDrawer();
+        });
+        
+        elements.closeTableModalBtn.addEventListener('click', closeTableModal);
+        elements.tableModalOverlay.addEventListener('click', (e) => {
+            if (e.target === elements.tableModalOverlay) closeTableModal();
+        });
+
+        // Export CSV
+        elements.exportCsvBtn.addEventListener('click', () => {
+            if (!filteredData.length) return;
+
+            const headers = ['Registration Number', 'Detection Date', 'Max Delta (V)', 'Pack A (V)', 'Pack B (V)', 'Pack C (V)', 'Status'];
+            const csvRows = [headers.join(',')];
+
+            filteredData.forEach(d => {
+                const packA = d.pack_a_voltage !== null ? d.pack_a_voltage.toFixed(2) : '-';
+                const packB = d.pack_b_voltage !== null ? d.pack_b_voltage.toFixed(2) : '-';
+                const packC = d.pack_c_voltage !== null ? d.pack_c_voltage.toFixed(2) : '-';
+                csvRows.push([
+                    d.registration_number,
+                    new Date(d.dt).toLocaleString(),
+                    d.voltage_pack_diff.toFixed(2),
+                    packA,
+                    packB,
+                    packC,
+                    d.status
+                ].join(','));
+            });
+
+            const blob = new Blob([csvRows.join('\n')], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.setAttribute('href', url);
+            a.setAttribute('download', 'voltage_imbalance_export.csv');
+            a.click();
+        });
+
+        // Initial fetch
+        fetchData();
+
+        if (typeof lucide !== 'undefined') {
+            lucide.createIcons();
+        }
+
+        window.openDailyChartInNewTab = function() {
+            if (!dailyModalChartInstance) return;
+            
+            const chartData = dailyModalChartInstance.data;
+            const modalTitle = document.getElementById('dailyModalTitle').textContent;
+            
+            const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>${modalTitle}</title>
+    <style>
+        body { margin: 0; padding: 24px; background-color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-shrink: 0; }
+        .title { font-size: 24px; font-weight: bold; color: #1e293b; margin: 0; }
+        .close-btn { background: none; border: none; cursor: pointer; padding: 8px; color: #64748b; border-radius: 8px; transition: all 0.2s; }
+        .close-btn:hover { background-color: #e2e8f0; color: #0f172a; }
+        .chart-container { background: white; border-radius: 12px; padding: 24px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); width: 100%; overflow-x: auto; box-sizing: border-box; flex: 1; display: flex; justify-content: center; align-items: center; }
+        canvas { max-width: 100%; max-height: 100%; }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"><\/script>
+</head>
+<body>
+    <div class="header">
+        <h1 class="title">${modalTitle}</h1>
+        <button class="close-btn" onclick="window.close()" title="Close tab">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+    </div>
+    <div class="chart-container">
+        <div style="width: ${Math.max(800, chartData.labels.length * 40)}px; height: 100%; min-height: 400px; position: relative;">
+            <canvas id="fullscreenChart"></canvas>
+        </div>
+    </div>
+    <script>
+        window.onload = function() {
+            const ctx = document.getElementById('fullscreenChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'bar',
+                data: ${JSON.stringify(chartData)},
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: { display: true, text: 'Max Difference (V)' }
+                        }
+                    }
+                }
+            });
+        };
+    <\/script>
+</body>
+</html>`;
+            
+            const newWin = window.open('', '_blank');
+            newWin.document.write(html);
+            newWin.document.close();
+        };
+    });
+</script>
+<script src="{% static 'js/vehicle-suggester.js' %}"></script>
+{% endblock %}

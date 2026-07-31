@@ -7,14 +7,37 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from django.shortcuts import render
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
+from dashboard.services.live_rule_alerts_service import fetch_live_rule_alerts
+
+import logging
 
 SPEED_VIOLATION_API_URL = "https://voltrack-apis.transvolt.org/api/v1/analytics/speed-violations"
 
 IST = ZoneInfo("Asia/Kolkata")
+logger = logging.getLogger(__name__)
+
+
+@login_required
+def speed_violation_live_api(request):
+    """
+    Last-24h Overspeed alerts from the livealerts feed, aggregated to one row per
+    vehicle. Backs the "Live Speed Violations" card on the report page.
+    """
+    spv = request.session.get("selected_project", "ULTRATECH")
+    mapped_vendors = VENDOR_SPV_LIST.get(spv, [])
+    vendor = (mapped_vendors[0] if mapped_vendors else "").strip().lower()
+    try:
+        return JsonResponse(fetch_live_rule_alerts(spv, vendor, "overspeed"))
+    except requests.exceptions.RequestException as e:
+        logger.warning("speed_violation_live_api: livealerts request failed: %s", e)
+        return JsonResponse({"success": False, "error": "No data found."}, status=502)
+    except Exception as e:
+        logger.exception("speed_violation_live_api: unexpected error: %s", e)
+        return JsonResponse({"success": False, "error": "No data found."}, status=500)
 
 
 def _safe_filename_part(value: str) -> str:

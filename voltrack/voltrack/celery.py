@@ -15,11 +15,11 @@ app.config_from_object("django.conf:settings", namespace="CELERY")
 # Auto-discover tasks from installed apps
 app.autodiscover_tasks()
 
-# Beat schedule: run month recompute daily at 00:01 local time
+# Beat schedule: run month recompute daily at 05:00 local time
 app.conf.beat_schedule = {
     "recompute-month-cache-daily": {
         "task": "mis.tasks.recompute_month_cache_task",
-        "schedule": crontab(hour=0, minute=1),
+        "schedule": crontab(hour=5, minute=0),
         "options": {"queue": "default"},
     },
 }
