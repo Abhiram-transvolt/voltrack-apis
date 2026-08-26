@@ -13,7 +13,6 @@ from api_auth_service import get_db
 from aws_s3_service import AthenaService
 from .parameter_validator import (
     validate_query_parameters, 
-    build_parameter_help, 
     get_default_source,
     validate_vendor_strict as validate_vendor,
     validate_spv_strict as validate_spv
@@ -51,7 +50,8 @@ SPV_VENDOR_MAPPING = {
     "intangles": ["ULTRATECH", "VECV", "MBMT", "UMT"],
     "eka": ["NAGPUR", "UMT", "MBMT"],
     "propel": ["STAR_CEMENT"],
-    "iplt": ["ULTRATECH"]
+    "iplt": ["ULTRATECH"],
+    "eim": ["JM_BAXI", "GTI"]
 }
 
 # Create reverse mapping from SPV to vendor for case-insensitive lookups
@@ -479,7 +479,8 @@ SPV_VENDOR_MAPPING = {
     "intangles": ["ULTRATECH", "VECV", "MBMT", "UMT"],
     "eka": ["NAGPUR", "UMT", "MBMT"],
     "propel": ["STAR_CEMENT"],
-    "iplt": ["ULTRATECH"]
+    "iplt": ["ULTRATECH"],
+    "eim": ["JM_BAXI", "GTI"]
 }
 
 

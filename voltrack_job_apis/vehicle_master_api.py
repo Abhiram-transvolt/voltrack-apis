@@ -4,7 +4,6 @@ from sqlalchemy import text
 from typing import Optional
 import logging
 import time
-import uuid
 
 from api_auth_service import get_db
 

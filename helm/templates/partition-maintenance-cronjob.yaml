@@ -1,0 +1,33 @@
+# Creates tmpl_api_usage_log partitions ahead of need, and drops partitions
+# past the retention window — but only for a day usage_rollup has confirmed
+# it already processed (see tmpl_api_usage_rollup_log). Runs after the
+# rollup CronJob so that check always has today's answer available.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: voltrack-partition-maintenance
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: voltrack-partition-maintenance
+    environment: {{ .Values.environment }}
+spec:
+  schedule: "0 1 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: partition-maintenance
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: ["python", "partition_maintenance.py", "--ahead-days", "14", "--retain-days", "15"]
+              envFrom:
+                - secretRef:
+                    name: {{ .Values.secrets.appEnv }}
+          imagePullSecrets:
+            - name: {{ .Values.secrets.ecr }}

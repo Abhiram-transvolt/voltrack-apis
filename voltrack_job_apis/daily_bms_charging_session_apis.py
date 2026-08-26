@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Query, HTTPException, Request
-from typing import Optional, List, Dict, Any
-from datetime import datetime, date
+from typing import Optional
+from datetime import date
 import re
 import logging
 import time
@@ -8,7 +8,6 @@ import time
 from fastapi.concurrency import run_in_threadpool
 from aws_s3_service import AthenaService
 from .parameter_validator import (
-    validate_query_parameters, 
     validate_vendor_strict as validate_vendor,
     validate_spv_strict as validate_spv
 )
@@ -56,7 +55,9 @@ async def get_daily_bms_charging_session(
     end_date: Optional[date] = Query(None, description="End date (YYYY-MM-DD). If provided, returns data up to this date."),
     spv: Optional[str] = Query(None, description="Filter by SPV name (e.g., 'ULTRATECH')."),
     vendor: Optional[str] = Query(None, description="Filter by vendor name (e.g., 'intangles')."),
-    registration_number: Optional[str] = Query(None, description="Filter by vehicle registration number (e.g., 'MH12AB1234').")
+    registration_number: Optional[str] = Query(None, description="Filter by vehicle registration number (e.g., 'MH12AB1234')."),
+    page: int = Query(1, ge=1, description="Page number"),
+    limit: int = Query(100, ge=1, le=1000, description="Items per page")
 ):
     """
     Fetches daily bms charging session distance records with filtering and pagination.
@@ -81,6 +82,8 @@ async def get_daily_bms_charging_session(
 
     where_clause = " AND ".join(filters) if filters else "1=1"
 
+    offset = (page - 1) * limit
+
     query = f"""
         SELECT 
             registration_number,
@@ -92,16 +95,25 @@ async def get_daily_bms_charging_session(
             end_odometer,
             dt,
             vendor,
-            spv
+            spv,
+            COUNT(*) OVER() AS full_count
         FROM {TABLE}
         WHERE {where_clause}
         ORDER BY dt DESC, registration_number ASC
-        LIMIT 1000
+        OFFSET {offset} LIMIT {limit}
     """
 
     try:
-        rows = await run_in_threadpool(athena.execute_query, query)
-        rows = [convert_row_types(r) for r in rows]
+        raw_rows = await run_in_threadpool(athena.execute_query, query)
+        
+        total_records = int(raw_rows[0]['full_count']) if raw_rows else 0
+        total_pages = (total_records + limit - 1) // limit if total_records > 0 else 0
+
+        # Remove the window function column before converting row types
+        for r in raw_rows:
+            r.pop('full_count', None)
+            
+        rows = [convert_row_types(r) for r in raw_rows]
         
         execution_time = round(time.time() - start_time, 2)
         
@@ -110,7 +122,10 @@ async def get_daily_bms_charging_session(
             "message": "Data retrieved successfully.",
             "data": rows,
             "metadata": {
-                "total_records": len(rows),
+                "total_records": total_records,
+                "page": page,
+                "limit": limit,
+                "total_pages": total_pages,
                 "execution_time_seconds": execution_time,
                 "filters_applied": {
                     "start_date": start_date.isoformat() if start_date else None,

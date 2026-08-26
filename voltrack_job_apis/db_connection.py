@@ -1,11 +1,7 @@
 import os
-from datetime import datetime, timezone
-from typing import Optional, Dict, List
-from fastapi import HTTPException, Request, status
-from fastapi.responses import JSONResponse
-from starlette.middleware.base import BaseHTTPMiddleware
-from sqlalchemy import create_engine, text
-from sqlalchemy.orm import sessionmaker, Session
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -22,19 +18,22 @@ TELEMETRY_DB_URL = os.getenv("TELEMETRY_DB_URL")
 if not DATABASE_URL:
     raise ValueError("VOLTRACK_JOB_DB environment variable is not set")
 
-if not VOLTRACK_RAW_DB_URL:
-    raise ValueError("VOLTRACK_RAW_DB_URL environment variable is not set")
-
 if not VOLTRACK_JOBS_CLONE_URL:
     raise ValueError("VOLTRACK_JOBS_CLONE_URL environment variable is not set")
 
 
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
-raw_db_engine = create_engine(VOLTRACK_RAW_DB_URL, pool_pre_ping=True)
-voltrack_jobs_clone_engine = create_engine(VOLTRACK_JOBS_CLONE_URL, pool_pre_ping=True)
+POOL_KWARGS = dict(pool_pre_ping=True, pool_size=10, max_overflow=15, pool_timeout=30, pool_recycle=1800)
+
+engine = create_engine(DATABASE_URL, **POOL_KWARGS)
+voltrack_jobs_clone_engine = create_engine(VOLTRACK_JOBS_CLONE_URL, **POOL_KWARGS)
+
+if VOLTRACK_RAW_DB_URL:
+    raw_db_engine = create_engine(VOLTRACK_RAW_DB_URL, **POOL_KWARGS)
+else:
+    raw_db_engine = None
 
 if TELEMETRY_DB_URL:
-    telemetry_db_engine = create_engine(TELEMETRY_DB_URL, pool_pre_ping=True)
+    telemetry_db_engine = create_engine(TELEMETRY_DB_URL, **POOL_KWARGS)
 else:
     telemetry_db_engine = None
 
@@ -55,6 +54,8 @@ def get_db():
 
 def get_raw_db():
     """Provide raw database session to FastAPI routes."""
+    if not raw_db_engine:
+        raise HTTPException(status_code=500, detail="Raw DB not configured")
     db = sessionmaker(autocommit=False, autoflush=False, bind=raw_db_engine)()
     try:
         yield db

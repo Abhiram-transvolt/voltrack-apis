@@ -5,15 +5,12 @@ Provides strict validation for query parameters to:
 - Catch unknown/misspelled parameter names
 - Enforce required parameters
 - Provide helpful error messages
-- Support decorator-based validation
 """
 
 from fastapi import HTTPException, Request
-from typing import Set, Optional, List, Dict, Any, Callable
+from typing import Optional, Dict, Any
 from datetime import date
-from functools import wraps
 import re
-
 
 # Define allowed parameters for each endpoint
 ENDPOINT_PARAMETERS = {
@@ -41,20 +38,14 @@ ENDPOINT_PARAMETERS = {
         "optional": {"registration_number", "vendor", "spv", "source", "status", "start_date", "end_date", "cursor", "limit"},
     },
     
-    # High Temperature Range APIs
-    "high-temperature-range": {
-        "required": set(),
-        "optional": {"registration_number", "vendor", "spv", "start_date", "end_date", "limit", "offset"},
-    },
-    
-    # Low Temperature APIs
-    "low-temperature": {
-        "required": set(),
-        "optional": {"registration_number", "vendor", "spv", "start_date", "end_date", "limit", "offset"},
-    },
-    
     # Low SOC Sessions APIs
     "low-soc-sessions": {
+        "required": set(),
+        "optional": {"registration_number", "vendor", "spv", "source", "start_date", "end_date", "cursor", "limit"},
+    },
+    
+    # Motor Temperature APIs
+    "motor-temperature": {
         "required": set(),
         "optional": {"registration_number", "vendor", "spv", "source", "start_date", "end_date", "cursor", "limit"},
     },
@@ -101,42 +92,10 @@ ENDPOINT_PARAMETERS = {
         "optional": {"registration_number", "vendor", "spv", "source", "start_date", "end_date", "cursor", "limit"},
     },
     
-    # Voltrack Processed APIs
-    "voltrack-processed-data": {
-        "required": set(),
-        "optional": {"registration_number", "start_date", "end_date", "limit", "offset"},
-    },
-    
-    "voltrack-processed-summary": {
-        "required": set(),
-        "optional": {"registration_number", "start_date", "end_date"},
-    },
-    
-    # Voltrack Raw DB APIs
-    "voltrack-raw": {
-        "required": set(),
-        "optional": {"registration_number", "gps_time_start", "gps_time_end", "limit", "offset"},
-    },
-    
-    "voltrack-raw-by-vehicle": {
-        "required": {"registration_number"},
-        "optional": {"gps_time_start", "gps_time_end", "limit", "offset"},
-    },
-    
     # Vehicle Master APIs
     "vehicles": {
         "required": set(),
         "optional": {"vendor", "spv", "limit", "offset"},
-    },
-    
-    "vehicle-details": {
-        "required": {"registration_number"},
-        "optional": set(),
-    },
-    
-    "vehicle-depot": {
-        "required": {"registration_number"},
-        "optional": set(),
     },
     
     # Telemetry APIs
@@ -241,7 +200,6 @@ ENDPOINT_PARAMETERS = {
     },
 }
 
-
 def validate_query_parameters(
     request: Request,
     endpoint_name: str,
@@ -294,139 +252,6 @@ def validate_query_parameters(
     
     return {"valid": True, "warnings": []}
 
-
-def validate_query_parameters_from_request(request: Request, endpoint_name: str) -> Dict[str, str]:
-    """
-    Extract and validate query parameters from FastAPI Request object.
-    
-    Args:
-        request: FastAPI Request object
-        endpoint_name: The endpoint identifier (e.g., "battery-voltage")
-    
-    Raises:
-        HTTPException: If validation fails
-    """
-    query_params = dict(request.query_params)
-    return validate_query_parameters(request, endpoint_name, query_params)
-
-
-def get_allowed_parameters(endpoint_name: str) -> Dict[str, List[str]]:
-    """
-    Get the list of allowed parameters for an endpoint.
-    
-    Args:
-        endpoint_name: The endpoint identifier
-    
-    Returns:
-        Dict with 'required' and 'optional' parameter lists
-    """
-    if endpoint_name not in ENDPOINT_PARAMETERS:
-        return {"required": [], "optional": [], "error": f"Unknown endpoint: {endpoint_name}"}
-    
-    config = ENDPOINT_PARAMETERS[endpoint_name]
-    return {
-        "required": sorted(config.get("required", set())),
-        "optional": sorted(config.get("optional", set())),
-    }
-
-
-def build_allowed_params_message(endpoint_name: str) -> str:
-    """
-    Build a user-friendly message listing all allowed parameters for an endpoint.
-    
-    Args:
-        endpoint_name: The endpoint identifier
-    
-    Returns:
-        Formatted string with allowed parameters
-    """
-    params = get_allowed_parameters(endpoint_name)
-    
-    if "error" in params:
-        return params["error"]
-    
-    message = f"Endpoint '{endpoint_name}' parameters:\n"
-    
-    if params["required"]:
-        message += f"  Required: {', '.join(params['required'])}\n"
-    else:
-        message += "  Required: None\n"
-    
-    if params["optional"]:
-        message += f"  Optional: {', '.join(params['optional'])}"
-    else:
-        message += "  Optional: None"
-    
-    return message
-
-
-def validate_common_filters(
-    registration_number: Optional[str] = None,
-    vendor: Optional[str] = None,
-    spv: Optional[str] = None,
-) -> Dict[str, str]:
-    """
-    Validate common filter parameters.
-    
-    Args:
-        registration_number: Vehicle registration number (optional)
-        vendor: Vendor name (optional)
-        spv: SPV name (optional)
-    
-    Raises:
-        HTTPException: If validation fails
-    """
-    errors = []
-    
-    if registration_number and not registration_number.strip():
-        errors.append("registration_number cannot be empty")
-    
-    if vendor and not vendor.strip():
-        errors.append("vendor cannot be empty")
-    
-    if spv and not spv.strip():
-        errors.append("spv cannot be empty")
-    
-    if errors:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Invalid filter values: {'; '.join(errors)}",
-        )
-    
-    return {"valid": True}
-
-
-def build_parameter_help(endpoint_name: str) -> str:
-    """
-    Build a helpful error message with parameter information.
-    
-    Args:
-        endpoint_name: The endpoint identifier
-    
-    Returns:
-        Formatted help string
-    """
-    params = get_allowed_parameters(endpoint_name)
-    
-    if "error" in params:
-        return f"Endpoint '{endpoint_name}' not found in parameter registry."
-    
-    help_text = f"\n\nEndpoint: /{endpoint_name}\n"
-    help_text += "─" * 60 + "\n"
-    
-    if params["required"]:
-        help_text += "Required Parameters:\n"
-        for param in params["required"]:
-            help_text += f"  • {param}\n"
-        help_text += "\n"
-    
-    if params["optional"]:
-        help_text += "Optional Parameters:\n"
-        for param in params["optional"]:
-            help_text += f"  • {param}\n"
-    
-    return help_text
-
 VENDOR_SPV_SOURCE_MAPPING = {
     ("eka", "nagpur"): "raw_parsed",
     ("eka", "mbmt"): "raw_parsed",
@@ -475,7 +300,6 @@ SPV_SOURCE_MAPPING_soc = {
     "star_cement": "translated",
 }
 
-
 def get_default_source(vendor: Optional[str] = None, spv: Optional[str] = None) -> Optional[str]:
     v_norm = vendor.lower() if vendor else None
     s_norm = spv.lower() if spv else None
@@ -494,7 +318,6 @@ def get_default_source_soc(vendor: Optional[str] = None, spv: Optional[str] = No
         return SPV_SOURCE_MAPPING_soc.get(s_norm)
     return None
 
-
 SAFE_STRING_REGEX = re.compile(r"^[A-Za-z0-9_\-]+$")
 
 def validate_source_regex(source: Optional[str]) -> Optional[str]:
@@ -508,7 +331,6 @@ def validate_source_regex(source: Optional[str]) -> Optional[str]:
             detail="source contains invalid characters"
         )
     return source
-
 
 VALID_VENDORS = {"eka", "intangles", "propel", "iplt", "eim"}
 VALID_SPVS = {"nagpur", "mbmt", "umt", "ultratech", "vecv", "star_cement", "jm_baxi", "gti"}

@@ -33,13 +33,6 @@ def ist_end_to_epoch_ms(date_str: str) -> int:
     return int(dt_ist.astimezone(UTC).timestamp() * 1000)
 
 
-def epoch_to_ist_date(epoch: int | str) -> str:
-    seconds = _normalize_epoch(epoch)
-    dt_utc = datetime.fromtimestamp(seconds, tz=UTC)
-    dt_ist = dt_utc.astimezone(IST)
-    return dt_ist.strftime("%Y-%m-%d")
-
-
 def epoch_to_ist_datetime(epoch: int | str) -> str:
     seconds = _normalize_epoch(epoch)
     dt_utc = datetime.fromtimestamp(seconds, tz=UTC)

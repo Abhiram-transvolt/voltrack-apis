@@ -1,0 +1,19 @@
+{{- if .Values.admin.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: voltrack-admin
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: voltrack-admin
+    environment: {{ .Values.environment }}
+spec:
+  type: ClusterIP
+  selector:
+    app: voltrack-admin
+    environment: {{ .Values.environment }}
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 8000
+{{- end }}

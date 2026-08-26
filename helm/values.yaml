@@ -38,3 +38,19 @@ redis:
   image: redis:7-alpine
   memoryLimit: 256Mi
   memoryRequest: 128Mi
+
+# Token/permissions admin panel — reachable at https://<ingress.host>/admin
+# through the same Ingress and external port as the API itself.
+admin:
+  enabled: true
+  image:
+    repository: 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-admin
+    tag: ""  # defaults to image.tag (the main image's tag) if unset
+  storageSize: 1Gi
+  resources:
+    limits:
+      cpu: 250m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi

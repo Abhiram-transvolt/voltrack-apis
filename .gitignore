@@ -90,3 +90,8 @@ query_results/
 __docker_data__/
 docker-data/
 test_downloads/
+
+# Django admin panel
+admin_panel/db.sqlite3
+admin_panel/**/__pycache__/
+admin_panel/**/migrations/__pycache__/

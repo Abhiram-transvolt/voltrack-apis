@@ -1,0 +1,19 @@
+# Persists the admin panel's own SQLite database (staff logins, sessions,
+# admin log) across pod restarts and redeploys. Deliberately separate from
+# the shared Voltrack Postgres database — see access_control/routers.py.
+{{- if .Values.admin.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: voltrack-admin-data
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: voltrack-admin
+    environment: {{ .Values.environment }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.admin.storageSize | default "1Gi" }}
+{{- end }}

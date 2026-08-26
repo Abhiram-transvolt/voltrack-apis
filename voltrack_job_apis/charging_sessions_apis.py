@@ -10,7 +10,6 @@ import time
 from aws_s3_service import AthenaService
 from .parameter_validator import (
     validate_query_parameters, 
-    build_parameter_help, 
     get_default_source, 
     validate_source_regex,
     validate_vendor_strict as validate_vendor,
@@ -63,7 +62,8 @@ SPV_VENDOR_MAPPING = {
     "intangles": ["ULTRATECH", "VECV", "MBMT", "UMT"],
     "eka": ["NAGPUR", "UMT", "MBMT"],
     "propel": ["STAR_CEMENT"],
-    "iplt": ["ULTRATECH"]
+    "iplt": ["ULTRATECH"],
+    "eim": ["JM_BAXI", "GTI"]
 }
 
 # Create reverse mapping from SPV to vendor (case-insensitive)

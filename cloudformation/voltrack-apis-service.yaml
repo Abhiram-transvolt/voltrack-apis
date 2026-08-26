@@ -1,0 +1,350 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Voltrack APIs - ECS Fargate service (one stack per env: dev/uat/prod).
+  Deploys onto the shared cluster/ALB from CNS's bfi-shared-* stacks. App
+  container + Redis sidecar (matches the existing docker-compose setup).
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [dev, uat, prod]
+  ImageTag:
+    Type: String
+    Default: ecs-migration-2
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Default: vpc-0ead428ead7b3005c
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Default: subnet-0afe7e3d4361a06bb,subnet-08e730155eb6a43c3
+  TaskSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+  ClusterName:
+    Type: String
+    Default: bfi-shared-cluster
+  HttpsListenerArn:
+    Type: String
+    Default: arn:aws:elasticloadbalancing:ap-south-1:654654496534:listener/app/bfi-shared-alb/c492803fbb88ff7a/2b71926f95c412a8
+  SecretArn:
+    Type: String
+  ListenerPriority:
+    Type: Number
+  HostHeader:
+    Type: String
+  DesiredCount:
+    Type: Number
+    Default: 1
+  CapacityProvider:
+    Type: String
+    AllowedValues: [FARGATE, FARGATE_SPOT]
+  TaskCpu:
+    Type: String
+    Default: '512'
+  TaskMemory:
+    Type: String
+    Default: '1024'
+
+Resources:
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub /ecs/voltrack-apis-${Environment}
+      RetentionInDays: 1
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub voltrack-apis-${Environment}-exec-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Policies:
+        - PolicyName: VoltrackApisSecretsRead
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SecretArn
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment
+
+  TaskRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub voltrack-apis-${Environment}-task-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: VoltrackApisTaskAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: AthenaQuery
+                Effect: Allow
+                Action:
+                  - athena:StartQueryExecution
+                  - athena:GetQueryExecution
+                  - athena:GetQueryResults
+                  - athena:StopQueryExecution
+                  - athena:GetWorkGroup
+                Resource: arn:aws:athena:ap-south-1:654654496534:workgroup/primary
+              - Sid: GlueCatalogReadUnified
+                Effect: Allow
+                Action:
+                  - glue:GetDatabase
+                  - glue:GetTable
+                  - glue:GetTables
+                  - glue:GetPartition
+                  - glue:GetPartitions
+                Resource:
+                  - arn:aws:glue:ap-south-1:654654496534:catalog
+                  - arn:aws:glue:ap-south-1:654654496534:database/unified
+                  - arn:aws:glue:ap-south-1:654654496534:table/unified/*
+              - Sid: S3ReadUnifiedWarehouse
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource:
+                  - arn:aws:s3:::tmpl-telemetry-warehouse
+                  - arn:aws:s3:::tmpl-telemetry-warehouse/warehouse/unified.db/*
+              - Sid: GlueCatalogReadVoltrackJobs
+                # Real bug found live: every voltrack_job_apis/*.py module
+                # (daily_soh, high_temperature, charging_sessions, etc. -
+                # 12+ endpoints) hardcodes queries against Glue database
+                # "voltrack_jobs", entirely separate from the ATHENA_DATABASE
+                # env var ("unified") the GlueCatalogReadUnified statement
+                # above covers. Never granted - every one of those endpoints
+                # 500'd with AccessDeniedException on glue:GetDatabase.
+                # Patched live via put-role-policy on all 3 envs.
+                Effect: Allow
+                Action:
+                  - glue:GetDatabase
+                  - glue:GetTable
+                  - glue:GetTables
+                  - glue:GetPartition
+                  - glue:GetPartitions
+                Resource:
+                  - arn:aws:glue:ap-south-1:654654496534:catalog
+                  - arn:aws:glue:ap-south-1:654654496534:database/voltrack_jobs
+                  - arn:aws:glue:ap-south-1:654654496534:table/voltrack_jobs/*
+              - Sid: S3ReadVoltrackJobsWarehouse
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource:
+                  - arn:aws:s3:::tmpl-voltrack-jobs
+                  - arn:aws:s3:::tmpl-voltrack-jobs/*
+              - Sid: S3AthenaOutputAndBatchExport
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:ListBucket
+                  # Real bug found live: Athena's StartQueryExecution calls
+                  # GetBucketLocation to verify the output bucket before
+                  # running any query. Missing this made every Athena-backed
+                  # endpoint (high-temperature, daily-soh, etc.) 500 with
+                  # "Unable to verify/create output bucket tmpl-athena-output".
+                  # Patched live via put-role-policy on all 3 envs, added here
+                  # so future deploys keep it.
+                  - s3:GetBucketLocation
+                Resource:
+                  - arn:aws:s3:::tmpl-athena-output
+                  - arn:aws:s3:::tmpl-athena-output/*
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment
+
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub voltrack-apis-${Environment}
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      Cpu: !Ref TaskCpu
+      Memory: !Ref TaskMemory
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: voltrack-apis
+          Image: !Sub 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-apis:${ImageTag}
+          Essential: true
+          MemoryReservation: 768
+          PortMappings:
+            - ContainerPort: 8017
+              Protocol: tcp
+          Secrets:
+            - Name: ATHENA_DATABASE
+              ValueFrom: !Sub '${SecretArn}:ATHENA_DATABASE::'
+            - Name: ATHENA_OUTPUT_S3
+              ValueFrom: !Sub '${SecretArn}:ATHENA_OUTPUT_S3::'
+            - Name: AWS_REGION
+              ValueFrom: !Sub '${SecretArn}:AWS_REGION::'
+            - Name: ENVIRONMENT
+              # Real bug found live: main.py defaults ENVIRONMENT to
+              # "development" when unset, and this key was never in any
+              # of the 3 migrated secrets - prod's own info page showed
+              # "Environment: development". Display-only, no branching
+              # logic reads it, so purely cosmetic but wrong.
+              ValueFrom: !Sub '${SecretArn}:ENVIRONMENT::'
+            - Name: AUTH_DB_URL
+              ValueFrom: !Sub '${SecretArn}:AUTH_DB_URL::'
+            - Name: VOLTRACK_PROD_DB_URL
+              # Real bug found live: api_auth_service.py was renamed to read
+              # VOLTRACK_PROD_DB_URL instead of AUTH_DB_URL (same DB, code
+              # rename after this migration's image was originally built).
+              # New task crash-looped on ValueError until this was added -
+              # same secret value as AUTH_DB_URL, kept both keys.
+              ValueFrom: !Sub '${SecretArn}:VOLTRACK_PROD_DB_URL::'
+            - Name: VOLTRACK_JOB_DB
+              ValueFrom: !Sub '${SecretArn}:VOLTRACK_JOB_DB::'
+            - Name: VOLTRACK_JOBS_CLONE_URL
+              ValueFrom: !Sub '${SecretArn}:VOLTRACK_JOBS_CLONE_URL::'
+            - Name: TELEMETRY_DB_URL
+              ValueFrom: !Sub '${SecretArn}:TELEMETRY_DB_URL::'
+            - Name: REDIS_HOST
+              ValueFrom: !Sub '${SecretArn}:REDIS_HOST::'
+            - Name: REDIS_PORT
+              ValueFrom: !Sub '${SecretArn}:REDIS_PORT::'
+            - Name: REDIS_DB
+              ValueFrom: !Sub '${SecretArn}:REDIS_DB::'
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: ap-south-1
+              awslogs-stream-prefix: app
+        - Name: redis
+          Image: redis:7-alpine
+          Command:
+            - redis-server
+            - --appendonly
+            - 'yes'
+          Essential: true
+          MemoryReservation: 256
+          PortMappings:
+            - ContainerPort: 6379
+              Protocol: tcp
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: ap-south-1
+              awslogs-stream-prefix: redis
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: !Sub voltrack-apis-${Environment}-tg
+      Protocol: HTTP
+      Port: 8017
+      VpcId: !Ref VpcId
+      TargetType: ip
+      HealthCheckPath: /docs
+      HealthCheckProtocol: HTTP
+      HealthCheckIntervalSeconds: 30
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment
+
+  ListenerRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ListenerArn: !Ref HttpsListenerArn
+      Priority: !Ref ListenerPriority
+      Conditions:
+        - Field: host-header
+          Values:
+            - !Ref HostHeader
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroup
+      Tags:
+        - Key: team
+          Value: bfi
+
+  Service:
+    Type: AWS::ECS::Service
+    DependsOn: ListenerRule
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ServiceName: !Sub voltrack-apis-${Environment}-service
+      Cluster: !Ref ClusterName
+      TaskDefinition: !Ref TaskDefinition
+      DesiredCount: !Ref DesiredCount
+      HealthCheckGracePeriodSeconds: 600
+      CapacityProviderStrategy:
+        - CapacityProvider: !Ref CapacityProvider
+          Weight: 1
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets: !Ref SubnetIds
+          SecurityGroups:
+            - !Ref TaskSecurityGroupId
+          AssignPublicIp: ENABLED
+      LoadBalancers:
+        - ContainerName: voltrack-apis
+          ContainerPort: 8017
+          TargetGroupArn: !Ref TargetGroup
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment

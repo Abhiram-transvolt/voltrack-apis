@@ -279,9 +279,10 @@ else
     -n "$NAMESPACE" \
     --ignore-not-found
 
-  # NOTE: `sudo` is required for default letsencrypt paths on some hosts.
-  # In CI, prefer setting `SKIP_TLS_SECRET=true` and managing TLS via cert-manager.
-  sudo $KUBECTL create secret tls "$TLS_SECRET_NAME" \
+  # NOTE: some hosts restrict default letsencrypt paths to root, requiring
+  # sudo to read them; on this host they're world-readable so we read them
+  # directly (the CI user has no passwordless sudo).
+  $KUBECTL create secret tls "$TLS_SECRET_NAME" \
     --cert="$TLS_CERT_PATH" \
     --key="$TLS_KEY_PATH" \
     -n "$NAMESPACE"

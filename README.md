@@ -28,6 +28,21 @@ x-api-key: YOUR_API_KEY_HERE
 - API key must not be expired (TTL check)
 - Returns `401 Unauthorized` if invalid or expired
 
+Validated keys are cached in Redis for one hour (`AUTH_CACHE_TTL_SECONDS`), so a
+key is read from Postgres at most once per hour rather than once per request. A
+cached entry never outlives the key's own `ttl`.
+
+Because of this cache, revoking a key or changing its rate limit takes effect
+within one hour. To apply a change immediately, delete the cached entry:
+
+```python
+import rate_limit_service
+await rate_limit_service.invalidate_auth(api_key)
+```
+
+If Redis is unavailable, authentication falls back to Postgres and continues to
+work normally.
+
 ---
 
 ## Endpoints
@@ -831,6 +846,8 @@ All endpoints use standard HTTP status codes with JSON error responses.
 | **400** | Bad Request | Missing/empty required parameters or invalid date format |
 | **401** | Unauthorized | Missing, invalid, or expired API key |
 | **422** | Unprocessable Entity | Invalid parameter type (handled by FastAPI) |
+| **403** | Forbidden | Token suspended: its `rate_limit` is set to `0` |
+| **429** | Too Many Requests | Per-user rate limit exceeded for the current minute |
 | **500** | Internal Server Error | Query execution failure or server error |
 
 ---
@@ -1081,8 +1098,25 @@ ACCESS_KEY=your_aws_access_key
 SECRET_KEY=your_aws_secret_key
 
 # Authentication Database
-AUTH_DB_URL=postgresql://user:password@host:port/database
+VOLTRACK_PROD_DB_URL=postgresql://user:password@host:port/database
+
+# Redis (auth cache + rate limiting)
+REDIS_HOST=localhost
+REDIS_PORT=6379
+REDIS_DB=1
+REDIS_PASSWORD=
+
+# Rate limiting
+RATE_LIMIT_ENABLED=true
+RATE_LIMIT_DEFAULT_PER_MIN=60
+RATE_LIMIT_FAIL_OPEN=true
+AUTH_CACHE_TTL_SECONDS=3600
 ```
+
+Redis is required for rate limiting. `docker-compose.yml` and the Helm chart
+already run one; for a local checkout, `docker run -p 6379:6379 redis:7-alpine`
+is enough. The API starts and serves normally without it, falling back to
+Postgres for authentication and skipping the throttle.
 
 4. **Database Setup:**
 
@@ -1094,6 +1128,7 @@ CREATE TABLE tmpl_api_auth (
     username VARCHAR(255) NOT NULL,
     access_key VARCHAR(255) UNIQUE NOT NULL,
     ttl TIMESTAMP WITH TIME ZONE,
+    rate_limit INTEGER,                 -- requests per minute, NULL uses the default
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -1170,12 +1205,220 @@ Client Request
 4. **Cache results** - Implement application-level caching for frequently accessed data
 5. **Same query = cached** - Athena caches identical queries for 24 hours
 
+### Retention: Partitioning and Rollup
+
+`tmpl_api_usage_log` is RANGE partitioned by UTC day. Two standalone scripts
+keep it bounded, run nightly as Kubernetes CronJobs
+(`helm/templates/usage-rollup-cronjob.yaml`,
+`helm/templates/partition-maintenance-cronjob.yaml`):
+
+**`usage_rollup.py`** summarizes one UTC day into `tmpl_api_usage_summary`
+(per user, per endpoint) and records completion in
+`tmpl_api_usage_rollup_log` — including days with zero traffic, which
+correctly produce zero summary rows and must not look like a rollup that
+never ran.
+
+```bash
+python usage_rollup.py                     # yesterday (UTC)
+python usage_rollup.py --date 2026-08-19
+python usage_rollup.py --since 2026-08-10 --until 2026-08-19   # backfill
+```
+
+Idempotent (`ON CONFLICT` upsert), and self-checking: every run reconciles
+`SUM(request_count)` in the summary against the source log's row count for
+that day and exits non-zero on a mismatch, rather than silently trusting a
+wrong aggregate.
+
+**`partition_maintenance.py`** creates partitions ahead of need (default 14
+days — a missed run for two weeks straight still can't cause a write
+failure) and drops partitions past retention (default 15 days) — but **only**
+for a day `tmpl_api_usage_rollup_log` confirms was rolled up. A day with no
+completion record is refused with a warning naming exactly which command to
+run first, never silently dropped.
+
+```bash
+python partition_maintenance.py                    # ensure + drop, defaults
+python partition_maintenance.py --dry-run           # log what would happen, change nothing
+python partition_maintenance.py --retain-days 30
+```
+
+Verified live against the actual database: seeded synthetic log rows,
+confirmed the rollup's aggregates match exactly (including that 401s with no
+resolved user are correctly excluded, since `tmpl_api_usage_summary.user_id`
+is `NOT NULL`), then confirmed retention refuses to drop an unrolled-up day
+and only drops one it has confirmed.
+
+---
+
+### API Usage Logging
+
+Every request is recorded in `tmpl_api_usage_log`, without a database write on
+the request path.
+
+**How it stays off the hot path**
+
+The middleware calls `usage_log_service.record()`, which drops a row onto a
+bounded in-memory queue and returns. Measured cost: **~1.2 us median** per
+request. A single background task drains the queue and writes batched
+multi-row INSERTs from a worker thread, using its own small connection pool so
+log writes never compete with authentication for connections.
+
+`record()` never awaits, never blocks and never raises. If the queue fills, rows
+are dropped and counted rather than applying backpressure to live traffic. The
+queue is flushed on shutdown, so a rolling deploy does not lose the last batch;
+a hard kill loses at most one unflushed batch.
+
+**What is recorded**
+
+Every outcome, including refusals: `200`, `401` (with `NULL user_id`), `403`,
+`429`, and `5xx`. Who is being refused is the most useful part of the dataset.
+Excluded paths (`/`, `/health`, `/docs`, ...) are not logged.
+
+`endpoint` is the matched route **template**, never the substituted URL:
+
+```
+GET /api/v1/vehicle/MH12AB1234   ->  endpoint = "/api/v1/vehicle/{vehicle_id}"
+```
+
+Raw paths would make endpoint cardinality unbounded, breaking the daily rollup
+and dragging identifiers into long-term storage. Requests that match no route
+collapse to `<unmatched>` so a scanner cannot invent endpoints without limit.
+
+**Configuration**
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `USAGE_LOG_ENABLED` | `true` | Kill switch |
+| `USAGE_LOG_QUEUE_SIZE` | `10000` | Rows buffered before shedding |
+| `USAGE_LOG_BATCH_SIZE` | `500` | Rows per INSERT |
+| `USAGE_LOG_FLUSH_INTERVAL` | `2.0` | Seconds a row may wait before being written |
+
+`/health` reports queued / written / dropped / failed counts and current queue
+depth.
+
+**Partitioning**
+
+`tmpl_api_usage_log` is RANGE partitioned by day on IST boundaries. An INSERT
+whose `requested_at` falls outside every existing partition **fails** - it is not
+routed anywhere. Partitions must be created ahead of time; the app checks the
+remaining runway at startup and logs an error when fewer than three days remain.
+
+---
+
 ### Rate Limiting
 
-Currently no rate limiting is implemented. Consider adding:
-- Redis-based rate limiting
-- Per-API-key quotas
-- Concurrent request limits
+Each user gets a configurable quota of requests per minute, counted in Redis and
+enforced by `AuthMiddleware` before the request reaches a route handler.
+
+**Configuring a user's limit**
+
+The limit lives in the `rate_limit` column of `tmpl_api_auth`, so it is set per
+user with a single statement. A `NULL` value falls back to
+`RATE_LIMIT_DEFAULT_PER_MIN`.
+
+```sql
+ALTER TABLE tmpl_api_auth ADD COLUMN IF NOT EXISTS rate_limit INTEGER;
+
+UPDATE tmpl_api_auth SET rate_limit = 600 WHERE username = 'internal-dashboard';
+UPDATE tmpl_api_auth SET rate_limit = 30  WHERE username = 'partner-readonly';
+```
+
+Changes apply within `AUTH_CACHE_TTL_SECONDS`, or immediately after calling
+`rate_limit_service.invalidate_auth(api_key)`.
+
+**How the window works**
+
+A fixed one-minute window, keyed on the user id so all of a user's keys share
+one quota. The counter key embeds the current epoch minute and carries a 60
+second TTL, so the window rolls by key expiry rather than by resetting a counter
+in place. One consequence worth knowing: a caller can spend a full quota at the
+end of one minute and another at the start of the next, so a short burst of up
+to 2x the limit is possible across a boundary.
+
+**Response headers**
+
+Every response carries the caller's current standing:
+
+```http
+X-RateLimit-Limit: 60
+X-RateLimit-Remaining: 57
+X-RateLimit-Reset: 1787125080
+```
+
+**429 response**
+
+```json
+{
+  "detail": "Rate limit exceeded. Try again shortly.",
+  "limit_per_minute": 60,
+  "retry_after_seconds": 24
+}
+```
+
+Sent with a `Retry-After` header. Rejected requests still count toward the
+quota, so a client spamming malformed requests is throttled too.
+
+**Suspending a user**
+
+Setting `rate_limit = 0` blocks the token entirely, without deleting it. This
+returns `403 Forbidden`, not `429`, and carries no `Retry-After`: retrying will
+never succeed until an administrator changes the limit.
+
+```json
+{
+  "detail": "This token is not permitted to make any requests. Please contact your administrator.",
+  "limit_per_minute": 0
+}
+```
+
+`NULL` and `0` mean different things. `NULL` is "not configured" and falls back
+to `RATE_LIMIT_DEFAULT_PER_MIN`; `0` is "allow nothing".
+
+**Configuration**
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `RATE_LIMIT_ENABLED` | `true` | Kill switch. When false, no Redis call is made |
+| `RATE_LIMIT_DEFAULT_PER_MIN` | `60` | Applied when `rate_limit` is `NULL` |
+| `RATE_LIMIT_FAIL_OPEN` | `true` | Allow (`true`) or reject (`false`) when Redis is down |
+| `AUTH_CACHE_TTL_SECONDS` | `3600` | How long a validated key stays cached |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_DB` | | Connection details |
+| `REDIS_PASSWORD` | empty | Optional |
+
+**Cache invalidation beyond the admin panel**
+
+The Django admin's save signal deletes the exact cached entry immediately —
+but that only fires for changes made *through the admin*. A raw SQL edit
+(pgAdmin, `psql`, a script) never touches Django's ORM, so that signal can't
+see it.
+
+`auth_change_poller.py` closes that gap: a background thread in the FastAPI
+process polls `tmpl_api_auth` every `AUTH_POLL_INTERVAL_SECONDS` (default
+10s), comparing a content hash of every row against what it saw last time.
+Any row whose hash changed, was added, or disappeared gets its cache entry
+invalidated and `authcfg:version` bumped — regardless of what wrote the
+change or which column it touched.
+
+This polls rather than using Postgres `LISTEN`/`NOTIFY`: the database
+connection goes through PgBouncer, and `NOTIFY` delivery does not survive
+PgBouncer's connection pooling across separate client sessions (confirmed
+directly — a self-notify on one connection worked, a notify triggered from a
+second connection was never received). Polling has no such requirement, at
+the cost of latency bounded by the poll interval rather than being instant.
+
+`/health` reports the poller's state under `auth_change_poller` (alive,
+poll count, changes detected, errors).
+
+**Redis keys**
+
+| Key | TTL | Holds |
+|-----|-----|-------|
+| `auth:key:{sha256}` | 1 hour | Cached auth record, including `rate_limit` |
+| `auth:key:{sha256}:invalid` | 60s | Negative cache for unknown keys |
+| `ratelimit:{user_id}:{epoch_minute}` | 60s | Requests used in the current minute |
+
+The API key is hashed before it becomes part of a key name, so raw credentials
+never appear in `MONITOR`, `SLOWLOG`, or a keyspace dump.
 
 ---
 

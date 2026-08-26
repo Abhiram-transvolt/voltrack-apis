@@ -1,0 +1,78 @@
+# The token/permissions admin panel — a separate Django app, separate image,
+# separate database for its own identity (see admin-pvc.yaml). Deliberately
+# a single replica: SQLite does not support concurrent writers, and this is
+# a low-traffic internal tool, not something that needs to scale out.
+{{- if .Values.admin.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: voltrack-admin
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: voltrack-admin
+    environment: {{ .Values.environment }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate  # never two pods writing the same SQLite file at once
+  selector:
+    matchLabels:
+      app: voltrack-admin
+      environment: {{ .Values.environment }}
+  template:
+    metadata:
+      labels:
+        app: voltrack-admin
+        environment: {{ .Values.environment }}
+    spec:
+      containers:
+        - name: voltrack-admin
+          image: "{{ .Values.admin.image.repository }}:{{ .Values.admin.image.tag | default .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+
+          ports:
+            - containerPort: 8000
+
+          envFrom:
+            - secretRef:
+                name: {{ .Values.secrets.appEnv }}
+
+          env:
+            - name: DJANGO_DEBUG
+              value: "false"
+            - name: DJANGO_ALLOWED_HOSTS
+              value: {{ .Values.ingress.host | quote }}
+            - name: DJANGO_CSRF_TRUSTED_ORIGINS
+              value: "https://{{ .Values.ingress.host }}"
+            - name: DJANGO_DB_PATH
+              value: /data/db.sqlite3
+
+          volumeMounts:
+            - name: admin-data
+              mountPath: /data
+
+          resources:
+            {{- toYaml .Values.admin.resources | nindent 12 }}
+
+          readinessProbe:
+            httpGet:
+              path: /admin/login/
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 5
+
+          livenessProbe:
+            httpGet:
+              path: /admin/login/
+              port: 8000
+            initialDelaySeconds: 20
+            periodSeconds: 15
+
+      volumes:
+        - name: admin-data
+          persistentVolumeClaim:
+            claimName: voltrack-admin-data
+
+      imagePullSecrets:
+        - name: {{ .Values.secrets.ecr }}
+{{- end }}

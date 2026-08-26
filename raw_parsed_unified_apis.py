@@ -1,6 +1,4 @@
 from fastapi import APIRouter, Query, HTTPException, Request
-from datetime import datetime
-
 from datetime import datetime, timedelta
 from aws_s3_service import AthenaService
 from utils import ist_start_to_epoch_ms, ist_end_to_epoch_ms
@@ -10,7 +8,7 @@ from query_columns import (
 	get_vcu_raw_parsed_columns,
 )
 from voltrack_job_apis.parameter_validator import validate_query_parameters
-from typing import Optional, List
+from typing import Optional
 router = APIRouter()
 
 DEFAULT_COLUMNS = [
@@ -135,7 +133,6 @@ def _execute_raw_parsed_query(
         where_clauses.append(f"gps_time < {cursor}")
 
     where_clause = " AND ".join(where_clauses)
-    count_where_clause = " AND ".join(base_where_clauses)
 
     timings["where_build"] = round(time.perf_counter() - t_where, 4)
 

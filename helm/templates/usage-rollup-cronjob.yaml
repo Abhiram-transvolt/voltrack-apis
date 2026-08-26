@@ -1,0 +1,35 @@
+# Rolls up the previous UTC day of tmpl_api_usage_log into
+# tmpl_api_usage_summary, and records completion in tmpl_api_usage_rollup_log.
+#
+# Runs before the partition-maintenance CronJob (00:30 UTC vs 01:00 UTC) so
+# that job's retention check always has a fresh completion record to look at
+# for the day it's about to consider dropping.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: voltrack-usage-rollup
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: voltrack-usage-rollup
+    environment: {{ .Values.environment }}
+spec:
+  schedule: "30 0 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: usage-rollup
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: ["python", "usage_rollup.py"]
+              envFrom:
+                - secretRef:
+                    name: {{ .Values.secrets.appEnv }}
+          imagePullSecrets:
+            - name: {{ .Values.secrets.ecr }}

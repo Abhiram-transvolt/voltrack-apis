@@ -3,8 +3,6 @@ Deep unit tests for voltrack_job_apis/parameter_validator.py
 
 Covers:
 - validate_query_parameters (allow-list enforcement, required/optional/unknown params)
-- get_allowed_parameters / build_allowed_params_message / build_parameter_help
-- validate_common_filters
 - get_default_source (VENDOR_SPV_SOURCE_MAPPING / SPV_SOURCE_MAPPING)
 - validate_source_regex
 - validate_vendor_strict / validate_spv_strict
@@ -21,11 +19,6 @@ sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'voltrack_job_apis
 from voltrack_job_apis.parameter_validator import (
     ENDPOINT_PARAMETERS,
     validate_query_parameters,
-    validate_query_parameters_from_request,
-    get_allowed_parameters,
-    build_allowed_params_message,
-    build_parameter_help,
-    validate_common_filters,
     get_default_source,
     validate_source_regex,
     validate_vendor_strict,
@@ -91,13 +84,6 @@ class TestValidateQueryParameters:
         result = validate_query_parameters(None, "daily-soh", {})
         assert result["valid"] is True
 
-    def test_from_request_helper(self):
-        class FakeRequest:
-            query_params = {"registration_number": "MH12AB1234"}
-
-        result = validate_query_parameters_from_request(FakeRequest(), "daily-soh")
-        assert result["valid"] is True
-
     @pytest.mark.parametrize("endpoint_name", [
         "soc-differential",
         "pack-voltage-differential",
@@ -118,93 +104,6 @@ class TestValidateQueryParameters:
 
         with pytest.raises(HTTPException):
             validate_query_parameters(None, "high-temperature", {"statuss": "CRITICAL"})
-
-
-# ---------------------------------------------------------------------------
-# get_allowed_parameters / build_allowed_params_message / build_parameter_help
-# ---------------------------------------------------------------------------
-class TestParameterHelpFunctions:
-    def test_get_allowed_parameters_known(self):
-        result = get_allowed_parameters("battery-voltage")
-        assert "error" not in result
-        assert "registration_number" in result["optional"]
-        assert result["required"] == []
-
-    def test_get_allowed_parameters_unknown(self):
-        result = get_allowed_parameters("does-not-exist")
-        assert "error" in result
-
-    def test_build_allowed_params_message_known(self):
-        msg = build_allowed_params_message("telemetry")
-        assert "Required:" in msg
-        assert "start_date" in msg
-
-    def test_build_allowed_params_message_unknown(self):
-        msg = build_allowed_params_message("does-not-exist")
-        assert "Unknown endpoint" in msg
-
-    def test_build_parameter_help_is_the_detailed_version(self):
-        """There used to be two definitions of build_parameter_help (an alias to
-        build_allowed_params_message, then a real def). Only the real, detailed
-        one should be active."""
-        help_text = build_parameter_help("telemetry")
-        assert "Endpoint: /telemetry" in help_text
-        assert "Required Parameters:" in help_text
-        assert "•" in help_text  # bullet point from the real implementation
-
-    def test_build_parameter_help_unknown_endpoint(self):
-        help_text = build_parameter_help("does-not-exist")
-        assert "not found in parameter registry" in help_text
-
-
-# ---------------------------------------------------------------------------
-# validate_common_filters
-# ---------------------------------------------------------------------------
-class TestValidateCommonFilters:
-    def test_all_none_is_valid(self):
-        assert validate_common_filters() == {"valid": True}
-
-    def test_valid_values_pass(self):
-        result = validate_common_filters(registration_number="MH12AB1234", vendor="intangles", spv="ULTRATECH")
-        assert result == {"valid": True}
-
-    def test_empty_registration_number_rejected(self):
-        with pytest.raises(HTTPException) as exc:
-            validate_common_filters(registration_number="   ")
-        assert "registration_number cannot be empty" in exc.value.detail
-
-    def test_empty_vendor_rejected(self):
-        with pytest.raises(HTTPException) as exc:
-            validate_common_filters(vendor="   ")
-        assert "vendor cannot be empty" in exc.value.detail
-
-    def test_empty_spv_rejected(self):
-        """Regression: this used to check `vendor.strip()` instead of `spv.strip()`,
-        which meant a blank spv alongside a valid vendor was never flagged, and a
-        blank spv with no vendor at all raised an AttributeError instead of a 400."""
-        with pytest.raises(HTTPException) as exc:
-            validate_common_filters(spv="   ")
-        assert "spv cannot be empty" in exc.value.detail
-
-    def test_empty_spv_with_valid_vendor_still_rejected(self):
-        with pytest.raises(HTTPException) as exc:
-            validate_common_filters(vendor="intangles", spv="   ")
-        assert "spv cannot be empty" in exc.value.detail
-
-    def test_empty_spv_with_no_vendor_does_not_crash(self):
-        """Previously this raised AttributeError: 'NoneType' object has no
-        attribute 'strip' because the buggy code called vendor.strip() with
-        vendor=None."""
-        with pytest.raises(HTTPException) as exc:
-            validate_common_filters(spv="   ", vendor=None)
-        assert exc.value.status_code == 400
-
-    def test_multiple_errors_joined(self):
-        with pytest.raises(HTTPException) as exc:
-            validate_common_filters(registration_number="  ", vendor="  ", spv="  ")
-        assert "registration_number cannot be empty" in exc.value.detail
-        assert "vendor cannot be empty" in exc.value.detail
-        assert "spv cannot be empty" in exc.value.detail
 
 
 # ---------------------------------------------------------------------------

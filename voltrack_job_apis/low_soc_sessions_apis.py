@@ -13,7 +13,6 @@ from api_auth_service import get_db
 from aws_s3_service import AthenaService
 from .parameter_validator import (
     validate_query_parameters,
-    build_parameter_help,
     get_default_source_soc,
     validate_vendor_strict as validate_vendor,
     validate_spv_strict as validate_spv
@@ -512,7 +511,6 @@ async def vehicle_history(
     limit: int = Query(200, le=2000)
 ):
     start_time_api = time.time()
-    client_host = request.client.host
 
     registration_number = validate_registration(registration_number)
     filters = [f"registration_number = '{registration_number}'"]

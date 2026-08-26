@@ -38,6 +38,34 @@ spec:
 
       http:
         paths:
+{{- if .Values.admin.enabled }}
+          # Longest-prefix rules first for readability; the nginx ingress
+          # controller matches by longest prefix regardless of declaration
+          # order, so /admin and /static always win over the catch-all below
+          # even though this is one Ingress, one hostname, one external port.
+          - path: /admin
+
+            pathType: Prefix
+
+            backend:
+              service:
+                name: voltrack-admin
+
+                port:
+                  number: 80
+
+          - path: /static
+
+            pathType: Prefix
+
+            backend:
+              service:
+                name: voltrack-admin
+
+                port:
+                  number: 80
+
+{{- end }}
           - path: /
 
             pathType: Prefix

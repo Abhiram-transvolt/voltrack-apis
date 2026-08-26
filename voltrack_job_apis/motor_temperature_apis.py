@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Query, HTTPException, Request
 from typing import Optional, List, Dict, Any
 from datetime import date
 from botocore.exceptions import ClientError
@@ -9,6 +9,12 @@ import time
 
 from fastapi.concurrency import run_in_threadpool
 from aws_s3_service import AthenaService
+from .parameter_validator import (
+    validate_query_parameters,
+    validate_source_regex,
+    validate_vendor_strict as validate_vendor,
+    validate_spv_strict as validate_spv
+)
 
 router = APIRouter()
 athena = AthenaService()
@@ -52,111 +58,57 @@ def validate_registration(reg: str) -> str:
 
     return reg
 
-
-def validate_safe_string(
-    value: str,
-    field: str
-) -> str:
-
-    value = value.strip()
-
-    if not SAFE_STRING_REGEX.match(value):
-
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": f"INVALID_{field.upper()}",
-                "message": (
-                    f"{field} contains invalid characters"
-                )
-            }
-        )
-
-    return value
-
-
-def validate_safe_word(
-    value: str,
-    field: str
-) -> str:
-
-    value = value.strip()
-
-    if not SAFE_WORD_REGEX.match(value):
-
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": f"INVALID_{field.upper()}",
-                "message": (
-                    f"{field} contains invalid characters"
-                )
-            }
-        )
-
-    return value
-
-
-SOURCE_MAPPING = {
-    "eka": ["mcu_raw_parsed"],
-    "intangles": ["mcu", "mcu_raw_parsed"]
-}
-
-
-def get_motor_temperature_default_source(vendor: Optional[str]) -> Optional[str]:
-    """
-    Only auto-default when the vendor has exactly one valid source value;
-    the generic cross-endpoint source mapping ("raw_parsed"/"translated")
-    doesn't match this table's source vocabulary ("mcu"/"mcu_raw_parsed").
-    """
-    if not vendor:
-        return None
-    allowed = SOURCE_MAPPING.get(vendor.lower(), [])
-    return allowed[0] if len(allowed) == 1 else None
-
-
-def validate_vendor(vendor: str) -> str:
-    vendor = validate_safe_word(vendor, "vendor").lower()
-    if vendor not in SOURCE_MAPPING:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": "INVALID_VENDOR",
-                "message": f"vendor '{vendor}' is not supported"
-            }
-        )
-    return vendor
-
-
-def validate_source(
+def resolve_motor_temperature_source(
     vendor: Optional[str],
-    source: str
-) -> str:
-    if not vendor:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": "VENDOR_REQUIRED",
-                "message": "vendor is required to validate source"
-            }
-        )
-        
-    vendor = vendor.lower()
-    source = validate_safe_string(source, "source")
-    
-    allowed_sources = SOURCE_MAPPING.get(vendor, [])
-    if source not in allowed_sources:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": "INVALID_SOURCE",
-                "message": (
-                    f"source '{source}' is not allowed for "
-                    f"vendor '{vendor}'. Allowed: {', '.join(allowed_sources)}"
+    spv: Optional[str],
+    source: Optional[str]
+) -> Optional[str]:
+    """
+    Resolves the source by mapping generic sources (raw_parsed, translated)
+    to motor_temperature specific sources (mcu_raw_parsed, mcu).
+    If no source is provided, it falls back to the uniform mappings in parameter_validator.
+    """
+    resolved_source = None
+    if source:
+        source = validate_source_regex(source)
+        if source == "raw_parsed":
+            resolved_source = "mcu_raw_parsed"
+        elif source == "translated":
+            resolved_source = "mcu"
+        else:
+            resolved_source = source
+
+    # Vendor-to-allowed-source check
+    if vendor and resolved_source:
+        vendor_lower = vendor.lower()
+        allowed_sources_for_vendor = {
+            "eka": {"mcu_raw_parsed"},
+            "intangles": {"mcu", "mcu_raw_parsed"},
+            "propel": {"mcu"},
+            "iplt": {"mcu"},
+            "eim": {"mcu"}
+        }
+        if vendor_lower in allowed_sources_for_vendor:
+            if resolved_source not in allowed_sources_for_vendor[vendor_lower]:
+                raise HTTPException(
+                    status_code=400,
+                    detail={
+                        "error": "INVALID_SOURCE",
+                        "message": f"Source '{source}' is not valid for vendor '{vendor}'"
+                    }
                 )
-            }
-        )
-    return source
+
+    if resolved_source:
+        return resolved_source
+        
+    from .parameter_validator import get_default_source
+    generic_source = get_default_source(vendor, spv)
+    if generic_source == "raw_parsed":
+        return "mcu_raw_parsed"
+    elif generic_source == "translated":
+        return "mcu"
+        
+    return None
 
 
 # ---------------------------------------------------------
@@ -382,10 +334,7 @@ def build_filters(
     # ---------------------------------------------------------
     if spv:
 
-        spv = validate_safe_word(
-            spv,
-            "spv"
-        )
+        spv = validate_spv(spv)
 
         filters.append(
             f"spv = '{spv}'"
@@ -394,9 +343,8 @@ def build_filters(
     # ---------------------------------------------------------
     # source
     # ---------------------------------------------------------
-    actual_source = source or get_motor_temperature_default_source(vendor)
+    actual_source = resolve_motor_temperature_source(vendor, spv, source)
     if actual_source:
-        actual_source = validate_source(vendor, actual_source) if source else actual_source
         filters.append(f"source = '{actual_source}'")
 
     return filters
@@ -407,6 +355,7 @@ def build_filters(
 # ---------------------------------------------------------
 @router.get("/motor-temperature")
 async def get_motor_temperature(
+    request: Request,
 
     registration_number: Optional[str] = Query(
         None,
@@ -463,6 +412,20 @@ async def get_motor_temperature(
     start_time = time.time()
 
     try:
+
+        provided_params = {
+            k: v for k, v in {
+                "registration_number": registration_number,
+                "vendor": vendor,
+                "spv": spv,
+                "source": source,
+                "start_date": start_date,
+                "end_date": end_date,
+                "cursor": cursor,
+                "limit": limit,
+            }.items() if v is not None
+        }
+        validate_query_parameters(request, "motor-temperature", provided_params)
 
         # ---------------------------------------------------------
         # Validation

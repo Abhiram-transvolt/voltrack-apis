@@ -4,7 +4,6 @@ import time
 from typing import List, Dict, Optional
 from dotenv import load_dotenv
 import os
-from functools import lru_cache
 
 load_dotenv()
 
@@ -113,7 +112,7 @@ class AthenaService:
         columns = []
 
         for page in pages:
-            for i, row in enumerate(page["ResultSet"]["Rows"]):
+            for row in page["ResultSet"]["Rows"]:
                 values = [col.get("VarCharValue") for col in row["Data"]]
 
                 # First row is header

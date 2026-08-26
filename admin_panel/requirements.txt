@@ -1,0 +1,12 @@
+# admin_panel has its own requirements file and its own venv (admin_panel/venv)
+# — a separate Django project inside the same repo, deliberately isolated
+# from the FastAPI service's dependencies, not sharing its venv.
+
+Django==5.1.15
+psycopg2-binary==2.9.11
+redis==6.4.0
+python-dotenv==1.1.1
+
+# ===== Production serving =====
+gunicorn==26.1.0
+whitenoise==6.12.0

@@ -1,0 +1,225 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Voltrack APIs - ECS Fargate service (one stack per env: dev/uat/prod).
+  Deploys onto the shared cluster/ALB from CNS's bfi-shared-* stacks. App
+  container + Redis sidecar (matches the existing docker-compose setup).
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [dev, uat, prod]
+  ImageTag:
+    Type: String
+    Default: ecs-migration-1
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Default: vpc-0ead428ead7b3005c
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Default: subnet-0afe7e3d4361a06bb,subnet-08e730155eb6a43c3
+  TaskSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+  ClusterName:
+    Type: String
+    Default: bfi-shared-cluster
+  HttpsListenerArn:
+    Type: String
+    Default: arn:aws:elasticloadbalancing:ap-south-1:654654496534:listener/app/bfi-shared-alb/c492803fbb88ff7a/2b71926f95c412a8
+  SecretArn:
+    Type: String
+  ListenerPriority:
+    Type: Number
+  HostHeader:
+    Type: String
+  DesiredCount:
+    Type: Number
+    Default: 1
+  CapacityProvider:
+    Type: String
+    AllowedValues: [FARGATE, FARGATE_SPOT]
+  ExistingTaskDefinitionArn:
+    Type: String
+
+Resources:
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub /ecs/voltrack-apis-${Environment}
+      RetentionInDays: 1
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub voltrack-apis-${Environment}-exec-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Policies:
+        - PolicyName: VoltrackApisSecretsRead
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SecretArn
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment
+
+  TaskRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub voltrack-apis-${Environment}-task-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: VoltrackApisTaskAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: AthenaQuery
+                Effect: Allow
+                Action:
+                  - athena:StartQueryExecution
+                  - athena:GetQueryExecution
+                  - athena:GetQueryResults
+                  - athena:StopQueryExecution
+                  - athena:GetWorkGroup
+                Resource: arn:aws:athena:ap-south-1:654654496534:workgroup/primary
+              - Sid: GlueCatalogReadUnified
+                Effect: Allow
+                Action:
+                  - glue:GetDatabase
+                  - glue:GetTable
+                  - glue:GetTables
+                  - glue:GetPartition
+                  - glue:GetPartitions
+                Resource:
+                  - arn:aws:glue:ap-south-1:654654496534:catalog
+                  - arn:aws:glue:ap-south-1:654654496534:database/unified
+                  - arn:aws:glue:ap-south-1:654654496534:table/unified/*
+              - Sid: S3ReadUnifiedWarehouse
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource:
+                  - arn:aws:s3:::tmpl-telemetry-warehouse
+                  - arn:aws:s3:::tmpl-telemetry-warehouse/warehouse/unified.db/*
+              - Sid: S3AthenaOutputAndBatchExport
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:ListBucket
+                Resource:
+                  - arn:aws:s3:::tmpl-athena-output
+                  - arn:aws:s3:::tmpl-athena-output/*
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: !Sub voltrack-apis-${Environment}-tg
+      Protocol: HTTP
+      Port: 8017
+      VpcId: !Ref VpcId
+      TargetType: ip
+      HealthCheckPath: /docs
+      HealthCheckProtocol: HTTP
+      HealthCheckIntervalSeconds: 30
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment
+
+  ListenerRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ListenerArn: !Ref HttpsListenerArn
+      Priority: !Ref ListenerPriority
+      Conditions:
+        - Field: host-header
+          Values:
+            - !Ref HostHeader
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroup
+      Tags:
+        - Key: team
+          Value: bfi
+
+  Service:
+    Type: AWS::ECS::Service
+    DependsOn: ListenerRule
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ServiceName: !Sub voltrack-apis-${Environment}-service
+      Cluster: !Ref ClusterName
+      TaskDefinition: !Ref ExistingTaskDefinitionArn
+      DesiredCount: !Ref DesiredCount
+      HealthCheckGracePeriodSeconds: 600
+      CapacityProviderStrategy:
+        - CapacityProvider: !Ref CapacityProvider
+          Weight: 1
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets: !Ref SubnetIds
+          SecurityGroups:
+            - !Ref TaskSecurityGroupId
+          AssignPublicIp: ENABLED
+      LoadBalancers:
+        - ContainerName: voltrack-apis
+          ContainerPort: 8017
+          TargetGroupArn: !Ref TargetGroup
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment

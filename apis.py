@@ -1,15 +1,10 @@
 from typing import Optional
 
 from fastapi import APIRouter, Query, HTTPException, Request
+from datetime import datetime, timedelta
 from aws_s3_service import AthenaService
-from datetime import datetime
-from concurrent.futures import ThreadPoolExecutor
-from fastapi import Query, HTTPException
-from datetime import datetime
 from utils import ist_start_to_epoch_ms, ist_end_to_epoch_ms
 from query_columns import get_location_columns, get_bms_columns, get_mcu_columns, get_vcu_columns
-from fastapi import Query, HTTPException
-from datetime import datetime, timedelta
 from voltrack_job_apis.parameter_validator import validate_query_parameters
 import logging
 import time
@@ -910,7 +905,7 @@ def get_latest_vehicle_distance(
 
 
 @router.get("/bms/updated")
-def get_bms(
+def get_bms_updated(
     registration_number: str = Query(...),
     vendor: str = Query(...),
     spv: str = Query(...),
@@ -920,7 +915,6 @@ def get_bms(
     limit: int = Query(default=2000),
     columns: Optional[str] = Query(default=None)  # comma-separated
 ):
-    # start_total = time.time()
     
     if not registration_number.strip():
         raise HTTPException(status_code=400, detail="registration_number required")
@@ -938,24 +932,15 @@ def get_bms(
     if end_dt < start_dt:
         raise HTTPException(status_code=400, detail="end_date must be >= start_date")
 
-    # logger.info(f"[TIMING] Validation: {time.time() - start_validation:.4f}s")
-
-   
-    # start_buffer = time.time()
 
     buffer_days = 1
     start_dt_buffer = (start_dt - timedelta(days=buffer_days)).strftime("%Y-%m-%d")
     end_dt_buffer = (end_dt + timedelta(days=buffer_days)).strftime("%Y-%m-%d")
 
-    # logger.info(f"[TIMING] Buffer calc: {time.time() - start_buffer:.4f}s")
-    # start_epoch_calc = time.time()
 
     start_epoch_ms = ist_start_to_epoch_ms(start_date)
     end_epoch_ms = ist_end_to_epoch_ms(end_date)
 
-    # logger.info(f"[TIMING] Epoch conversion: {time.time() - start_epoch_calc:.4f}s")
-
-    # start_columns = time.time()
 
     if columns:
         raw_columns = columns.split(",")
@@ -974,8 +959,6 @@ def get_bms(
     else:
         select_clause = get_bms_columns()
 
-    # logger.info(f"[TIMING] Column handling: {time.time() - start_columns:.4f}s")-
-    # start_where = time.time()
 
     where_clauses = [
         f"event_datetime >= DATE '{start_dt_buffer}'",
@@ -995,8 +978,6 @@ def get_bms(
 
     where_clause = " AND ".join(where_clauses)
 
-    # logger.info(f"[TIMING] WHERE build: {time.time() - start_where:.4f}s")
-    # start_query = time.time()
 
     query = f"""
     SELECT {select_clause}
@@ -1009,11 +990,8 @@ def get_bms(
     athena = AthenaService()
 
     try:
-        # logger.info(f"Executing query:\n{query}")
         data = athena.execute_query(query)
 
-        # logger.info(f"[TIMING] Athena query: {time.time() - start_query:.4f}s")
-        # start_pagination = time.time()
 
         next_cursor = None
         has_more = False
@@ -1022,10 +1000,6 @@ def get_bms(
             next_cursor = data[-1].get("gps_time")
             has_more = True
 
-        # logger.info(f"[TIMING] Pagination: {time.time() - start_pagination:.4f}s")
-
-        # total_time = time.time() - start_total
-        # logger.info(f"[TIMING] TOTAL API time: {total_time:.4f}s")
 
         return {
             "registration_number": registration_number,

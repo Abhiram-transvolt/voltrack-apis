@@ -2,7 +2,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from .db_connection import get_db, get_jobs_clone_db
-from api_auth_service import get_db as get_auth_db
 from typing import Optional
 from datetime import datetime
 

@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from .db_connection import get_db
 from api_auth_service import get_db as get_auth_db
-from typing import List, Dict, Any, Optional
+from typing import Optional
 from datetime import datetime, timedelta
 
 router = APIRouter()
