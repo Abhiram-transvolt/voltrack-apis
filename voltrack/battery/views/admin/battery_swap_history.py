@@ -3,6 +3,10 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Q, Count
 from battery.models import BatterySwapHistory
 
+# Projects running swappable batteries. Kept in sync with battery_master so both
+# pages classify a project the same way.
+SWAPPABLE_PROJECTS = {'GTI', 'JM_BAXI'}
+
 
 @login_required
 def battery_swap_history_list(request):
@@ -76,6 +80,11 @@ def battery_swap_history_list(request):
         'bus_model_filter': bus_model_filter,
         'supplier_filter': supplier_filter,
         'selected_project': selected_project,
+        # Drives the full-page empty state. Based on the unfiltered count, so a
+        # search that matches nothing still keeps the filters and table on screen
+        # (that case has its own in-table message).
+        'has_any_records': total_count > 0,
+        'is_swappable_project': selected_project in SWAPPABLE_PROJECTS,
     }
     
     return render(request, 'battery/admin/battery_swap_history.html', context)

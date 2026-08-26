@@ -40,13 +40,20 @@ def _fetch_fullday_pages(spv, vendor, reg, date):
         if cursor:
             p['cursor'] = cursor
         resp = fetch_fn(**p)
-        print(f"Fetched {len(resp.get('data', [])) if isinstance(resp, dict) else len(resp)} rows for date {date}, cursor: {cursor}, has_next: {resp.get('pagination', {}).get('has_next') if isinstance(resp, dict) else 'N/A'}")
         if not resp:
             break
         batch      = resp.get('data', []) if isinstance(resp, dict) else (resp if isinstance(resp, list) else [])
         pagination = resp.get('pagination', {}) if isinstance(resp, dict) else {}
-        has_next   = pagination.get('has_next', False)
+        # This endpoint's pagination block uses `has_more`, not `has_next`
+        # (unlike the differential-summary endpoint in _fetch_history below).
+        # Reading `has_next` here always defaulted to False and silently
+        # truncated every full-day fetch to its first page.
+        if 'has_more' in pagination:
+            has_next = pagination.get('has_more', False)
+        else:
+            has_next = pagination.get('has_next', False)
         cursor     = pagination.get('next_cursor') or None
+        print(f"Fetched {len(batch)} rows for date {date}, cursor: {cursor}, has_next: {has_next}")
         for row in batch:
             # Normalise gps_time to seconds — unified API returns milliseconds
             # (13-digit), raw-parsed returns seconds (10-digit). The JS chart

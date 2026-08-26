@@ -331,8 +331,11 @@
         <div id="voltageChartFrame" style="height: 400px; position: relative;">
             <div id="voltageChartViewport" style="height: 100%; overflow-x: auto;">
                 <div id="voltageChart" style="height: 100%;"></div>
+                <!-- Static 3D pack view: hand-drawn oblique projection on a
+                     canvas (X = vehicle, Y = imbalance, Z = pack A/B/C).
+                     Deliberately not interactive — no rotate, pan, or zoom. -->
                 <div id="voltageChart3dWrap" style="height: 100%; display: none;">
-                    <canvas id="voltageChart3d"></canvas>
+                    <canvas id="voltageChart3dCanvas" style="display: block;"></canvas>
                 </div>
             </div>
             <canvas id="voltageChartBrandingLayer" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;"></canvas>
@@ -629,18 +632,21 @@ function drawVoltageChartBranding() {
     ctx.restore();
 
     if (voltageQrCanvas) {
-        const qrSize = Math.max(36, Math.min(120, minDim * 0.10));
-        const pad = 8;
-        const qrX = Math.max(0, cssWidth - qrSize - pad);
-        const qrY = Math.max(0, cssHeight - qrSize - pad);
+        const qrSize = Math.max(34, Math.min(78, minDim * 0.065));
+        const pad = 10;
+        // Corner placement, so the badge stays clear of the plotted data:
+        // 'top-right' (default) | 'bottom-right' | 'top-left' | 'bottom-left'
+        const qrPos = 'top-right';
+        const qrX = qrPos.endsWith('-left') ? pad : Math.max(0, cssWidth - qrSize - pad);
+        const qrY = qrPos.startsWith('top-') ? pad : Math.max(0, cssHeight - qrSize - pad);
 
         ctx.save();
         ctx.globalAlpha = 0.9;
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+        ctx.fillRect(qrX - 4, qrY - 4, qrSize + 8, qrSize + 8);
         ctx.strokeStyle = '#333333';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(qrX - 4, qrY - 4, qrSize + 8, qrSize + 8);
         ctx.restore();
 
         ctx.save();
@@ -919,7 +925,6 @@ function ragColor(v) {
 // 3D view toggle state — flips the pack charts between flat Plotly bars and
 // extruded pseudo-3D bars (Chart.js, same style as the tear-sheet card)
 let CHART_3D = false;
-let chart3d  = null;
 
 const VOLT_CHART_DATA = {% if chart_data.json %}{{ chart_data.json|safe }}{% else %}null{% endif %};
 
@@ -970,16 +975,14 @@ function setupVoltageChart() {
                 title: { text: chartTitle, font: { size: 16, color: chartTheme.title } },
                 barmode: 'group',
                 xaxis: {
-                    title: xTitle,
+                    title: { text: xTitle, font: { color: chartTheme.text } },
                     tickangle: nCat <= 6 ? 0 : -45,
-                    titlefont: { color: chartTheme.text },
                     tickfont:  { color: chartTheme.text },
                     gridcolor: chartTheme.grid,
                     zerolinecolor: chartTheme.grid,
                 },
                 yaxis: {
-                    title: 'Cell Imbalance (V)',
-                    titlefont: { color: chartTheme.text },
+                    title: { text: 'Cell Imbalance (V)', font: { color: chartTheme.text } },
                     tickfont:  { color: chartTheme.text },
                     gridcolor: chartTheme.grid,
                     zerolinecolor: chartTheme.grid,
@@ -1054,16 +1057,14 @@ function setupVoltageChart() {
             layout = {
                 title: { text: 'Cell Imbalance Days by Vehicle', font: { size: 16, color: chartTheme.title } },
                 xaxis: {
-                    title: 'Vehicle',
+                    title: { text: 'Vehicle', font: { color: chartTheme.text } },
                     tickangle: -45,
-                    titlefont: { color: chartTheme.text },
                     tickfont:  { color: chartTheme.text },
                     gridcolor: chartTheme.grid,
                     zerolinecolor: chartTheme.grid,
                 },
                 yaxis: {
-                    title: 'Days with High Imbalance',
-                    titlefont: { color: chartTheme.text },
+                    title: { text: 'Days with High Imbalance', font: { color: chartTheme.text } },
                     tickfont:  { color: chartTheme.text },
                     gridcolor: chartTheme.grid,
                     zerolinecolor: chartTheme.grid,
@@ -1162,148 +1163,353 @@ function shadeHex(color, amount) {
     return `rgb(${r},${g},${b})`;
 }
 
-// Chart.js plugin: draws a top + right "depth" face on every bar so grouped
-// bars read as pseudo-3D blocks instead of flat rectangles.
-const bar3dPlugin = {
-    id: 'bar3d',
-    afterDatasetsDraw(chart) {
-        const depth = 6;
-        const ctx = chart.ctx;
-        chart.data.datasets.forEach((ds, dsIndex) => {
-            const meta = chart.getDatasetMeta(dsIndex);
-            if (meta.hidden) return;
-            meta.data.forEach((bar, i) => {
-                if (!bar || bar.y == null || bar.base == null || bar.y === bar.base) return;
-                const { x, y, width, base } = bar.getProps(['x', 'y', 'width', 'base'], true);
-                const left = x - width / 2, right = x + width / 2;
-                const bgArr = ds.backgroundColor;
-                const bg = Array.isArray(bgArr) ? bgArr[i] : bgArr;
-                if (!bg) return;
-                ctx.save();
-                // Right-side face (darker shade)
-                ctx.beginPath();
-                ctx.moveTo(right, y);
-                ctx.lineTo(right + depth, y - depth);
-                ctx.lineTo(right + depth, base - depth);
-                ctx.lineTo(right, base);
-                ctx.closePath();
-                ctx.fillStyle = shadeHex(bg, -70);
-                ctx.fill();
-                // Top face (lighter shade)
-                ctx.beginPath();
-                ctx.moveTo(left, y);
-                ctx.lineTo(left + depth, y - depth);
-                ctx.lineTo(right + depth, y - depth);
-                ctx.lineTo(right, y);
-                ctx.closePath();
-                ctx.fillStyle = shadeHex(bg, 50);
-                ctx.fill();
-                ctx.restore();
-            });
-        });
-    }
+// ── Static 3D pack chart (hand-drawn oblique projection) ────────────────────
+// X = vehicle/date, Y = cell imbalance (V), Z = pack A/B/C receding into depth.
+//
+// Drawn directly on a canvas rather than with a 3D library: this is the same
+// oblique (parallel) projection a spreadsheet uses, it renders identically on
+// every load, and it is static by construction — nothing to rotate, pan, or
+// zoom. Depth is a fixed screen offset per pack, so bar widths never foreshorten.
+
+// One solid colour per pack, as a spreadsheet 3D column chart does it.
+const PACK_COLORS = { A: '#5B9BD5', B: '#FFD966', C: '#ED9B63' };
+
+const PACK3D = {
+    depthX: 30,        // screen px right, per pack step
+    depthY: 22,        // screen px up, per pack step
+    barDepth: 0.62,    // bar thickness as a fraction of one pack step
+    barWidth: 0.52,    // bar width as a fraction of one category step
+    padTop: 44,
+    padLeft: 74,       // value-axis labels
+    padRight: 78,      // pack labels on the right
+    // Vehicle labels are never truncated. If one is wider than maxUprightStep
+    // the labels are angled instead, and the column pitch and bottom padding
+    // are both derived from the widest measured label.
+    labelFont: 'bold 11px system-ui, sans-serif',
+    maxUprightStep: 96,
+    minStep: 56,
+    legendBand: 34,    // space reserved under the labels for the legend
 };
 
-// Dashed red threshold line + label (mirrors the 2D chart's annotation)
-const thresholdLinePlugin = {
-    id: 'imbalThreshold',
-    afterDatasetsDraw(chart) {
-        const yScale = chart.scales.y;
-        if (!yScale) return;
-        const y = yScale.getPixelForValue(DIFF_THRESHOLD);
-        if (y == null || isNaN(y) || y < chart.chartArea.top) return;
-        const { left, right } = chart.chartArea;
-        const ctx = chart.ctx;
-        ctx.save();
-        ctx.strokeStyle = '#ef4444';
-        ctx.setLineDash([6, 4]);
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(left, y);
-        ctx.lineTo(right, y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.font = '11px sans-serif';
-        ctx.fillStyle = '#ef4444';
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'bottom';
-        ctx.fillText(`High ${DIFF_THRESHOLD} V`, right - 4, y - 3);
-        ctx.restore();
+// Front / top / right faces. Top is lightened and the right side darkened, which
+// is what gives a flat fill the read of a solid block.
+const FACE_TOP_SHADE = 26;
+const FACE_SIDE_SHADE = -34;
+
+let pack3dHitboxes = [];   // {poly, label, pack, value} for hover + drill-down
+
+function niceTicks(max, count) {
+    if (!(max > 0)) return { ticks: [0], max: 1 };
+    const raw = max / count;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const norm = raw / mag;
+    const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10) * mag;
+    const top = Math.ceil(max / step) * step;
+    const ticks = [];
+    for (let v = 0; v <= top + step / 2; v += step) ticks.push(Number(v.toFixed(6)));
+    return { ticks, max: top };
+}
+
+function pointInPoly(px, py, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+        if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
     }
-};
+    return inside;
+}
 
 function render3dPackChart() {
     const cd = VOLT_CHART_DATA;
-    if (!cd || typeof Chart === 'undefined') return false;
+    if (!cd) return false;
     if (cd.type !== 'single_day' && cd.type !== 'vehicle_day') return false;
     const labels = cd.type === 'single_day' ? cd.vehicles : cd.dates;
     if (!labels || !labels.length) return false;
 
-    const wrap     = document.getElementById('voltageChart3dWrap');
-    const canvas   = document.getElementById('voltageChart3d');
+    const wrap = document.getElementById('voltageChart3dWrap');
+    const canvas = document.getElementById('voltageChart3dCanvas');
     const viewport = document.getElementById('voltageChartViewport');
     if (!wrap || !canvas || !viewport) return false;
 
     const theme = getChartTheme();
-    const viewportWidth = viewport.clientWidth || 900;
-    const plotWidth  = Math.max(viewportWidth, labels.length * 120);
-    const plotHeight = viewport.clientHeight || 380;
-    wrap.style.width = plotWidth + 'px';
-    canvas.width  = plotWidth;
-    canvas.height = plotHeight;
+    const packKeys = ['a', 'b', 'c'];
+    const packNames = packKeys.map(p => 'Pack ' + p.toUpperCase());
+    const series = packKeys.map(p => (cd['pack_' + p] || []).map(v => Number(v) || 0));
 
-    if (chart3d) { try { chart3d.destroy(); } catch (_) {} chart3d = null; }
+    const viewW = viewport.clientWidth || 900;
+    const viewH = viewport.clientHeight || 400;
+    const ctx = canvas.getContext('2d');
 
-    const datasets = ['a', 'b', 'c'].map(p => ({
-        label: 'Pack ' + p.toUpperCase(),
-        data: cd['pack_' + p],
-        backgroundColor: cd['pack_' + p].map(v => ragColor(v)),
-        borderColor: '#333333',
-        borderWidth: 1,
-        maxBarThickness: 36,
-    }));
-
-    chart3d = new Chart(canvas.getContext('2d'), {
-        type: 'bar',
-        data: { labels, datasets },
-        options: {
-            responsive: false,
-            maintainAspectRatio: false,
-            layout: { padding: { top: 10, right: 16 } },
-            plugins: {
-                legend: {
-                    position: 'top',
-                    labels: { color: theme.text, usePointStyle: true, pointStyle: 'circle', boxWidth: 8 },
-                },
-                tooltip: {
-                    callbacks: {
-                        label: ctx => ` ${ctx.dataset.label} Diff: ${Number(ctx.parsed.y).toFixed(3)} V`,
-                    },
-                },
-            },
-            onClick: (evt, elements) => {
-                if (!elements.length) return;
-                const el = elements[0];
-                const packMap = { 0: 'A', 1: 'B', 2: 'C' };
-                handlePackChartClick(labels[el.index], packMap[el.datasetIndex] || '');
-            },
-            scales: {
-                x: {
-                    ticks: { color: theme.text, maxRotation: 45, minRotation: labels.length > 6 ? 45 : 0 },
-                    grid: { display: false },
-                },
-                y: {
-                    beginAtZero: true,
-                    suggestedMax: DIFF_THRESHOLD * 1.5,
-                    title: { display: true, text: 'Cell Δ (V)', color: theme.text },
-                    ticks: { color: theme.text },
-                    grid: { color: theme.grid },
-                },
-            },
-        },
-        plugins: [bar3dPlugin, thresholdLinePlugin],
+    // Measure the labels before sizing anything: registration numbers are long,
+    // so the chart is laid out to fit them in full rather than truncating. The
+    // widest label decides both the column pitch and the bottom padding.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.font = PACK3D.labelFont;
+    let maxLabelW = 0;
+    labels.forEach(l => {
+        maxLabelW = Math.max(maxLabelW, ctx.measureText(String(l)).width);
     });
+
+    // Upright while the labels are short enough to sit under their own column;
+    // beyond that, angle them (as the 2D chart does) so they still fit whole.
+    const rotateLabels = (maxLabelW + 14) > PACK3D.maxUprightStep;
+    const COS45 = Math.SQRT1_2;
+    const catStepNeeded = rotateLabels
+        ? Math.max(PACK3D.minStep, maxLabelW * COS45 + 12)
+        : Math.max(PACK3D.minStep, maxLabelW + 14);
+    // Angled labels occupy vertical space equal to their projected height.
+    const labelBand = rotateLabels ? (maxLabelW * COS45 + 14) : 18;
+    const padBottom = labelBand + PACK3D.legendBand;
+
+    const nCat = labels.length;
+    const nPack = packKeys.length;
+    const totalDepthX = nPack * PACK3D.depthX;
+    const totalDepthY = nPack * PACK3D.depthY;
+
+    // Widen with the fleet so columns keep a usable width; the wrapper scrolls
+    // horizontally when it overflows, exactly like the 2D chart.
+    const needed = PACK3D.padLeft + PACK3D.padRight + totalDepthX + nCat * catStepNeeded;
+    const W = Math.max(viewW, Math.ceil(needed));
+    const H = viewH;
+
+    const dpr = window.devicePixelRatio || 1;
+    wrap.style.width = W + 'px';
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    // Plot box for the front plane (depth 0)
+    const plotW = W - PACK3D.padLeft - PACK3D.padRight - totalDepthX;
+    const plotH = H - PACK3D.padTop - padBottom - totalDepthY;
+    if (plotW <= 20 || plotH <= 20) return false;
+    const ox = PACK3D.padLeft;
+    const oy = PACK3D.padTop + totalDepthY + plotH;   // front-bottom-left
+
+    const flat = series.reduce((a, s) => a.concat(s), []);
+    const dataMax = Math.max(0, ...flat);
+    const { ticks, max: yMax } = niceTicks(dataMax || 0.1, 6);
+
+    const catStep = plotW / nCat;
+    const barW = catStep * PACK3D.barWidth;
+    const yScale = plotH / yMax;
+
+    // Oblique projection: depth d (in pack steps) shifts right and up.
+    const px = (x, d) => x + d * PACK3D.depthX;
+    const py = (y, d) => y - d * PACK3D.depthY;
+
+    function quad(p1, p2, p3, p4, fill) {
+        ctx.beginPath();
+        ctx.moveTo(p1[0], p1[1]);
+        ctx.lineTo(p2[0], p2[1]);
+        ctx.lineTo(p3[0], p3[1]);
+        ctx.lineTo(p4[0], p4[1]);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.strokeStyle = theme.grid;
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+    }
+
+    // ── Walls and gridlines (drawn at the back, behind every bar) ───────────
+    const dBack = nPack;
+    ctx.save();
+    ctx.strokeStyle = theme.grid;
+    ctx.lineWidth = 1;
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillStyle = theme.text;
+    ticks.forEach(t => {
+        const yFront = oy - t * yScale;
+        // gridline across the back wall
+        ctx.beginPath();
+        ctx.moveTo(px(ox, dBack), py(yFront, dBack));
+        ctx.lineTo(px(ox + plotW, dBack), py(yFront, dBack));
+        ctx.stroke();
+        // depth line along the left wall, front to back
+        ctx.beginPath();
+        ctx.moveTo(px(ox, 0), py(yFront, 0));
+        ctx.lineTo(px(ox, dBack), py(yFront, dBack));
+        ctx.stroke();
+        // value label at the front-left
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(t.toFixed(t < 1 ? 2 : 1), ox - 10, yFront);
+    });
+    // floor: front edge and its two depth rails
+    ctx.beginPath();
+    ctx.moveTo(px(ox, 0), py(oy, 0));
+    ctx.lineTo(px(ox + plotW, 0), py(oy, 0));
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(px(ox + plotW, 0), py(oy, 0));
+    ctx.lineTo(px(ox + plotW, dBack), py(oy, dBack));
+    ctx.stroke();
+    ctx.restore();
+
+    // ── Bars: back row first so nearer rows overlap correctly ───────────────
+    pack3dHitboxes = [];
+    for (let p = nPack - 1; p >= 0; p--) {
+        const colour = PACK_COLORS[packKeys[p].toUpperCase()] || '#5B9BD5';
+        const top = shadeHex(colour, FACE_TOP_SHADE);
+        const side = shadeHex(colour, FACE_SIDE_SHADE);
+        const d0 = p;                       // near face of this row
+        const d1 = p + PACK3D.barDepth;     // far face
+
+        for (let i = 0; i < nCat; i++) {
+            const v = series[p][i] || 0;
+            const cx = ox + (i + 0.5) * catStep;
+            const x0 = cx - barW / 2, x1 = cx + barW / 2;
+            const yTop = oy - v * yScale;
+            if (v <= 0) continue;
+
+            const fTL = [px(x0, d0), py(yTop, d0)], fTR = [px(x1, d0), py(yTop, d0)];
+            const fBL = [px(x0, d0), py(oy, d0)],  fBR = [px(x1, d0), py(oy, d0)];
+            const bTL = [px(x0, d1), py(yTop, d1)], bTR = [px(x1, d1), py(yTop, d1)];
+            const bBR = [px(x1, d1), py(oy, d1)];
+
+            quad(fTR, bTR, bBR, fBR, side);          // right face
+            quad(fTL, bTL, bTR, fTR, top);           // top face
+            quad(fTL, fTR, fBR, fBL, colour);        // front face
+
+            pack3dHitboxes.push({
+                poly: [fTL, fTR, fBR, fBL],
+                label: labels[i],
+                pack: packKeys[p].toUpperCase(),
+                value: v,
+            });
+        }
+    }
+
+    // ── Axis labels ─────────────────────────────────────────────────────────
+    ctx.save();
+    ctx.fillStyle = theme.text;
+    // Vehicle / date labels under the front row — always drawn in full.
+    ctx.font = PACK3D.labelFont;
+    labels.forEach((lab, i) => {
+        const cx = ox + (i + 0.5) * catStep;
+        const text = String(lab);
+        if (rotateLabels) {
+            // Angled: anchor the label's right end just under its column so the
+            // text trails down-left, clear of its neighbours.
+            ctx.save();
+            ctx.translate(cx + 4, oy + 10);
+            ctx.rotate(-Math.PI / 4);
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, 0, 0);
+            ctx.restore();
+        } else {
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            ctx.fillText(text, cx, oy + 9);
+        }
+    });
+    // pack labels stepping up the right-hand side, one per depth row
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (let p = 0; p < nPack; p++) {
+        const d = p + PACK3D.barDepth / 2;
+        ctx.fillText(packNames[p], px(ox + plotW, d) + 10, py(oy, d));
+    }
+    // axis titles
+    ctx.save();
+    ctx.translate(16, PACK3D.padTop + totalDepthY + plotH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText('Cell Imbalance (V)', 0, 0);
+    ctx.restore();
+    ctx.restore();
+
+    // ── Title ───────────────────────────────────────────────────────────────
+    ctx.save();
+    ctx.fillStyle = theme.title || theme.text;
+    ctx.font = 'bold 14px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(
+        cd.type === 'single_day'
+            ? 'Cell Imbalance by Vehicle & Pack'
+            : 'Cell Imbalance by Date & Pack',
+        W / 2, 14
+    );
+    ctx.restore();
+
+    // ── Legend, centred under the plot ──────────────────────────────────────
+    ctx.save();
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    const entries = packNames.map((n, p) => ({
+        name: n,
+        colour: PACK_COLORS[packKeys[p].toUpperCase()] || '#5B9BD5',
+    }));
+    const gap = 18, swatch = 11;
+    const totalW = entries.reduce(
+        (a, e) => a + swatch + 5 + ctx.measureText(e.name).width + gap, -gap);
+    let lx = (W - totalW) / 2;
+    const ly = H - 18;
+    entries.forEach(e => {
+        ctx.fillStyle = e.colour;
+        ctx.fillRect(lx, ly - swatch / 2, swatch, swatch);
+        ctx.strokeStyle = shadeHex(e.colour, -50);
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(lx, ly - swatch / 2, swatch, swatch);
+        lx += swatch + 5;
+        ctx.fillStyle = theme.text;
+        ctx.textAlign = 'left';
+        ctx.fillText(e.name, lx, ly);
+        lx += ctx.measureText(e.name).width + gap;
+    });
+    ctx.restore();
+
+    bindPack3dInteractions(canvas);
     return true;
+}
+
+// Hover tooltip + click-through to the drill-down. Reading the chart, not
+// moving it — the view itself stays fixed.
+function bindPack3dInteractions(canvas) {
+    if (canvas.$packBound) return;
+    canvas.$packBound = true;
+
+    const tip = document.createElement('div');
+    tip.style.cssText = 'position:fixed;z-index:60;pointer-events:none;display:none;' +
+        'background:rgba(17,24,39,0.94);color:#f9fafb;font:11px system-ui,sans-serif;' +
+        'padding:6px 8px;border-radius:6px;white-space:nowrap;';
+    document.body.appendChild(tip);
+
+    function hit(evt) {
+        const r = canvas.getBoundingClientRect();
+        const mx = evt.clientX - r.left, my = evt.clientY - r.top;
+        // Front rows are pushed last, so scan backwards to pick the nearest bar.
+        for (let n = pack3dHitboxes.length - 1; n >= 0; n--) {
+            if (pointInPoly(mx, my, pack3dHitboxes[n].poly)) return pack3dHitboxes[n];
+        }
+        return null;
+    }
+
+    canvas.addEventListener('mousemove', function (evt) {
+        const h = hit(evt);
+        canvas.style.cursor = h ? 'pointer' : 'default';
+        if (!h) { tip.style.display = 'none'; return; }
+        tip.innerHTML = '<b>' + h.label + '</b><br>Pack ' + h.pack + ': ' + h.value.toFixed(3) + ' V';
+        tip.style.display = 'block';
+        tip.style.left = (evt.clientX + 12) + 'px';
+        tip.style.top = (evt.clientY + 12) + 'px';
+    });
+    canvas.addEventListener('mouseleave', function () {
+        tip.style.display = 'none';
+        canvas.style.cursor = 'default';
+    });
+    canvas.addEventListener('click', function (evt) {
+        const h = hit(evt);
+        if (h) handlePackChartClick(h.label, h.pack);
+    });
 }
 
 function setChartMode3d(on) {
@@ -1312,34 +1518,44 @@ function setChartMode3d(on) {
     const branding = document.getElementById('voltageChartBrandingLayer');
     if (on) {
         CHART_3D = true;
-        if (!render3dPackChart()) { CHART_3D = false; return; }
-        if (plotDiv)  plotDiv.style.display  = 'none';
-        if (branding) branding.style.display = 'none';
+        if (plotDiv) plotDiv.style.display = 'none';
         if (wrap) wrap.style.display = '';
+        // Render only once the wrapper is visible: the canvas is sized from the
+        // viewport, and a hidden container measures zero.
+        if (!render3dPackChart()) {
+            CHART_3D = false;
+            if (wrap) wrap.style.display = 'none';
+            if (plotDiv) plotDiv.style.display = '';
+            return;
+        }
+        // Watermark stays on in 3D — it used to be hidden here, which left the
+        // 3D view unbranded.
+        if (branding) branding.style.display = '';
+        drawVoltageChartBranding();
     } else {
         CHART_3D = false;
-        if (chart3d) { try { chart3d.destroy(); } catch (_) {} chart3d = null; }
         if (wrap) wrap.style.display = 'none';
         if (plotDiv)  plotDiv.style.display  = '';
         if (branding) branding.style.display = '';
+        drawVoltageChartBranding();
     }
 }
 
 function syncVoltageChartTheme() {
     const chartEl = document.getElementById('voltageChart');
     if (!chartEl || !chartEl.data || !chartEl._fullLayout || typeof Plotly === 'undefined') return;
-    // Re-theme the pseudo-3D bars, then fall through so the (hidden) 2D
-    // chart is also correct when toggled back.
-    if (CHART_3D && chart3d) render3dPackChart();
+    // Re-theme the 3D scene, then fall through so the (hidden) 2D chart is
+    // also correct when toggled back.
+    if (CHART_3D) render3dPackChart();
     const chartTheme = getChartTheme();
     Plotly.relayout(chartEl, {
         'font.color':                 chartTheme.text,
         'title.font.color':           chartTheme.title,
-        'xaxis.titlefont.color':      chartTheme.text,
+        'xaxis.title.font.color':     chartTheme.text,
         'xaxis.tickfont.color':       chartTheme.text,
         'xaxis.gridcolor':            chartTheme.grid,
         'xaxis.zerolinecolor':        chartTheme.grid,
-        'yaxis.titlefont.color':      chartTheme.text,
+        'yaxis.title.font.color':     chartTheme.text,
         'yaxis.tickfont.color':       chartTheme.text,
         'yaxis.gridcolor':            chartTheme.grid,
         'yaxis.zerolinecolor':        chartTheme.grid,
@@ -1550,8 +1766,20 @@ function setupTableSearch() {
     const searchInput = document.getElementById('tableSearch');
     if (!searchInput) return;
 
-    // Initialize table on first load (no filter)
-    if (ALL_TABLE_RECORDS.length > 0) renderClientTable();
+    // Initialize table on first load (no filter), sorted by Max Diff
+    // (worst cell imbalance) descending — the most actionable rows land on
+    // top instead of whatever order the server happened to return.
+    if (ALL_TABLE_RECORDS.length > 0) {
+        currentSort = { column: 12, direction: 'desc' };
+        clientFiltered.sort((a, b) => parseFloat(b.maxdiff || 0) - parseFloat(a.maxdiff || 0));
+        clientFilteredIdx = clientFiltered.map(r => ALL_TABLE_RECORDS.indexOf(r));
+        const th = document.querySelector('th[data-sort-col="12"]');
+        if (th) {
+            const ind = th.querySelector('.sort-indicator');
+            if (ind) { ind.textContent = '↓'; ind.classList.add('text-blue-600'); }
+        }
+        renderClientTable();
+    }
 
     searchInput.addEventListener('input', function() {
         clientApplyFilter(this.value);
@@ -1610,15 +1838,14 @@ function sortTable(columnIndex) {
         return;
     }
 
-    clientFiltered.sort((a, b) => {
-        const av = a[mapping.field] ?? '';
-        const bv = b[mapping.field] ?? '';
-        const cmp = mapping.type === 'number'
-            ? parseFloat(av || 0) - parseFloat(bv || 0)
-            : String(av).localeCompare(String(bv));
-        return currentSort.direction === 'asc' ? cmp : -cmp;
-    });
-    // Also sort clientFilteredIdx in the same order
+    // Zip record + its original ALL_TABLE_RECORDS index BEFORE sorting —
+    // clientFiltered and clientFilteredIdx are still position-aligned here.
+    // Sorting clientFiltered first (as this used to do) and only THEN
+    // zipping against the still-unsorted clientFilteredIdx pairs each
+    // record with the wrong index: the click handler resolves rows via
+    // ALL_TABLE_RECORDS[ridx], so a mis-paired index opened whatever
+    // vehicle originally sat at that row position, not the one actually
+    // sorted into view.
     const indexedPairs = clientFiltered.map((r, i) => [r, clientFilteredIdx[i]]);
     indexedPairs.sort((a, b) => {
         const av = a[0][mapping.field] ?? '';
@@ -1767,6 +1994,14 @@ function openFullDayModal(reg, dt, packADiffTime, packBDiffTime, packCDiffTime, 
 
             function parseDiffMs(timeStr) {
                 if (!timeStr) return null;
+                // diff_time from the API is an IST wall-clock string with no
+                // offset (e.g. "2026-03-22 14:35:00"). Parsed with no 'Z'/
+                // offset suffix, JS Date reads it as the executing machine's
+                // local time — correct here since this deployment's
+                // browser/server are IST, matching xMs's local-time display
+                // in renderPackChart. Do not force UTC parsing (append 'Z')
+                // on top of this — that double-shifts the peak marker by the
+                // IST offset relative to the plotted curve.
                 const d = new Date(timeStr.replace(' ', 'T'));
                 return isNaN(d.getTime()) ? null : d.getTime();
             }
@@ -1801,14 +2036,41 @@ document.getElementById('fullDayModal')?.addEventListener('click', function(e) {
 
 function renderPackChart(divId, sorted, pack, dateStr, diffMs) {
     const st    = PACK_STYLES[pack];
+    // gps_time is a true Unix epoch (seconds → ms here). This deployment's
+    // browser/server both run in IST, and Plotly/JS Date render numeric
+    // timestamps using the *local* system timezone here — so the raw epoch,
+    // handed to Plotly unshifted, already displays as correct IST wall-clock
+    // time. Do NOT add an IST offset on top of this — that double-shifts it
+    // (confirmed: a manual +IST_MS here previously showed events 5h30m late).
     const xMs   = sorted.map(d => +d.gps_time * 1000);
-    const maxV  = sorted.map(d => { const v = parseFloat(d[`${pack}_max_cell_volt`]); return isNaN(v) ? null : v; });
-    const minV  = sorted.map(d => { const v = parseFloat(d[`${pack}_min_cell_volt`]); return isNaN(v) ? null : v; });
+
+    // MBMT/UMT (unified API) interleave cell-voltage pings with other
+    // telemetry types — roughly half of rows carry no pack data at all, vs.
+    // NAGPUR (raw-parsed) which sends full pack data on every ping. Building
+    // maxV/minV null-padded and aligned 1:1 with every timestamp (the old
+    // approach) made Plotly's 'lines' mode break the line at every null —
+    // MBMT/UMT rendered as a dashed, half-missing line next to NAGPUR's solid
+    // one. Filtering each series down to only its own valid points instead
+    // gives a continuous line through whichever samples actually carried
+    // that pack's data, regardless of what's interleaved between them.
+    function packSeries(field) {
+        const xs = [], ys = [];
+        sorted.forEach(d => {
+            const v = parseFloat(d[field]);
+            if (!isNaN(v)) { xs.push(+d.gps_time * 1000); ys.push(v); }
+        });
+        return { xs, ys };
+    }
+    const maxSeries = packSeries(`${pack}_max_cell_volt`);
+    const minSeries = packSeries(`${pack}_min_cell_volt`);
     const theme = getChartTheme();
     const isDark = document.body.classList.contains('theme-dark');
     const annotBg = isDark ? 'rgba(15,23,42,0.88)' : 'rgba(255,255,255,0.88)';
 
-    // IST day boundaries
+    // IST day boundaries. dateStr is the IST calendar date; Date.UTC(...)
+    // alone would give UTC midnight, which is 5:30 later than IST midnight,
+    // so the offset is subtracted to land on the true instant of IST
+    // midnight (which then displays correctly under local/IST rendering).
     let dayStart = null, dayEnd = null;
     if (dateStr) {
         const IST_MS = 5.5 * 60 * 60 * 1000;
@@ -1817,15 +2079,24 @@ function renderPackChart(divId, sorted, pack, dateStr, diffMs) {
         dayEnd   = Date.UTC(y, m - 1, d, 23, 59, 59) - IST_MS;
     }
 
-    // Find data point closest to diffMs for peak annotations
-    let peakX = null, peakMaxV = null, peakMinV = null;
-    if (diffMs != null && xMs.length > 0) {
+    // Find each series' own data point closest to diffMs. Searching only
+    // within a series' valid points (rather than the shared, null-padded
+    // xMs index) matters for MBMT/UMT: the overall-nearest timestamp can
+    // easily be one of the ~50% of rows with no pack data, which would
+    // silently drop the peak marker even though a nearby valid sample exists.
+    function nearestTo(series) {
+        if (diffMs == null || !series.xs.length) return { x: null, v: null };
         let closestIdx = 0, minDist = Infinity;
-        xMs.forEach((t, i) => { const dist = Math.abs(t - diffMs); if (dist < minDist) { minDist = dist; closestIdx = i; } });
-        peakX    = xMs[closestIdx];
-        peakMaxV = maxV[closestIdx];
-        peakMinV = minV[closestIdx];
+        series.xs.forEach((t, i) => { const dist = Math.abs(t - diffMs); if (dist < minDist) { minDist = dist; closestIdx = i; } });
+        return { x: series.xs[closestIdx], v: series.ys[closestIdx] };
     }
+    const maxPeak = nearestTo(maxSeries);
+    const minPeak = nearestTo(minSeries);
+    // peakX anchors both marker annotations — prefer the max-series match,
+    // falling back to the min-series one if only that pack has data nearby.
+    const peakX    = maxPeak.x != null ? maxPeak.x : minPeak.x;
+    const peakMaxV = maxPeak.v;
+    const peakMinV = minPeak.v;
 
     // x-axis range: zoom ±2h around peak, widen if data is sparse, always include peak
     const ZOOM_MS        = 2 * 60 * 60 * 1000;
@@ -1871,13 +2142,13 @@ function renderPackChart(divId, sorted, pack, dateStr, diffMs) {
 
     const traces = [
         {
-            x: xMs, y: maxV, name: 'Max Cell V',
+            x: maxSeries.xs, y: maxSeries.ys, name: 'Max Cell V',
             type: 'scatter', mode: 'lines',
             line: { color: st.maxColor, width: 1.5 },
             hovertemplate: '%{y:.4f} V<extra>Max</extra>',
         },
         {
-            x: xMs, y: minV, name: 'Min Cell V',
+            x: minSeries.xs, y: minSeries.ys, name: 'Min Cell V',
             type: 'scatter', mode: 'lines',
             line: { color: st.minColor, width: 1.5, dash: 'dot' },
             fill: 'tonexty', fillcolor: st.fill,
@@ -1916,18 +2187,21 @@ function renderPackChart(divId, sorted, pack, dateStr, diffMs) {
         },
     ];
 
-    // Peak imbalance: red marker dots + arrow annotations
-    if (peakX !== null && peakMaxV !== null) {
+    // Peak imbalance: red marker dots + arrow annotations. Each marker uses
+    // its OWN series' matched x (maxPeak.x / minPeak.x) — they can differ on
+    // MBMT/UMT, where the nearest valid max-cell sample and nearest valid
+    // min-cell sample aren't always the same ping.
+    if (maxPeak.x !== null && peakMaxV !== null) {
         // Red dot on max line
         traces.push({
-            x: [peakX], y: [peakMaxV],
+            x: [maxPeak.x], y: [peakMaxV],
             type: 'scatter', mode: 'markers',
             name: 'Peak', showlegend: false,
             marker: { color: '#ef4444', size: 11, symbol: 'circle', line: { color: '#fff', width: 2 } },
             hovertemplate: `Peak Max: ${peakMaxV.toFixed(4)} V<extra>Imbalance</extra>`,
         });
         annotations.push({
-            x: peakX, xref: 'x', xanchor: 'left',
+            x: maxPeak.x, xref: 'x', xanchor: 'left',
             y: peakMaxV, yref: 'y', yanchor: 'middle',
             text: `↑ ${peakMaxV.toFixed(3)} V`,
             showarrow: true, arrowhead: 2, arrowsize: 0.7, arrowwidth: 1.2,
@@ -1936,17 +2210,17 @@ function renderPackChart(divId, sorted, pack, dateStr, diffMs) {
             bgcolor: annotBg, borderpad: 1,
         });
     }
-    if (peakX !== null && peakMinV !== null) {
+    if (minPeak.x !== null && peakMinV !== null) {
         // Red dot on min line
         traces.push({
-            x: [peakX], y: [peakMinV],
+            x: [minPeak.x], y: [peakMinV],
             type: 'scatter', mode: 'markers',
             name: 'Peak', showlegend: false,
             marker: { color: '#ef4444', size: 11, symbol: 'circle', line: { color: '#fff', width: 2 } },
             hovertemplate: `Peak Min: ${peakMinV.toFixed(4)} V<extra>Imbalance</extra>`,
         });
         annotations.push({
-            x: peakX, xref: 'x', xanchor: 'left',
+            x: minPeak.x, xref: 'x', xanchor: 'left',
             y: peakMinV, yref: 'y', yanchor: 'middle',
             text: `↓ ${peakMinV.toFixed(3)} V`,
             showarrow: true, arrowhead: 2, arrowsize: 0.7, arrowwidth: 1.2,
@@ -1957,20 +2231,23 @@ function renderPackChart(divId, sorted, pack, dateStr, diffMs) {
     }
 
     Plotly.newPlot(divId, traces, {
-        margin: { t: 8, b: 50, l: 55, r: 15 },
+        // Bottom margin widened (was 50) and legend nudged down (was -0.28)
+        // to make room for the new x-axis title below the tick labels.
+        margin: { t: 8, b: 64, l: 55, r: 15 },
         xaxis: {
             type: 'date', tickformat: '%H:%M',
+            title: { text: 'Time', font: { color: theme.text, size: 11 } },
             tickfont: { color: theme.text, size: 10 },
             gridcolor: theme.grid, zerolinecolor: theme.grid,
             range: xRangeStart !== null ? [xRangeStart, xRangeEnd] : undefined,
         },
         yaxis: {
-            title: 'V', tickfont: { color: theme.text, size: 10 },
-            titlefont: { color: theme.text, size: 11 },
+            title: { text: 'Voltage (V)', font: { color: theme.text, size: 11 } },
+            tickfont: { color: theme.text, size: 10 },
             gridcolor: theme.grid, zerolinecolor: theme.grid,
             range: [2.5, 3.8],
         },
-        legend: { font: { color: theme.text, size: 10 }, orientation: 'h', y: -0.28 },
+        legend: { font: { color: theme.text, size: 10 }, orientation: 'h', y: -0.34 },
         hovermode: 'x unified',
         plot_bgcolor: theme.plotBg, paper_bgcolor: 'rgba(0,0,0,0)',
         font: { color: theme.text },
@@ -1997,14 +2274,12 @@ function render7DayTrend(divId, history) {
         barmode: 'group',
         margin: { t: 8, b: 65, l: 55, r: 15 },
         xaxis: {
-            title: 'Date', tickangle: -40,
-            titlefont: { color: theme.text, size: 11 },
+            title: { text: 'Date', font: { color: theme.text, size: 11 } }, tickangle: -40,
             tickfont: { color: theme.text, size: 10 },
             gridcolor: theme.grid,
         },
         yaxis: {
-            title: 'Diff (V)',
-            titlefont: { color: theme.text, size: 11 },
+            title: { text: 'Diff (V)', font: { color: theme.text, size: 11 } },
             tickfont: { color: theme.text, size: 10 },
             gridcolor: theme.grid,
         },

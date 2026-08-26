@@ -588,6 +588,7 @@ class ApiAuthAdmin(admin.ModelAdmin):
         "username",
         "access_key_display",
         "ttl_display",
+        "rate_limit_display",
         "created_at",
         "updated_at",
     )
@@ -600,7 +601,7 @@ class ApiAuthAdmin(admin.ModelAdmin):
         (
             "Authentication Details",
             {
-                "fields": ("username", "access_key", "ttl"),
+                "fields": ("username", "access_key", "ttl", "rate_limit"),
                 "description": "Access key is automatically generated when creating a new user.",
             },
         ),
@@ -620,6 +621,17 @@ class ApiAuthAdmin(admin.ModelAdmin):
         )
 
     access_key_display.short_description = "Access Key"
+
+    def rate_limit_display(self, obj):
+        """Show the per-token limit, or how it falls back."""
+        if obj.rate_limit is None:
+            return format_html('<span style="color: #888;">API default</span>')
+        if obj.rate_limit == 0:
+            return format_html('<span style="color: #b00; font-weight: 600;">Blocked (0)</span>')
+        return format_html("{} req/min", obj.rate_limit)
+
+    rate_limit_display.short_description = "Rate Limit"
+    rate_limit_display.admin_order_field = "rate_limit"
 
     def ttl_display(self, obj):
         """Display expiration date/time or 'No Expiration'"""

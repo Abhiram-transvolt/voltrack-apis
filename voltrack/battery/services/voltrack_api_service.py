@@ -6,6 +6,23 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+# SPV -> vendor for the /analytics/daily-soh endpoints. Keys are upper-cased
+# project codes as stored in the session.
+SOH_PROJECT_VENDOR_MAP = {
+    'ULTRATECH': 'intangles',
+    'NAGPUR': 'eka',
+    'MBMT': 'eka',
+    'UMT': 'eka',
+    'STAR_CEMENT': 'propel',
+}
+SOH_DEFAULT_VENDOR = 'intangles'
+
+
+def get_soh_vendor(spv):
+    """Vendor to send alongside an SPV on the daily-SOH endpoints."""
+    return SOH_PROJECT_VENDOR_MAP.get(str(spv or '').strip().upper(), SOH_DEFAULT_VENDOR)
+
+
 class VoltrackAPIService:
     """Service class for making requests to Voltrack API endpoints."""
     
@@ -122,15 +139,12 @@ class VoltrackAPIService:
     def get_vehicle_soh_daily_new(self, start_date: str, end_date: str, spv: str, cursor: Optional[str] = None, registration_number: Optional[str] = None, limit: Optional[int] = None) -> dict:
         """
         Fetch SOH data from the new /analytics/daily-soh endpoint with pagination support.
-        Used for ULTRATECH (vendor=intangles) and NAGPUR (vendor=eka) only.
+        The vendor sent with the SPV comes from SOH_PROJECT_VENDOR_MAP
+        (e.g. NAGPUR/MBMT/UMT -> eka, STAR_CEMENT -> propel).
         """
         url = f"{settings.VOLTRACK_API_BASE_URL}/analytics/daily-soh"
 
-        vendor_map = {
-            'ULTRATECH': 'intangles',
-            'NAGPUR': 'eka',
-        }
-        vendor = vendor_map.get(spv, 'intangles')
+        vendor = get_soh_vendor(spv)
 
         headers = {
             "X-API-Key": settings.VOLTRACK_API_TOKEN,  

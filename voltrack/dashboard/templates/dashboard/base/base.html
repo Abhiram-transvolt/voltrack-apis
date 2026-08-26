@@ -18,6 +18,19 @@
     <!-- Lucide Icons CDN -->
     <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
 
+    <!-- Chart watermark + traceability QR.
+         Must load BEFORE any page's Chart.js include: it hooks the assignment
+         of window.Chart so the global watermark plugin is registered before a
+         page can construct a chart. Gives every chart on every page the same
+         watermark, QR, and scroll-pinning behaviour with no per-page wiring. -->
+    <script>
+        window.CHART_QR_USER = {
+            name: '{{ request.user.username|default:"user"|escapejs }}',
+            email: '{{ request.user.email|default:""|escapejs }}'
+        };
+    </script>
+    <script src="{% static 'dashboard/js/chart_watermark.js' %}"></script>
+
 
     <!-- Additional CSS -->
     <link rel="stylesheet" href="{% static 'dashboard/css/base.css' %}">

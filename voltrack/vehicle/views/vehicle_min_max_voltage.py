@@ -7,6 +7,7 @@ from django.shortcuts import render
 from django.http import HttpResponse
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
+from vehicle.vendor_spv_list import SPV_VENDOR_MAP
 
 # ── New API endpoint ───────────────────────────────────────────────────────────
 BATTERY_VOLTAGES_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/battery-voltage"
@@ -178,13 +179,6 @@ def vehicle_min_max_voltage(request):
     export_csv = request.GET.get("export_csv", "")
 
     # Derive vendor from SPV so the correct data is fetched for each project
-    SPV_VENDOR_MAP = {
-        "ULTRATECH": "intangles",
-        "MBMT": "intangles",
-        "UMT": "intangles",
-        "NAGPUR": "eka",
-        "VECV": "intangles",  # Add VECV
-    }
     vendor = SPV_VENDOR_MAP.get(spv.upper(), "intangles")
 
     # New API uses cursor pagination — no page param needed in the view

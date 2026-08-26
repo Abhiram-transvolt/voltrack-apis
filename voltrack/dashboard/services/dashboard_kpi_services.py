@@ -11,6 +11,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from django.conf import settings
 from django.core.cache import cache
 
+from ..vendor_spv_list import VENDOR_SPV_LIST
+
 logger = logging.getLogger(__name__)
 
 TOKEN = settings.VOLTRACK_API_TOKEN
@@ -235,25 +237,22 @@ def fetch_active_vehicle_kpi(**params):
         "jm_baxi": 0,
     }
 
-    # --- intangles ---
-    intangles = vendors.get("intangles", {}).get("spv_breakdown", {})
-    result["mbmt"] = intangles.get("mbmt", 0)
-    result["umt"] = intangles.get("umt", 0)
-    result["vecv"] = intangles.get("vecv", 0)
-    result["ultratech"] = intangles.get("ultratech", 0)
-
-    # --- eka ---
-    eka = vendors.get("eka", {}).get("spv_breakdown", {})
-    result["nagpur"] = eka.get("nagpur", 0)
-
-    # --- propel ---
-    propel = vendors.get("propel", {}).get("spv_breakdown", {})
-    result["star_cement"] = propel.get("star_cement", 0)
-
-    # --- eim ---
-    eim = vendors.get("eim", {}).get("spv_breakdown", {})
-    result["gti"] = eim.get("gti", 0)
-    result["jm_baxi"] = eim.get("jm_baxi", 0)
+    # One authoritative vendor per project (VENDOR_SPV_LIST, same mapping
+    # already used for the SOH/efficiency KPIs) rather than summing or
+    # deduping across every vendor in the response. Several vendors can
+    # report the same project's vehicles redundantly (e.g. an ULTRATECH bus
+    # shows up under both "iplt" and "intangles"), so pulling from more than
+    # one source double-counts; reading from the single designated vendor
+    # avoids that entirely.
+    for project, vendor_list in VENDOR_SPV_LIST.items():
+        key = project.lower()
+        if key not in result:
+            continue
+        for vendor in vendor_list:
+            breakdown = vendors.get(vendor, {}).get("spv_breakdown", {})
+            if key in breakdown:
+                result[key] = breakdown[key]
+                break
 
     return {
         "total_vehicles": result

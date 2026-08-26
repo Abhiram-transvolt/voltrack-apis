@@ -1,0 +1,14 @@
+{% comment %}
+  Marker for a KPI whose latest refresh could not fetch new data, so the card is
+  showing the previously cached value. Rendered only when `stale_at` is set —
+  see stale_since in dashboard_cache_service.refresh_dashboard_cache().
+
+  Usage:
+    {% include "dashboard/partials/_stale_marker.html" with stale_at=stale_since.average_soh_values.VECV %}
+{% endcomment %}
+{% if stale_at %}
+<p class="text-[10px] text-amber-600 text-right mt-1 leading-tight"
+  title="The latest refresh could not fetch this value, so the previous reading is shown.">
+  * Last updated {{ stale_at }}
+</p>
+{% endif %}

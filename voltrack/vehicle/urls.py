@@ -38,5 +38,6 @@ urlpatterns = [
     path('battery-intervention-logs/download/csv/', views.battery_intervention_logs_download_csv, name='battery_intervention_logs_download_csv'),
     path('battery-intervention-logs/add-resolver/', views.battery_intervention_add_resolver, name='battery_intervention_add_resolver'),
     path('masters/vehicle-master/', views.vehicle_master, name='vehicle_master'),
+    path('masters/vehicle-master/table/', views.vehicle_master_table_partial, name='vehicle_master_table_partial'),
     path('timestamps/', views.vehicle_timestamps_view, name='vehicle_timestamps'),
 ]

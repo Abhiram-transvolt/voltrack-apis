@@ -531,7 +531,7 @@
                 </button>
             </div>
         </div>
-        <div style="overflow-x: auto;">
+        <div id="tempChartViewport" style="overflow-x: auto;">
             <div id="tempChartWrap">
                 <canvas id="tempChart"></canvas>
             </div>
@@ -778,93 +778,25 @@
         });
     }
 
-    function createWatermarkPlugin(config = {}) {
-        const wm = {
-            text: 'TRANSVOLT',
-            alpha: 0.08,
-            scale: 0.30,
-            minFontSize: 22,
-            maxFontSize: 72,
-            color: '#000',
-            fontWeight: 'bold',
-            fontFamily: 'sans-serif',
-            showQr: true,
-            qrScale: 0.10,
-            qrMinSize: 40,
-            qrMaxSize: 150,
-            qrPadding: 8,
-            qrBgAlpha: 0.9,
-            qrUserName: chartQrUserName,
-            qrEmail: chartQrEmail,
-            id: 'transvolt-watermark',
-            ...config
-        };
-
-        let qrCanvas = null;
-        let qrInitialized = false;
-
-        async function ensureQrImage() {
-            if (!wm.showQr || qrCanvas || qrInitialized) return;
-            qrInitialized = true;
-            const qrPayload = `Name: ${wm.qrUserName || 'user'}\nEmail: ${wm.qrEmail || ''}`;
-            try {
-                qrCanvas = await generateQRImage(qrPayload);
-            } catch (err) {
-                qrInitialized = false;
-            }
+    function createWatermarkPlugin(config) {
+        // Implementation lives in dashboard/js/chart_watermark.js so every page
+        // shares one watermark/QR behaviour. Local config still applies.
+        var tw = window.TransvoltWatermark;
+        if (!tw) {
+            // Shared module failed to load (e.g. static asset not deployed).
+            // Return an inert plugin so the chart still renders, just unbranded.
+            console.warn('TransvoltWatermark unavailable - chart rendered without watermark.');
+            return { id: 'transvolt-watermark-unavailable' };
         }
+        return tw.createPlugin(config || {});
+    }
 
-        return {
-            id: wm.id,
-            afterDraw(chart) {
-                const { ctx, chartArea: ca } = chart;
-                if (!ca) return;
-
-                ensureQrImage();
-
-                const chartWidth = ca.right - ca.left;
-                const chartHeight = ca.bottom - ca.top;
-                const minDimension = Math.min(chartWidth, chartHeight);
-                const fontSize = Math.max(wm.minFontSize, Math.min(wm.maxFontSize, minDimension * wm.scale));
-
-                ctx.save();
-                ctx.globalAlpha = wm.alpha;
-                ctx.font = `${wm.fontWeight} ${fontSize}px ${wm.fontFamily}`;
-                ctx.fillStyle = wm.color || (isDarkThemePage() ? '#e2e8f0' : '#000000');
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-
-                const centerX = ca.left + (ca.right - ca.left) / 2;
-                const centerY = ca.top + (ca.bottom - ca.top) / 2;
-                ctx.fillText(wm.text, centerX, centerY);
-
-                if (wm.showQr && qrCanvas) {
-                    const qrSize = Math.max(wm.qrMinSize, Math.min(wm.qrMaxSize, minDimension * wm.qrScale));
-                    const qrX = ca.right - qrSize - wm.qrPadding;
-                    const qrY = ca.bottom - qrSize - wm.qrPadding;
-
-                    ctx.save();
-                    ctx.globalAlpha = wm.qrBgAlpha;
-                    ctx.fillStyle = isDarkThemePage() ? '#111827' : '#ffffff';
-                    ctx.fillRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
-                    ctx.strokeStyle = isDarkThemePage() ? '#cbd5e1' : '#333333';
-                    ctx.lineWidth = 2;
-                    ctx.strokeRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
-                    ctx.restore();
-
-                    ctx.save();
-                    ctx.globalAlpha = 1.0;
-                    try {
-                        ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
-                    } catch (err) {
-                        // no-op
-                    }
-                    ctx.restore();
-                }
-
-                ctx.restore();
-            }
-        };
+    // Chart.js only repaints on data/resize events, so a horizontal scroll would
+    // otherwise leave the watermark and QR drawn at their old offsets.
+    function bindViewportRedraw(chart, viewportEl) {
+        var tw = window.TransvoltWatermark;
+        if (!tw) return;
+        return tw.bindViewportRedraw(chart, viewportEl);
     }
 
     // ── Global state ─────────────────────────────────────────────────────────────
@@ -1474,6 +1406,7 @@
                             borderColor: barColors.map(c => c.replace('0.85', '1')),
                             borderWidth: 1,
                             borderRadius: 3,
+                            maxBarThickness: 50,
                         }]
                     },
                     options: {
@@ -1605,11 +1538,14 @@
                     scale: 0.30,
                     minFontSize: 22,
                     maxFontSize: 64,
-                    alpha: 0.08
+                    alpha: 0.08,
+                    viewportEl: document.getElementById('tempChartViewport')
                 })
             ],
             type: 'bar',
-            data: { labels, datasets: [{ label: 'Max Temperature (°C)', data: values, backgroundColor: colors, borderColor: colors.map(c => c.replace('0.8', '1')), borderWidth: 1, borderRadius: 4 }] },
+            // maxBarThickness matches the other bar charts: without it a small
+            // fleet spreads a few bars across the whole card as huge slabs.
+            data: { labels, datasets: [{ label: 'Max Temperature (°C)', data: values, backgroundColor: colors, borderColor: colors.map(c => c.replace('0.8', '1')), borderWidth: 1, borderRadius: 4, maxBarThickness: 50 }] },
             options: {
                 responsive: false, maintainAspectRatio: false,
                 onClick: (event, elements) => {
@@ -1707,9 +1643,38 @@
     (function () {
         const c = document.getElementById('tempChart');
         if (!c) return;
-        const w = Math.max(500, tempLabels.length * 44);
-        c.width = w; c.style.width = w + 'px'; c.height = 320; c.style.height = '320px';
-        new Chart(c.getContext('2d'), makeTempConfig(tempLabels, tempValues, tempColors));
+        const viewport = document.getElementById('tempChartViewport');
+        let tempChartInstance = null;
+
+        function renderFleetChart() {
+            // Fill the card, then grow past it only when there are enough
+            // vehicles to need scrolling. The old floor was a flat 500px, so a
+            // small fleet left the chart squeezed into the left of a wide card.
+            const available = viewport && viewport.clientWidth
+                ? viewport.clientWidth - 1   // -1 avoids a rounding-induced scrollbar
+                : 900;
+            const w = Math.max(available, tempLabels.length * 44);
+
+            if (tempChartInstance) {
+                try { tempChartInstance.destroy(); } catch (_) {}
+                tempChartInstance = null;
+            }
+            c.width = w; c.style.width = w + 'px';
+            c.height = 320; c.style.height = '320px';
+            tempChartInstance = new Chart(c.getContext('2d'),
+                makeTempConfig(tempLabels, tempValues, tempColors));
+            bindViewportRedraw(tempChartInstance, viewport);
+        }
+
+        renderFleetChart();
+
+        // responsive:false means Chart.js won't resize itself, so re-render on
+        // window resize to keep the chart matched to the card.
+        let resizeTimer = null;
+        window.addEventListener('resize', function () {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(renderFleetChart, 150);
+        });
     })();
 
     function openChartInNewTab() {
@@ -2025,7 +1990,7 @@
             liveChart = new Chart(c.getContext('2d'), {
                 plugins: [createWatermarkPlugin({ id: 'watermark-live-temp', scale: 0.30, minFontSize: 18, maxFontSize: 56, alpha: 0.08 })],
                 type: 'bar',
-                data: { labels, datasets: [{ label: 'Max Temp (°C)', data: values, backgroundColor: colors, borderColor: colors.map(c => c.replace('0.85', '1')), borderWidth: 1, borderRadius: 4 }] },
+                data: { labels, datasets: [{ label: 'Max Temp (°C)', data: values, backgroundColor: colors, borderColor: colors.map(c => c.replace('0.85', '1')), borderWidth: 1, borderRadius: 4, maxBarThickness: 50 }] },
                 options: {
                     responsive: false, maintainAspectRatio: false,
                     onClick: (evt, elements) => {

@@ -12,6 +12,14 @@ from datetime import datetime, timedelta
 logger = logging.getLogger(__name__)
 
 
+def _soc_change_value(soc_change):
+    """Coerce a soc_change value to a float for sorting; unparsable values sort last."""
+    try:
+        return float(str(soc_change).replace('%', '').replace('+', '').strip())
+    except (TypeError, ValueError):
+        return float('-inf')
+
+
 @login_required
 def soc_jumps_drops_report(request):
     """
@@ -138,8 +146,13 @@ def soc_jumps_drops_report(request):
             processed_data = process_soc_data(merged_response)
             context.update(processed_data)
             
-            # Get all events before pagination
-            all_events = processed_data['events']
+            # Get all events before pagination, sorted by SOC change (max to min).
+            # Sorting here (not client-side) so the order holds across pages.
+            all_events = sorted(
+                processed_data['events'],
+                key=lambda event: _soc_change_value(event.get('soc_change')),
+                reverse=True
+            )
             total_events = len(all_events)
             context['total_events'] = total_events
             

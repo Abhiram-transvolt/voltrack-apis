@@ -5,8 +5,69 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Battery Temp & SOC</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body.theme-dark {
+            background-color: #111827 !important;
+        }
+
+        body.theme-dark .bg-white {
+            background-color: #0f172a !important;
+            border-color: #334155 !important;
+        }
+
+        body.theme-dark .border,
+        body.theme-dark .border-gray-200 {
+            border-color: #334155 !important;
+        }
+
+        body.theme-dark .text-gray-900,
+        body.theme-dark .text-gray-700 {
+            color: #e2e8f0 !important;
+        }
+
+        body.theme-dark .text-gray-400 {
+            color: #94a3b8 !important;
+        }
+
+        body.theme-dark .hover\:text-blue-600:hover {
+            color: #60a5fa !important;
+        }
+
+        body.theme-dark .hover\:border-blue-300:hover {
+            border-color: #3b82f6 !important;
+        }
+
+        body.theme-dark .bg-red-50 {
+            background-color: rgba(239, 68, 68, 0.16) !important;
+            border-color: rgba(239, 68, 68, 0.35) !important;
+        }
+
+        body.theme-dark .text-red-700 {
+            color: #fca5a5 !important;
+        }
+
+        body.theme-dark .bg-green-100.text-green-800 {
+            background-color: rgba(16, 185, 129, 0.18) !important;
+            color: #6ee7b7 !important;
+        }
+
+        body.theme-dark .bg-orange-100.text-orange-800 {
+            background-color: rgba(249, 115, 22, 0.18) !important;
+            color: #fdba74 !important;
+        }
+
+        body.theme-dark .bg-yellow-100.text-yellow-800 {
+            background-color: rgba(234, 179, 8, 0.18) !important;
+            color: #fde68a !important;
+        }
+
+        body.theme-dark .bg-red-100.text-red-800 {
+            background-color: rgba(239, 68, 68, 0.18) !important;
+            color: #fca5a5 !important;
+        }
+    </style>
 </head>
-<body class="bg-gray-50 p-4 overflow-auto">
+<body class="bg-gray-50 p-4 overflow-auto{% if request.session.theme == 'dark' %} theme-dark{% endif %}">
 
 {% if error %}
 <div class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm mb-4">

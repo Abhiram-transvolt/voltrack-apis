@@ -996,101 +996,94 @@
         });
     }
 
-    function createWatermarkPlugin(config = {}) {
-        const wm = {
-            text: 'TRANSVOLT',
-            alpha: 0.08,
-            scale: 0.30,
-            minFontSize: 22,
-            maxFontSize: 72,
-            color: '#000',
-            fontWeight: 'bold',
-            fontFamily: 'sans-serif',
-            showQr: true,
-            qrScale: 0.10,
-            qrMinSize: 40,
-            qrMaxSize: 150,
-            qrPadding: 8,
-            qrBgAlpha: 0.9,
-            qrUserName: chartQrUserName,
-            qrEmail: chartQrEmail,
-            id: 'transvolt-watermark',
-            ...config
-        };
+    // ── Axis fitting ────────────────────────────────────────────────────────
+    // Every chart on this page scales its axes to the data it actually holds
+    // instead of anchoring at 0 or 100%. SOH lives in a narrow band (a fleet may
+    // sit entirely between 91% and 95%), so a fixed 0-100 axis squashes the whole
+    // fleet onto a couple of pixels and an odometer axis pinned to 0 leaves the
+    // points crammed against the right edge.
+    //
+    // Returns {min, max} padded around the data and snapped to readable numbers.
+    //   values   – the numbers actually plotted on that axis
+    //   opts.pad – share of the data range added to each side (default 8%)
+    //   opts.minSpan – smallest acceptable axis span, so a fleet reading a single
+    //                  identical value still gets a sane window instead of min==max
+    //   opts.hardMin / opts.hardMax – physical limits the axis may never exceed
+    //   opts.step – snap the bounds outward to a multiple of this
+    //   opts.fallback – {min, max} used when there is nothing numeric to fit
+    function fitAxis(values, opts = {}) {
+        const {
+            pad = 0.08,
+            minSpan = 0,
+            hardMin = null,
+            hardMax = null,
+            step = 1,
+            fallback = { min: undefined, max: undefined },
+        } = opts;
 
-        let qrCanvas = null;
-        let qrInitialized = false;
+        const nums = (values || []).filter(v => Number.isFinite(v));
+        if (!nums.length) return { ...fallback };
 
-        async function ensureQrImage(chart) {
-            if (!wm.showQr || qrCanvas || qrInitialized) return;
-            qrInitialized = true;
+        let lo = Math.min(...nums);
+        let hi = Math.max(...nums);
 
-            const qrPayload = `Name: ${wm.qrUserName || 'user'}\nEmail: ${wm.qrEmail || ''}`;
-            
-            try {
-                qrCanvas = await generateQRImage(qrPayload);
-               
-            } catch (err) {
-             
-                qrInitialized = false;
-            }
+        // Widen a degenerate/too-tight range around its centre before padding.
+        if (hi - lo < minSpan) {
+            const centre = (hi + lo) / 2;
+            lo = centre - minSpan / 2;
+            hi = centre + minSpan / 2;
         }
 
-        return {
-            id: wm.id,
-            afterDraw(chart) {
-                const { ctx, chartArea: ca } = chart;
-                if (!ca) return;
+        const padding = (hi - lo) * pad;
+        lo -= padding;
+        hi += padding;
 
-                // Start QR generation in background (non-blocking)
-                ensureQrImage(chart);
+        if (step > 0) {
+            lo = Math.floor(lo / step) * step;
+            hi = Math.ceil(hi / step) * step;
+        }
 
-                const chartWidth = ca.right - ca.left;
-                const chartHeight = ca.bottom - ca.top;
-                const minDimension = Math.min(chartWidth, chartHeight);
-                const fontSize = Math.max(wm.minFontSize, Math.min(wm.maxFontSize, minDimension * wm.scale));
+        if (hardMin !== null) lo = Math.max(lo, hardMin);
+        if (hardMax !== null) hi = Math.min(hi, hardMax);
 
-                ctx.save();
-                ctx.globalAlpha = wm.alpha;
-                ctx.font = `${wm.fontWeight} ${fontSize}px ${wm.fontFamily}`;
-                ctx.fillStyle = wm.color;
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
+        // Clamping can collapse the window (e.g. a 100% fleet against hardMax);
+        // give the axis back its span by pushing the free end out.
+        if (hi - lo < step) {
+            if (hardMax !== null && hi >= hardMax) lo = Math.min(lo, hi - Math.max(step, minSpan));
+            else hi = lo + Math.max(step, minSpan);
+            if (hardMin !== null) lo = Math.max(lo, hardMin);
+        }
 
-                const centerX = ca.left + (ca.right - ca.left) / 2;
-                const centerY = ca.top + (ca.bottom - ca.top) / 2;
-                ctx.fillText(wm.text, centerX, centerY);
+        return { min: lo, max: hi };
+    }
 
-                if (wm.showQr && qrCanvas) {
-                    const qrSize = Math.max(wm.qrMinSize, Math.min(wm.qrMaxSize, minDimension * wm.qrScale));
-                    const qrX = ca.right - qrSize - wm.qrPadding;
-                    const qrY = ca.bottom - qrSize - wm.qrPadding;
+    // Odometer readings span tens of thousands of km — snap to a round step
+    // scaled to the spread so the ticks stay readable.
+    function fitOdometerAxis(values, fallback = { min: undefined, max: undefined }) {
+        const nums = (values || []).filter(v => Number.isFinite(v));
+        if (!nums.length) return { ...fallback };
+        const spread = Math.max(...nums) - Math.min(...nums);
+        const step = spread >= 50000 ? 5000 : spread >= 10000 ? 1000 : spread >= 1000 ? 500 : 100;
+        return fitAxis(nums, { pad: 0.06, minSpan: step * 2, hardMin: 0, step });
+    }
 
-                    // Save current state before changing alpha
-                    ctx.save();
-                    ctx.globalAlpha = wm.qrBgAlpha;
-                    ctx.fillStyle = '#ffffff';
-                    ctx.fillRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
-                    ctx.strokeStyle = '#333333';
-                    ctx.lineWidth = 2;
-                    ctx.strokeRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
-                    ctx.restore();
+    // Shorthand for the SOH axes: bounded to 0-100, whole-percent ticks, and
+    // never narrower than 2 percentage points.
+    function fitSohAxis(values, fallback = { min: undefined, max: 100 }) {
+        return fitAxis(values, { pad: 0.1, minSpan: 2, hardMin: 0, hardMax: 100, step: 1, fallback });
+    }
 
-                    // Draw QR with full opacity
-                    ctx.save();
-                    ctx.globalAlpha = 1.0;
-                    try {
-                        ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
-                        console.log(`✓ QR rendered for ${wm.id}`);
-                    } catch (err) {
-                        console.error(`✗ Failed to draw QR for ${wm.id}:`, err);
-                    }
-                    ctx.restore();
-                }
-
-                ctx.restore();
-            }
-        };
+    function createWatermarkPlugin(config) {
+        // Implementation lives in dashboard/js/chart_watermark.js so every page
+        // shares one watermark/QR behaviour. Local config still applies.
+        var tw = window.TransvoltWatermark;
+        if (!tw) {
+            // Shared module failed to load (e.g. static asset not deployed).
+            // Return an inert plugin so the chart still renders, just unbranded.
+            console.warn('TransvoltWatermark unavailable - chart rendered without watermark.');
+            return { id: 'transvolt-watermark-unavailable' };
+        }
+        return tw.createPlugin(config || {});
     }
 
     function formatKpiNumbers() {
@@ -1217,7 +1210,7 @@
                     const labels = data.map(d => d.date);
                     const values = data.map(d => d.avg_soh);
                     const validValues = values.filter(v => v !== null && v > 0);
-                    const yMin = validValues.length ? Math.max(0, Math.floor(Math.min(...validValues) - 1)) : 90;
+                    const yAxis = fitSohAxis(validValues, { min: 90, max: 100 });
 
                     new Chart(canvas, {
                         plugins: [
@@ -1253,8 +1246,8 @@
                             scales: {
                                 y: {
                                     beginAtZero: false,
-                                    min: yMin,
-                                    max: 100,
+                                    min: yAxis.min,
+                                    max: yAxis.max,
                                     ticks: { callback: v => v + '%' },
                                     title: { display: true, text: 'SOH (%)' }
                                 },
@@ -1387,9 +1380,22 @@
                 return { datasets, reg, minX, maxX, maPts, numericPts };
             }
 
+            // Axis windows for a given build. The moving-average overlay shares the
+            // y axis, so it has to be folded in or the line can run off the top.
+            function scatterAxes(numericPts, maPts) {
+                return {
+                    x: fitOdometerAxis(numericPts.map(p => p.x), { min: 0, max: undefined }),
+                    y: fitSohAxis(
+                        numericPts.map(p => p.y).concat((maPts || []).map(p => p.y)),
+                        { min: {{ scatter_y_min }}, max: {{ scatter_y_max }} }
+                    ),
+                };
+            }
+
             // ── Initial render with all points ───────────────────────────
             let scatterExcludeOdo = false;
             let { datasets: initDS, reg: initReg, minX: initMinX, maxX: initMaxX, maPts: initMaPts, numericPts: initNumericPts } = buildDatasets(allDataPoints);
+            const initAxes = scatterAxes(initNumericPts, initMaPts);
 
             const scatterChartInstance = new Chart(scatterCtx, {
                 plugins: [
@@ -1454,13 +1460,14 @@
                     scales: {
                         x: {
                             title: { display: true, text: 'Odometer Reading (km)', font: { size: 14, weight: 'bold' } },
-                            min: 0,
+                            min: initAxes.x.min,
+                            max: initAxes.x.max,
                             ticks: { callback: v => v.toLocaleString() }
                         },
                         y: {
                             title: { display: true, text: 'State of Health (%)', font: { size: 14, weight: 'bold' } },
-                            min: {{ scatter_y_min }},
-                            max: {{ scatter_y_max }},
+                            min: initAxes.y.min,
+                            max: initAxes.y.max,
                             ticks: { stepSize: 1, callback: v => v + '%' }
                         }
                     }
@@ -1510,22 +1517,18 @@
 
                     const { datasets: newDS, reg: newReg, maxX: newMaxX, maPts: newMaPts, numericPts: newNumericPts } = buildDatasets(filteredPoints);
 
-                    // Recalculate y-min from filtered points to rescale properly
-                    const filteredNumeric = filteredPoints.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y));
-                    const newYMin = filteredNumeric.length
-                        ? Math.max(0, Math.floor(Math.min(...filteredNumeric.map(p => p.y)) - 1))
-                        : {{ scatter_y_min }};
-                    const newXMax = filteredNumeric.length
-                        ? Math.ceil(Math.max(...filteredNumeric.map(p => p.x)) * 1.05)
-                        : undefined;
+                    // Refit both axes to whatever is left after filtering
+                    const newAxes = scatterAxes(newNumericPts, newMaPts);
 
                     scatterChartInstance.data.datasets = newDS;
                     scatterChartInstance._scatterReg   = newReg;
                     scatterChartInstance._scatterMaPts = newMaPts;
 
                     // Rescale axes to fit the (possibly filtered) data
-                    scatterChartInstance.options.scales.y.min = newYMin;
-                    scatterChartInstance.options.scales.x.max = newXMax;
+                    scatterChartInstance.options.scales.x.min = newAxes.x.min;
+                    scatterChartInstance.options.scales.x.max = newAxes.x.max;
+                    scatterChartInstance.options.scales.y.min = newAxes.y.min;
+                    scatterChartInstance.options.scales.y.max = newAxes.y.max;
 
                     scatterChartInstance.update();
                     updateTrendlineStats(newReg, newNumericPts);
@@ -1598,6 +1601,11 @@
                     };
                 });
 
+                const timeseriesYAxis = fitSohAxis(
+                    datasets.flatMap(ds => ds.data).filter(v => v !== null && v !== undefined),
+                    { min: {{ scatter_y_min }}, max: 100 }
+                );
+
                 new Chart(canvas, {
                     type: 'line',
                     data: { labels: sortedDates, datasets },
@@ -1645,8 +1653,8 @@
                                     font: { size: 13, weight: 'bold' }
                                 },
                                 ticks: { callback: v => v + '%', stepSize: 1 },
-                                min: {{ scatter_y_min }},
-                                max: 100
+                                min: timeseriesYAxis.min,
+                                max: timeseriesYAxis.max
                             }
                         }
                     }
@@ -1678,7 +1686,6 @@
 
             const outlierStats = {{ outlier_stats_json|safe }};
             const mean         = outlierStats.mean;
-            const std          = outlierStats.std;
             const upper        = outlierStats.upper_bound;
             const lower        = outlierStats.lower_bound;
             const upperClamped = outlierStats.upper_clamped;
@@ -1793,8 +1800,8 @@
                             title: { display: true, text: 'Vehicle Registration', font: { size: 12 } }
                         },
                         y: {
-                            min: Math.max(0, Math.floor(lower - std)),
-                            max: Math.min(100, Math.ceil(upper + (upperClamped ? 1 : std / 2))),
+                            // Bars plus the mean and ±2σ reference lines all have to fit.
+                            ...fitSohAxis(sohValues.concat([mean, upper, lower])),
                             ticks: { callback: v => v + '%', stepSize: 1 },
                             title: { display: true, text: 'State of Health (%)', font: { size: 12 } }
                         }
@@ -1896,6 +1903,18 @@
                         };
                     });
 
+                    // Fit to the visible series only, so hiding a SOH band zooms the
+                    // axis onto what is left rather than keeping the old window.
+                    function lifetimeYAxis(dsList) {
+                        return fitSohAxis(
+                            dsList
+                                .filter(ds => !ds.hidden)
+                                .flatMap(ds => ds.data)
+                                .filter(v => v !== null && v !== undefined),
+                            { min: {{ scatter_y_min }}, max: 100 }
+                        );
+                    }
+
                     lifetimeChartInstance = new Chart(canvas, {
                         plugins: [
                             createWatermarkPlugin({
@@ -1934,8 +1953,7 @@
                                 y: {
                                     title: { display: true, text: 'State of Health (%)', font: { size: 13, weight: 'bold' } },
                                     ticks: { callback: v => v + '%', stepSize: 1 },
-                                    min: {{ scatter_y_min }},
-                                    max: 100
+                                    ...lifetimeYAxis(datasets)
                                 }
                             }
                         }
@@ -1954,6 +1972,9 @@
                         lifetimeChartInstance.data.datasets.forEach(ds => {
                             ds.hidden = !activeBands.has(ds._band);
                         });
+                        const axis = lifetimeYAxis(lifetimeChartInstance.data.datasets);
+                        lifetimeChartInstance.options.scales.y.min = axis.min;
+                        lifetimeChartInstance.options.scales.y.max = axis.max;
                         lifetimeChartInstance.update();
                     }
 
@@ -2152,8 +2173,7 @@
                     const plotted = datasets
                         .flatMap(d => d.data)
                         .filter(v => v !== null && v !== undefined);
-                    const yMin = plotted.length ? Math.max(0, Math.floor(Math.min(...plotted) - 1)) : 0;
-                    const yMax = plotted.length ? Math.min(100, Math.ceil(Math.max(...plotted) + 1)) : 100;
+                    const degradationYAxis = fitSohAxis(plotted, { min: 0, max: 100 });
 
                     if (loader) loader.style.display = 'none';
                     if (wrap)   wrap.style.display = '';
@@ -2218,8 +2238,8 @@
                                 },
                                 y: {
                                     title: { display: true, text: 'SOH (%)', color: TICK_COLOR, font: { size: 12, weight: 'bold' } },
-                                    min: yMin,
-                                    max: yMax,
+                                    min: degradationYAxis.min,
+                                    max: degradationYAxis.max,
                                     grid: { color: GRID_COLOR },
                                     ticks: { color: TICK_COLOR, callback: v => v + '%' }
                                 }
@@ -2504,8 +2524,12 @@
             var displayData = smooth ? smoothData(rawData, 5) : rawData;
             var labels    = displayData.map(function(d) { return d.date; });
             var values    = displayData.map(function(d) { return d.soh; });
-            var validVals = values.filter(function(v) { return v > 0; });
-            var yMin      = validVals.length ? Math.max(0, Math.floor(Math.min.apply(null, validVals) - 1)) : 0;
+            // Smoothed and raw series share the axis, so fit against both.
+            var axisVals  = values.filter(function(v) { return v > 0; });
+            if (smooth) {
+                axisVals = axisVals.concat(rawData.map(function(d) { return d.soh; }).filter(function(v) { return v > 0; }));
+            }
+            var yAxis     = fitSohAxis(axisVals, { min: 0, max: 100 });
 
             vehicleModalChart = new Chart(canvas, {
                 type: 'line',
@@ -2542,7 +2566,7 @@
                         tooltip: { mode: 'index', intersect: false }
                     },
                     scales: {
-                        y: { min: yMin, max: 100, ticks: { callback: function(v) { return v + '%'; } }, title: { display: true, text: 'SOH (%)' } },
+                        y: { min: yAxis.min, max: yAxis.max, ticks: { callback: function(v) { return v + '%'; } }, title: { display: true, text: 'SOH (%)' } },
                         x: { ticks: { maxRotation: 45, minRotation: 45 } }
                     }
                 }

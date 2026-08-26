@@ -16,6 +16,16 @@ class ApiAuth(models.Model):
         help_text="Expiration date and time. Leave blank for no expiration.",
         verbose_name="Expires At"
     )
+    rate_limit = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Maximum requests per minute allowed for this token. "
+            "Leave blank to fall back to the API-wide default; "
+            "0 blocks the token entirely."
+        ),
+        verbose_name="Rate Limit (requests/minute)"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -42,6 +52,15 @@ class ApiAuth(models.Model):
         """
         characters = string.ascii_letters + string.digits
         return ''.join(secrets.choice(characters) for _ in range(length))
+
+    def effective_rate_limit(self, default=None):
+        """
+        Per-token rate limit, or `default` when no override is set.
+
+        Returns 0 when the token is explicitly throttled to zero, so
+        callers must distinguish None (inherit) from 0 (block).
+        """
+        return default if self.rate_limit is None else self.rate_limit
 
     def is_expired(self):
         """

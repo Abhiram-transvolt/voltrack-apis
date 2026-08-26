@@ -19,7 +19,7 @@ VENDOR_DISPLAY_NAMES = {
 # Common vendor list for API discovery
 # The system will try these vendors and automatically detect which ones have data
 # API will return 404/empty for vendors that don't exist for a project
-COMMON_VENDORS = ['intangles', 'iplt']
+COMMON_VENDORS = ['intangles', 'iplt', 'eka', 'propel', 'eim']
 
 # Full fleet of 70 vehicles.
 # Primary source is intangles; vehicles missing there fall back to iplt automatically.

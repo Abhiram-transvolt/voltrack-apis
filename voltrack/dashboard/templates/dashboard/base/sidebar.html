@@ -564,18 +564,18 @@
                     </button>
                     <ul id="masters-menu"
                         class="{% if 'masters' in request.path or 'vehicle-master' in request.path or 'charger-master' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
-                        <!-- Vehicle Master (Page Code: 4001) -->
+                        <!-- Charger Master (Page Code: 4001) -->
                         {% if '4001' in user_page_codes %}
+                        <li><a href="{% url 'battery:charger_master_list' %}"
+                                class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'charger-master' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i
+                                    data-lucide="zap" class="w-3.5 h-3.5 mr-2"></i><span>Charger Master</span></a></li>
+                        {% endif %}
+                        <!-- Vehicle Master (Page Code: 4002) -->
+                        {% if '4002' in user_page_codes %}
                         <li><a href="{% url 'vehicle:vehicle_master' %}"
                                 class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'vehicle-master' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i
                                     data-lucide="truck" class="w-3.5 h-3.5 mr-2"></i><span>Vehicle Master</span></a>
                         </li>
-                        {% endif %}
-                        <!-- Charger Master (Page Code: 4002) -->
-                        {% if '4002' in user_page_codes %}
-                        <li><a href="{% url 'battery:charger_master_list' %}"
-                                class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if 'charger-master' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}"><i
-                                    data-lucide="zap" class="w-3.5 h-3.5 mr-2"></i><span>Charger Master</span></a></li>
                         {% endif %}
                     </ul>
                 </li>

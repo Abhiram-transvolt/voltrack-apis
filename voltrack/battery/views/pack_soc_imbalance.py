@@ -24,10 +24,10 @@ def pack_soc_imbalance_live_api(request):
         return JsonResponse(fetch_live_rule_alerts(spv, vendor, "soc_imbalance"))
     except requests.exceptions.RequestException as e:
         logger.warning("pack_soc_imbalance_live_api: livealerts request failed: %s", e)
-        return JsonResponse({"success": False, "error": "No data found."}, status=502)
+        return JsonResponse({"success": False, "error": "Live data service is temporarily unavailable. Please try again in a few minutes."}, status=502)
     except Exception as e:
         logger.exception("pack_soc_imbalance_live_api: unexpected error: %s", e)
-        return JsonResponse({"success": False, "error": "No data found."}, status=500)
+        return JsonResponse({"success": False, "error": "Something went wrong while loading live data."}, status=500)
 
 
 @login_required
@@ -66,7 +66,7 @@ def pack_soc_imbalance_api(request):
         return JsonResponse({"status": "error", "message": "No vendor configured for this project"}, status=400)
 
     # 4. Construct API Call
-    base_url = getattr(settings, 'VOLTRACK_API_BASE_URL', 'https://dev-voltrack-apis.transvolt.org/api/v1').rstrip('/')
+    base_url = getattr(settings, 'VOLTRACK_API_BASE_URL').rstrip('/')
     url = f"{base_url}/analytics/soc-imbalance"
     
     params = {

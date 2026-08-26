@@ -15,7 +15,7 @@ def cleanup_logs_job():
 
 
 def refresh_dashboard_cache_job():
-    """Run the dashboard KPI cache refresh every 4 hours.
+    """Run the dashboard KPI cache refresh every 2 hours.
 
     Uses the management command so output/error handling is consistent
     with the manual `manage.py refresh_dashboard_cache` call.
@@ -64,12 +64,11 @@ def start():
     scheduler.add_job(cleanup_logs_job, "cron", hour=2, minute=0)
     # scheduler.add_job(cleanup_logs_job, "interval", minutes=1)
 
-    # Dashboard KPI cache refresh every 4 hours.
-   
+    # Dashboard KPI cache refresh every 2 hours.
     scheduler.add_job(
         refresh_dashboard_cache_job,
         "interval",
-        hours=4,
+        hours=2,
         misfire_grace_time=300,
         max_instances=1,
         id="dashboard_cache_refresh",

@@ -4,6 +4,7 @@ VENDOR_SPV_location={
     'vecv':['VECV'],
     'eka':['NAGPUR'],
     'propel':['STAR_CEMENT'],
+    'eim':['JM_BAXI','GTI'],
 }
 
 # Reverse mapping: SPV -> Vendor (for API calls)
@@ -14,6 +15,8 @@ SPV_VENDOR_MAP = {
     'VECV': 'intangles',  # Add VECV
     'NAGPUR': 'eka',
     'STAR_CEMENT': 'propel',
+    'JM_BAXI': 'eim',
+    'GTI': 'eim',
     "ULTRATECH": "intangles",
     "NAGPUR": "eka",
     "MBMT": "intangles",

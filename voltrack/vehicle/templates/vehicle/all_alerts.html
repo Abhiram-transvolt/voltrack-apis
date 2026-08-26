@@ -300,94 +300,17 @@ body.theme-dark .sort-icon {
         });
     }
 
-    function createWatermarkPlugin(config = {}) {
-        const wm = {
-            text: 'TRANSVOLT',
-            alpha: 0.08,
-            scale: 0.30,
-            minFontSize: 18,
-            maxFontSize: 64,
-            color: '#000',
-            fontWeight: 'bold',
-            fontFamily: 'sans-serif',
-            showQr: true,
-            qrScale: 0.10,
-            qrMinSize: 36,
-            qrMaxSize: 120,
-            qrPadding: 8,
-            qrBgAlpha: 0.9,
-            qrUserName: chartQrUserName,
-            qrEmail: chartQrEmail,
-            id: 'alerts-watermark',
-            ...config
-        };
-
-        let qrCanvas = null;
-        let qrInitialized = false;
-
-        async function ensureQrImage() {
-            if (!wm.showQr || qrCanvas || qrInitialized) return;
-            qrInitialized = true;
-
-            const qrPayload = `Name: ${wm.qrUserName || 'user'}\nEmail: ${wm.qrEmail || ''}`;
-            try {
-                qrCanvas = await generateQRImage(qrPayload);
-            } catch (err) {
-                qrInitialized = false;
-            }
+    function createWatermarkPlugin(config) {
+        // Implementation lives in dashboard/js/chart_watermark.js so every page
+        // shares one watermark/QR behaviour. Local config still applies.
+        var tw = window.TransvoltWatermark;
+        if (!tw) {
+            // Shared module failed to load (e.g. static asset not deployed).
+            // Return an inert plugin so the chart still renders, just unbranded.
+            console.warn('TransvoltWatermark unavailable - chart rendered without watermark.');
+            return { id: 'transvolt-watermark-unavailable' };
         }
-
-        return {
-            id: wm.id,
-            afterDraw(chart) {
-                const { ctx, chartArea: ca } = chart;
-                if (!ca) return;
-
-                ensureQrImage();
-
-                const chartWidth = ca.right - ca.left;
-                const chartHeight = ca.bottom - ca.top;
-                const minDimension = Math.min(chartWidth, chartHeight);
-                const fontSize = Math.max(wm.minFontSize, Math.min(wm.maxFontSize, minDimension * wm.scale));
-
-                ctx.save();
-                ctx.globalAlpha = wm.alpha;
-                ctx.font = `${wm.fontWeight} ${fontSize}px ${wm.fontFamily}`;
-                ctx.fillStyle = wm.color;
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-
-                const centerX = ca.left + (ca.right - ca.left) / 2;
-                const centerY = ca.top + (ca.bottom - ca.top) / 2;
-                ctx.fillText(wm.text, centerX, centerY);
-
-                if (wm.showQr && qrCanvas) {
-                    const qrSize = Math.max(wm.qrMinSize, Math.min(wm.qrMaxSize, minDimension * wm.qrScale));
-                    const qrX = ca.right - qrSize - wm.qrPadding;
-                    const qrY = ca.bottom - qrSize - wm.qrPadding;
-
-                    ctx.save();
-                    ctx.globalAlpha = wm.qrBgAlpha;
-                    ctx.fillStyle = '#ffffff';
-                    ctx.fillRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
-                    ctx.strokeStyle = '#333333';
-                    ctx.lineWidth = 2;
-                    ctx.strokeRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
-                    ctx.restore();
-
-                    ctx.save();
-                    ctx.globalAlpha = 1.0;
-                    try {
-                        ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
-                    } catch (err) {
-                        // no-op
-                    }
-                    ctx.restore();
-                }
-
-                ctx.restore();
-            }
-        };
+        return tw.createPlugin(config || {});
     }
 
     window.alertsWatermarkPlugin = createWatermarkPlugin({ id: 'alerts-watermark-global' });

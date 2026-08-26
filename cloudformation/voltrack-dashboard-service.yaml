@@ -1,0 +1,423 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Voltrack Dashboard (Django) - ECS Fargate service (one stack per env:
+  dev/uat/prod). Deploys onto the shared cluster/ALB from CNS's bfi-shared-*
+  stacks. Single task def, 5 containers: dashboard (gunicorn, the only one
+  behind the target group), celery-worker, celery-beat, sqs-poller
+  (manage.py process_vendor_alerts), redis (sidecar - real Celery broker/
+  backend, not dead config; cost-driven choice over ElastiCache, see
+  VOLTRACK_DASHBOARD_MIGRATION_PLAN.md).
+
+  Config delivery: app containers fetch their own config from Secrets
+  Manager directly at boot (voltrack/voltrack/settings.py), not via S3
+  EnvironmentFiles - dropped after a security review flagged the old shared
+  S3 bucket. Task role scoped to GetSecretValue on just this env's secret.
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [dev, uat, prod]
+  ImageTag:
+    Type: String
+    Default: ecs-migration-4
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Default: vpc-0ead428ead7b3005c
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Default: subnet-0afe7e3d4361a06bb,subnet-08e730155eb6a43c3
+  TaskSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+  ClusterName:
+    Type: String
+    Default: bfi-shared-cluster
+  HttpsListenerArn:
+    Type: String
+    Default: arn:aws:elasticloadbalancing:ap-south-1:654654496534:listener/app/bfi-shared-alb/c492803fbb88ff7a/2b71926f95c412a8
+  SecretArn:
+    Type: String
+  ListenerPriority:
+    Type: Number
+  HostHeader:
+    Type: String
+  DesiredCount:
+    Type: Number
+    Default: 1
+  CapacityProvider:
+    Type: String
+    AllowedValues: [FARGATE, FARGATE_SPOT]
+  TaskCpu:
+    Type: String
+  TaskMemory:
+    Type: String
+
+Resources:
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub /ecs/voltrack-dashboard-${Environment}
+      RetentionInDays: 1
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-dashboard
+        - Key: env
+          Value: !Ref Environment
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub voltrack-dashboard-${Environment}-exec-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Policies:
+        - PolicyName: VoltrackDashboardSecretsRead
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SecretArn
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-dashboard
+        - Key: env
+          Value: !Ref Environment
+
+  TaskRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub voltrack-dashboard-${Environment}-task-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: VoltrackDashboardTaskAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: AthenaQuery
+                Effect: Allow
+                Action:
+                  - athena:StartQueryExecution
+                  - athena:GetQueryExecution
+                  - athena:GetQueryResults
+                  - athena:StopQueryExecution
+                  - athena:GetWorkGroup
+                Resource: arn:aws:athena:ap-south-1:654654496534:workgroup/primary
+              - Sid: GlueCatalogReadUnified
+                Effect: Allow
+                Action:
+                  - glue:GetDatabase
+                  - glue:GetTable
+                  - glue:GetTables
+                  - glue:GetPartition
+                  - glue:GetPartitions
+                Resource:
+                  - arn:aws:glue:ap-south-1:654654496534:catalog
+                  - arn:aws:glue:ap-south-1:654654496534:database/unified
+                  - arn:aws:glue:ap-south-1:654654496534:table/unified/*
+              - Sid: S3AthenaOutput
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:ListBucket
+                  # Athena's StartQueryExecution calls HeadBucket/GetBucketLocation
+                  # to "verify" the output bucket before running any query -
+                  # missing this makes every Athena-backed endpoint 500 with
+                  # "Unable to verify/create output bucket". Found live in
+                  # voltrack-apis (same policy shape, same gap); added here
+                  # preventively before voltrack-dashboard's battery Athena
+                  # service ever hit it.
+                  - s3:GetBucketLocation
+                Resource:
+                  - arn:aws:s3:::tmpl-athena-output
+                  - arn:aws:s3:::tmpl-athena-output/*
+              - Sid: S3MediaEnvScoped
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource:
+                  - !Sub arn:aws:s3:::tmpl-static-assests/${Environment}-voltrack/media/*
+              - Sid: S3StaticShared
+                # Static build artifacts are shared across all 3 envs from one
+                # common prefix (user direction) - not env-scoped like media.
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource:
+                  - arn:aws:s3:::tmpl-static-assests/voltrack/static/*
+              - Sid: S3StaticAssetsListScoped
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                Resource: arn:aws:s3:::tmpl-static-assests
+                Condition:
+                  StringLike:
+                    s3:prefix:
+                      - !Sub ${Environment}-voltrack/media/*
+                      - voltrack/static/*
+              - Sid: SQSPollerQueue
+                Effect: Allow
+                Action:
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                Resource: '*'
+              - Sid: ECSExecSSMChannel
+                Effect: Allow
+                Action:
+                  - ssmmessages:CreateControlChannel
+                  - ssmmessages:CreateDataChannel
+                  - ssmmessages:OpenControlChannel
+                  - ssmmessages:OpenDataChannel
+                Resource: '*'
+              - Sid: SecretsManagerConfigRead
+                # App fetches its own config from Secrets Manager directly at
+                # boot (voltrack/voltrack/settings.py) - zero-S3, no shared
+                # bucket in the path. Task role (not exec role) needs this
+                # since the app code itself calls GetSecretValue, not ECS.
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SecretArn
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-dashboard
+        - Key: env
+          Value: !Ref Environment
+
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub voltrack-dashboard-${Environment}
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      Cpu: !Ref TaskCpu
+      Memory: !Ref TaskMemory
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: dashboard
+          Image: !Sub 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-dashboard:${ImageTag}
+          Essential: true
+          MemoryReservation: 768
+          PortMappings:
+            - ContainerPort: 8003
+              Protocol: tcp
+          Command:
+            - /bin/sh
+            - -c
+            - >
+              python manage.py collectstatic --noinput &&
+              exec gunicorn voltrack.wsgi:application
+              --bind 0.0.0.0:8003 --workers 2 --threads 2 --timeout 120
+              --max-requests 500 --max-requests-jitter 50
+              --access-logfile - --error-logfile -
+          Environment:
+            - Name: VOLTRACK_DASHBOARD_SECRET_ID
+              Value: !Ref SecretArn
+            - Name: AWS_REGION
+              Value: ap-south-1
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: ap-south-1
+              awslogs-stream-prefix: dashboard
+
+        - Name: celery-worker
+          Image: !Sub 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-dashboard:${ImageTag}
+          Essential: false
+          MemoryReservation: 512
+          Command:
+            - /bin/sh
+            - -c
+            - exec celery -A voltrack worker -l info --concurrency=2
+          Environment:
+            - Name: VOLTRACK_DASHBOARD_SECRET_ID
+              Value: !Ref SecretArn
+            - Name: AWS_REGION
+              Value: ap-south-1
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: ap-south-1
+              awslogs-stream-prefix: celery-worker
+
+        - Name: celery-beat
+          Image: !Sub 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-dashboard:${ImageTag}
+          Essential: false
+          MemoryReservation: 256
+          Command:
+            - /bin/sh
+            - -c
+            - exec celery -A voltrack beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
+          Environment:
+            - Name: VOLTRACK_DASHBOARD_SECRET_ID
+              Value: !Ref SecretArn
+            - Name: AWS_REGION
+              Value: ap-south-1
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: ap-south-1
+              awslogs-stream-prefix: celery-beat
+
+        - Name: sqs-poller
+          Image: !Sub 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-dashboard:${ImageTag}
+          Essential: false
+          MemoryReservation: 256
+          Command:
+            - /bin/sh
+            - -c
+            - exec python manage.py process_vendor_alerts
+          Environment:
+            - Name: VOLTRACK_DASHBOARD_SECRET_ID
+              Value: !Ref SecretArn
+            - Name: AWS_REGION
+              Value: ap-south-1
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: ap-south-1
+              awslogs-stream-prefix: sqs-poller
+
+        - Name: redis
+          # Switched from ElastiCache to sidecar per user cost decision
+          # (~$4/mo vs ~$37/mo across 3 envs) - accepted tradeoff: broker/
+          # cache state is lost on every task replacement/deploy, since this
+          # is the real Celery broker+backend, not just a cache. See
+          # VOLTRACK_DASHBOARD_MIGRATION_PLAN.md.
+          Image: redis:7-alpine
+          Command:
+            - redis-server
+            - --appendonly
+            - 'no'
+            - --maxmemory
+            - 256mb
+            - --maxmemory-policy
+            - allkeys-lru
+          Essential: false
+          MemoryReservation: 128
+          PortMappings:
+            - ContainerPort: 6379
+              Protocol: tcp
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: ap-south-1
+              awslogs-stream-prefix: redis
+
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-dashboard
+        - Key: env
+          Value: !Ref Environment
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: !Sub voltrack-dash-${Environment}-tg
+      Protocol: HTTP
+      Port: 8003
+      VpcId: !Ref VpcId
+      TargetType: ip
+      HealthCheckPath: /login/
+      HealthCheckProtocol: HTTP
+      HealthCheckIntervalSeconds: 30
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-dashboard
+        - Key: env
+          Value: !Ref Environment
+
+  ListenerRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ListenerArn: !Ref HttpsListenerArn
+      Priority: !Ref ListenerPriority
+      Conditions:
+        - Field: host-header
+          Values:
+            - !Ref HostHeader
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroup
+      Tags:
+        - Key: team
+          Value: bfi
+
+  Service:
+    Type: AWS::ECS::Service
+    DependsOn: ListenerRule
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ServiceName: !Sub voltrack-dashboard-${Environment}-service
+      Cluster: !Ref ClusterName
+      TaskDefinition: !Ref TaskDefinition
+      DesiredCount: !Ref DesiredCount
+      HealthCheckGracePeriodSeconds: 300
+      EnableExecuteCommand: true
+      CapacityProviderStrategy:
+        - CapacityProvider: !Ref CapacityProvider
+          Weight: 1
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets: !Ref SubnetIds
+          SecurityGroups:
+            - !Ref TaskSecurityGroupId
+          AssignPublicIp: ENABLED
+      LoadBalancers:
+        - ContainerName: dashboard
+          ContainerPort: 8003
+          TargetGroupArn: !Ref TargetGroup
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-dashboard
+        - Key: env
+          Value: !Ref Environment

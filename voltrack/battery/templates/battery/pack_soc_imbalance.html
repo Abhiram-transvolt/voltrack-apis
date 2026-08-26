@@ -4,6 +4,109 @@
 {% block title %}Battery Pack SoC Imbalance Dashboard — Voltrack{% endblock %}
 
 {% block content %}
+<style>
+    body.theme-dark .bg-white {
+        background-color: #0f172a !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .bg-gray-50 {
+        background-color: #111827 !important;
+    }
+
+    body.theme-dark .bg-gray-100 {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark .text-gray-900,
+    body.theme-dark .text-gray-800 {
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-600 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark .text-gray-500,
+    body.theme-dark .text-gray-400 {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .border,
+    body.theme-dark .border-gray-100,
+    body.theme-dark .border-gray-200,
+    body.theme-dark .border-gray-300 {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .shadow-sm,
+    body.theme-dark .shadow-md,
+    body.theme-dark .shadow-2xl {
+        box-shadow: none !important;
+    }
+
+    body.theme-dark .hover\:bg-gray-50:hover,
+    body.theme-dark .hover\:bg-gray-100:hover,
+    body.theme-dark .hover\:bg-gray-200:hover {
+        background-color: #1e293b !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark input,
+    body.theme-dark select {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark input::placeholder {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .bg-blue-50 {
+        background-color: rgba(37, 99, 235, 0.16) !important;
+        border-color: rgba(37, 99, 235, 0.35) !important;
+    }
+
+    body.theme-dark .text-blue-900 {
+        color: #93c5fd !important;
+    }
+
+    body.theme-dark .bg-green-100.text-green-800 {
+        background-color: rgba(16, 185, 129, 0.18) !important;
+        color: #6ee7b7 !important;
+    }
+
+    body.theme-dark .bg-amber-100.text-amber-800 {
+        background-color: rgba(245, 158, 11, 0.18) !important;
+        color: #fcd34d !important;
+    }
+
+    body.theme-dark .bg-orange-100.text-orange-800 {
+        background-color: rgba(249, 115, 22, 0.18) !important;
+        color: #fdba74 !important;
+    }
+
+    body.theme-dark .bg-red-100.text-red-800 {
+        background-color: rgba(239, 68, 68, 0.18) !important;
+        color: #fca5a5 !important;
+    }
+
+    body.theme-dark .bg-white\/50,
+    body.theme-dark .bg-white.bg-opacity-75,
+    body.theme-dark #chartsLoadingOverlay,
+    body.theme-dark #drawerPackLoader,
+    body.theme-dark #tableModalPackLoader {
+        background-color: rgba(15, 23, 42, 0.75) !important;
+    }
+
+    body.theme-dark #vehicleDrawerOverlay,
+    body.theme-dark #vehicleTableModalOverlay,
+    body.theme-dark #dailyModalOverlay {
+        background: rgba(2, 6, 23, 0.75) !important;
+    }
+</style>
 <div class="px-4 py-6 md:px-6 lg:px-8 space-y-6">
 
     <!-- Header & Filters -->
@@ -12,25 +115,26 @@
             <h1 class="text-2xl font-bold text-gray-900 ">Pack SoC Imbalance</h1>
             <p class="text-sm text-gray-500 ">Monitor battery pack State of Charge (SoC) imbalance across the fleet</p>
         </div>
+        <!-- Filters. Every control is pinned to h-9 rather than relying on
+             padding: date inputs carry their own intrinsic padding that differs
+             per browser, so padding alone leaves them a few px off the rest. -->
         <div class="flex flex-wrap items-center gap-3 bg-white p-3 rounded-lg border border-gray-200 shadow-sm">
-            <!-- Filters -->
-            <div class="flex items-center gap-2">
-                <input type="text" id="filter-reg-no" placeholder="Registration No." data-vehicle-suggester
-                    class="border border-gray-300 rounded-md px-3 py-1.5 text-sm w-52 focus:outline-none focus:ring-2 focus:ring-blue-500" />
-            </div>
+            <input type="text" id="filter-reg-no" placeholder="Registration No." data-vehicle-suggester
+                class="h-9 w-52 border border-gray-300 rounded-md px-3 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors" />
+
             <div class="flex items-center gap-2">
                 <input type="date" id="filter-start-date"
-                    class="text-sm border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500   " />
-                <span class="text-gray-500">to</span>
+                    class="h-9 w-40 border border-gray-300 rounded-md px-3 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors" />
+                <span class="text-sm text-gray-500">to</span>
                 <input type="date" id="filter-end-date"
-                    class="text-sm border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500   " />
+                    class="h-9 w-40 border border-gray-300 rounded-md px-3 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors" />
             </div>
 
             <button id="applyFiltersBtn"
-                class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md shadow-sm transition-colors">Apply
+                class="h-9 px-4 inline-flex items-center justify-center bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md shadow-sm transition-colors whitespace-nowrap">Apply
                 Filters</button>
-            <button id="resetFiltersBtn"
-                class="px-3 py-2 text-gray-600 bg-gray-100 hover:bg-gray-200   :bg-gray-600 text-sm font-medium rounded-md transition-colors"><i
+            <button id="resetFiltersBtn" title="Reset filters"
+                class="h-9 w-9 inline-flex items-center justify-center text-gray-600 bg-gray-100 hover:bg-gray-200 border border-gray-200 text-sm font-medium rounded-md transition-colors"><i
                     data-lucide="rotate-ccw" class="w-4 h-4"></i></button>
         </div>
     </div>
@@ -163,13 +267,15 @@
             <div class="flex items-center gap-2">
                 <div class="relative">
                     <input type="text" id="tableSearch" placeholder="Search vehicles..." data-vehicle-suggester
-                        class="border border-gray-300 rounded-md pl-8 pr-3 py-1.5 text-sm w-52 focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                    <i data-lucide="search" class="w-4 h-4 absolute left-2.5 top-2.5 text-gray-400"></i>
+                        class="h-9 w-52 border border-gray-300 rounded-md pl-8 pr-3 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors" />
+                    <!-- (36 - 16) / 2 = 10px, so the icon sits dead centre. -->
+                    <i data-lucide="search"
+                        class="w-4 h-4 absolute left-2.5 top-2.5 text-gray-400 pointer-events-none"></i>
                 </div>
                 <button id="exportCsvBtn"
-                    class="p-2 bg-white  border border-gray-300  rounded-md shadow-sm hover:bg-gray-50 :bg-gray-600"
+                    class="h-9 w-9 inline-flex items-center justify-center bg-white border border-gray-300 rounded-md shadow-sm hover:bg-gray-50 transition-colors"
                     title="Export CSV">
-                    <i data-lucide="download" class="w-4 h-4 text-gray-600 "></i>
+                    <i data-lucide="download" class="w-4 h-4 text-gray-600"></i>
                 </button>
             </div>
         </div>
@@ -440,7 +546,119 @@
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
 <!-- Load Chart.js Annotation Plugin -->
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@2.1.0/dist/chartjs-plugin-annotation.min.js"></script>
+<!-- Load QRCode library for watermarks -->
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
 <script>
+    const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
+    const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
+
+    function generateQRImage(payload) {
+        return new Promise((resolve, reject) => {
+            let attempts = 0;
+            const maxAttempts = 30;
+            const tryGenerate = () => {
+                if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
+                    attempts++;
+                    if (attempts >= maxAttempts) {
+                        reject(new Error('QRCode library not available'));
+                        return;
+                    }
+                    setTimeout(tryGenerate, 200);
+                    return;
+                }
+                const canvasEl = document.createElement('canvas');
+                QRCode.toCanvas(canvasEl, payload, {
+                    errorCorrectionLevel: 'M', margin: 1, width: 256,
+                    color: { dark: '#000000', light: '#FFFFFF' }
+                }, function(err) {
+                    if (err) reject(err); else resolve(canvasEl);
+                });
+            };
+            tryGenerate();
+        });
+    }
+
+    Chart.register({
+        id: 'transvolt-global-bar-watermark',
+        afterDraw(chart) {
+            if (chart.config.type !== 'bar') return;
+            
+            const isDark = document.body.classList.contains('theme-dark');
+            const wm = {
+                text: 'TRANSVOLT',
+                alpha: isDark ? 0.05 : 0.08,
+                scale: 0.30,
+                minFontSize: 22,
+                maxFontSize: 72,
+                color: isDark ? '#e2e8f0' : '#000000',
+                fontWeight: 'bold',
+                fontFamily: 'sans-serif',
+                showQr: true,
+                qrScale: 0.10,
+                qrMinSize: 40,
+                qrMaxSize: 150,
+                qrPadding: 8,
+                qrBgAlpha: 0.9,
+                qrUserName: chartQrUserName,
+                qrEmail: chartQrEmail
+            };
+
+            if (typeof chart._qrInitialized === 'undefined') {
+                chart._qrInitialized = true;
+                chart._qrCanvas = null;
+                const qrPayload = `Name: ${wm.qrUserName || 'user'}\nEmail: ${wm.qrEmail || ''}`;
+                generateQRImage(qrPayload).then(canvas => {
+                    chart._qrCanvas = canvas;
+                    chart.update();
+                }).catch(e => console.log('QR Gen error', e));
+            }
+
+            const { ctx, chartArea: ca } = chart;
+            if (!ca) return;
+
+            const chartWidth = ca.right - ca.left;
+            const chartHeight = ca.bottom - ca.top;
+            const minDimension = Math.min(chartWidth, chartHeight);
+            const fontSize = Math.max(wm.minFontSize, Math.min(wm.maxFontSize, minDimension * wm.scale));
+
+            ctx.save();
+            ctx.globalAlpha = wm.alpha;
+            ctx.font = `${wm.fontWeight} ${fontSize}px ${wm.fontFamily}`;
+            ctx.fillStyle = wm.color;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            const centerX = ca.left + (ca.right - ca.left) / 2;
+            const centerY = ca.top + (ca.bottom - ca.top) / 2;
+            ctx.fillText(wm.text, centerX, centerY);
+
+            if (wm.showQr && chart._qrCanvas) {
+                const qrSize = Math.max(wm.qrMinSize, Math.min(wm.qrMaxSize, minDimension * wm.qrScale));
+                const qrX = ca.right - qrSize - wm.qrPadding;
+                const qrY = ca.bottom - qrSize - wm.qrPadding;
+
+                ctx.save();
+                ctx.globalAlpha = wm.qrBgAlpha;
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
+                ctx.strokeStyle = '#333333';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
+                ctx.restore();
+
+                ctx.save();
+                ctx.globalAlpha = 1.0;
+                try {
+                    ctx.drawImage(chart._qrCanvas, qrX, qrY, qrSize, qrSize);
+                } catch (err) { }
+                ctx.restore();
+            }
+            ctx.restore();
+        }
+    });
+</script>
+<script>
+    var topPriorityChart, dailyMaxTrendChart, packFailureChart, drawerTrendChart, dailyModalChartInstance, singleDayVehiclesChart, drawerPackChart, tableModalTrendChart;
     document.addEventListener('DOMContentLoaded', function () {
         let rawData = [];
         let aggregatedData = [];
@@ -457,7 +675,6 @@
         };
 
         // Charts Instances
-        let topPriorityChart, dailyMaxTrendChart, packFailureChart, drawerTrendChart, dailyModalChartInstance;
 
         // Global filter state for chart-to-table filtering
         let activeSeverityFilter = null;
@@ -468,7 +685,6 @@
             tableBody: document.getElementById('tableBody'),
             tableEmptyState: document.getElementById('tableEmptyState'),
             tableLoadingState: document.getElementById('tableLoadingState'),
-            applyFiltersBtn: document.getElementById('applyFiltersBtn'),
             resetFiltersBtn: document.getElementById('resetFiltersBtn'),
             searchInput: document.getElementById('tableSearch'),
             exportCsvBtn: document.getElementById('exportCsvBtn'),
@@ -491,8 +707,39 @@
         yesterday.setDate(today.getDate() - 1);
         const lastWeek = new Date(yesterday);
         lastWeek.setDate(yesterday.getDate() - 7);
-        document.getElementById('filter-end-date').value = yesterday.toISOString().split('T')[0];
-        document.getElementById('filter-start-date').value = lastWeek.toISOString().split('T')[0];
+        
+        const startDateInput = document.getElementById('filter-start-date');
+        const endDateInput = document.getElementById('filter-end-date');
+        
+        endDateInput.value = yesterday.toISOString().split('T')[0];
+        startDateInput.value = lastWeek.toISOString().split('T')[0];
+
+        // Date Validation
+        startDateInput.addEventListener('change', function() {
+            if (this.value) {
+                endDateInput.min = this.value;
+                if (endDateInput.value && endDateInput.value < this.value) {
+                    endDateInput.value = this.value;
+                }
+            } else {
+                endDateInput.removeAttribute('min');
+            }
+        });
+
+        endDateInput.addEventListener('change', function() {
+            if (this.value) {
+                startDateInput.max = this.value;
+                if (startDateInput.value && startDateInput.value > this.value) {
+                    startDateInput.value = this.value;
+                }
+            } else {
+                startDateInput.removeAttribute('max');
+            }
+        });
+
+        // Initialize min/max on load
+        if (startDateInput.value) endDateInput.min = startDateInput.value;
+        if (endDateInput.value) startDateInput.max = endDateInput.value;
 
         // Helper: Badge Classes
         function getSeverity(diff) {
@@ -730,17 +977,25 @@
 
             // Sorting
             filteredData.sort((a, b) => {
-                let sortCol = currentSort.col;
-                if (sortCol === 'max_diff') sortCol = 'soc_pack_diff';
-                if (sortCol === 'latest_dt') sortCol = 'dt';
-                
-                let valA = a[sortCol] !== undefined ? a[sortCol] : 0;
-                let valB = b[sortCol] !== undefined ? b[sortCol] : 0;
-                
-                if (valA < valB) return currentSort.asc ? -1 : 1;
-                if (valA > valB) return currentSort.asc ? 1 : -1;
-                return 0;
-            });
+                  let sortCol = currentSort.col;
+                  if (sortCol === 'max_diff') sortCol = 'soc_pack_diff';
+                  if (sortCol === 'latest_dt') sortCol = 'dt';
+                  if (sortCol === 'pack_a') sortCol = 'pack_a_soc';
+                  if (sortCol === 'pack_b') sortCol = 'pack_b_soc';
+                  if (sortCol === 'pack_c') sortCol = 'pack_c_soc';
+                  
+                  let valA = a[sortCol] !== undefined && a[sortCol] !== null ? a[sortCol] : (typeof a[sortCol] === 'string' ? '' : -999999);
+                  let valB = b[sortCol] !== undefined && b[sortCol] !== null ? b[sortCol] : (typeof b[sortCol] === 'string' ? '' : -999999);
+                  
+                  if (typeof valA === 'string' && typeof valB === 'string') {
+                      valA = valA.toLowerCase();
+                      valB = valB.toLowerCase();
+                  }
+                  
+                  if (valA < valB) return currentSort.asc ? -1 : 1;
+                  if (valA > valB) return currentSort.asc ? 1 : -1;
+                  return 0;
+              });
 
             currentPage = 1;
             updateDashboard();
@@ -1062,7 +1317,7 @@
                 },
                 options: {
                     ...chartOptionsBase,
-                    indexAxis: 'y',
+                    indexAxis: 'y', scales: { x: { title: { display: true, text: 'Occurrences' } }, y: { title: { display: true, text: 'Vehicle' } } },
                     plugins: {
                         ...chartOptionsBase.plugins,
                         annotation: thresholdAnnotationX,
@@ -1150,7 +1405,8 @@
                     ...chartOptionsBase,
                     scales: {
                         ...chartOptionsBase.scales,
-                        y: { ...chartOptionsBase.scales.y, beginAtZero: true }
+                        x: { title: { display: true, text: 'Date' } },
+                        y: { ...chartOptionsBase.scales.y, beginAtZero: true, title: { display: true, text: 'Max Diff (%)' } }
                     },
                     plugins: {
                         ...chartOptionsBase.plugins,
@@ -1240,7 +1496,10 @@
         body { background-color: #f8fafc; padding: 24px; font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box; }
         .modal-container { background: white; border-radius: 12px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); max-width: 1200px; margin: 0 auto; width: 100%; overflow: hidden; display: flex; flex-direction: column; flex: 1; }
         #closeDrawerBtn, #btnOpenDrawerInTab { display: none !important; }
-        .flex-1.overflow-y-auto { overflow-y: visible !important; flex: none !important; }
+        .flex-1.overflow-y-auto { overflow: visible !important; height: auto !important; max-height: none !important; flex: none !important; }
+        .modal-container { overflow: visible !important; height: auto !important; max-height: none !important; }
+        .h-\[60vh\] { height: auto !important; min-height: 600px; }
+        .max-h-\[90vh\] { max-height: none !important; }
     </style>
 </head>
 <body>
@@ -1251,18 +1510,7 @@
         lucide.createIcons();
         window.onload = function() {
             const ctx = document.getElementById('drawerTrendChart').getContext('2d');
-            new Chart(ctx, {
-                type: 'bar',
-                data: ${JSON.stringify(chartData)},
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { display: false } },
-                    scales: {
-                        y: { beginAtZero: true }
-                    }
-                }
-            });
+            new Chart(ctx, { type: 'bar', data: ${JSON.stringify(chartData)}, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { title: { display: true, text: 'Date' } }, y: { beginAtZero: true, title: { display: true, text: 'SOC Diff (%)' } } } } });
             
             ${ 'drawerPackChart && drawerPackChart.data' ? `
             const packData = ${JSON.stringify(drawerPackChart ? drawerPackChart.data : null)};
@@ -1465,10 +1713,9 @@
                 data: { labels: [], datasets: [] },
                 options: {
                     ...chartOptionsBase,
-                    maintainAspectRatio: false,
+                    maintainAspectRatio: false, scales: { x: { title: { display: true, text: 'Date' } }, y: { title: { display: true, text: 'SOC Diff (%)' } } },
                     animation: false,
-                    scales: {
-                        x: { display: true },
+                    scales: { x: { display: true, title: { display: true, text: 'Time' } },
                         yDelta: {
                             type: 'linear', display: true, position: 'left',
                             title: { display: true, text: 'Delta (%)' }
@@ -1694,7 +1941,10 @@
         body { background-color: #f8fafc; padding: 24px; font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box; }
         .modal-container { background: white; border-radius: 12px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); max-width: 1200px; margin: 0 auto; width: 100%; overflow: hidden; display: flex; flex-direction: column; flex: 1; }
         #closeTableModalBtn, #btnOpenTableModalInTab { display: none !important; }
-        .flex-1.overflow-y-auto { overflow-y: visible !important; flex: none !important; } /* Allow full scrolling in new tab */
+        .flex-1.overflow-y-auto { overflow: visible !important; height: auto !important; max-height: none !important; flex: none !important; }
+        .modal-container { overflow: visible !important; height: auto !important; max-height: none !important; }
+        .h-\[60vh\] { height: auto !important; min-height: 600px; }
+        .max-h-\[90vh\] { max-height: none !important; }
     </style>
 </head>
 <body>
@@ -1706,14 +1956,14 @@
         window.onload = function() {
             const ctx = document.getElementById('tableModalTrendChart').getContext('2d');
             new Chart(ctx, {
-                type: 'bar',
+                type: 'line',
                 data: ${JSON.stringify(chartData)},
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
-                    plugins: { legend: { display: false } },
-                    scales: {
-                        y: { beginAtZero: true }
+                    plugins: { legend: { display: true, position: 'top' } },
+                    scales: { x: { display: true, title: { display: true, text: 'Time' } },
+                        yDelta: { type: 'linear', display: true, position: 'left', title: { display: true, text: 'Delta (%)' } }
                     }
                 }
             });
@@ -1823,8 +2073,7 @@
                     ...chartOptionsBase,
                     maintainAspectRatio: false,
                     animation: false,
-                    scales: {
-                        x: { display: true },
+                    scales: { x: { display: true, title: { display: true, text: 'Time' } },
                         yDelta: {
                             type: 'linear', display: true, position: 'left',
                             title: { display: true, text: 'Delta (%)' }
@@ -2008,7 +2257,7 @@
                 },
                 options: {
                     ...chartOptionsBase,
-                    maintainAspectRatio: false,
+                    maintainAspectRatio: false, scales: { x: { title: { display: true, text: 'Vehicle' } }, y: { title: { display: true, text: 'Max Diff (%)' } } },
                     plugins: {
                         ...chartOptionsBase.plugins,
                         legend: { display: false },
@@ -2108,7 +2357,10 @@
         });
 
         // Event Listeners
-        elements.applyFiltersBtn.addEventListener('click', fetchData);
+        document.getElementById('filter-start-date').addEventListener('change', fetchData);
+        document.getElementById('filter-end-date').addEventListener('change', fetchData);
+        document.getElementById('filter-reg-no').addEventListener('change', fetchData);
+        
         elements.resetFiltersBtn.addEventListener('click', () => {
             document.getElementById('filter-reg-no').value = '';
             const today = new Date();
@@ -2116,11 +2368,24 @@
             yesterday.setDate(today.getDate() - 1);
             const lastWeek = new Date(yesterday);
             lastWeek.setDate(yesterday.getDate() - 7);
-            document.getElementById('filter-end-date').value = yesterday.toISOString().split('T')[0];
-            document.getElementById('filter-start-date').value = lastWeek.toISOString().split('T')[0];
+            
+            const startInput = document.getElementById('filter-start-date');
+            const endInput = document.getElementById('filter-end-date');
+            
+            startInput.value = lastWeek.toISOString().split('T')[0];
+            endInput.value = yesterday.toISOString().split('T')[0];
+            endInput.min = startInput.value;
+            startInput.max = endInput.value;
+
             activeSeverityFilter = null;
             elements.searchInput.value = '';
             currentSort = { col: 'max_diff', asc: false };
+            
+            if (typeof dailyMaxTrendChart !== 'undefined' && dailyMaxTrendChart) dailyMaxTrendChart.resetZoom();
+            if (typeof singleDayVehiclesChart !== 'undefined' && singleDayVehiclesChart) singleDayVehiclesChart.resetZoom();
+            if (typeof topPriorityChart !== 'undefined' && topPriorityChart) topPriorityChart.resetZoom();
+            if (typeof packFailureChart !== 'undefined' && packFailureChart && typeof packFailureChart.resetZoom === 'function') packFailureChart.resetZoom();
+            
             fetchData();
         });
         elements.searchInput.addEventListener('input', () => {

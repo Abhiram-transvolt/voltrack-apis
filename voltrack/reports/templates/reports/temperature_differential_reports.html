@@ -400,14 +400,17 @@ function drawTemperatureChartBranding() {
     ctx.fillText('TRANSVOLT', cssWidth / 2, cssHeight / 2);
     ctx.restore();
     if (temperatureQrCanvas) {
-        const qrSize = Math.max(36, Math.min(120, minDim * 0.10));
-        const pad = 8;
-        const qrX = Math.max(0, cssWidth - qrSize - pad);
-        const qrY = Math.max(0, cssHeight - qrSize - pad);
+        const qrSize = Math.max(34, Math.min(78, minDim * 0.065));
+        const pad = 10;
+        // Corner placement, so the badge stays clear of the plotted data:
+        // 'top-right' (default) | 'bottom-right' | 'top-left' | 'bottom-left'
+        const qrPos = 'top-right';
+        const qrX = qrPos.endsWith('-left') ? pad : Math.max(0, cssWidth - qrSize - pad);
+        const qrY = qrPos.startsWith('top-') ? pad : Math.max(0, cssHeight - qrSize - pad);
         ctx.save(); ctx.globalAlpha = 0.9; ctx.fillStyle = '#ffffff';
-        ctx.fillRect(qrX-5, qrY-5, qrSize+10, qrSize+10);
-        ctx.strokeStyle = '#333333'; ctx.lineWidth = 2;
-        ctx.strokeRect(qrX-5, qrY-5, qrSize+10, qrSize+10); ctx.restore();
+        ctx.fillRect(qrX-4, qrY-4, qrSize+8, qrSize+8);
+        ctx.strokeStyle = '#333333'; ctx.lineWidth = 1;
+        ctx.strokeRect(qrX-4, qrY-4, qrSize+8, qrSize+8); ctx.restore();
         ctx.save(); ctx.globalAlpha = 1.0;
         try { ctx.drawImage(temperatureQrCanvas, qrX, qrY, qrSize, qrSize); } catch(e) {}
         ctx.restore();

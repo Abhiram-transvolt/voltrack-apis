@@ -473,9 +473,9 @@ class DataSourceManager:
         try:
             # Get defaults from settings if not provided
             if not vendor:
-                vendor = getattr(settings, 'TWINS_API_VENDOR', 'iplt')
+                vendor = getattr(settings, 'TWINS_VENDOR', 'iplt')
             if not spv:
-                spv = getattr(settings, 'TWINS_API_SPV', 'ultratech')
+                spv = getattr(settings, 'TWINS_SPV', 'ultratech')
             
             # Get API token
             api_token = getattr(settings, 'TWINS_API_TOKEN')
@@ -808,9 +808,9 @@ def fetch_range_as_dataframe(
         try:
             # Get defaults from settings if not provided
             if not vendor:
-                vendor = getattr(settings, 'TWINS_API_VENDOR', 'iplt')
+                vendor = getattr(settings, 'TWINS_VENDOR', 'iplt')
             if not spv:
-                spv = getattr(settings, 'TWINS_API_SPV', 'ultratech')
+                spv = getattr(settings, 'TWINS_SPV', 'ultratech')
             
             # Get API token
             api_token = getattr(settings, 'TWINS_API_TOKEN')

@@ -24,6 +24,131 @@
     .lfa-card:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
     .lfa-card.active { border-color:#2563eb; box-shadow:0 0 0 2px rgba(37,99,235,0.25); }
     .lfa-card.disabled { opacity:.45; cursor:not-allowed; pointer-events:none; }
+
+    body.theme-dark .bg-white {
+        background: #0f172a !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .text-gray-900,
+    body.theme-dark .text-gray-800,
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-600,
+    body.theme-dark .text-gray-500,
+    body.theme-dark .text-gray-400 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark .border,
+    body.theme-dark .border-gray-200,
+    body.theme-dark .border-gray-300,
+    body.theme-dark .divide-gray-200 > :not([hidden]) ~ :not([hidden]),
+    body.theme-dark .divide-gray-100 > :not([hidden]) ~ :not([hidden]) {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .bg-gray-50 {
+        background-color: #111827 !important;
+    }
+
+    body.theme-dark .bg-gray-100 {
+        background-color: #1e293b !important;
+    }
+
+    body.theme-dark .hover\:bg-gray-50:hover,
+    body.theme-dark .hover\:bg-gray-100:hover,
+    body.theme-dark tr.hover\:bg-gray-50:hover {
+        background-color: #1e293b !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark select,
+    body.theme-dark input {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark .lfa-seg {
+        background: #111827 !important;
+        box-shadow: none !important;
+    }
+
+    body.theme-dark .lfa-seg-btn {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .lfa-seg-btn:hover {
+        color: #e2e8f0 !important;
+    }
+
+    body.theme-dark .lfa-seg-btn.active {
+        background: #1e293b !important;
+        color: #60a5fa !important;
+        box-shadow: none !important;
+    }
+
+    body.theme-dark .lfa-tab-btn {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .lfa-tab-btn:hover {
+        color: #e2e8f0 !important;
+    }
+
+    body.theme-dark .lfa-tab-btn.active {
+        border-color: #60a5fa !important;
+        color: #60a5fa !important;
+        background: rgba(37,99,235,0.15) !important;
+    }
+
+    body.theme-dark .lfa-card:hover {
+        border-color: #475569 !important;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.35) !important;
+    }
+
+    body.theme-dark .bg-red-100.text-red-800 {
+        background-color: rgba(239, 68, 68, 0.18) !important;
+        color: #fca5a5 !important;
+    }
+
+    body.theme-dark .bg-orange-100.text-orange-800 {
+        background-color: rgba(245, 158, 11, 0.18) !important;
+        color: #fcd34d !important;
+    }
+
+    body.theme-dark .bg-purple-100.text-purple-800 {
+        background-color: rgba(147, 51, 234, 0.18) !important;
+        color: #d8b4fe !important;
+    }
+
+    body.theme-dark .bg-blue-100.text-blue-800 {
+        background-color: rgba(37, 99, 235, 0.18) !important;
+        color: #93c5fd !important;
+    }
+
+    body.theme-dark .bg-indigo-100.text-indigo-800 {
+        background-color: rgba(79, 70, 229, 0.18) !important;
+        color: #a5b4fc !important;
+    }
+
+    body.theme-dark .bg-rose-100.text-rose-800 {
+        background-color: rgba(225, 29, 72, 0.18) !important;
+        color: #fda4af !important;
+    }
+
+    body.theme-dark .bg-gray-100.text-gray-800 {
+        background-color: rgba(148, 163, 184, 0.18) !important;
+        color: #e2e8f0 !important;
+    }
+
+    body.theme-dark .border-blue-200 {
+        border-color: rgba(37, 99, 235, 0.35) !important;
+    }
+
+    body.theme-dark .border-orange-200 {
+        border-color: rgba(245, 158, 11, 0.35) !important;
+    }
 </style>
 
 <div class="space-y-4 p-1">
@@ -331,7 +456,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 },
                 scales: {
                     y: { beginAtZero: c.yZero, suggestedMin: c.yMin, suggestedMax: c.yMax, title: { display: true, text: c.yTitle, color: th.text }, ticks: { color: th.text, callback: v => v + (c.unit ? ' ' + c.unit : '') }, grid: { color: th.grid } },
-                    x: { ticks: { color: th.text, maxRotation: 90, minRotation: 45, autoSkip: false, font: { size: 9 } }, grid: { color: th.grid } }
+                    x: { title: { display: true, text: 'Vehicle', color: th.text }, ticks: { color: th.text, maxRotation: 90, minRotation: 45, autoSkip: false, font: { size: 9 } }, grid: { color: th.grid } }
                 }
             }
         });

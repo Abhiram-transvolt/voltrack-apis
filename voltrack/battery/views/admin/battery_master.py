@@ -3,6 +3,11 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Q, Count
 from battery.models import BatteryMaster
 
+# Projects running swappable batteries: packs move between vehicles, so there is
+# no stable per-vehicle battery master to record. These never have rows here, and
+# the page says so rather than rendering empty scaffolding.
+SWAPPABLE_PROJECTS = {'GTI', 'JM_BAXI'}
+
 
 @login_required
 def battery_master_list(request):
@@ -66,6 +71,11 @@ def battery_master_list(request):
         'depot_filter': depot_filter,
         'model_filter': model_filter,
         'selected_project': selected_project,
+        # Drives the full-page empty state. Based on the unfiltered count, so a
+        # search that matches nothing still keeps the filters and table on screen
+        # (that case has its own in-table message).
+        'has_any_records': total_count > 0,
+        'is_swappable_project': selected_project in SWAPPABLE_PROJECTS,
     }
     
     return render(request, 'battery/admin/battery_master.html', context)

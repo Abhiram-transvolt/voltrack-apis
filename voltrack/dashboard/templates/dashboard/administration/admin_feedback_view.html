@@ -344,9 +344,13 @@
                             {% endif %}
                         </td>
                         <td class="px-3 py-2">
-                            <form method="post" action="{% url 'dashboard:admin_update_feedback_status' feedback.id %}" class="inline">
+                            <!-- Submitted over fetch() by feedback-inline-update.js, so the
+                                 filters above stay put. `next` is the no-JS fallback. -->
+                            <form method="post" action="{% url 'dashboard:admin_update_feedback_status' feedback.id %}"
+                                  class="inline" data-inline-update>
                                 {% csrf_token %}
-                                <select name="status" onchange="this.form.submit()" class="text-[11px] px-2 py-0.5 rounded border-0 focus:ring-1 cursor-pointer {% if feedback.status == 'open' %}bg-amber-100 text-amber-800 focus:ring-amber-500{% elif feedback.status == 'working' %}bg-blue-100 text-blue-800 focus:ring-blue-500{% else %}bg-green-100 text-green-800 focus:ring-green-500{% endif %}">
+                                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                <select name="status" class="text-[11px] px-2 py-0.5 rounded border-0 focus:ring-1 cursor-pointer {% if feedback.status == 'open' %}bg-amber-100 text-amber-800 focus:ring-amber-500{% elif feedback.status == 'working' %}bg-blue-100 text-blue-800 focus:ring-blue-500{% else %}bg-green-100 text-green-800 focus:ring-green-500{% endif %}">
                                     <option value="open" {% if feedback.status == 'open' %}selected{% endif %}>Open</option>
                                     <option value="working" {% if feedback.status == 'working' %}selected{% endif %}>Working</option>
                                     <option value="closed" {% if feedback.status == 'closed' %}selected{% endif %}>Closed</option>
@@ -365,9 +369,11 @@
                         </td>
                         <td class="px-3 py-2">
                             {% if feedback.jira_issue_key %}
-                            <form method="post" action="{% url 'dashboard:admin_update_feedback_assignee' feedback.id %}" class="inline">
+                            <form method="post" action="{% url 'dashboard:admin_update_feedback_assignee' feedback.id %}"
+                                  class="inline" data-inline-update>
                                 {% csrf_token %}
-                                <select name="assignee_account_id" onchange="this.form.submit()" class="text-[11px] px-2 py-0.5 rounded border-0 focus:ring-1 cursor-pointer bg-slate-100 text-slate-900 focus:ring-blue-500">
+                                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                <select name="assignee_account_id" class="text-[11px] px-2 py-0.5 rounded border-0 focus:ring-1 cursor-pointer bg-slate-100 text-slate-900 focus:ring-blue-500">
                                     {% for name, account_id in assignees %}
                                     <option value="{{ account_id }}" {% if feedback.jira_assignee_account_id == account_id %}selected{% endif %}>{{ name }}</option>
                                     {% endfor %}
@@ -419,6 +425,75 @@
 
 <script>
     lucide.createIcons();
+
+    // ── Inline status / assignee updates ────────────────────────────────────
+    // These used to be full form posts that redirected to the bare list URL,
+    // which reset the filters above on every change. They now post over fetch()
+    // and confirm with a toast, so the page — and the active filters — stay put.
+    (function () {
+        function toast(level, message) {
+            if (typeof toastr === 'undefined') { return; }
+            const fn = toastr[level] || toastr.info;
+            fn(message);
+        }
+
+        document.querySelectorAll('form[data-inline-update]').forEach(function (form) {
+            const select = form.querySelector('select');
+            if (!select) return;
+            // Remember the current choice so a failed update can roll back.
+            select.dataset.previous = select.value;
+
+            select.addEventListener('change', function () {
+                const previous = select.dataset.previous;
+
+                // Build the payload BEFORE disabling anything: a disabled
+                // control is omitted from FormData, which would drop the very
+                // field being submitted and make the server reject it.
+                const payload = new FormData(form);
+                select.disabled = true;
+
+                fetch(form.action, {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    body: payload,
+                    credentials: 'same-origin',
+                })
+                    .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+                    .then(function (res) {
+                        const data = res.d || {};
+                        toast(data.level || (res.ok ? 'success' : 'error'),
+                              data.message || 'Update failed.');
+                        if (res.ok) {
+                            select.dataset.previous = select.value;
+                            restyleStatus(select);
+                        } else {
+                            select.value = previous;   // server rejected it
+                        }
+                    })
+                    .catch(function () {
+                        select.value = previous;
+                        toast('error', 'Could not reach the server. Please try again.');
+                    })
+                    .finally(function () { select.disabled = false; });
+            });
+        });
+
+        // Keep the status pill's colour in step with the new value.
+        function restyleStatus(select) {
+            if (select.name !== 'status') return;
+            const palette = {
+                open:    'bg-amber-100 text-amber-800 focus:ring-amber-500',
+                working: 'bg-blue-100 text-blue-800 focus:ring-blue-500',
+                closed:  'bg-green-100 text-green-800 focus:ring-green-500',
+            };
+            Object.values(palette).forEach(function (cls) {
+                cls.split(' ').forEach(function (c) { select.classList.remove(c); });
+            });
+            (palette[select.value] || '').split(' ').forEach(function (c) {
+                if (c) select.classList.add(c);
+            });
+        }
+    })();
 
     // Auto-submit search with debounce
     let searchTimeout;

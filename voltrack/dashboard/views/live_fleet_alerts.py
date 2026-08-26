@@ -410,4 +410,4 @@ def live_fleet_alerts_api(request):
         return JsonResponse({"success": True, "mode": mode, "source": source, **payload})
     except Exception as e:
         logger.exception("Live Fleet Alerts API (%s) failed: %s", source, e)
-        return JsonResponse({"success": False, "error": "No data found."})
+        return JsonResponse({"success": False, "error": "Live data service is temporarily unavailable. Please try again in a few minutes."})

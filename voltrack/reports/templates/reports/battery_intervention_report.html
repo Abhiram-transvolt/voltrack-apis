@@ -236,8 +236,8 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
         <a id="downloadFullBtn"
            href="?{% if status_filter %}status={{ status_filter }}&{% endif %}{% if severity_filter %}severity={{ severity_filter }}&{% endif %}{% if alarm_filter %}alarm_type={{ alarm_filter }}&{% endif %}{% if date_from %}date_from={{ date_from }}&{% endif %}{% if date_to %}date_to={{ date_to }}&{% endif %}{% if search %}search={{ search }}&{% endif %}{% if vehicle_filter %}vehicle={{ vehicle_filter }}&{% endif %}download=full_csv"
            class="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-green-600 hover:bg-green-700 text-white transition-colors"
-           title="Download full detail CSV"
-           aria-label="Download full detail CSV">
+           title="Download full detail report (Excel)"
+           aria-label="Download full detail report (Excel)">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
             </svg>
@@ -1100,7 +1100,7 @@ function renderVehicle(data) {
     tbody.innerHTML = data.map((r, i) => `
         <tr class="cursor-pointer hover:bg-blue-50 transition-colors" data-vehicle="${r.vehicle}" title="Click to view all interventions for ${r.vehicle}">
             <td class="text-center">${rankBadge(i + 1)}</td>
-            <td class="font-semibold font-mono">${r.vehicle}</td>
+            <td class="font-semibold font-mono" data-vehicle-number="${r.vehicle}">${r.vehicle}</td>
             <td class="text-right font-bold text-gray-900">${r.total}</td>
             <td class="text-right">${numCell(r.critical,'critical')}</td>
             <td class="text-right">${numCell(r.high,'high')}</td>

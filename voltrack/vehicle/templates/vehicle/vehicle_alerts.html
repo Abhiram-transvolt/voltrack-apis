@@ -25,10 +25,12 @@ body.theme-dark #alertDetailModal .bg-gray-50 { background-color:#111827 !import
 /* ── Severity ──────────────────────────────────────────────────────────────── */
 /* Low intentionally isn't green — green reads as "all good", but a Low DTC
    is still a fault that occurred, not a clean/resolved state. Blue instead. */
+
 .sev-critical{background:#fee2e2;color:#b91c1c;}
 .sev-high    {background:#ffedd5;color:#c2410c;}
 .sev-medium  {background:#fef9c3;color:#a16207;}
 .sev-low     {background:#e0f2fe;color:#0369a1;}
+
 body.theme-dark .sev-critical{background:rgba(239,68,68,.18);color:#fca5a5;}
 body.theme-dark .sev-high    {background:rgba(249,115,22,.18);color:#fdba74;}
 body.theme-dark .sev-medium  {background:rgba(234,179,8,.18);color:#fcd34d;}
@@ -206,6 +208,7 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
                     </svg>
                 </button>
             </div>
+            <p id="dateRangeError" class="hidden basis-full text-xs text-red-600 font-medium -mt-1">Start date cannot be later than end date.</p>
 
             <!-- 4. Quick range buttons -->
             <div class="flex items-end gap-1.5 flex-wrap">
@@ -223,8 +226,7 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
 
             <!-- 5. Apply button -->
             <button type="submit" id="filterSubmitBtn"
-                    class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-1.5 rounded-md transition flex items-center gap-1.5"
-                    onclick="document.getElementById('loadingOverlay').classList.remove('hidden')">
+                    class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-1.5 rounded-md transition flex items-center gap-1.5">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
                 </svg>
@@ -374,19 +376,20 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
             <table class="w-full text-sm" id="alertsTable">
                 <thead class="bg-gray-50 border-b">
                     <tr>
-                        <th class="px-3 py-3 w-10"></th>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('vehicle')">Vehicle <span class="sort-icon opacity-30">⇅</span></th>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Description</th>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('sev')">Severity <span class="sort-icon opacity-30">⇅</span></th>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('system')">System <span class="sort-icon opacity-30">⇅</span></th>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('first')">First Occ. <span class="sort-icon opacity-30">⇅</span></th>
-                        <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none" onclick="sortTable('count')"><span id="occHeaderLabel">Occurrences</span> <span class="sort-icon opacity-30">⇅</span></th>
-                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">DTC Code</th>
+                        <th class="px-2 py-2 w-8"></th>
+                        <th class="px-2.5 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('vehicle')">Vehicle <span class="sort-icon opacity-30">⇅</span></th>
+                        <th class="px-2.5 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide">Description</th>
+                        <th class="px-2.5 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('sev')">Severity <span class="sort-icon opacity-30">⇅</span></th>
+                        <th class="px-2.5 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('system')">System <span class="sort-icon opacity-30">⇅</span></th>
+                        {% if spv != 'MBMT' and spv != 'UMT' %}<th class="px-2.5 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide whitespace-nowrap">{% if spv == 'NAGPUR' %}Subsystem{% else %}DTC Code{% endif %}</th>{% endif %}
+                        <th class="px-2.5 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('first')">First Occ <span class="sort-icon opacity-30">⇅</span></th>
+                        <th class="px-2.5 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('last')">Last Occ <span class="sort-icon opacity-30">⇅</span></th>
+                        <th class="px-2.5 py-2 text-center text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('count')"><span id="occHeaderLabel">Occur</span> <span class="sort-icon opacity-30">⇅</span></th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100" id="alertsTbody">
                     <tr id="loadingRow">
-                        <td colspan="8" class="px-6 py-10 text-center text-blue-500 text-sm animate-pulse">Building alarm summary…</td>
+                        <td colspan="{% if spv == 'MBMT' or spv == 'UMT' %}8{% else %}9{% endif %}" class="px-6 py-10 text-center text-blue-500 text-sm animate-pulse">Building alarm summary…</td>
                     </tr>
                 </tbody>
             </table>
@@ -517,9 +520,31 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
     document.getElementById('prevRangeBtn')?.addEventListener('click', e => { e.preventDefault(); shiftWindow(-1); });
     document.getElementById('nextRangeBtn')?.addEventListener('click', e => { e.preventDefault(); shiftWindow( 1); });
 
-    startIn?.addEventListener('change', updateArrowStates);
-    endIn  ?.addEventListener('change', updateArrowStates);
+    // Start date must never be later than end date — validate live and again
+    // on submit, so a bad range never reaches the server as a silent no-op.
+    const errEl = document.getElementById('dateRangeError');
+    function isRangeInvalid() {
+        return !!(startIn?.value && endIn?.value && parse(startIn.value) > parse(endIn.value));
+    }
+    function validateRange() {
+        const invalid = isRangeInvalid();
+        errEl?.classList.toggle('hidden', !invalid);
+        return !invalid;
+    }
+
+    startIn?.addEventListener('change', () => { updateArrowStates(); validateRange(); });
+    endIn  ?.addEventListener('change', () => { updateArrowStates(); validateRange(); });
     updateArrowStates();
+    validateRange();
+
+    document.getElementById('filterForm')?.addEventListener('submit', e => {
+        if (!validateRange()) {
+            e.preventDefault();
+            startIn?.focus();
+            return;
+        }
+        document.getElementById('loadingOverlay')?.classList.remove('hidden');
+    });
 })();
 
 // ── Restore loading overlay on page-back ────────────────────────────────────
@@ -563,6 +588,17 @@ const SUMMARY_DATA_URL   = "{% url 'vehicle:vehicle_alerts_summary_data' %}";
 const VEHICLE_DASHBOARD_URL = "{% url 'dashboard:vehicle_dashboard' %}";
 const NO_DATA = {{ no_data|yesno:"true,false" }};
 
+// Extra column next to Vehicle: DTC Code everywhere except NAGPUR, which
+// shows Subsystem instead (NAGPUR's DTC codes aren't reliable enough to
+// surface directly in the table).
+const SPV = "{{ spv|escapejs }}";
+const IS_NAGPUR = SPV === 'NAGPUR';
+// MBMT and UMT: the extra column is dropped from the table (and the export)
+// once the final data is generated; dtc_code is still used for grouping and
+// the DTC filter cards.
+const HIDE_DTC_COL = SPV === 'MBMT' || SPV === 'UMT';
+const TABLE_COLS = HIDE_DTC_COL ? 8 : 9;
+
 // ── State ────────────────────────────────────────────────────────────────────
 let activeDtcCode    = null;   // filter by DTC code card
 let dtcPanelVisible  = true;
@@ -595,6 +631,20 @@ function fmtDateTime(iso){
     try{const d=new Date(iso);
         return d.toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true,timeZone:'Asia/Kolkata'});}
     catch{return iso;}
+}
+// Summary rows only carry first/last occurrence, same as the "Last
+// Occurrence" column — so the final column showed the identical absolute
+// timestamp twice. Show elapsed time instead, so it's actually new information.
+function fmtRelative(iso){
+    if(!iso) return '--';
+    const t=new Date(iso).getTime();
+    if(isNaN(t)) return '--';
+    const diffMin=Math.round((Date.now()-t)/60000);
+    if(diffMin<1) return 'just now';
+    if(diffMin<60) return `${diffMin}m ago`;
+    const hrs=Math.round(diffMin/60);
+    if(hrs<24) return `${hrs}h ago`;
+    return `${Math.round(hrs/24)}d ago`;
 }
 
 function formatDtcName(name){
@@ -735,6 +785,29 @@ function setChartVisible(on){
     if(panel) panel.style.display=on?'':'none';
 }
 
+// Shown when the API call itself succeeded but returned zero alerts for the
+// selected date range/vehicle — a proper explanation instead of a blank
+// chart and an empty-but-headered table.
+function showNoDataForRange(msg){
+    setChartVisible(false);
+    const tbody=document.getElementById('alertsTbody');
+    if(tbody) tbody.innerHTML=`<tr><td colspan="${TABLE_COLS}" class="px-6 py-16 text-center text-gray-400 text-sm">
+        <div class="flex flex-col items-center gap-3">
+            <svg class="w-10 h-10 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9.75 9.75l4.5 4.5m0-4.5l-4.5 4.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+            <p class="font-medium">${escHtml(msg)}</p>
+        </div>
+    </td></tr>`;
+    const vc=document.getElementById('visibleCount'); if(vc) vc.textContent='0';
+    const vvc=document.getElementById('vehicleCount'); if(vvc) vvc.textContent='0';
+    document.getElementById('loadMoreSection')?.classList.add('hidden');
+    const wrap=document.getElementById('dtcCardsWrap');
+    if(wrap) wrap.innerHTML='<p class="text-xs text-gray-400 py-2">No breakdown data.</p>';
+    const summaryEl=document.getElementById('dtcSummaryText');
+    if(summaryEl) summaryEl.textContent='No DTC events in this range';
+}
+
 function setChartLoading(on){
     const el=document.getElementById('chartLoading');
     if(el) el.style.display=on?'flex':'none';
@@ -742,7 +815,7 @@ function setChartLoading(on){
 
 function showTableLoading(msg){
     const tbody=document.getElementById('alertsTbody');
-    if(tbody) tbody.innerHTML=`<tr><td colspan="8" class="px-6 py-10 text-center text-blue-500 text-sm">
+    if(tbody) tbody.innerHTML=`<tr><td colspan="${TABLE_COLS}" class="px-6 py-10 text-center text-blue-500 text-sm">
         <span class="inline-flex items-center gap-2">
             <span class="animate-spin inline-block w-4 h-4 border-2 border-blue-200 border-t-blue-600 rounded-full"></span>
             ${escHtml(msg||'Loading…')}
@@ -874,8 +947,9 @@ function renderTable(){
     expandedKeys.clear();
     _lazyLoaded.clear();
 
-    // Earliest timestamp of a group (summary rows carry it directly)
+    // Earliest / latest timestamp of a group (summary rows carry both directly)
     const grpFirst = g => g.first_ts || g.occurrences.reduce((m,o)=>{const t=o.event_timestamp_dt||o.event_timestamp_iso||'';return(t&&(!m||t<m))?t:m;},'');
+    const grpLast  = g => g.last_ts  || g.occurrences.reduce((m,o)=>{const t=o.event_timestamp_dt||o.event_timestamp_iso||'';return(t&&(!m||t>m))?t:m;},'');
 
     // Sort groups: default by occurrence count (event mode) / last occurrence (summary mode) desc
     const groups = [...GROUP_INDEX.values()];
@@ -898,14 +972,32 @@ function renderTable(){
             const fa = grpFirst(a), fb = grpFirst(b);
             return currentSort.dir==='asc'?fa.localeCompare(fb):fb.localeCompare(fa);
         });
+    } else if(currentSort.key==='last'){
+        groups.sort((a,b)=>{
+            // In summary mode, occurrences aren't fetched until a row is expanded, so
+            // grpLast's occurrences-based fallback has no per-occurrence data to draw
+            // from — rely solely on the server-provided last_ts for these rows.
+            const la = summaryMode ? (a.last_ts||'') : grpLast(a);
+            const lb = summaryMode ? (b.last_ts||'') : grpLast(b);
+            return currentSort.dir==='asc'?la.localeCompare(lb):lb.localeCompare(la);
+        });
     } else {
         if(summaryMode) groups.sort((a,b)=>(b.last_ts||'').localeCompare(a.last_ts||''));
         else groups.sort((a,b)=>b.occurrences.length-a.occurrences.length);
     }
 
-    // Last column shows Occurrences (event mode) or Last Occ. (summary mode)
+    // Last column shows Occurrences (event mode) or Time Since (summary
+    // mode) — summary rows have no count, only first/last occurrence, and
+    // "Last Occurrence" already shows that timestamp, so this column shows
+    // elapsed time instead of repeating the same value.
     const occLabel=document.getElementById('occHeaderLabel');
-    if(occLabel) occLabel.textContent = summaryMode ? 'Last Occ.' : 'Occurrences';
+    if(occLabel) occLabel.textContent = summaryMode ? 'Time Since' : 'Occur';
+
+    // Single-vehicle results (URL-param vehicle page or a live search) load
+    // all their events up front — the expand/collapse toggle exists only to
+    // defer the lazy fleet-summary fetch, so it serves no purpose here.
+    // Sub-rows are shown expanded immediately instead.
+    const isVehicleView = !!(VEHICLE_NUMBER || _liveSearchActive);
 
     const sevSet=new Set(); const sysSet=new Set();
     groups.forEach(grp=>{
@@ -922,9 +1014,10 @@ function renderTable(){
         tr.dataset.vehicle=grp.vehicle;
         const sev=grp.severity||'--';
         const firstTs = grpFirst(grp);
+        const lastOccTs = grpLast(grp);
         let lastCell, expandLabel;
         if(summaryMode){
-            lastCell = `<td class="px-4 py-3 text-center text-xs text-gray-500 whitespace-nowrap">${grp.last_ts?fmtDateTime(grp.last_ts):'--'}</td>`;
+            lastCell = `<td class="px-4 py-3 text-center text-xs text-gray-500 whitespace-nowrap" title="${grp.last_ts?escHtml(fmtDateTime(grp.last_ts)):''}">${grp.last_ts?fmtRelative(grp.last_ts):'--'}</td>`;
             expandLabel = 'Events';
         } else {
             const n = grp.occurrences.length;
@@ -932,15 +1025,27 @@ function renderTable(){
             lastCell = `<td class="px-4 py-3 text-center"><span class="px-2 py-0.5 rounded-md text-xs font-bold ${countBg}">${n}</span></td>`;
             expandLabel = n;
         }
+        // Single-vehicle results show a blank leftmost cell — no count badge,
+        // no dropdown (see isVehicleView above).
+        const firstCell = (!summaryMode && isVehicleView)
+            ? `<td class="px-3 py-3 text-center"></td>`
+            : `<td class="px-3 py-3 text-center">
+                   <button class="expand-btn" onclick="toggleGroup('${key}',this,event)">
+                       <svg class="chevron-icon w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7"/>
+                       </svg>
+                       <span>${expandLabel}</span>
+                   </button>
+               </td>`;
+        // Extra column: DTC Code (everyone except NAGPUR) or Subsystem (NAGPUR).
+        // If Subsystem happens to duplicate the System column's value, show
+        // '--' instead — a column that just repeats an adjacent one is noise.
+        const extraColVal = IS_NAGPUR
+            ? ((grp.subsystem||'').trim().toLowerCase() === (grp.system||'').trim().toLowerCase() ? '' : grp.subsystem)
+            : grp.dtc_code;
+        const extraCell = HIDE_DTC_COL ? '' : `<td class="px-4 py-3 ${IS_NAGPUR?'text-xs text-gray-500 capitalize':'font-mono text-xs text-gray-600'} whitespace-nowrap">${escHtml((extraColVal||'--').toString().replace(/_/g,' '))}</td>`;
         tr.innerHTML=`
-            <td class="px-3 py-3 text-center">
-                <button class="expand-btn" onclick="toggleGroup('${key}',this,event)">
-                    <svg class="chevron-icon w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7"/>
-                    </svg>
-                    <span>${expandLabel}</span>
-                </button>
-            </td>
+            ${firstCell}
             <td class="px-4 py-3 font-mono font-semibold whitespace-nowrap">
                 <a href="${VEHICLE_DASHBOARD_URL}?registration_number=${encodeURIComponent(grp.vehicle)}"
                    onclick="event.stopPropagation()" data-vehicle-number="${escHtml(grp.vehicle)}"
@@ -949,9 +1054,10 @@ function renderTable(){
             <td class="px-4 py-3 text-gray-700 max-w-xs truncate" title="${escHtml(grp.description)}">${escHtml(grp.description||'--')}</td>
             <td class="px-4 py-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-xs font-semibold ${sevClass(sev)}">${escHtml(sev)}</span></td>
             <td class="px-4 py-3 text-xs text-gray-500 capitalize whitespace-nowrap">${escHtml((grp.system||'--').replace(/_/g,' '))}</td>
+            ${extraCell}
             <td class="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">${firstTs?fmtDateTime(firstTs):'--'}</td>
-            ${lastCell}
-            <td class="px-4 py-3 font-mono text-gray-700 whitespace-nowrap">${escHtml(grp.dtc_code)}</td>`;
+            <td class="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">${lastOccTs?fmtDateTime(lastOccTs):'--'}</td>
+            ${lastCell}`;
         // Clicking row (not the expand button) opens modal with first occurrence
         tr.addEventListener('click', e=>{
             if(!e.target.closest('.expand-btn')) openAlertDetail(grp.occurrences[0]._idx);
@@ -960,7 +1066,9 @@ function renderTable(){
 
         // Event mode: occurrence sub-rows are available immediately.
         // Summary mode: they are lazily fetched on expand (see toggleGroup).
-        if(!summaryMode){
+        // Single-vehicle results show just the group row — no per-occurrence
+        // breakdown underneath.
+        if(!summaryMode && !isVehicleView){
             makeSubRows(key, grp.occurrences, o=>'a'+o._idx).forEach(sub=>tbody.appendChild(sub));
         }
     });
@@ -1006,7 +1114,7 @@ function makeSubRows(key, occurrences, refOf){
         sub.innerHTML=`
             <td class="px-3 py-2 text-center text-gray-300 text-xs">${++rowIdx}</td>
             <td class="px-4 py-2 text-gray-400 text-xs font-mono">↳</td>
-            <td class="px-4 py-2 text-gray-500 text-xs" colspan="5">${fmtDateTime(displayTs)}${countBadge}</td>
+            <td class="px-4 py-2 text-gray-500 text-xs" colspan="${HIDE_DTC_COL ? 5 : 6}">${fmtDateTime(displayTs)}${countBadge}</td>
             <td class="px-4 py-2 text-center">
                 <button class="text-xs text-blue-500 hover:text-blue-700 hover:underline" onclick="openAlertDetailRef('${refOf(occs[0])}')">Details</button>
             </td>`;
@@ -1033,7 +1141,7 @@ async function lazyLoadOccurrences(key, btn){
     const loadingTr = document.createElement('tr');
     loadingTr.className = 'sub-row';
     loadingTr.dataset.grpKey = key;
-    loadingTr.innerHTML = `<td colspan="8" class="px-6 py-3 text-center text-blue-500 text-xs">
+    loadingTr.innerHTML = `<td colspan="${TABLE_COLS}" class="px-6 py-3 text-center text-blue-500 text-xs">
         <span class="inline-flex items-center gap-2">
             <span class="animate-spin inline-block w-3.5 h-3.5 border-2 border-blue-200 border-t-blue-600 rounded-full"></span>
             Loading events for ${escHtml(grp.vehicle)} · ${escHtml(grp.dtc_code)}…
@@ -1063,7 +1171,7 @@ async function lazyLoadOccurrences(key, btn){
                 empty.className='sub-row';
                 empty.style.display='none';
                 empty.dataset.grpKey=key;
-                empty.innerHTML=`<td colspan="8" class="px-6 py-3 text-center text-gray-400 text-xs">No events found for this alarm in the selected range.</td>`;
+                empty.innerHTML=`<td colspan="${TABLE_COLS}" class="px-6 py-3 text-center text-gray-400 text-xs">No events found for this alarm in the selected range.</td>`;
                 subs.push(empty);
             }
             loadingTr.remove();
@@ -1079,7 +1187,7 @@ async function lazyLoadOccurrences(key, btn){
             const errTr=document.createElement('tr');
             errTr.className='sub-row';
             errTr.dataset.grpKey=key;
-            errTr.innerHTML=`<td colspan="8" class="px-6 py-3 text-center text-red-500 text-xs">Couldn't load events for this alarm. Click to retry.</td>`;
+            errTr.innerHTML=`<td colspan="${TABLE_COLS}" class="px-6 py-3 text-center text-red-500 text-xs">Couldn't load events for this alarm. Click to retry.</td>`;
             row.after(errTr);
         }
     }finally{
@@ -1177,7 +1285,7 @@ function applyFilters(){
         if(q) hints.push(`search “${escHtml(q)}”`);
         const noRow=document.createElement('tr');
         noRow.id='noResultsRow';
-        noRow.innerHTML=`<td colspan="8" class="px-6 py-10 text-center text-gray-400 text-sm">
+        noRow.innerHTML=`<td colspan="${TABLE_COLS}" class="px-6 py-10 text-center text-gray-400 text-sm">
             No alarms match the current filters${hints.length?` (${hints.join(' + ')})`:''}.
             <button onclick="resetAllFilters()" class="ml-2 text-blue-500 hover:text-blue-700 hover:underline text-sm">Reset filters</button>
         </td>`;
@@ -1294,8 +1402,12 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeAlertDetail();}
 function downloadTableCSV(){
     const rows = document.querySelectorAll('#alertsTbody tr.group-row');
     const lastCol = summaryMode ? 'Last Occurrence' : 'Occurrences';
-    const lines = [['Vehicle','Description','Severity','System','First Occurrence',lastCol,'DTC Code']
-                      .map(h=>`"${h}"`).join(',')];
+    // Extra column mirrors the table: DTC Code everywhere except NAGPUR,
+    // Subsystem for NAGPUR — never both, so the export doesn't carry a
+    // column the on-screen table doesn't show.
+    const extraHeader = IS_NAGPUR ? 'Subsystem' : 'DTC Code';
+    const headers = ['Vehicle','Description','Severity','System', ...(HIDE_DTC_COL ? [] : [extraHeader]), 'First Occurrence',lastCol,'Symptoms','Causes'];
+    const lines = [headers.map(h=>`"${h}"`).join(',')];
 
     rows.forEach(tr=>{
         if(tr.style.display==='none') return;
@@ -1307,14 +1419,19 @@ function downloadTableCSV(){
             return(t&&(!m||t<m))?t:m;
         },'');
         const cell = v => `"${String(v||'').replace(/"/g,'""')}"`;
+        const extraVal = IS_NAGPUR
+            ? ((grp.subsystem||'').trim().toLowerCase() === (grp.system||'').trim().toLowerCase() ? '' : grp.subsystem)
+            : grp.dtc_code;
         lines.push([
             cell(grp.vehicle),
             cell(grp.description),
             cell(grp.severity),
             cell((grp.system||'').replace(/_/g,' ')),
+            ...(HIDE_DTC_COL ? [] : [cell((extraVal||'').toString().replace(/_/g,' '))]),
             cell(firstTs ? fmtDateTime(firstTs) : ''),
             summaryMode ? cell(grp.last_ts ? fmtDateTime(grp.last_ts) : '') : grp.occurrences.length,
-            cell(grp.dtc_code),
+            cell((grp.symptoms||[]).join('; ')),
+            cell((grp.causes||[]).join('; ')),
         ].join(','));
     });
 
@@ -1404,6 +1521,23 @@ async function _doVehicleSearch(vehicleNumber){
         hasNext       = false;
         nextCursor    = '';
 
+        document.getElementById('loadMoreSection')?.classList.add('hidden');
+        document.getElementById('clearVehicleBtn')?.classList.remove('hidden');
+
+        if(data.error && !ALL_ALERTS.length){
+            console.error('Vehicle alerts search returned an error', data.error);
+            document.getElementById('alertsTbody').innerHTML =
+                `<tr><td colspan="${TABLE_COLS}" class="px-6 py-8 text-center text-red-500 text-sm">We couldn't find alerts for this vehicle right now. Please try again.</td></tr>`;
+            _updateSeverityCounts({critical:0,high:0,medium:0,low:0});
+            return;
+        }
+
+        if(!ALL_ALERTS.length){
+            _updateSeverityCounts({critical:0,high:0,medium:0,low:0});
+            showNoDataForRange(`No DTC events available for ${vehicleNumber} in the selected date range.`);
+            return;
+        }
+
         const sc = data.severity_counts || {};
         _updateSeverityCounts(sc);
         // Default severity focus: Critical/High when this vehicle has any, else Medium/Low —
@@ -1420,19 +1554,11 @@ async function _doVehicleSearch(vehicleNumber){
         }
         renderDtcPanel(COUNTS_LIST, summary.total_events !== undefined ? summary : null);
         renderTable();
-        document.getElementById('loadMoreSection')?.classList.add('hidden');
-        document.getElementById('clearVehicleBtn')?.classList.remove('hidden');
-
-        if(data.error && !ALL_ALERTS.length){
-            console.error('Vehicle alerts search returned an error', data.error);
-            document.getElementById('alertsTbody').innerHTML =
-                `<tr><td colspan="8" class="px-6 py-8 text-center text-red-500 text-sm">We couldn't find alerts for this vehicle right now. Please try again.</td></tr>`;
-        }
     } catch(err){
         if(err.name==='AbortError') return;
         console.error('Vehicle alerts search failed', err);
         document.getElementById('alertsTbody').innerHTML =
-            `<tr><td colspan="8" class="px-6 py-8 text-center text-red-500 text-sm">Something went wrong while searching. Please try again.</td></tr>`;
+            `<tr><td colspan="${TABLE_COLS}" class="px-6 py-8 text-center text-red-500 text-sm">Something went wrong while searching. Please try again.</td></tr>`;
     } finally{
         _setVehicleSpinner(false);
         setChartLoading(false);
@@ -1499,6 +1625,12 @@ async function loadFleetData(){
         ORIG_COUNTS  = COUNTS_LIST.slice();
         ORIG_BY_CODE = Object.assign({}, COUNTS_BY_CODE);
 
+        if(!ALL_ALERTS.length){
+            _updateSeverityCounts({critical:0,high:0,medium:0,low:0});
+            showNoDataForRange('No DTC events available for the selected date range.');
+            return;
+        }
+
         const sc = data.severity_counts || {};
         _updateSeverityCounts(sc);
         // Default severity focus: Critical/High when present, else Medium/Low
@@ -1520,7 +1652,7 @@ async function loadFleetData(){
     }catch(err){
         console.error('Failed to load fleet alerts', err);
         document.getElementById('alertsTbody').innerHTML =
-            `<tr><td colspan="8" class="px-6 py-8 text-center text-red-500 text-sm">
+            `<tr><td colspan="${TABLE_COLS}" class="px-6 py-8 text-center text-red-500 text-sm">
                 We couldn't load the alerts right now. Please try again.
                 <button onclick="loadFleetData()" class="ml-2 text-blue-500 hover:text-blue-700 hover:underline">Retry</button>
             </td></tr>`;

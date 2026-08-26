@@ -458,10 +458,10 @@ def vehicle_live_high_temp_api(request):
 
     except requests.exceptions.RequestException as e:
         logger.warning("vehicle_live_high_temp_api: request to livealerts API failed: %s", e)
-        return JsonResponse({"success": False, "error": "No data found."}, status=502)
+        return JsonResponse({"success": False, "error": "Live data service is temporarily unavailable. Please try again in a few minutes."}, status=502)
     except Exception as e:
         logger.exception("vehicle_live_high_temp_api: unexpected error: %s", e)
-        return JsonResponse({"success": False, "error": "No data found."}, status=500)
+        return JsonResponse({"success": False, "error": "Something went wrong while loading live data."}, status=500)
 
 
 def _live_obd_temp_severity(val):
@@ -500,10 +500,10 @@ def vehicle_live_obd_high_temp_api(request):
         return JsonResponse(payload)
     except requests.exceptions.RequestException as e:
         logger.warning("vehicle_live_obd_high_temp_api: request failed: %s", e)
-        return JsonResponse({"success": False, "error": "No data found."}, status=502)
+        return JsonResponse({"success": False, "error": "Live data service is temporarily unavailable. Please try again in a few minutes."}, status=502)
     except Exception as e:
         logger.exception("vehicle_live_obd_high_temp_api: unexpected error: %s", e)
-        return JsonResponse({"success": False, "error": "No data found."}, status=500)
+        return JsonResponse({"success": False, "error": "Something went wrong while loading live data."}, status=500)
 
 
 @login_required
@@ -584,7 +584,7 @@ def vehicle_temp_history_api(request):
 
     except requests.exceptions.RequestException as e:
         logger.warning("vehicle_temp_history_api: request failed: %s", e)
-        return JsonResponse({"error": "No data found."}, status=502)
+        return JsonResponse({"error": "Live data service is temporarily unavailable. Please try again in a few minutes."}, status=502)
     except Exception as e:
         logger.exception("vehicle_temp_history_api: unexpected error: %s", e)
-        return JsonResponse({"error": "No data found."}, status=500)
+        return JsonResponse({"error": "Something went wrong while loading live data."}, status=500)

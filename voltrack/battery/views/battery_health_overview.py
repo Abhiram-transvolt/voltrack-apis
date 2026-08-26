@@ -3,7 +3,7 @@ from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
 from django.core.cache import cache
-from battery.services.voltrack_api_service import VoltrackAPIService
+from battery.services.voltrack_api_service import VoltrackAPIService, SOH_PROJECT_VENDOR_MAP
 from collections import defaultdict
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
@@ -45,16 +45,41 @@ DEGRADATION_SPIKE_THRESHOLD = 0.5   # |raw - despiked| beyond this counts as a s
 # fitted fleet, which otherwise produce wild endpoints from a handful of vehicles.
 DEGRADATION_MIN_BUCKET_SHARE = 0.2
 
-# Projects that use the new /analytics/daily-soh endpoint
-NEW_API_PROJECTS = {'ULTRATECH', 'NAGPUR', "STAR_CEMENT"}
+# Projects that use the new /analytics/daily-soh endpoint. The vendor paired with
+# each SPV lives in SOH_PROJECT_VENDOR_MAP (intangles / eka / propel).
+NEW_API_PROJECTS = {'ULTRATECH', 'NAGPUR', 'MBMT', 'UMT', 'STAR_CEMENT'}
 # Projects that need a wider lookback because their SOH data is not updated regularly.
 STALE_API_PROJECTS = {'MBMT', 'UMT'}
+
+# Odometer floors. MBMT/UMT report odometer values that only become trustworthy
+# once the vehicle has real distance on it, so anything at or below the floor is
+# treated as "not reported" instead of being shown or plotted.
+ODOMETER_MIN_BY_PROJECT = {
+    'MBMT': 80000,
+    'UMT': 80000,
+}
 
 
 def _get_history_lookback_days(selected_project):
     if selected_project in STALE_API_PROJECTS:
         return STALE_HISTORY_LOOKBACK_DAYS
     return DEFAULT_HISTORY_LOOKBACK_DAYS
+
+
+def _apply_odometer_floor(odometer, selected_project):
+    """Suppress odometer readings below the project's floor.
+
+    Returns ``(odometer, suppressed)``. ``suppressed`` marks a value that was
+    hidden on purpose, so callers can keep it out of the "SOH but no odometer"
+    data-quality count — the reading exists, we just don't trust it.
+    """
+    if odometer is None:
+        return None, False
+
+    floor = ODOMETER_MIN_BY_PROJECT.get(str(selected_project or '').strip().upper())
+    if floor is not None and odometer <= floor:
+        return None, True
+    return odometer, False
 
 
 def _display_or_na(value):
@@ -220,18 +245,17 @@ def _fetch_new_api_data(selected_project, start_date=None, end_date=None):
 
 
 def _get_table_vendor(selected_project):
-    vendor_map = {
-        'ULTRATECH': 'INTANGLES',
-        'NAGPUR': 'EKA',
-    }
+    project = str(selected_project or '').strip().upper()
+    if project in SOH_PROJECT_VENDOR_MAP:
+        return SOH_PROJECT_VENDOR_MAP[project].upper()
     configured_vendor = getattr(settings, 'VOLTRACK_VENDOR', 'INTANGLES') or 'INTANGLES'
-    return vendor_map.get(selected_project.upper(), configured_vendor).upper()
+    return configured_vendor.upper()
 
 
 def _fetch_all_soh_table_data(selected_project):
     """Fetch the latest fleet SOH rows for the overview table only.
 
-    For NEW_API_PROJECTS (ULTRATECH, NAGPUR) uses /analytics/daily-soh/all-soh
+    For NEW_API_PROJECTS uses /analytics/daily-soh/all-soh
     without any date filter, paginating via cursor until all records are fetched.
     Each vehicle is deduplicated to its latest dt entry.
     For other projects falls back to get_all_vehicle_soh_latest.
@@ -277,6 +301,7 @@ def _fetch_all_soh_table_data(selected_project):
         odometer_value = _parse_float_or_none(record.get('odometer'))
         if odometer_value is not None and odometer_value <= 0:
             odometer_value = None
+        odometer_value, odometer_suppressed = _apply_odometer_floor(odometer_value, selected_project)
 
         if soh_value is None:
             soh_display = 'NA'
@@ -297,7 +322,8 @@ def _fetch_all_soh_table_data(selected_project):
             'odometer_value': odometer_value,
             'odometer_display': 'NA' if odometer_value is None else f"{odometer_value:,.0f}",
             # Has a real SOH but no odometer — highlighted and pinned to the top.
-            'missing_odometer': soh_value is not None and odometer_value is None,
+            # A reading hidden by the project floor is not a reporting gap.
+            'missing_odometer': soh_value is not None and odometer_value is None and not odometer_suppressed,
             'snapshot_datetime': _display_or_na(record.get('dt')),
             'snapshot_datetime_sort': str(record.get('dt') or '').strip(),
         })
@@ -481,15 +507,21 @@ def battery_health_overview(request):
     Shows summary statistics and detailed battery health metrics.
     Uses selected_project from session (set by context processor).
 
-    Routing logic:
-      - ULTRATECH, NAGPUR  → new /analytics/daily-soh endpoint (odometer included)
-      - MBMT, UMT          → legacy get_vehicle_soh_daily + get_latest_vehicle_distance
+    Routing logic — all NEW_API_PROJECTS use the /analytics/daily-soh endpoint
+    (odometer included), each with its own vendor:
+      - ULTRATECH   → intangles
+      - NAGPUR      → eka
+      - MBMT, UMT   → eka (365-day lookback; odometer shown only above 80,000 km)
+      - STAR_CEMENT → propel
+    Any other project falls back to legacy get_vehicle_soh_daily +
+    get_latest_vehicle_distance.
     """
 
     selected_project = request.session.get('selected_project', 'ULTRATECH')
 
-    # v10: table uses all-soh endpoint (no date range) with dedup per vehicle
-    cache_key      = f"battery_health_overview:v10:{selected_project}"
+    # v11: MBMT/UMT/STAR_CEMENT moved onto the daily-SOH endpoint, MBMT/UMT
+    # odometer floored — old cached contexts are not comparable.
+    cache_key      = f"battery_health_overview:v11:{selected_project}"
     cached_context = cache.get(cache_key)
     if cached_context:
         return render(request, 'battery/battery_health_overview.html', cached_context)
@@ -548,8 +580,15 @@ def battery_health_overview(request):
         #  Fetch data from the appropriate API                                #
         # ------------------------------------------------------------------ #
         if use_new_api:
-            # Use the new API without date filters and paginate via cursor
-            vehicles_dict, raw_data = _fetch_new_api_data(selected_project)
+            if selected_project in STALE_API_PROJECTS:
+                # These fleets report SOH sporadically — the endpoint's default
+                # 7-day window would come back empty, so pull the full lookback.
+                vehicles_dict, raw_data = _fetch_new_api_data(
+                    selected_project, start_date, end_date
+                )
+            else:
+                # Use the new API without date filters and paginate via cursor
+                vehicles_dict, raw_data = _fetch_new_api_data(selected_project)
             distance_dict = {}
         else:
             vehicles_dict, raw_data, distance_dict = _fetch_old_api_data(
@@ -603,6 +642,7 @@ def battery_health_overview(request):
                 odometer = _parse_float_or_none(distance_dict.get(reg_num))
             if odometer is not None and odometer <= 0:
                 odometer = None
+            odometer, odometer_suppressed = _apply_odometer_floor(odometer, selected_project)
 
             formatted_date = (
                 _format_date(vehicle.get('dt', ''))
@@ -626,6 +666,7 @@ def battery_health_overview(request):
                 'vendor':              vehicle.get('vendor', 'N/A'),
                 'spv':                 vehicle.get('spv', 'N/A'),
                 'odometer':            round(odometer, 2) if odometer is not None else None,
+                'odometer_suppressed': odometer_suppressed,
                 'soh':                 soh,
                 'health_status':       health_status,
                 'status_class':        status_class,
@@ -645,7 +686,7 @@ def battery_health_overview(request):
                     'odometer':            round(odometer, 2),
                     'status_color':        status_color,
                 })
-            elif soh and soh > 0:
+            elif soh and soh > 0 and not odometer_suppressed:
                 scatter_missing_odometer += 1
 
         context['healthy_count']  = healthy_count
@@ -657,7 +698,7 @@ def battery_health_overview(request):
             key=lambda x: (x['soh'] is None, x['soh'] if x['soh'] is not None else 0),
         )
 
-        # Only use the new all-SOH endpoint for ULTRATECH and NAGPUR
+        # The all-SOH endpoint only serves projects on the new API
         table_data = []
         if use_new_api:
             try:
@@ -665,7 +706,7 @@ def battery_health_overview(request):
             except Exception:
                 table_data = []
 
-        # Fall back to battery_details for all projects (including MBMT/UMT without new endpoint)
+        # Fall back to battery_details when the all-SOH endpoint returned nothing
         if not table_data:
             table_data = sorted(
                 (
@@ -682,7 +723,11 @@ def battery_health_overview(request):
                         'status_color': item.get('status_color', 'gray'),
                         'odometer_value': item.get('odometer'),
                         'odometer_display': 'NA' if item.get('odometer') is None else f"{float(item.get('odometer')):,.0f}",
-                        'missing_odometer': item.get('soh') is not None and item.get('odometer') is None,
+                        'missing_odometer': (
+                            item.get('soh') is not None
+                            and item.get('odometer') is None
+                            and not item.get('odometer_suppressed')
+                        ),
                         'snapshot_datetime': _display_or_na(item.get('snapshot_datetime')),
                         'snapshot_datetime_sort': str(item.get('snapshot_datetime') or '').strip(),
                     }

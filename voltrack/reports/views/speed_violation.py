@@ -34,10 +34,10 @@ def speed_violation_live_api(request):
         return JsonResponse(fetch_live_rule_alerts(spv, vendor, "overspeed"))
     except requests.exceptions.RequestException as e:
         logger.warning("speed_violation_live_api: livealerts request failed: %s", e)
-        return JsonResponse({"success": False, "error": "No data found."}, status=502)
+        return JsonResponse({"success": False, "error": "Live data service is temporarily unavailable. Please try again in a few minutes."}, status=502)
     except Exception as e:
         logger.exception("speed_violation_live_api: unexpected error: %s", e)
-        return JsonResponse({"success": False, "error": "No data found."}, status=500)
+        return JsonResponse({"success": False, "error": "Something went wrong while loading live data."}, status=500)
 
 
 def _safe_filename_part(value: str) -> str:

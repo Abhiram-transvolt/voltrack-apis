@@ -4,16 +4,9 @@ from datetime import date, timedelta
 from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
+from vehicle.vendor_spv_list import SPV_VENDOR_MAP
 
 VOLTAGE_DIFF_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/voltage-differential"
-
-SPV_VENDOR_MAP = {
-    "ULTRATECH": "intangles",
-    "MBMT":      "intangles",
-    "UMT":       "intangles",
-    "NAGPUR":    "eka",
-    "VECV":      "intangles",
-}
 
 
 def _fetch_all_pages(params, headers, timeout=20):

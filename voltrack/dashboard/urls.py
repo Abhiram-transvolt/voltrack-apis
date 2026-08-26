@@ -62,6 +62,7 @@ urlpatterns = [
     path("live-fleet-alerts/", views.live_fleet_alerts, name="live_fleet_alerts"),
     path("live-fleet-alerts/api/", views.live_fleet_alerts_api, name="live_fleet_alerts_api"),
     path("profile/", views.profile, name="profile"),
+    path("profile/clear-redis-cache/", views.clear_redis_cache, name="clear_redis_cache"),
     path("login/", views.login_view, name="login"),
     path("logout/", views.logout_view, name="logout"),
     path("set-project/", set_project, name="set_project"),

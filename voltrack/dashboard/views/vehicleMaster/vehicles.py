@@ -1,5 +1,6 @@
 from django.shortcuts import render, get_object_or_404
 from django.contrib.auth.decorators import login_required
+from django.db.models import Q
 from django.http import JsonResponse
 import json
 from dashboard.models import Vehicle
@@ -163,13 +164,36 @@ def vehicle_list(request):
         Vehicle.objects.select_related("model", "model__vendor")
         .prefetch_related("model__images")
         .filter(project_name__iexact=selected_project)
-        .order_by(sort_by)
     )
+
+    total_count = vehicles.count()
+
+    # Free-text search across the columns shown in the table, so whatever a user
+    # can see they can search for. Applied server-side against the whole project
+    # rather than the rendered rows.
+    search_query = request.GET.get("search", "").strip()
+    if search_query:
+        vehicles = vehicles.filter(
+            Q(registration_number__icontains=search_query)
+            | Q(model__model_number__icontains=search_query)
+            | Q(model__vendor__vendor_name__icontains=search_query)
+            | Q(depot__icontains=search_query)
+            | Q(battery_type__icontains=search_query)
+            | Q(battery_capacity__icontains=search_query)
+            | Q(vehicle_category__icontains=search_query)
+            | Q(vehicle_type__icontains=search_query)
+        )
+
+    vehicles = vehicles.order_by(sort_by)
 
     context = {
         "vehicles": vehicles,
         "current_sort": sort_by,
         "selected_project": selected_project,
+        "search_query": search_query,
+        # Unfiltered project total, so the stat cards keep meaning while a
+        # search is active and the header can show "N of M".
+        "total_count": total_count,
     }
 
     return render(request, "dashboard/vehicle_master/vehicle_list.html", context)

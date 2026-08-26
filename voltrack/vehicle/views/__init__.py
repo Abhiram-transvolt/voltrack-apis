@@ -9,5 +9,5 @@ from .vehicle_tear_sheet import *
 from .vehicle_alerts import *
 from .vehicle_all_alerts import *
 from .battery_intervention_logs import *
-from .masters.vehicle_masters import vehicle_master
+from .masters.vehicle_masters import vehicle_master, vehicle_master_table_partial
 from .vehicle_timestamps_view import *

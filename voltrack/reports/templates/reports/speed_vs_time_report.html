@@ -78,6 +78,8 @@
                        value="{{ registration_number }}"
                        placeholder="e.g. MH18BZ2961"
                        required
+                       data-vehicle-suggester
+                       autocomplete="off"
                        class="border border-gray-300 rounded px-3 py-1.5 text-sm w-56 focus:outline-none focus:ring-2 focus:ring-blue-500 uppercase" />
             </div>
 
@@ -206,6 +208,9 @@
 <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+
+<!-- Vehicle Registration Number Suggester -->
+<script src="{% static 'js/vehicle-suggester.js' %}"></script>
 
 <script>
     const REG  = '{{ registration_number|escapejs }}';

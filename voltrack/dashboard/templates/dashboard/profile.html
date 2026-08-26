@@ -127,9 +127,9 @@
                 <div class="pt-4">
                     <form method="POST" action="{% url 'dashboard:change_password_request' %}" id="changePasswordForm">
                         {% csrf_token %}
-                        <button 
+                        <button
                             type="button"
-                            onclick="initiatePasswordChange()" 
+                            onclick="initiatePasswordChange()"
                             class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 px-4 rounded-lg transition-colors duration-200 flex items-center justify-center group"
                             id="changePasswordBtn"
                         >
@@ -138,6 +138,23 @@
                         </button>
                     </form>
                 </div>
+
+                {% if user.is_staff or user.is_superuser %}
+                <!-- Clear Redis Cache Button (superuser/admin only) -->
+                <div class="pt-3">
+                    <form method="POST" action="{% url 'dashboard:clear_redis_cache' %}" id="clearCacheForm">
+                        {% csrf_token %}
+                        <button
+                            type="submit"
+                            class="w-full bg-gray-100 hover:bg-red-50 hover:text-red-700 text-gray-700 font-medium py-2.5 px-4 rounded-lg transition-colors duration-200 flex items-center justify-center group border border-gray-200 hover:border-red-200"
+                            id="clearCacheBtn"
+                        >
+                            <i data-lucide="refresh-cw" class="w-4 h-4 mr-2 group-hover:rotate-180 transition-transform duration-300"></i>
+                            <span>Clear Redis Cache</span>
+                        </button>
+                    </form>
+                </div>
+                {% endif %}
             </div>
         </div>
     </div>
@@ -215,6 +232,19 @@ function sendVerificationCode(button) {
 // Initialize Lucide icons when page loads
 document.addEventListener('DOMContentLoaded', function() {
     lucide.createIcons();
+
+    // Toast after a successful cache clear (?cache_cleared=1 from the redirect)
+    if (new URLSearchParams(window.location.search).get('cache_cleared') === '1') {
+        const toast = document.createElement('div');
+        toast.className = 'fixed bottom-6 right-6 bg-green-600 text-white px-4 py-3 rounded-lg shadow-lg flex items-center z-50';
+        toast.innerHTML = '<i data-lucide="check-circle" class="w-4 h-4 mr-2"></i><span>Dashboard cache cleared.</span>';
+        document.body.appendChild(toast);
+        lucide.createIcons();
+        setTimeout(() => toast.remove(), 4000);
+
+        // Drop the query param so refreshing the page doesn't re-toast
+        window.history.replaceState({}, '', window.location.pathname);
+    }
 });
 </script>
 {% endblock %}

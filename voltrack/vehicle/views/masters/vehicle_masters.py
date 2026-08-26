@@ -2,12 +2,13 @@ from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.db.models import Q
+from django.http import JsonResponse
+from django.template.loader import render_to_string
 
 from dashboard.models.vehicleTypeMaster.vehicleMaster import Vehicle
 
 
-@login_required
-def vehicle_master(request):
+def _vehicle_master_context(request):
     search = request.GET.get("q", "").strip()
     page = request.GET.get("page", 1)
 
@@ -39,10 +40,31 @@ def vehicle_master(request):
     except EmptyPage:
         page_obj = paginator.page(paginator.num_pages)
 
-    context = {
+    return {
         "vehicles": page_obj.object_list,
         "page_obj": page_obj,
         "search": search,
         "total_count": total_count,
     }
+
+
+@login_required
+def vehicle_master(request):
+    context = _vehicle_master_context(request)
     return render(request, "vehicle/masters/vehicle_masters.html", context)
+
+
+@login_required
+def vehicle_master_table_partial(request):
+    """AJAX endpoint powering live search/pagination without a full page
+    reload — returns the rendered table+pagination partial plus the header
+    stat counts so the caller can patch the DOM in place."""
+    context = _vehicle_master_context(request)
+    table_html = render_to_string(
+        "vehicle/masters/_vehicle_master_table.html", context, request=request
+    )
+    return JsonResponse({
+        "table_html": table_html,
+        "total_count": context["total_count"],
+        "search": context["search"],
+    })

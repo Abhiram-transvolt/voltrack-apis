@@ -337,7 +337,7 @@
                     </svg>
                 </button>
             </div>
-            <div style="overflow-x: auto; padding-bottom: 4px;">
+            <div id="violationChartViewport" style="overflow-x: auto; padding-bottom: 4px;">
                 <div id="violationChartWrap">
                     <canvas id="violationChart"></canvas>
                 </div>
@@ -367,7 +367,7 @@
                     <span class="legend-dot" style="background:#f59e0b;"></span> Threshold
                 </span>
             </div>
-            <div style="overflow-x: auto; padding-bottom: 4px;">
+            <div id="speedChartViewport" style="overflow-x: auto; padding-bottom: 4px;">
                 <div id="speedChartWrap">
                     <canvas id="speedChart"></canvas>
                 </div>
@@ -845,92 +845,25 @@
         });
     }
 
-    function createWatermarkPlugin(config = {}) {
-        const wm = {
-            text: 'TRANSVOLT',
-            alpha: 0.08,
-            scale: 0.26,
-            minFontSize: 16,
-            maxFontSize: 52,
-            color: '#000',
-            fontWeight: 'bold',
-            fontFamily: 'sans-serif',
-            showQr: true,
-            qrScale: 0.10,
-            qrMinSize: 36,
-            qrMaxSize: 120,
-            qrPadding: 8,
-            qrBgAlpha: 0.9,
-            qrUserName: chartQrUserName,
-            qrEmail: chartQrEmail,
-            id: 'speed-watermark',
-            ...config
-        };
-
-        let qrCanvas = null;
-        let qrInitialized = false;
-
-        async function ensureQrImage() {
-            if (!wm.showQr || qrCanvas || qrInitialized) return;
-            qrInitialized = true;
-            const qrPayload = `Name: ${wm.qrUserName || 'user'}\nEmail: ${wm.qrEmail || ''}`;
-            try {
-                qrCanvas = await generateQRImage(qrPayload);
-            } catch (err) {
-                qrInitialized = false;
-            }
+    function createWatermarkPlugin(config) {
+        // Implementation lives in dashboard/js/chart_watermark.js so every page
+        // shares one watermark/QR behaviour. Local config still applies.
+        var tw = window.TransvoltWatermark;
+        if (!tw) {
+            // Shared module failed to load (e.g. static asset not deployed).
+            // Return an inert plugin so the chart still renders, just unbranded.
+            console.warn('TransvoltWatermark unavailable - chart rendered without watermark.');
+            return { id: 'transvolt-watermark-unavailable' };
         }
+        return tw.createPlugin(config || {});
+    }
 
-        return {
-            id: wm.id,
-            afterDraw(chart) {
-                const { ctx, chartArea: ca } = chart;
-                if (!ca) return;
-
-                ensureQrImage();
-
-                const chartWidth = ca.right - ca.left;
-                const chartHeight = ca.bottom - ca.top;
-                const minDimension = Math.min(chartWidth, chartHeight);
-                const fontSize = Math.max(wm.minFontSize, Math.min(wm.maxFontSize, minDimension * wm.scale));
-
-                ctx.save();
-                ctx.globalAlpha = wm.alpha;
-                ctx.font = `${wm.fontWeight} ${fontSize}px ${wm.fontFamily}`;
-                ctx.fillStyle = wm.color;
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                const centerX = ca.left + (ca.right - ca.left) / 2;
-                const centerY = ca.top + (ca.bottom - ca.top) / 2;
-                ctx.fillText(wm.text, centerX, centerY);
-
-                if (wm.showQr && qrCanvas) {
-                    const qrSize = Math.max(wm.qrMinSize, Math.min(wm.qrMaxSize, minDimension * wm.qrScale));
-                    const qrX = ca.right - qrSize - wm.qrPadding;
-                    const qrY = ca.bottom - qrSize - wm.qrPadding;
-
-                    ctx.save();
-                    ctx.globalAlpha = wm.qrBgAlpha;
-                    ctx.fillStyle = '#ffffff';
-                    ctx.fillRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
-                    ctx.strokeStyle = '#333333';
-                    ctx.lineWidth = 2;
-                    ctx.strokeRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10);
-                    ctx.restore();
-
-                    ctx.save();
-                    ctx.globalAlpha = 1.0;
-                    try {
-                        ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
-                    } catch (err) {
-                        // no-op
-                    }
-                    ctx.restore();
-                }
-
-                ctx.restore();
-            }
-        };
+    // Chart.js only repaints on data/resize events, so a horizontal scroll would
+    // otherwise leave the watermark and QR drawn at their old offsets.
+    function bindViewportRedraw(chart, viewportEl) {
+        var tw = window.TransvoltWatermark;
+        if (!tw) return;
+        return tw.bindViewportRedraw(chart, viewportEl);
     }
 
     const regLabels       = {{ chart_reg_labels|safe }};
@@ -969,12 +902,15 @@
 
     function makeViolationConfig(labels, counts, isModal = false) {
         const chartTheme = getChartTheme();
+        // Only the preview chart sits in a scroll container; the modal doesn't.
+        const viewportEl = isModal ? null : document.getElementById('violationChartViewport');
         return {
             plugins: [
                 createWatermarkPlugin({
                     id: 'watermark-violations',
                     color: chartTheme.watermarkColor,
                     alpha: chartTheme.watermarkAlpha,
+                    viewportEl,
                 })
             ],
             type: 'bar',
@@ -1020,12 +956,15 @@
 
     function makeSpeedConfig(labels, speeds, thresholds, isModal = false) {
         const chartTheme = getChartTheme();
+        // Only the preview chart sits in a scroll container; the modal doesn't.
+        const viewportEl = isModal ? null : document.getElementById('speedChartViewport');
         return {
             plugins: [
                 createWatermarkPlugin({
                     id: 'watermark-max-speed',
                     color: chartTheme.watermarkColor,
                     alpha: chartTheme.watermarkAlpha,
+                    viewportEl,
                 })
             ],
             type: 'bar',
@@ -1093,10 +1032,12 @@
     // Render preview charts
     setPreviewSize('violationChart');
     setPreviewSize('speedChart');
-    new Chart(document.getElementById('violationChart').getContext('2d'),
+    const violationPreview = new Chart(document.getElementById('violationChart').getContext('2d'),
         makeViolationConfig(regLabels.slice(0, PREVIEW), regCounts.slice(0, PREVIEW), false));
-    new Chart(document.getElementById('speedChart').getContext('2d'),
+    const speedPreview = new Chart(document.getElementById('speedChart').getContext('2d'),
         makeSpeedConfig(speedLabels.slice(0, PREVIEW), speedValues.slice(0, PREVIEW), thresholdValues.slice(0, PREVIEW), false));
+    bindViewportRedraw(violationPreview, document.getElementById('violationChartViewport'));
+    bindViewportRedraw(speedPreview, document.getElementById('speedChartViewport'));
 
     // Modal charts
     let violationModalChart = null;

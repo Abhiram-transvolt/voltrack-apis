@@ -8,6 +8,8 @@ Backed by dashboard.services.live_rule_alerts_service. Include with:
        live_api_url='/battery/api/pack-soc-imbalance/live/'
        live_title='Live Pack SoC Imbalance Alerts (last 24 hrs)'
        live_unit='%' live_value_label='SoC spread' live_empty='No pack SoC imbalance alerts in the last 24 hours.' %}
+
+live_x_label is optional and titles the chart's x axis (default 'Vehicle').
 {% endcomment %}
 
 <style>
@@ -109,6 +111,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const API_URL = segAt > 0 ? window.location.pathname.slice(0, segAt) + RAW_URL : RAW_URL;
     const UNIT = "{{ live_unit }}";
     const VALUE_LABEL = "{{ live_value_label }}";
+    const X_LABEL = "{{ live_x_label|default:'Vehicle' }}";
 
     let loaded = false, chart = null, vehicles = [], threshold = null, criticalAt = null;
     let sortKey = 'value', sortDir = 'desc';
@@ -289,7 +292,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 scales: {
                     y: { beginAtZero: true, title: { display: true, text: VALUE_LABEL + ' (' + UNIT + ')', color: t.axisText },
                          ticks: { callback: v => v + ' ' + UNIT, color: t.axisText }, grid: { color: t.gridColor } },
-                    x: { ticks: { maxRotation: 45, minRotation: 30, autoSkip: false, color: t.axisText, font: { size: 9 } }, grid: { color: t.gridColor } }
+                    x: { title: { display: true, text: X_LABEL, color: t.axisText },
+                         ticks: { maxRotation: 45, minRotation: 30, autoSkip: false, color: t.axisText, font: { size: 9 } }, grid: { color: t.gridColor } }
                 }
             }
         });

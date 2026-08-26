@@ -389,10 +389,10 @@ def low_soc_live_api(request):
 
     except requests.exceptions.RequestException as e:
         logger.warning("low_soc_live_api: request to livealerts API failed: %s", e)
-        return JsonResponse({"success": False, "error": "No data found."}, status=502)
+        return JsonResponse({"success": False, "error": "Live data service is temporarily unavailable. Please try again in a few minutes."}, status=502)
     except Exception as e:
         logger.exception("low_soc_live_api: unexpected error: %s", e)
-        return JsonResponse({"success": False, "error": "No data found."}, status=500)
+        return JsonResponse({"success": False, "error": "Something went wrong while loading live data."}, status=500)
 
 
 def _live_obd_soc_severity(val):
@@ -432,7 +432,7 @@ def low_soc_live_obd_api(request):
         return JsonResponse(payload)
     except requests.exceptions.RequestException as e:
         logger.warning("low_soc_live_obd_api: request failed: %s", e)
-        return JsonResponse({"success": False, "error": "No data found."}, status=502)
+        return JsonResponse({"success": False, "error": "Live data service is temporarily unavailable. Please try again in a few minutes."}, status=502)
     except Exception as e:
         logger.exception("low_soc_live_obd_api: unexpected error: %s", e)
-        return JsonResponse({"success": False, "error": "No data found."}, status=500)
+        return JsonResponse({"success": False, "error": "Something went wrong while loading live data."}, status=500)

@@ -91,7 +91,9 @@
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-xs font-medium text-gray-600">Total Vehicles</p>
-                    <p class="text-xl font-bold text-gray-900 mt-0.5">{{ vehicles.count }}</p>
+                    <!-- Project total, not the search result count, so the card
+                         keeps its meaning while a search is active. -->
+                    <p class="text-xl font-bold text-gray-900 mt-0.5">{{ total_count }}</p>
                 </div>
                 <div class="p-2 bg-blue-50 rounded-lg">
                     <i data-lucide="truck" class="w-5 h-5 text-blue-600"></i>
@@ -103,7 +105,7 @@
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-xs font-medium text-gray-600">Active Fleet</p>
-                    <p class="text-xl font-bold text-green-600 mt-0.5">{{ vehicles.count }}</p>
+                    <p class="text-xl font-bold text-green-600 mt-0.5">{{ total_count }}</p>
                 </div>
                 <div class="p-2 bg-green-50 rounded-lg">
                     <i data-lucide="check-circle" class="w-5 h-5 text-green-600"></i>
@@ -115,8 +117,42 @@
     <!-- Vehicles Table -->
     <div class="bg-white rounded-lg border border-gray-200 shadow-sm">
         <!-- Table Header -->
-        <div class="px-6 py-4 border-b border-gray-200">
-            <h2 class="text-lg font-semibold text-gray-900">Vehicle Fleet</h2>
+        <div class="px-6 py-4 border-b border-gray-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h2 class="text-lg font-semibold text-gray-900">Vehicle Fleet</h2>
+                {% if search_query %}
+                <p class="text-xs text-gray-500 mt-0.5">
+                    Showing {{ vehicles|length }} of {{ total_count }} vehicles for
+                    &ldquo;{{ search_query }}&rdquo;
+                </p>
+                {% endif %}
+            </div>
+
+            <!-- Search. A GET form so the query lives in the URL: shareable,
+                 survives a reload, and searches the whole project rather than
+                 just the rows already on screen. The active sort rides along in
+                 a hidden field so searching doesn't reset the column order. -->
+            <form method="get" class="flex items-center gap-2">
+                <input type="hidden" name="sort" value="{{ current_sort }}">
+                <div class="relative">
+                    <input type="text" name="search" value="{{ search_query }}"
+                        placeholder="Search vehicle, model, vendor, depot…" data-vehicle-suggester
+                        autocomplete="off"
+                        class="h-9 w-72 border border-gray-300 rounded-md pl-9 pr-3 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors" />
+                    <i data-lucide="search"
+                        class="w-4 h-4 absolute left-2.5 top-2.5 text-gray-400 pointer-events-none"></i>
+                </div>
+                <button type="submit"
+                    class="h-9 px-4 inline-flex items-center justify-center bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md shadow-sm transition-colors">
+                    Search
+                </button>
+                {% if search_query %}
+                <a href="?sort={{ current_sort|urlencode }}" title="Clear search"
+                    class="h-9 w-9 inline-flex items-center justify-center text-gray-600 bg-gray-100 hover:bg-gray-200 border border-gray-200 rounded-md transition-colors">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </a>
+                {% endif %}
+            </form>
         </div>
         
         <!-- Table Content -->
@@ -125,7 +161,7 @@
                 <thead class="bg-gray-50">
                     <tr>
                         <th scope="col" class="px-6 py-3 text-left">
-                            <a href="?sort={% if current_sort == 'registration_number' %}-{% endif %}registration_number" 
+                            <a href="?sort={% if current_sort == 'registration_number' %}-{% endif %}registration_number{% if search_query %}&search={{ search_query|urlencode }}{% endif %}" 
                                class="group inline-flex items-center text-xs font-medium text-gray-500 uppercase tracking-wider hover:text-gray-700">
                                 Registration
                                 <span class="ml-2">
@@ -140,7 +176,7 @@
                             </a>
                         </th>
                         <th scope="col" class="px-6 py-3 text-left">
-                            <a href="?sort={% if current_sort == 'model__model_number' %}-{% endif %}model__model_number" 
+                            <a href="?sort={% if current_sort == 'model__model_number' %}-{% endif %}model__model_number{% if search_query %}&search={{ search_query|urlencode }}{% endif %}" 
                                class="group inline-flex items-center text-xs font-medium text-gray-500 uppercase tracking-wider hover:text-gray-700">
                                 Model
                                 <span class="ml-2">
@@ -155,7 +191,7 @@
                             </a>
                         </th>
                         <th scope="col" class="px-6 py-3 text-left">
-                            <a href="?sort={% if current_sort == 'model__vendor__vendor_name' %}-{% endif %}model__vendor__vendor_name" 
+                            <a href="?sort={% if current_sort == 'model__vendor__vendor_name' %}-{% endif %}model__vendor__vendor_name{% if search_query %}&search={{ search_query|urlencode }}{% endif %}" 
                                class="group inline-flex items-center text-xs font-medium text-gray-500 uppercase tracking-wider hover:text-gray-700">
                                 Vendor
                                 <span class="ml-2">
@@ -170,7 +206,7 @@
                             </a>
                         </th>
                         <th scope="col" class="px-6 py-3 text-left">
-                            <a href="?sort={% if current_sort == 'depot' %}-{% endif %}depot" 
+                            <a href="?sort={% if current_sort == 'depot' %}-{% endif %}depot{% if search_query %}&search={{ search_query|urlencode }}{% endif %}" 
                                class="group inline-flex items-center text-xs font-medium text-gray-500 uppercase tracking-wider hover:text-gray-700">
                                 Depot
                                 <span class="ml-2">
@@ -185,7 +221,7 @@
                             </a>
                         </th>
                         <th scope="col" class="px-6 py-3 text-left">
-                            <a href="?sort={% if current_sort == 'battery_type' %}-{% endif %}battery_type" 
+                            <a href="?sort={% if current_sort == 'battery_type' %}-{% endif %}battery_type{% if search_query %}&search={{ search_query|urlencode }}{% endif %}" 
                                class="group inline-flex items-center text-xs font-medium text-gray-500 uppercase tracking-wider hover:text-gray-700">
                                 Battery Type
                                 <span class="ml-2">
@@ -228,8 +264,23 @@
                     <tr>
                         <td colspan="5" class="px-6 py-12 text-center">
                             <div class="flex flex-col items-center justify-center">
-                                <i data-lucide="inbox" class="w-12 h-12 text-gray-400 mb-3"></i>
+                                <i data-lucide="{% if search_query %}search-x{% else %}inbox{% endif %}"
+                                    class="w-12 h-12 text-gray-400 mb-3"></i>
+                                {% if search_query %}
+                                <p class="text-sm text-gray-600 font-medium">
+                                    No vehicles match &ldquo;{{ search_query }}&rdquo;
+                                </p>
+                                <p class="text-xs text-gray-500 mt-1">
+                                    Try a different registration number, model, vendor, or depot.
+                                </p>
+                                <a href="?sort={{ current_sort|urlencode }}"
+                                    class="mt-4 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 transition-colors">
+                                    <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                                    Clear search
+                                </a>
+                                {% else %}
                                 <p class="text-sm text-gray-500">No vehicles found</p>
+                                {% endif %}
                             </div>
                         </td>
                     </tr>

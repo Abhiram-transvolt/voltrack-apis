@@ -4,6 +4,65 @@
 {% block title %}CMS vs BMS Energy Comparison - Voltrack{% endblock %}
 
 {% block content %}
+<style>
+    body.theme-dark .bg-white {
+        background-color: #0f172a !important;
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .bg-gray-50 {
+        background-color: #111827 !important;
+    }
+
+    body.theme-dark .text-gray-900 {
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark .text-gray-700,
+    body.theme-dark .text-gray-600 {
+        color: #cbd5e1 !important;
+    }
+
+    body.theme-dark .text-gray-500 {
+        color: #94a3b8 !important;
+    }
+
+    body.theme-dark .border,
+    body.theme-dark .border-b,
+    body.theme-dark .border-gray-300,
+    body.theme-dark .divide-y > :not([hidden]) ~ :not([hidden]) {
+        border-color: #334155 !important;
+    }
+
+    body.theme-dark .shadow-sm {
+        box-shadow: none !important;
+    }
+
+    body.theme-dark .hover\:bg-gray-50:hover {
+        background-color: #1e293b !important;
+        color: #f8fafc !important;
+    }
+
+    body.theme-dark input,
+    body.theme-dark select {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #475569 !important;
+    }
+
+    body.theme-dark .bg-red-50 {
+        background-color: rgba(239, 68, 68, 0.16) !important;
+        border-color: rgba(239, 68, 68, 0.35) !important;
+    }
+
+    body.theme-dark .text-red-900 {
+        color: #fca5a5 !important;
+    }
+
+    body.theme-dark .text-red-700 {
+        color: #fca5a5 !important;
+    }
+</style>
 <div class="space-y-6">
     <div class="flex justify-between items-center">
         <div>
@@ -39,6 +98,7 @@
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">Vehicle No (Optional)</label>
                 <input type="text" name="vehicle_no" placeholder="e.g., DL51EV5111" value="{{ vehicle_no|default:'' }}"
+                       data-vehicle-suggester autocomplete="off"
                        class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
             </div>
             <div class="flex items-end">
@@ -95,6 +155,8 @@
 {% endblock %}
 
 {% block extra_js %}
+<!-- Vehicle Registration Number Suggester -->
+<script src="{% static 'js/vehicle-suggester.js' %}"></script>
 <script>
     document.addEventListener('DOMContentLoaded', function() {
         // Format numbers in table with commas

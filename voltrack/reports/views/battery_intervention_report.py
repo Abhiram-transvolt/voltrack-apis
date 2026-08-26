@@ -13,6 +13,9 @@ from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.views.decorators.http import require_POST
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
 
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
 from vehicle.models.capa_action import CAPAAction
@@ -817,33 +820,56 @@ def battery_intervention_report_download_csv(request):
 
 
 # ---------------------------------------------------------------------------
-# CSV Download — full detail with CAPA rows expanded
+# Excel Download — full detail, one sheet per section
 # ---------------------------------------------------------------------------
+
+_XLSX_HEADER_FILL = PatternFill(start_color='1D4ED8', end_color='1D4ED8', fill_type='solid')
+_XLSX_HEADER_FONT = Font(color='FFFFFF', bold=True)
+
+
+def _write_xlsx_sheet(wb, title, headers, rows):
+    """Add a sheet to the workbook with a styled header row, the given data
+    rows, sane column widths, and a frozen header — shared by every section
+    of the full-detail export so they render consistently.
+    """
+    ws = wb.create_sheet(title=title[:31])  # Excel sheet-name limit
+    ws.append(headers)
+    for col_idx in range(1, len(headers) + 1):
+        cell = ws.cell(row=1, column=col_idx)
+        cell.font = _XLSX_HEADER_FONT
+        cell.fill = _XLSX_HEADER_FILL
+        cell.alignment = Alignment(vertical='center')
+    ws.freeze_panes = 'A2'
+
+    for row in rows:
+        ws.append(row)
+
+    widths = [len(str(h)) for h in headers]
+    for row in rows:
+        for i, val in enumerate(row):
+            widths[i] = max(widths[i], len(str(val)) if val is not None else 0)
+    for i, width in enumerate(widths, 1):
+        ws.column_dimensions[get_column_letter(i)].width = min(max(width + 2, 10), 60)
+
+    return ws
+
 
 @login_required
 def battery_intervention_report_download_full_csv(request):
     base_qs = BatteryInterventionLog.objects.select_related('reported_by').prefetch_related('capa_actions')
     qs = _apply_filters(base_qs, request).order_by('-issue_reported_date')
 
-    response = HttpResponse(content_type='text/csv')
-    fname = f"battery_intervention_full_{date.today().strftime('%Y%m%d')}.csv"
-    response['Content-Disposition'] = f'attachment; filename="{fname}"'
+    wb = Workbook()
+    wb.remove(wb.active)  # drop the default blank sheet
 
-    writer = csv.writer(response)
-
-    # Section 1 — Intervention Logs
-    writer.writerow(['=== BATTERY INTERVENTION LOGS ==='])
-    writer.writerow([
-        'Issue ID', 'Reported Date', 'Vehicle', 'Depot', 'Severity', 'Status',
-        'Alarm Type', 'Issue', 'Cause', 'Solution', 'Downtime (hrs)',
-        'Reported By', 'Resolved By', 'RPN Score', 'Remarks',
-    ])
+    # Sheet 1 — Intervention Logs
+    log_rows = []
     for log in qs:
         try:
             rpn = log.risk_assessment.rpn_score
         except RiskAssessment.DoesNotExist:
             rpn = ''
-        writer.writerow([
+        log_rows.append([
             log.issue_id,
             log.issue_reported_date.strftime('%Y-%m-%d') if log.issue_reported_date else '',
             log.vehicle_number,
@@ -860,20 +886,16 @@ def battery_intervention_report_download_full_csv(request):
             rpn,
             log.remarks or '',
         ])
+    _write_xlsx_sheet(wb, 'Intervention Logs', [
+        'Issue ID', 'Reported Date', 'Vehicle', 'Depot', 'Severity', 'Status',
+        'Alarm Type', 'Issue', 'Cause', 'Solution', 'Downtime (hrs)',
+        'Reported By', 'Resolved By', 'RPN Score', 'Remarks',
+    ], log_rows)
 
-    writer.writerow([])
-
-    # Section 2 — CAPA Actions
-    writer.writerow(['=== CAPA ACTIONS ==='])
-    writer.writerow([
-        'Issue ID', 'Vehicle', 'Action Type', 'Description', 'Owner',
-        'Due Date', 'Completion Date', 'Status',
-        '30-Day Verification', '60-Day Verification', '90-Day Verification',
-        'Requires Change Control', 'Verification Notes',
-    ])
+    # Sheet 2 — CAPA Actions
     all_capas = CAPAAction.objects.filter(intervention__in=qs).select_related('intervention').order_by('intervention__issue_id')
-    for capa in all_capas:
-        writer.writerow([
+    capa_rows = [
+        [
             capa.intervention.issue_id,
             capa.intervention.vehicle_number,
             capa.get_action_type_display(),
@@ -887,21 +909,20 @@ def battery_intervention_report_download_full_csv(request):
             capa.get_verification_90_day_display(),
             'Yes' if capa.requires_change_control else 'No',
             capa.verification_notes or '',
-        ])
+        ]
+        for capa in all_capas
+    ]
+    _write_xlsx_sheet(wb, 'CAPA Actions', [
+        'Issue ID', 'Vehicle', 'Action Type', 'Description', 'Owner',
+        'Due Date', 'Completion Date', 'Status',
+        '30-Day Verification', '60-Day Verification', '90-Day Verification',
+        'Requires Change Control', 'Verification Notes',
+    ], capa_rows)
 
-    writer.writerow([])
-
-    # Section 3 — Risk Assessments
-    writer.writerow(['=== RISK ASSESSMENTS ==='])
-    writer.writerow([
-        'Issue ID', 'Vehicle', 'Hazard Type', 'Hazard Scope',
-        'Likelihood', 'Severity', 'Detectability', 'RPN Score',
-        'Current Controls', 'Detection Gap',
-        'Regulatory Notification', 'Insurance Notification',
-    ])
+    # Sheet 3 — Risk Assessments
     all_risks = RiskAssessment.objects.filter(intervention__in=qs).select_related('intervention').order_by('intervention__issue_id')
-    for risk in all_risks:
-        writer.writerow([
+    risk_rows = [
+        [
             risk.intervention.issue_id,
             risk.intervention.vehicle_number,
             risk.hazard_type,
@@ -914,15 +935,17 @@ def battery_intervention_report_download_full_csv(request):
             risk.detection_gap or '',
             'Yes' if risk.regulatory_notification_required else 'No',
             'Yes' if risk.insurance_notification_required else 'No',
-        ])
+        ]
+        for risk in all_risks
+    ]
+    _write_xlsx_sheet(wb, 'Risk Assessments', [
+        'Issue ID', 'Vehicle', 'Hazard Type', 'Hazard Scope',
+        'Likelihood', 'Severity', 'Detectability', 'RPN Score',
+        'Current Controls', 'Detection Gap',
+        'Regulatory Notification', 'Insurance Notification',
+    ], risk_rows)
 
-    writer.writerow([])
-
-    # Section 4 — Vehicle Summary
-    writer.writerow(['=== VEHICLE PROBLEM SUMMARY ==='])
-    writer.writerow([
-        'Vehicle No.', 'Total Issues', 'Critical', 'High', 'Open', 'Avg Downtime (hrs)', 'Total Downtime (hrs)',
-    ])
+    # Sheet 4 — Vehicle Summary
     vehicle_stats = (
         qs.values('vehicle_number')
         .annotate(
@@ -935,8 +958,8 @@ def battery_intervention_report_download_full_csv(request):
         )
         .order_by('-total')
     )
-    for v in vehicle_stats:
-        writer.writerow([
+    vehicle_rows = [
+        [
             v['vehicle_number'],
             v['total'],
             v['critical'],
@@ -944,8 +967,23 @@ def battery_intervention_report_download_full_csv(request):
             v['open_count'],
             round(v['avg_dt'] or 0, 1),
             round(v['sum_dt'] or 0, 1),
-        ])
+        ]
+        for v in vehicle_stats
+    ]
+    _write_xlsx_sheet(wb, 'Vehicle Summary', [
+        'Vehicle No.', 'Total Issues', 'Critical', 'High', 'Open', 'Avg Downtime (hrs)', 'Total Downtime (hrs)',
+    ], vehicle_rows)
 
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    buffer.seek(0)
+
+    fname = f"battery_intervention_full_{date.today().strftime('%Y%m%d')}.xlsx"
+    response = HttpResponse(
+        buffer.getvalue(),
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Content-Disposition'] = f'attachment; filename="{fname}"'
     return response
 
 

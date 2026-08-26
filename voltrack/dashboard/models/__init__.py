@@ -7,7 +7,7 @@ from .vehicleTypeMaster.vehicleImages import ModelImage
 from .vehicleTypeMaster.specifications import ModelSpecification
 from .vehicleTypeMaster.vehicleMaster import Vehicle
 from .vehicleTypeMaster.depotMasterList import Depot
-from .apiAuthModels import ApiAuth
+from .apiAuthModels import ApiAuth, ApiUsageLog, ApiUsageSummary
 from .user_action_log import UserActionLog
 from .rbac.projects import Project
 from .rbac.page import Page
@@ -23,6 +23,8 @@ __all__ = [
     "ModelSpecification",
     "Vehicle",
     "ApiAuth",
+    "ApiUsageLog",
+    "ApiUsageSummary",
     "UserActionLog",
     "Project",
     "Page",

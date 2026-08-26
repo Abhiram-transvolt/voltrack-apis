@@ -18,9 +18,36 @@ from dotenv import load_dotenv
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Load environment variables from .env file (same directory as manage.py)
+# Load environment variables from .env file (same directory as manage.py).
+# Local/dev-only - absent in ECS, load_dotenv() no-ops silently if the file
+# isn't there.
 ENV_FILE = BASE_DIR / '.env'
 load_dotenv(dotenv_path=ENV_FILE, override=True)
+
+# In ECS, real config comes straight from Secrets Manager - no S3, no file
+# on disk. VOLTRACK_DASHBOARD_SECRET_ID is a plain (non-secret) env var set
+# in the task definition; the task role is scoped to GetSecretValue on just
+# that one ARN. All 4 app containers (dashboard, celery-worker, celery-beat,
+# sqs-poller) import this settings module, so this covers all of them from
+# one place. Runs after load_dotenv() so a local .env can still override for
+# development.
+_secret_id = os.getenv("VOLTRACK_DASHBOARD_SECRET_ID")
+if _secret_id:
+    import json
+    import boto3
+    from botocore.exceptions import ClientError
+
+    try:
+        _sm = boto3.client("secretsmanager", region_name=os.getenv("AWS_REGION", "ap-south-1"))
+        _secret = json.loads(_sm.get_secret_value(SecretId=_secret_id)["SecretString"])
+        for _k, _v in _secret.items():
+            os.environ[_k] = str(_v)
+    except (ClientError, json.JSONDecodeError, KeyError) as _e:
+        # Fail loud and early - a container that silently boots with no
+        # config is much harder to debug than one that dies at startup.
+        raise RuntimeError(
+            f"Failed to load config from Secrets Manager ({_secret_id}): {_e}"
+        ) from _e
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
@@ -96,7 +123,11 @@ MIDDLEWARE = [
     "dashboard.middleware.ProjectRBACMiddleware",
 ]
 
-if os.getenv("AWS_STATIC_BUCKET_NAME") and not DEBUG:
+if os.getenv("AWS_STATIC_BUCKET_NAME"):
+    # AWS migration: always use S3 when a bucket is configured, including
+    # dev. Previously gated on `not DEBUG`, so dev fell back to local disk
+    # storage — fine on a persistent on-prem host, but every upload was lost
+    # on each Fargate task replacement/redeploy.
     STORAGES = {
         "default": {
             "BACKEND": "voltrack.storage_backends.MediaStorage",
@@ -176,6 +207,16 @@ DB_SSLMODE = os.getenv("DB_SSLMODE")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
 WEBHOOKS_TOKEN = os.getenv("WEBHOOKS_TOKEN")
+
+# AWS migration: livetracker/alertService/sqs_script.py reads these off
+# `settings.*` but they were never defined here (only in the aspirational
+# settings_template.py) - `manage.py process_vendor_alerts` would raise
+# AttributeError as soon as it touched settings.SQS_REGION. Added so the
+# poller can actually run as an ECS sidecar.
+SQS_REGION = os.getenv("SQS_REGION")
+SQS_ACCESS_KEY = os.getenv("SQS_ACCESS_KEY")
+SQS_SECRET_ACCESS_KEY = os.getenv("SQS_SECRET_KEY")
+SQS_QUEUE_URL = os.getenv("SQS_QUEUE_URL")
 AWS_S3_CUSTOM_DOMAIN=os.getenv("AWS_S3_CUSTOM_DOMAIN")
 AWS_S3_KEY_ID=os.getenv("AWS_ATHENA_ACCESS_KEY_ID")
 AWS_S3_SECRET_KEY=os.getenv("AWS_ATHENA_SECRET_ACCESS_KEY")

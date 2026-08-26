@@ -90,6 +90,24 @@
         
     </div>
 
+    {% if not has_any_records %}
+    <!-- Nothing recorded for this project: say so, rather than KPI cards reading
+         0 above an empty table. -->
+    <div class="bg-white rounded-lg border shadow-sm py-20 px-6 text-center">
+        <div class="mx-auto w-14 h-14 rounded-full bg-blue-50 border border-blue-100 flex items-center justify-center mb-5">
+            <i data-lucide="refresh-cw" class="w-7 h-7 text-blue-500"></i>
+        </div>
+        <p class="text-lg font-semibold text-gray-800">No swapping history found for this project</p>
+        <p class="text-sm text-gray-500 mt-2 max-w-md mx-auto">
+            No battery swap records have been logged for {{ selected_project }} yet.
+        </p>
+        {% if is_swappable_project %}
+        <span
+            class="inline-block mt-4 text-[11px] font-semibold uppercase tracking-wide text-amber-600 bg-amber-50 border border-amber-200 rounded-full px-2.5 py-1">Swappable
+            batteries</span>
+        {% endif %}
+    </div>
+    {% else %}
     <!-- Summary Cards -->
    <div class="grid grid-cols-1 md:grid-cols-5 gap-3 mb-4">
     <div class="bg-white p-4 rounded border shadow-sm">
@@ -222,6 +240,7 @@
             </table>
         </div>
     </div>
+    {% endif %}
 </div>
 
 <script>

@@ -89,6 +89,29 @@
         </a> -->
     </div>
 
+    {% if not has_any_records %}
+    <!-- Nothing recorded for this project: show why, rather than KPI cards
+         reading 0 above an empty table. -->
+    <div class="bg-white rounded-lg border shadow-sm py-20 px-6 text-center">
+        <div class="mx-auto w-14 h-14 rounded-full bg-blue-50 border border-blue-100 flex items-center justify-center mb-5">
+            <i data-lucide="battery-charging" class="w-7 h-7 text-blue-500"></i>
+        </div>
+        <p class="text-lg font-semibold text-gray-800">Coming soon</p>
+        {% if is_swappable_project %}
+        <p class="text-sm text-gray-500 mt-2 max-w-md mx-auto">
+            {{ selected_project }} runs swappable batteries — packs move between vehicles,
+            so there is no fixed per-vehicle battery master to show here yet.
+        </p>
+        <span
+            class="inline-block mt-4 text-[11px] font-semibold uppercase tracking-wide text-amber-600 bg-amber-50 border border-amber-200 rounded-full px-2.5 py-1">Swappable
+            batteries</span>
+        {% else %}
+        <p class="text-sm text-gray-500 mt-2 max-w-md mx-auto">
+            No battery master records have been added for {{ selected_project }} yet.
+        </p>
+        {% endif %}
+    </div>
+    {% else %}
     <!-- Summary Cards -->
     <div class="grid grid-cols-1 md:grid-cols-7 gap-4">
         <div class="bg-white p-6 rounded-lg border shadow-sm">
@@ -231,6 +254,7 @@
             </table>
         </div>
     </div>
+    {% endif %}
 </div>
 
 <script>
