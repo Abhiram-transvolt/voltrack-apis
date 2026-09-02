@@ -108,6 +108,36 @@ class RBACService:
         from dashboard.models import Project
         return Project.objects.filter(id__in=project_ids, is_active=True)
 
+    # Legacy fallback codes: a group holding the key on the left was, under the
+    # pre-split sidebar, shown every page on the right. Migration 0022 back-fills
+    # the real codes, but honor the fallback here too so a 1210-only grant added
+    # later stays consistent between the sidebar and this check.
+    _LEGACY_PAGE_FALLBACKS = {
+        "101": {"1210"},
+        "102": {"1210"},
+        "103": {"1210"},
+    }
+
+    @staticmethod
+    def can_access_page(user: User, page_code: str) -> bool:
+        """
+        Check if the user's group has been granted a specific page code.
+
+        Page grants in this schema are global to the group (``GroupAccess.pages``
+        is not per-project), so this mirrors the ``code in user_page_codes``
+        checks the sidebar template performs. Project scoping is enforced
+        separately by ``can_access_project_url``.
+        ENFORCES RBAC FOR EVERYONE - NO SUPERUSER BYPASS
+        """
+        if not user.is_authenticated:
+            return False
+        if not page_code:
+            return False
+        _, page_codes = RBACService._get_access(user)
+        if page_code in page_codes:
+            return True
+        return bool(RBACService._LEGACY_PAGE_FALLBACKS.get(page_code, set()) & page_codes)
+
     @staticmethod
     def get_user_page_codes(user: User) -> set:
         """

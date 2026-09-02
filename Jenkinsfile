@@ -118,6 +118,66 @@ print(' '.join(f'{k}={v}' for k, v in kv.items()))
             }
         }
 
+        // Runs manage.py migrate as a one-off Fargate task before the rolling
+        // deploy finishes, so new containers never come up against a schema
+        // their code expects but the DB doesn't have yet. Added after
+        // 2026-09-02's incident: migrations 0019-0022 (tear sheet / live
+        // fleet alerts pages) shipped to dev/uat/prod with no step anywhere
+        // in this pipeline to actually run them, so the sidebar links and
+        // their RBAC page grants silently never appeared on any environment
+        // until someone noticed and ran `migrate` by hand.
+        //
+        // The CloudFormation deploy above already points the ECS service at
+        // this build's task definition revision, so `--task-definition
+        // "$STACK_NAME"` (bare family name, no revision) resolves to exactly
+        // that revision here - this task runs the new image's migrations
+        // before "Wait for ECS Stable" lets any request reach it.
+        //
+        // launch-type FARGATE (not the service's FARGATE_SPOT): a one-shot
+        // migration should not be interrupted by a spot reclaim mid-run.
+        stage('Run Migrations') {
+            steps {
+                withCredentials([
+                    [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'service_datateam', accessKeyVariable: 'AWS_ACCESS_KEY_ID', secretKeyVariable: 'AWS_SECRET_ACCESS_KEY']
+                ]) {
+                    sh '''
+                        set -euo pipefail
+                        export AWS_DEFAULT_REGION="$AWS_REGION_NAME"
+
+                        echo "Reading network config for $SERVICE_NAME ..."
+                        NET_CONF=$(aws ecs describe-services \
+                          --cluster "$CLUSTER" --services "$SERVICE_NAME" \
+                          --query 'services[0].networkConfiguration.awsvpcConfiguration' --output json)
+                        SUBNETS=$(echo "$NET_CONF" | python3 -c "import json,sys; print(','.join(json.load(sys.stdin)['subnets']))")
+                        SGS=$(echo "$NET_CONF" | python3 -c "import json,sys; print(','.join(json.load(sys.stdin)['securityGroups']))")
+
+                        echo "Running 'manage.py migrate' on $STACK_NAME ($IMAGE_TAG) ..."
+                        TASK_ARN=$(aws ecs run-task \
+                          --cluster "$CLUSTER" \
+                          --launch-type FARGATE \
+                          --task-definition "$STACK_NAME" \
+                          --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SGS],assignPublicIp=ENABLED}" \
+                          --overrides '{"containerOverrides":[{"name":"dashboard","command":["python","manage.py","migrate","dashboard"]}]}' \
+                          --query 'tasks[0].taskArn' --output text)
+
+                        echo "Migration task: $TASK_ARN"
+                        aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN"
+
+                        EXIT_CODE=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
+                          --query 'tasks[0].containers[?name==`dashboard`].exitCode | [0]' --output text)
+
+                        echo "Migration task exit code: $EXIT_CODE"
+                        if [ "$EXIT_CODE" != "0" ]; then
+                            echo "Migration FAILED - see CloudWatch Logs group /ecs/${STACK_NAME} for the task's log stream."
+                            echo "Deploy is NOT rolled back automatically; the previous task definition revision is still what was running before this build."
+                            exit 1
+                        fi
+                        echo "Migrations applied."
+                    '''
+                }
+            }
+        }
+
         stage('Wait for ECS Stable') {
             steps {
                 withCredentials([

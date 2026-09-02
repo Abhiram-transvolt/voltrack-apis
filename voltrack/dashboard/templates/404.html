@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>404 — Page not found</title>
+
+  <link rel="icon" type="image/x-icon" href="https://transvolt.in/Transvolt-Arrow%202.svg" />
+
+  <!-- Tailwind CDN (same as the rest of the app) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Lottie player (CSP-allowed: cdn.jsdelivr.net script + lottie.host fetch) -->
+  <script src="https://cdn.jsdelivr.net/npm/@lottiefiles/lottie-player@2.0.12/dist/lottie-player.js"></script>
+
+  <style>
+    /* Source art is 1280x800 (1.6:1). Preserve that ratio so the "404" and
+       "Page not found" lettering baked into the animation never get cropped. */
+    .not-found-anim {
+      width: 100%;
+      max-width: 560px;
+      aspect-ratio: 1280 / 800;
+    }
+    @media (max-width: 480px) {
+      .not-found-anim { max-width: 340px; }
+    }
+    .fade-in { animation: fadeIn .5s ease both; }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  </style>
+</head>
+
+<body class="min-h-screen bg-white text-center flex flex-col items-center justify-center px-6 py-12">
+
+  <div class="fade-in flex flex-col items-center">
+
+    <!-- Hero: the animation carries the "404 / Page not found" lettering -->
+    <lottie-player
+      id="nf-anim"
+      class="not-found-anim"
+      src="https://lottie.host/611dd18f-9d1c-4309-96aa-e6d951708e99/4KSaklenAI.json"
+      background="transparent"
+      speed="1"
+      loop
+      autoplay>
+    </lottie-player>
+
+    <!-- Text fallback, shown only if the animation can't load -->
+    <div id="nf-fallback" hidden>
+      <h1 class="text-6xl font-extrabold tracking-tight text-gray-900">404</h1>
+      <p class="text-xl font-semibold text-gray-700 mt-2">Page not found</p>
+    </div>
+
+    <p class="text-sm text-gray-500 mt-5 max-w-md leading-relaxed">
+      Oops! This page doesn’t exist, was moved, or the link is broken.
+      Check the address, or head back to a page you know.
+    </p>
+
+    <div class="flex flex-wrap items-center justify-center gap-3 mt-8">
+      <a href="/"
+         class="px-5 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition">
+        Back to Dashboard
+      </a>
+      <button type="button"
+              onclick="if (history.length > 1) { history.back(); } else { location.href='/'; }"
+              class="px-5 py-2.5 rounded-lg border border-gray-300 text-gray-700 text-sm font-semibold hover:bg-gray-50 transition">
+        Go back
+      </button>
+    </div>
+
+    <p class="text-xs text-gray-400 mt-10">Error 404 — Not Found</p>
+  </div>
+
+  <script>
+    (function () {
+      var anim = document.getElementById('nf-anim');
+      var fallback = document.getElementById('nf-fallback');
+      var settled = false;
+      var timer = null;
+
+      function showFallback() {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (anim) anim.hidden = true;
+        if (fallback) fallback.hidden = false;
+      }
+      function markOk() {
+        settled = true;
+        clearTimeout(timer);
+      }
+
+      if (anim) {
+        anim.addEventListener('ready', markOk);
+        anim.addEventListener('load', markOk);
+        anim.addEventListener('frame', markOk);   // it's actually playing
+        anim.addEventListener('error', showFallback);
+      }
+
+      // Fall back to the plain-text "404" for ANY reason the animation hasn't
+      // rendered in time: script blocked, CDN down, or the lottie.host JSON
+      // fetch hanging / 404ing. Cleared as soon as the clip is ready.
+      timer = setTimeout(showFallback, 4000);
+    })();
+  </script>
+
+</body>
+</html>

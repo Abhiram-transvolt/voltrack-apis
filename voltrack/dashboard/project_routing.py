@@ -71,6 +71,51 @@ def get_default_project_code():
     return next(iter(VENDOR_SPV_LIST))
 
 
+def get_default_project_for_user(user):
+    """
+    Best default project for a user when none is given in the URL/session:
+    their first RBAC-accessible project, otherwise the global default.
+
+    Superusers and unauthenticated requests get the global default (they are
+    not constrained by GroupAccess).
+    """
+    default = get_default_project_code()
+
+    if user is None or not getattr(user, "is_authenticated", False):
+        return default
+    if getattr(user, "is_superuser", False):
+        return default
+
+    try:
+        from dashboard.services.rbacService import RBACService
+        names = [p.name for p in RBACService.get_user_projects(user)]
+    except Exception:
+        return default
+
+    if not names or default in names:
+        return default
+
+    # Deterministic pick: honor VENDOR_SPV_LIST order, then name.
+    order = {code: i for i, code in enumerate(VENDOR_SPV_LIST)}
+    names.sort(key=lambda n: (order.get(n, len(order)), n))
+    return normalize_project_code(names[0]) or names[0]
+
+
+def user_can_access_project(user, project_code):
+    """True if `user` may use `project_code` (superusers/anon unconstrained)."""
+    if user is None or not getattr(user, "is_authenticated", False):
+        return True
+    if getattr(user, "is_superuser", False):
+        return True
+    if not project_code:
+        return False
+    try:
+        from dashboard.services.rbacService import RBACService
+        return RBACService.can_access_project_url(user, project_code)
+    except Exception:
+        return False
+
+
 def normalize_project_code(value):
     if not value:
         return None

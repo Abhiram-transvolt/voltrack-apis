@@ -202,7 +202,7 @@ def check_assignments_api(request):
         }, status=500)
 
 
-@csrf_exempt
+@login_required
 @require_http_methods(["POST"])
 def assign_driver_api(request):
     """
@@ -380,7 +380,7 @@ def assign_driver_api(request):
         }, status=500)
 
 
-@csrf_exempt
+@login_required
 @require_http_methods(["POST"])
 def unassign_driver_api(request):
     """

@@ -19,10 +19,12 @@ from email_service.services.user_security_alert_service import UserSecurityAlert
 from .project_routing import (
     build_project_prefixed_path,
     get_default_project_code,
+    get_default_project_for_user,
     is_project_scoped_match,
     normalize_project_code,
     project_to_slug,
     strip_project_prefix,
+    user_can_access_project,
 )
 
 import logging
@@ -48,10 +50,18 @@ class ProjectURLMiddleware(MiddlewareMixin):
                 request.session["selected_project"] = project_from_url
             return None
 
-        selected_project = (
-            normalize_project_code(request.session.get("selected_project"))
-            or get_default_project_code()
-        )
+        # No project in the URL: use the session's project only if the user can
+        # still access it, otherwise fall back to their first accessible project
+        # (not the global default, which may be a project they lack).
+        user = getattr(request, "user", None)
+        session_project = normalize_project_code(request.session.get("selected_project"))
+        if session_project and user_can_access_project(user, session_project):
+            selected_project = session_project
+        else:
+            selected_project = get_default_project_for_user(user)
+            if request.session.get("selected_project") != selected_project:
+                request.session["selected_project"] = selected_project
+
         request.project_code = selected_project
         request.project_slug = project_to_slug(selected_project)
 
@@ -462,8 +472,17 @@ class ProjectRBACMiddleware(MiddlewareMixin):
     
     def process_view(self, request, view_func, view_args, view_kwargs):
         """
-        Additional validation at view level for extra security.
-        NO BYPASSES - APPLIES TO EVERYONE INCLUDING SUPERUSERS.
+        Page-level RBAC enforcement at the view layer.
+
+        ``process_request`` already blocked cross-project access; this stage
+        additionally enforces that the user's group is granted the specific
+        page (``Page.code``) behind the resolved URL, so a hidden menu entry
+        cannot be reached by typing its address.
+
+        NO BYPASSES -- superusers are held to their group's page grants exactly
+        like everyone else (matching the sidebar, which gates links on
+        ``'<code>' in user_page_codes`` with no superuser OR). A superuser with
+        no group, or a group missing a code, is blocked from that page.
         """
         # Skip RBAC for unauthenticated users
         if not request.user.is_authenticated:
@@ -473,8 +492,26 @@ class ProjectRBACMiddleware(MiddlewareMixin):
         if not hasattr(request, 'resolver_match') or request.resolver_match is None:
             return None
 
-        # Skip RBAC if the matched view is not project-scoped
-        if not is_project_scoped_match(request.resolver_match):
+        # Resolve the innermost app namespace. Project-prefixed URLs resolve to
+        # "project_prefixed:battery" etc., so namespaces[-1] is the real app
+        # namespace ("battery"); legacy unprefixed URLs resolve to just
+        # "battery".
+        namespaces = list(request.resolver_match.namespaces or [])
+        namespace = namespaces[-1] if namespaces else None
+        url_name = request.resolver_match.url_name
+        if not url_name:
+            return None
+
+        # Skip RBAC if the matched view is not project-scoped.
+        from .project_routing import (
+            PROJECT_SCOPED_NAMESPACES,
+            GLOBAL_DASHBOARD_URL_NAMES,
+        )
+        if namespace in PROJECT_SCOPED_NAMESPACES:
+            pass
+        elif namespace == "dashboard" and url_name not in GLOBAL_DASHBOARD_URL_NAMES:
+            pass
+        else:
             return None
 
         # Skip RBAC for excluded paths
@@ -482,24 +519,65 @@ class ProjectRBACMiddleware(MiddlewareMixin):
         if any(normalized_path.startswith(path) for path in self.EXCLUDED_PATHS):
             return None
 
-        # Get the URL name (page code)
-        page_code = request.resolver_match.url_name
-        
-        # Skip RBAC if no page code
-        if not page_code:
+        from django.conf import settings
+        from dashboard.services.rbacService import RBACService
+        from dashboard.rbac_pages import (
+            resolve_page_code,
+            is_page_rbac_allowlisted,
+            is_superuser_only_view,
+            page_code_requires_superuser,
+        )
+
+        def _deny(reason):
+            print(
+                f"[RBAC BLOCK] user={request.user.username} "
+                f"view={namespace}:{url_name} path={request.path} reason={reason}"
+            )
+            return render(
+                request,
+                "dashboard/auth/access_denied_page.html",
+                status=403,
+            )
+
+        # 1) Superuser-only maintenance screens -- applies to everyone.
+        if is_superuser_only_view(namespace, url_name) and not request.user.is_superuser:
+            return _deny("superuser-only view")
+
+        # 2) Project access -- applies to everyone, including superusers.
+        project_code = getattr(request, "project_code", None)
+        if project_code and not RBACService.can_access_project_url(request.user, project_code):
+            return _deny(f"no access to project {project_code}")
+
+        page_code = resolve_page_code(namespace, url_name)
+
+        # 3) Administration section -- requires BOTH superadmin status AND the
+        #    group page grant. No superuser bypass; a superadmin whose group was
+        #    not granted the admin page is still blocked here.
+        if page_code and page_code_requires_superuser(page_code):
+            if not request.user.is_superuser:
+                return _deny(f"admin page {page_code} requires superadmin status")
+            if not RBACService.can_access_page(request.user, page_code):
+                return _deny(f"admin page {page_code} not granted to group")
             return None
 
-        # Check if user has access to this page within the selected project
-        project_code = getattr(request, "project_code", None)
-        if project_code:
-            from dashboard.services.rbacService import RBACService
-            if not RBACService.can_access_project_url(request.user, project_code):
-                return render(
-                    request,
-                    "dashboard/auth/access_denied_page.html",
-                    status=403,
-                )
+        # 4) Page-code grant -- applies to everyone, superusers included.
+        if page_code:
+            if not RBACService.can_access_page(request.user, page_code):
+                return _deny(f"missing page code {page_code}")
+            return None
 
+        if is_page_rbac_allowlisted(namespace, url_name):
+            return None
+
+        # Unknown project-scoped view -- not in the registry.
+        if getattr(settings, "RBAC_STRICT_PAGE_ENFORCEMENT", False):
+            return _deny("unmapped project-scoped view (strict mode)")
+
+        logger.warning(
+            "[RBAC] unmapped project-scoped view %s:%s (path=%s) - allowed; "
+            "add it to dashboard/rbac_pages.py",
+            namespace, url_name, request.path,
+        )
         return None
 
 class SingleSessionMiddleware:

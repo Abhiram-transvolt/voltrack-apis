@@ -4,6 +4,7 @@ Dashboard context processors to make data available across all templates
 
 from .project_routing import (
     get_default_project_code,
+    get_default_project_for_user,
     normalize_project_code,
     project_to_slug,
 )
@@ -34,7 +35,7 @@ def project_spv_context(request):
     # Start with session/default, ignoring URL for now
     selected_project = (
         normalize_project_code(request.session.get("selected_project"))
-        or get_default_project_code()
+        or get_default_project_for_user(getattr(request, "user", None))
     )
 
     # NOW check if the URL is trying to override with a different project
@@ -57,7 +58,7 @@ def project_spv_context(request):
         # No URL project specified, validate session project with RBAC
         if not RBACService.can_access_project_url(request.user, selected_project):
             print(f"[RBAC] User {request.user.username} tried to access unauthorized project: {selected_project}")
-            selected_project = get_default_project_code()
+            selected_project = get_default_project_for_user(request.user)
 
     # Validate that selected project exists in the mapping
     if selected_project not in VENDOR_SPV_LIST:
@@ -149,20 +150,19 @@ def rbac_context(request):
         user_page_codes = set(user_pages.values_list('code', flat=True))
         
         # Get currently selected project and its page codes
-        from .project_routing import normalize_project_code, get_default_project_code
         selected_project_code = (
             getattr(request, "project_code", None)
             or normalize_project_code(request.session.get("selected_project"))
-            or get_default_project_code()
+            or get_default_project_for_user(request.user)
         )
-        
+
         # Create list of accessible project codes/names for easy template checking
         user_project_codes = [p.name for p in user_projects]
-        
-        # Verify selected project is in user's accessible projects
-        # If not, it means the project_spv_context already reset it, but double-check for safety
+
+        # Verify selected project is in user's accessible projects; if not, fall
+        # back to one the user actually has (not the global default).
         if selected_project_code not in user_project_codes:
-            selected_project_code = get_default_project_code()
+            selected_project_code = get_default_project_for_user(request.user)
         
         # For now, show all page codes for selected project
         # In future, this can be made project-specific if needed

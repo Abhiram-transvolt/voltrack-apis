@@ -426,6 +426,14 @@ LOGIN_URL = "/login/"
 LOGIN_REDIRECT_URL = "/dashboard/"
 LOGOUT_REDIRECT_URL = "/login/"
 
+# RBAC: when True, a project-scoped URL that is not listed in
+# dashboard/rbac_pages.py is denied (403) instead of allowed-with-a-warning.
+# Leave False until the "[RBAC] unmapped project-scoped view" warnings are clear,
+# then flip to True for deny-by-default page enforcement.
+RBAC_STRICT_PAGE_ENFORCEMENT = os.environ.get(
+    "RBAC_STRICT_PAGE_ENFORCEMENT", "False"
+).lower() in ("true", "1", "yes")
+
 
 # Jazzmin Admin Theme Configuration
 JAZZMIN_SETTINGS = {

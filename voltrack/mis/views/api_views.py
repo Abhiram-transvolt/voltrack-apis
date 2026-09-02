@@ -6,6 +6,7 @@ API endpoints for MIS functionality.
 
 from django.http import JsonResponse, HttpResponse
 from django.views.decorators.http import require_http_methods
+from django.contrib.auth.decorators import login_required
 from datetime import date, timedelta
 import logging
 
@@ -15,6 +16,7 @@ from ..services.trip_report_orchestrator import TripReportOrchestrator
 logger = logging.getLogger(__name__)
 
 
+@login_required
 @require_http_methods(["GET"])
 def quick_report_status(request):
     """Check if trips are cached in database for the last 7 days."""
@@ -36,6 +38,7 @@ def quick_report_status(request):
     })
 
 
+@login_required
 @require_http_methods(["GET"])
 def download_cached_report(request):
     """Fast report download from cached database (2-3 seconds)."""

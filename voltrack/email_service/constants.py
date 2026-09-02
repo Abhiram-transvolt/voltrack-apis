@@ -32,7 +32,8 @@ USER_JIRA_ID_MAPPING={
 "Abhiram Alluri": "712020:ed61e284-9846-4364-84d7-0a5cb0f09d21",
 "Anshit Upadhayay": "712020:38fdcf04-a830-4ed5-b504-a72d55802589",
 'Kashish Sethi':"712020:b096c65b-d496-42b3-b330-ccca81202b16",
-"Puneet Shukla":"712020:4df3b2cd-9be1-4e46-8f55-f2976e22089e"
+"Puneet Shukla":"712020:4df3b2cd-9be1-4e46-8f55-f2976e22089e",
+"Shresth Bansal":"712020:93bff9f7-afab-4934-9f63-5476e1ef22d8",
 }
 
 # Reverse mapping: account_id → name

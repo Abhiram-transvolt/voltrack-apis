@@ -117,6 +117,7 @@ def download_cached_report(request):
     
     return response
 
+@login_required
 @require_http_methods(["POST"])
 def recalculate_trips_async(request):
     """

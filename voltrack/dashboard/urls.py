@@ -38,11 +38,12 @@ app_name = "dashboard"
 def root_redirect(request):
     """Redirect root URL based on authentication status"""
     if request.user.is_authenticated:
-        return redirect(
-            build_project_prefixed_path(
-                "/dashboard/", getattr(request, "project_code", None)
-            )
+        from .project_routing import get_default_project_for_user
+
+        project = getattr(request, "project_code", None) or get_default_project_for_user(
+            request.user
         )
+        return redirect(build_project_prefixed_path("/dashboard/", project))
     else:
         return redirect("dashboard:login")
 
