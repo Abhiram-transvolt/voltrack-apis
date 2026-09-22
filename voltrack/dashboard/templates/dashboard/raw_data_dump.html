@@ -1310,6 +1310,8 @@
             if (job.is_terminal) {
                 const done = job.status === "succeeded"
                     ? ["border-green-100 bg-green-50 text-green-800", "check-circle-2", "Your live data Excel is ready — download below."]
+                    : job.status === "partial"
+                    ? ["border-amber-100 bg-amber-50 text-amber-800", "alert-triangle", "Partly ready — one dataset didn't load, but you can still download what's there."]
                     : ["border-red-100 bg-red-50 text-red-800", "x-circle", "Live data build failed — see the details below."];
                 lpNotice.className = "mb-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs " + done[0];
                 lpNotice.innerHTML = '<i data-lucide="' + done[1] + '" class="mt-0.5 h-3.5 w-3.5 shrink-0"></i><span>' + done[2] + "</span>";
@@ -1320,8 +1322,14 @@
                     "<strong>bell</strong> when the Excel is ready to download.</span>";
             }
             if (job.ready) {
-                lpResult.innerHTML = '<div class="flex items-center justify-between gap-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2.5 text-sm">' +
-                    fileLink(job) + "</div>";
+                // job.error on a "partial" job is an informative note (which
+                // dataset is missing), not a failure message -- show it
+                // alongside the working download link rather than instead of it.
+                const note = job.status === "partial" && job.error
+                    ? '<p class="mt-1.5 text-xs text-amber-700">' + job.error + "</p>"
+                    : "";
+                lpResult.innerHTML = '<div class="rounded-lg border border-gray-100 bg-gray-50 px-3 py-2.5 text-sm">' +
+                    '<div class="flex items-center justify-between gap-3">' + fileLink(job) + "</div>" + note + "</div>";
             } else if (job.status === "failed") {
                 lpResult.innerHTML = '<p class="text-xs text-red-600">' + (job.error || "Build failed.") + "</p>";
             } else {

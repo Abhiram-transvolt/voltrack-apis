@@ -279,12 +279,20 @@ def _notify_live(job: RawLiveDataJob) -> None:
             f"The 24h live export for {target} is ready. Click here to download.",
             "success", link,
         )
+    elif job.status == RawLiveDataJob.Status.PARTIAL:
+        create_notification(
+            job.user,
+            "Your live data Excel is partly ready",
+            f"The 24h live export for {target} finished with only part of the "
+            "data. Click here to download what's ready.",
+            "warning", link,
+        )
     else:
         create_notification(
             job.user,
             "Your live data export failed",
-            f"The 24h live export for {target} could not be completed"
-            f"{': ' + job.error if job.error else ''}. Open the page to try again.",
+            f"The 24h live export for {target} could not be completed. "
+            "Open the page to try again.",
             "error", link,
         )
 
@@ -312,20 +320,43 @@ def run_raw_live_export(self, job_id: int) -> dict:
         specs = []
         total_rows = 0
         truncated = False
+        # Each dataset is fetched independently: a transient TWINS failure on
+        # just one (e.g. BMS times out) used to discard the OTHER dataset's
+        # already-successful data and fail the whole job. Now it only drops
+        # the one that actually failed -- the file still gets built from
+        # whatever succeeded, and the job is marked PARTIAL rather than
+        # FAILED so the user gets a usable file instead of nothing.
+        failed_datasets: list[str] = []
         for dataset in job.datasets:
             columns = job.columns.get(dataset) or []
-            vendor = rls.vendor_for(dataset, job.spv)
-            if not vendor:
-                raise rls.RawLiveDataError(f"no vendor configured for {job.spv}")
-            rows, meta = rls.fetch_live_points(
-                dataset, vendor=vendor, spv=job.spv,
-                registration_number=job.registration_number or None,
-                start_time=job.start_time or None,
-                end_time=job.end_time or None,
-            )
+            sheet_name = _LIVE_SHEET_NAME.get(dataset, dataset)
+            try:
+                vendor = rls.vendor_for(dataset, job.spv)
+                if not vendor:
+                    raise rls.RawLiveDataError(f"no vendor configured for {job.spv}")
+                rows, meta = rls.fetch_live_points(
+                    dataset, vendor=vendor, spv=job.spv,
+                    registration_number=job.registration_number or None,
+                    start_time=job.start_time or None,
+                    end_time=job.end_time or None,
+                )
+            except rls.RawLiveDataError as exc:
+                logger.warning(
+                    "run_raw_live_export %s: %s dataset failed, continuing with the rest: %s",
+                    job_id, sheet_name, exc,
+                )
+                failed_datasets.append(sheet_name)
+                continue
             total_rows += len(rows)
             truncated = truncated or bool(meta.get("truncated"))
-            specs.append((_LIVE_SHEET_NAME.get(dataset, dataset), rows, columns))
+            specs.append((sheet_name, rows, columns))
+
+        if not specs:
+            # Every requested dataset failed -- nothing to build a file from,
+            # so this is a full failure (caught below like before).
+            raise rls.RawLiveDataError(
+                "all requested datasets failed: " + ", ".join(failed_datasets)
+            )
 
         xlsx = rls.build_multi_sheet_workbook(specs)
 
@@ -341,13 +372,22 @@ def run_raw_live_export(self, job_id: int) -> dict:
         )
         job.row_count = total_rows
         job.truncated = truncated
-        job.status = RawLiveDataJob.Status.SUCCEEDED
+        if failed_datasets:
+            job.status = RawLiveDataJob.Status.PARTIAL
+            included = ", ".join(name for name, _, _ in specs)
+            job.error = (
+                f"{', '.join(failed_datasets)} could not be loaded — the file "
+                f"only includes {included}."
+            )
+        else:
+            job.status = RawLiveDataJob.Status.SUCCEEDED
+            job.error = ""
         job.save(update_fields=[
-            "file_path", "file_name", "row_count", "truncated", "status", "updated_at",
+            "file_path", "file_name", "row_count", "truncated", "status", "error", "updated_at",
         ])
         logger.info(
-            "run_raw_live_export %s SUCCEEDED: %d rows, %d sheet(s), truncated=%s",
-            job_id, total_rows, len(specs), truncated,
+            "run_raw_live_export %s %s: %d rows, %d/%d dataset(s) OK, truncated=%s",
+            job_id, job.status, total_rows, len(specs), len(specs) + len(failed_datasets), truncated,
         )
     except rls.RawLiveDataError as exc:
         logger.warning("run_raw_live_export %s failed: %s", job_id, exc)
