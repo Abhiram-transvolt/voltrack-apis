@@ -92,6 +92,15 @@ urlpatterns = [
     path("microsoft/login/", views.microsoft_login, name="ms_login"),
     path("microsoft/callback/", views.microsoft_callback, name="ms_callback"),
     path("revision-history/", views.revision_history, name="revision_history"),
+    # Raw Data Dump (RBAC page 5001)
+    path("raw-data-dump/", views.raw_data_dump, name="raw_data_dump"),
+    path("raw-data-dump/quota/", views.raw_data_quota, name="raw_data_quota"),
+    path("raw-data-dump/export/start/", views.raw_data_export_start, name="raw_data_export_start"),
+    path("raw-data-dump/export/status/", views.raw_data_export_status, name="raw_data_export_status"),
+    path("raw-data-dump/export/download/", views.raw_data_export_download, name="raw_data_export_download"),
+    path("raw-data-dump/live/start/", views.raw_live_data_start, name="raw_live_data_start"),
+    path("raw-data-dump/live/status/", views.raw_live_data_status, name="raw_live_data_status"),
+    path("raw-data-dump/live/download/", views.raw_live_data_download, name="raw_live_data_download"),
     # Notifications API
     path("api/notifications/", views.get_notifications, name="api_notifications"),
     path(

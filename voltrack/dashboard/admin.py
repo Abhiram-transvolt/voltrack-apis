@@ -20,6 +20,7 @@ from .models.rbac.group_access import GroupAccess
 from .models.rbac.page import Page
 from .models.rbac.projects import Project
 from .models.user_action_log import UserActionLog
+from .models.raw_data_export import RawDataExport, RawDataExportJob
 from .forms import SpecificationAdminForm, VendorAdminForm
 from .resources import (
     VendorResource,
@@ -146,6 +147,25 @@ class UserProfileAdmin(admin.ModelAdmin):
             {
                 "fields": ("msal_connected",),
                 "description": "Track how the user was created/authenticated",
+            },
+        ),
+        (
+            "Raw Data Dump Quotas",
+            {
+                "fields": (
+                    "raw_export_max_total_per_week",
+                    "raw_export_max_vehicle_per_week",
+                    "raw_export_max_fleet_per_week",
+                    "raw_live_max_total_per_week",
+                    "raw_live_max_vehicle_per_week",
+                    "raw_live_max_fleet_per_week",
+                ),
+                "description": (
+                    "Per-user weekly request caps for the Raw Data Dump page. "
+                    "Leave a field blank to use the site-wide default instead "
+                    "of overriding it for this user."
+                ),
+                "classes": ("collapse",),
             },
         ),
         (
@@ -875,3 +895,51 @@ class UserActionLogAdmin(admin.ModelAdmin):
         # Only superusers can delete logs (for cleanup purposes)
         return request.user.is_superuser
 
+
+
+class RawDataExportJobInline(admin.TabularInline):
+    """Per-dataset jobs shown on the parent export — read-only, for debugging."""
+
+    model = RawDataExportJob
+    extra = 0
+    can_delete = False
+    readonly_fields = (
+        "dataset", "status", "job_id", "columns", "data_scanned_mb",
+        "download_urls", "urls_expire_at", "error", "created_at", "updated_at",
+    )
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(RawDataExport)
+class RawDataExportAdmin(admin.ModelAdmin):
+    """Raw Data Dump requests. Read-only — driven by the page + Celery task."""
+
+    list_display = (
+        "id", "user", "scope", "target", "vendor", "spv",
+        "start_date", "end_date", "status", "notified_at", "created_at",
+    )
+    list_filter = ("status", "scope", "vendor", "spv", "created_at")
+    search_fields = ("user__username", "registration_number", "celery_task_id")
+    date_hierarchy = "created_at"
+    ordering = ["-created_at"]
+    inlines = [RawDataExportJobInline]
+    readonly_fields = (
+        "user", "scope", "registration_number", "vendor", "spv",
+        "start_date", "end_date", "datasets", "status", "celery_task_id",
+        "error", "notified_at", "created_at", "updated_at",
+    )
+
+    @admin.display(description="Target")
+    def target(self, obj):
+        return obj.registration_number if obj.scope == obj.Scope.VEHICLE else "— fleet —"
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser

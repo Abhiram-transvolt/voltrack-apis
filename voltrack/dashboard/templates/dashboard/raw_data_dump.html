@@ -1,0 +1,1524 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}Raw Data Dump - Voltrack{% endblock %}
+
+{% block breadcrumb_block %}
+<nav class="mb-6" aria-label="Breadcrumb">
+    <ol class="inline-flex items-center space-x-1 md:space-x-3">
+        <li class="inline-flex items-center">
+            <a href="{% url 'dashboard:dashboard' %}"
+               class="inline-flex items-center text-sm font-medium text-gray-700 hover:text-blue-600 transition-colors">
+                <i data-lucide="home" class="w-4 h-4 mr-2"></i>
+                Dashboard
+            </a>
+        </li>
+        <li aria-current="page">
+            <div class="flex items-center">
+                <i data-lucide="chevron-right" class="w-4 h-4 text-gray-400"></i>
+                <span class="ml-1 text-sm font-medium text-gray-500 md:ml-2">
+                    <i data-lucide="database" class="w-4 h-4 inline mr-1"></i>
+                    Raw Data Dump
+                </span>
+            </div>
+        </li>
+    </ol>
+</nav>
+{% endblock %}
+
+{% block content %}
+<style>
+    /* Dark-theme shim — same approach as the other dashboard pages (the Tailwind
+       CDN has no `dark:` variant configured; the app toggles `body.theme-dark`). */
+    body.theme-dark #rdd-root .bg-white { background-color: #0f172a !important; }
+    body.theme-dark #rdd-root .bg-gray-50 { background-color: #111827 !important; }
+    body.theme-dark #rdd-root .bg-gray-100 { background-color: #1e293b !important; }
+    body.theme-dark #rdd-root .bg-blue-50 { background-color: rgba(37, 99, 235, .16) !important; }
+    body.theme-dark #rdd-root .border,
+    body.theme-dark #rdd-root .border-gray-100,
+    body.theme-dark #rdd-root .border-gray-200,
+    body.theme-dark #rdd-root .border-gray-300,
+    body.theme-dark #rdd-root .divide-gray-100 > * { border-color: #334155 !important; }
+    body.theme-dark #rdd-root .text-gray-900,
+    body.theme-dark #rdd-root .text-gray-800,
+    body.theme-dark #rdd-root .text-gray-700,
+    body.theme-dark #rdd-root .text-gray-600,
+    body.theme-dark #rdd-root .text-gray-500,
+    body.theme-dark #rdd-root .text-gray-400 { color: #cbd5e1 !important; }
+    body.theme-dark #rdd-root .text-blue-700,
+    body.theme-dark #rdd-root .text-blue-600 { color: #93c5fd !important; }
+    body.theme-dark #rdd-root input[type="text"],
+    body.theme-dark #rdd-root input[type="date"] {
+        background-color: #1e293b !important; border-color: #475569 !important; color: #e2e8f0 !important;
+    }
+    body.theme-dark #rdd-root code { background-color: #1e293b !important; color: #e2e8f0 !important; }
+    body.theme-dark #rdd-vehicle-sug,
+    body.theme-dark #rdd-live-veh-sug { background-color: #1e293b !important; border-color: #334155 !important; }
+</style>
+
+<div id="rdd-root"
+     data-spv="{{ active_spv|default:'' }}"
+     data-max-span="{{ max_span_days }}"
+     data-max-lookback="{{ max_lookback_days }}"
+     data-export-cooldown="{{ export_cooldown_seconds }}"
+     data-live-max-vehicles="{{ live_max_vehicles }}"
+     class="mx-auto max-w-6xl space-y-4">
+
+    <!-- Tabs -->
+    <div class="flex gap-1 border-b border-gray-200">
+        <button type="button" data-tab="export" id="rdd-tabbtn-export"
+                class="rdd-tabbtn -mb-px border-b-2 border-blue-600 px-4 py-2.5 text-sm font-semibold text-blue-600">
+            <i data-lucide="download" class="mr-1 inline h-4 w-4"></i> Export (last 90 days)
+        </button>
+        <button type="button" data-tab="live" id="rdd-tabbtn-live"
+                class="rdd-tabbtn -mb-px border-b-2 border-transparent px-4 py-2.5 text-sm font-medium text-gray-500 hover:text-gray-700">
+            <i data-lucide="activity" class="mr-1 inline h-4 w-4"></i> 24 Hrs Live Data
+        </button>
+    </div>
+
+    <!-- ══ EXPORT TAB ══ -->
+    <div id="rdd-tab-export" class="space-y-4">
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <!-- Form -->
+        <form id="rdd-form" class="bg-white rounded-xl border border-gray-200 shadow-sm lg:col-span-2">
+            {% csrf_token %}
+            <div class="flex items-center gap-2 border-b border-gray-200 px-5 py-3">
+                <i data-lucide="settings-2" class="h-4 w-4 text-gray-400"></i>
+                <h3 class="text-sm font-bold text-gray-900">Configure export</h3>
+            </div>
+
+            <div class="space-y-4 px-5 py-4">
+                <!-- Scope -->
+                <div>
+                    <span class="mb-1.5 block text-[13px] font-semibold text-gray-700">What to export</span>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <div id="rdd-seg" class="inline-flex gap-1 rounded-lg border border-gray-200 bg-gray-100 p-1">
+                            <label data-scope="fleet"
+                                   class="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-white px-3 py-1.5 text-[13px] font-semibold text-blue-600 shadow-sm transition-colors">
+                                <i data-lucide="layers" class="h-4 w-4"></i> Entire fleet
+                                <input type="radio" name="scope" value="fleet" checked class="sr-only">
+                            </label>
+                            <label data-scope="vehicle"
+                                   class="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium text-gray-600 transition-colors">
+                                <i data-lucide="car" class="h-4 w-4"></i> Single vehicle
+                                <input type="radio" name="scope" value="vehicle" class="sr-only">
+                            </label>
+                        </div>
+                        <div id="rdd-vehicle-wrap" class="relative hidden">
+                            <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
+                                <i data-lucide="search" class="h-4 w-4 text-gray-400"></i>
+                            </div>
+                            <input type="text" id="rdd-vehicle" name="registration_number" autocomplete="off"
+                                   placeholder="Registration number"
+                                   class="w-64 rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm text-gray-900 shadow-sm placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/25">
+                            <ul id="rdd-vehicle-sug"
+                                class="absolute z-20 mt-1 hidden max-h-56 w-64 overflow-auto rounded-lg border border-gray-200 bg-white py-1 text-sm shadow-lg"></ul>
+                            <p id="rdd-vehicle-hint"
+                               class="absolute left-0 top-full z-10 mt-1 hidden w-64 text-xs font-medium text-red-600"></p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Date range -->
+                <div>
+                    <span class="mb-1.5 block text-[13px] font-semibold text-gray-700">Date range</span>
+                    <div class="grid grid-cols-1 gap-4 sm:max-w-md sm:grid-cols-2">
+                        <label class="block">
+                            <span class="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Start date</span>
+                            <input type="date" name="start_date" id="rdd-start"
+                                   class="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/25">
+                        </label>
+                        <label class="block">
+                            <span class="text-[11px] font-semibold uppercase tracking-wider text-gray-400">End date</span>
+                            <input type="date" name="end_date" id="rdd-end"
+                                   class="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/25">
+                        </label>
+                    </div>
+                    <p class="mt-1.5 flex items-center gap-1.5 text-xs text-gray-400">
+                        <i data-lucide="info" class="h-3.5 w-3.5"></i>
+                        Up to {{ max_span_days }} days per export, within the last {{ max_lookback_days }} days.
+                    </p>
+                </div>
+
+                <!-- Columns -->
+                <div>
+                    <div class="flex flex-wrap items-end justify-between gap-2">
+                        <span class="text-[13px] font-semibold text-gray-700">Columns to include</span>
+                        <span class="text-xs text-gray-400">
+                            Always included:
+                            {% for c in mandatory_columns %}<span class="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-600" title="{{ c.value|default:c }}">{{ c.label|default:c }}</span>{% if not forloop.last %} {% endif %}{% endfor %}
+                        </span>
+                    </div>
+                    
+
+                    <div class="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-2">
+                        <!-- Geolocation -->
+                        <fieldset class="overflow-hidden rounded-xl border border-gray-200">
+                            <div class="flex items-center gap-2 border-b border-gray-100 bg-gray-50 px-3 py-2">
+                                <i data-lucide="map-pin" class="h-4 w-4 text-emerald-600"></i>
+                                <span class="text-sm font-semibold text-gray-700">Geolocation</span>
+                                <span id="rdd-geo-count" class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-500">0</span>
+                                <button type="button" class="rdd-all ml-auto text-xs font-semibold text-blue-600 hover:underline"
+                                        data-group="location_columns">select all</button>
+                            </div>
+                            <div class="px-3 pt-2">
+                                <input type="text" data-group="location_columns" placeholder="Filter columns…"
+                                       class="rdd-filter w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-900 shadow-sm placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/25">
+                            </div>
+                            <div class="max-h-52 space-y-0.5 overflow-auto p-1.5" data-cols="location_columns">
+                                {% for c in geo_columns %}
+                                {% with val=c.value|default:c lbl=c.label|default:c %}
+                                <label class="rdd-col flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 text-[13px] text-gray-700 hover:bg-gray-100" data-name="{{ lbl }} {{ val }}">
+                                    <input type="checkbox" name="location_columns" value="{{ val }}"
+                                           class="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 text-blue-600 accent-blue-600 focus:ring-blue-500">
+                                    <span class="leading-tight" title="{{ val }}">{{ lbl }}</span>
+                                </label>
+                                {% endwith %}
+                                {% endfor %}
+                            </div>
+                        </fieldset>
+
+                        <!-- BMS -->
+                        <fieldset class="overflow-hidden rounded-xl border border-gray-200">
+                            <div class="flex items-center gap-2 border-b border-gray-100 bg-gray-50 px-3 py-2">
+                                <i data-lucide="battery-charging" class="h-4 w-4 text-amber-600"></i>
+                                <span class="text-sm font-semibold text-gray-700">BMS</span>
+                                <span id="rdd-bms-count" class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-500">0</span>
+                                {% if bms_columns_available %}
+                                <button type="button" class="rdd-all ml-auto text-xs font-semibold text-blue-600 hover:underline"
+                                        data-group="bms_columns">select all</button>
+                                {% endif %}
+                            </div>
+                            {% if bms_columns_available %}
+                            <div class="px-3 pt-2">
+                                <input type="text" data-group="bms_columns" placeholder="Filter columns…"
+                                       class="rdd-filter w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-900 shadow-sm placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/25">
+                            </div>
+                            <div class="max-h-52 space-y-0.5 overflow-auto p-1.5" data-cols="bms_columns">
+                                {% for c in bms_columns %}
+                                {% with val=c.value|default:c lbl=c.label|default:c %}
+                                <label class="rdd-col flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 text-[13px] text-gray-700 hover:bg-gray-100" data-name="{{ lbl }} {{ val }}">
+                                    <input type="checkbox" name="bms_columns" value="{{ val }}"
+                                           class="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 text-blue-600 accent-blue-600 focus:ring-blue-500">
+                                    <span class="leading-tight" title="{{ val }}">{{ lbl }}</span>
+                                </label>
+                                {% endwith %}
+                                {% endfor %}
+                            </div>
+                            {% else %}
+                            <p class="px-3 py-4 text-xs text-gray-400">No BMS columns configured for {{ active_spv }}.</p>
+                            {% endif %}
+                        </fieldset>
+                    </div>
+                </div>
+            </div>
+        </form>
+
+        <!-- Summary / action -->
+        <aside class="lg:col-span-1">
+            <div class="sticky top-20 bg-white rounded-xl border border-gray-200 shadow-sm">
+                <div class="flex items-center gap-2 border-b border-gray-200 px-5 py-3">
+                    <i data-lucide="clipboard-list" class="h-4 w-4 text-gray-400"></i>
+                    <h3 class="text-sm font-bold text-gray-900">Summary</h3>
+                </div>
+                <div class="px-5 py-4">
+                    <div class="flex items-center justify-between border-b border-dashed border-gray-200 py-1.5 text-[13px]">
+                        <span class="text-gray-500">Scope</span><span class="font-semibold text-gray-900" id="sum-scope">Entire fleet</span>
+                    </div>
+                    <div class="flex items-center justify-between border-b border-dashed border-gray-200 py-1.5 text-[13px]">
+                        <span class="text-gray-500">Range</span><span class="font-semibold text-gray-900" id="sum-range">—</span>
+                    </div>
+                    <div class="flex items-center justify-between border-b border-dashed border-gray-200 py-1.5 text-[13px]">
+                        <span class="text-gray-500">Duration</span><span class="font-semibold text-gray-900" id="sum-days">—</span>
+                    </div>
+                    <div class="flex items-center justify-between border-b border-dashed border-gray-200 py-1.5 text-[13px]">
+                        <span class="text-gray-500">Will run</span>
+                        <span class="flex gap-1.5">
+                            <span id="chip-location" class="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-400">
+                                <i data-lucide="map-pin" class="h-3 w-3"></i>Geolocation
+                            </span>
+                            <span id="chip-bms" class="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-400">
+                                <i data-lucide="battery-charging" class="h-3 w-3"></i>BMS
+                            </span>
+                        </span>
+                    </div>
+                    <div class="flex items-center justify-between border-b border-dashed border-gray-200 py-1.5 text-[13px]">
+                        <span class="text-gray-500">Columns</span><span class="font-semibold text-gray-900" id="sum-cols">0 selected</span>
+                    </div>
+                    <div class="flex items-center justify-between py-1.5 text-[13px]">
+                        <span class="text-gray-500">This week</span>
+                        <span class="font-semibold text-gray-900" id="rdd-quota-line"
+                              title="Total requests / scope-specific requests, this calendar week">
+                            {{ export_quota.total.used }}/{{ export_quota.total.limit }} total · {{ export_quota.fleet.used }}/{{ export_quota.fleet.limit }} fleet
+                        </span>
+                    </div>
+
+                    <button type="submit" form="rdd-form" id="rdd-submit"
+                            class="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50">
+                        <i data-lucide="download" class="h-4 w-4"></i>
+                        <span>Start export</span>
+                    </button>
+                    <button type="reset" form="rdd-form" id="rdd-reset"
+                            class="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50">
+                        <i data-lucide="rotate-ccw" class="h-4 w-4"></i> Reset
+                    </button>
+                    <p id="rdd-hint" class="mt-2 text-center text-xs font-medium text-red-600"></p>
+                    <p id="rdd-cooldown" hidden class="mt-2 text-center text-xs font-medium text-amber-600">
+                        <i data-lucide="clock" class="mr-1 inline h-3.5 w-3.5 align-text-bottom"></i>Please wait <span id="rdd-cooldown-secs">0</span>s before starting another export.
+                    </p>
+                    <p class="mt-3 flex items-start gap-1.5 text-[11px] leading-snug text-gray-400">
+                        <i data-lucide="bell" class="mt-0.5 h-3 w-3 shrink-0"></i>
+                        You can leave this page after starting — we'll notify you when the file is ready.
+                    </p>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <!-- Live progress -->
+    <div id="rdd-progress" class="hidden bg-white rounded-xl border border-blue-200 shadow-sm">
+        <div class="flex items-center gap-2 border-b border-blue-100 px-5 py-3">
+            <i data-lucide="loader" class="h-4 w-4 text-blue-500"></i>
+            <h3 class="text-sm font-bold text-gray-900">Your data export</h3>
+            <span id="rdd-p-status" class="ml-auto inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold"></span>
+        </div>
+        <div class="px-5 py-4">
+            <p id="rdd-p-sub" class="mb-3 text-xs text-gray-500"></p>
+            <div id="rdd-p-notice" class="mb-3 flex items-start gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-800">
+                <i data-lucide="bell" class="mt-0.5 h-3.5 w-3.5 shrink-0"></i>
+                <span>You can leave this page &mdash; the export keeps running. We'll notify you in the
+                <strong>bell</strong> when it's ready to download.</span>
+            </div>
+            <div id="rdd-p-jobs" class="space-y-2"></div>
+        </div>
+    </div>
+
+    <!-- Recent exports -->
+    <div class="bg-white rounded-xl border border-gray-200 shadow-sm">
+        <div class="flex items-center gap-2 border-b border-gray-200 px-5 py-3">
+            <i data-lucide="history" class="h-4 w-4 text-gray-400"></i>
+            <h3 class="text-sm font-bold text-gray-900">Recent exports</h3>
+        </div>
+        <div id="rdd-recent" class="hidden overflow-x-auto">
+            <table class="min-w-full text-sm">
+                <thead class="bg-gray-50 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                    <tr>
+                        <th class="px-6 py-2.5">Requested</th>
+                        <th class="px-6 py-2.5">Scope</th>
+                        <th class="px-6 py-2.5">Date range</th>
+                        <th class="px-6 py-2.5">Datasets</th>
+                        <th class="px-6 py-2.5">Status</th>
+                        <th class="px-6 py-2.5">File</th>
+                    </tr>
+                </thead>
+                <tbody id="rdd-recent-body" class="divide-y divide-gray-100"></tbody>
+            </table>
+        </div>
+        <p id="rdd-recent-empty" class="px-5 py-8 text-center text-sm text-gray-400">No exports yet.</p>
+    </div>
+    </div><!-- /#rdd-tab-export -->
+
+    <!-- ══ 24 HRS LIVE DATA TAB ══ -->
+    <div id="rdd-tab-live" class="space-y-4" hidden>
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <form id="rdd-live-form" class="bg-white rounded-xl border border-gray-200 shadow-sm lg:col-span-2">
+            {% csrf_token %}
+            <div class="flex items-center gap-2 border-b border-gray-200 px-5 py-3">
+                <i data-lucide="activity" class="h-4 w-4 text-gray-400"></i>
+                <h3 class="text-sm font-bold text-gray-900">24 Hrs Live Data</h3>
+            </div>
+
+            <div class="space-y-4 px-5 py-4">
+                <!-- Time window -->
+                <div>
+                    <span class="mb-1.5 block text-[13px] font-semibold text-gray-700">Time window</span>
+                    <div id="rdd-live-timeseg" class="inline-flex gap-1 rounded-lg border border-gray-200 bg-gray-100 p-1">
+                        <label data-mode="last24"
+                               class="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-white px-3 py-1.5 text-[13px] font-semibold text-blue-600 shadow-sm transition-colors">
+                            <i data-lucide="clock" class="h-4 w-4"></i> Last 24 hours
+                            <input type="radio" name="time_mode" value="last24" checked class="sr-only">
+                        </label>
+                        <label data-mode="custom"
+                               class="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium text-gray-600 transition-colors">
+                            <i data-lucide="calendar-clock" class="h-4 w-4"></i> Custom range
+                            <input type="radio" name="time_mode" value="custom" class="sr-only">
+                        </label>
+                    </div>
+                    <div id="rdd-live-custom" class="mt-3 hidden grid-cols-1 gap-4 sm:max-w-md sm:grid-cols-2">
+                        <label class="block">
+                            <span class="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Start (IST)</span>
+                            <input type="datetime-local" name="start_time" id="rdd-live-start"
+                                   class="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/25">
+                        </label>
+                        <label class="block">
+                            <span class="text-[11px] font-semibold uppercase tracking-wider text-gray-400">End (IST)</span>
+                            <input type="datetime-local" name="end_time" id="rdd-live-end"
+                                   class="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/25">
+                        </label>
+                    </div>
+                    <p class="mt-1.5 flex items-center gap-1.5 text-xs text-gray-400">
+                        <i data-lucide="info" class="h-3.5 w-3.5"></i>
+                        "Last 24 hours" pulls everything from now back one day. Custom range is sent as IST.
+                    </p>
+                </div>
+
+                <!-- Scope -->
+                <div>
+                    <span class="mb-1.5 block text-[13px] font-semibold text-gray-700">What to fetch</span>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <div id="rdd-live-seg" class="inline-flex gap-1 rounded-lg border border-gray-200 bg-gray-100 p-1">
+                            <label data-scope="fleet"
+                                   class="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-white px-3 py-1.5 text-[13px] font-semibold text-blue-600 shadow-sm transition-colors">
+                                <i data-lucide="layers" class="h-4 w-4"></i> Entire fleet
+                                <input type="radio" name="scope" value="fleet" checked class="sr-only">
+                            </label>
+                            <label data-scope="vehicle"
+                                   class="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium text-gray-600 transition-colors">
+                                <i data-lucide="car" class="h-4 w-4"></i> Vehicle(s)
+                                <input type="radio" name="scope" value="vehicle" class="sr-only">
+                            </label>
+                        </div>
+                        <div id="rdd-live-vehicle-wrap" class="relative hidden">
+                            <input type="text" id="rdd-live-veh" name="registration_number" autocomplete="off"
+                                   placeholder="Up to {{ live_max_vehicles }} registration numbers, comma-separated"
+                                   class="w-80 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/25">
+                            <ul id="rdd-live-veh-sug"
+                                class="absolute z-20 mt-1 hidden max-h-56 w-80 overflow-auto rounded-lg border border-gray-200 bg-white py-1 text-sm shadow-lg"></ul>
+                            <p id="rdd-live-veh-hint"
+                               class="absolute left-0 top-full z-10 mt-1 hidden w-80 text-xs font-medium text-red-600"></p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Columns -->
+                <div>
+                    <div class="flex flex-wrap items-end justify-between gap-2">
+                        <span class="text-[13px] font-semibold text-gray-700">Columns to include</span>
+                        {% if live_mandatory_columns %}
+                        <span class="text-xs text-gray-400">
+                            Always included:
+                            {% for c in live_mandatory_columns %}<span class="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-600" title="{{ c.value|default:c }}">{{ c.label|default:c }}</span>{% if not forloop.last %} {% endif %}{% endfor %}
+                        </span>
+                        {% endif %}
+                    </div>
+
+                    <div class="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-2">
+                        <!-- Geolocation (points) -->
+                        <fieldset class="overflow-hidden rounded-xl border border-gray-200">
+                            <div class="flex items-center gap-2 border-b border-gray-100 bg-gray-50 px-3 py-2">
+                                <i data-lucide="map-pin" class="h-4 w-4 text-emerald-600"></i>
+                                <span class="text-sm font-semibold text-gray-700">Geolocation</span>
+                                <span id="rdd-live-points-count" class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-500">0</span>
+                                {% if live_points_available %}
+                                <button type="button" class="rdd-live-all ml-auto text-xs font-semibold text-blue-600 hover:underline" data-group="points_columns">select all</button>
+                                {% endif %}
+                            </div>
+                            {% if live_points_available %}
+                            <div class="px-3 pt-2">
+                                <input type="text" class="rdd-live-filter w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-900 shadow-sm placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/25" data-group="points_columns" placeholder="Filter columns…">
+                            </div>
+                            <div class="max-h-52 space-y-0.5 overflow-auto p-1.5" data-cols="points_columns">
+                                {% for c in live_points_columns %}
+                                {% with val=c.value|default:c lbl=c.label|default:c %}
+                                <label class="rdd-live-col flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 text-[13px] text-gray-700 hover:bg-gray-100" data-name="{{ lbl }} {{ val }}">
+                                    <input type="checkbox" name="points_columns" value="{{ val }}" class="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 text-blue-600 accent-blue-600 focus:ring-blue-500">
+                                    <span class="leading-tight" title="{{ val }}">{{ lbl }}</span>
+                                </label>
+                                {% endwith %}
+                                {% endfor %}
+                            </div>
+                            {% else %}
+                            <p class="px-3 py-4 text-xs text-gray-400">No live geolocation columns configured for {{ active_spv }}.</p>
+                            {% endif %}
+                        </fieldset>
+
+                        <!-- BMS (obd) -->
+                        <fieldset class="overflow-hidden rounded-xl border border-gray-200">
+                            <div class="flex items-center gap-2 border-b border-gray-100 bg-gray-50 px-3 py-2">
+                                <i data-lucide="battery-charging" class="h-4 w-4 text-amber-600"></i>
+                                <span class="text-sm font-semibold text-gray-700">BMS</span>
+                                <span id="rdd-live-obd-count" class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-500">0</span>
+                                {% if live_obd_available %}
+                                <button type="button" class="rdd-live-all ml-auto text-xs font-semibold text-blue-600 hover:underline" data-group="obd_columns">select all</button>
+                                {% endif %}
+                            </div>
+                            {% if live_obd_available %}
+                            <div class="px-3 pt-2">
+                                <input type="text" class="rdd-live-filter w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-900 shadow-sm placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/25" data-group="obd_columns" placeholder="Filter columns…">
+                            </div>
+                            <div class="max-h-52 space-y-0.5 overflow-auto p-1.5" data-cols="obd_columns">
+                                {% for c in live_obd_columns %}
+                                {% with val=c.value|default:c lbl=c.label|default:c %}
+                                <label class="rdd-live-col flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 text-[13px] text-gray-700 hover:bg-gray-100" data-name="{{ lbl }} {{ val }}">
+                                    <input type="checkbox" name="obd_columns" value="{{ val }}" class="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 text-blue-600 accent-blue-600 focus:ring-blue-500">
+                                    <span class="leading-tight" title="{{ val }}">{{ lbl }}</span>
+                                </label>
+                                {% endwith %}
+                                {% endfor %}
+                            </div>
+                            {% else %}
+                            <p class="px-3 py-4 text-xs text-gray-400">No live BMS columns configured for {{ active_spv }}.</p>
+                            {% endif %}
+                        </fieldset>
+                    </div>
+                </div>
+            </div>
+
+        </form>
+
+        <!-- Summary / action -->
+        <aside class="lg:col-span-1">
+            <div class="sticky top-20 bg-white rounded-xl border border-gray-200 shadow-sm">
+                <div class="flex items-center gap-2 border-b border-gray-200 px-5 py-3">
+                    <i data-lucide="clipboard-list" class="h-4 w-4 text-gray-400"></i>
+                    <h3 class="text-sm font-bold text-gray-900">Summary</h3>
+                </div>
+                <div class="px-5 py-4">
+                    <div class="flex items-center justify-between border-b border-dashed border-gray-200 py-1.5 text-[13px]">
+                        <span class="text-gray-500">Scope</span><span class="font-semibold text-gray-900" id="live-sum-scope">Entire fleet</span>
+                    </div>
+                    <div class="flex items-center justify-between border-b border-dashed border-gray-200 py-1.5 text-[13px]">
+                        <span class="text-gray-500">Window</span><span class="font-semibold text-gray-900" id="live-sum-window">Last 24 hours</span>
+                    </div>
+                    <div class="flex items-center justify-between border-b border-dashed border-gray-200 py-1.5 text-[13px]">
+                        <span class="text-gray-500">Will run</span>
+                        <span class="flex gap-1.5">
+                            <span id="live-chip-points" class="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-400">
+                                <i data-lucide="map-pin" class="h-3 w-3"></i>Geolocation
+                            </span>
+                            <span id="live-chip-obd" class="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-400">
+                                <i data-lucide="battery-charging" class="h-3 w-3"></i>BMS
+                            </span>
+                        </span>
+                    </div>
+                    <div class="flex items-center justify-between border-b border-dashed border-gray-200 py-1.5 text-[13px]">
+                        <span class="text-gray-500">Columns</span><span class="font-semibold text-gray-900" id="live-sum-cols">0 selected</span>
+                    </div>
+                    <div class="flex items-center justify-between py-1.5 text-[13px]">
+                        <span class="text-gray-500">This week</span>
+                        <span class="font-semibold text-gray-900" id="rdd-live-quota-line"
+                              title="Total requests / scope-specific requests, this calendar week">
+                            {{ live_quota.total.used }}/{{ live_quota.total.limit }} total · {{ live_quota.fleet.used }}/{{ live_quota.fleet.limit }} fleet
+                        </span>
+                    </div>
+
+                    <button type="submit" form="rdd-live-form" id="rdd-live-submit"
+                            class="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50">
+                        <i data-lucide="file-spreadsheet" class="h-4 w-4"></i>
+                        <span>Build Excel</span>
+                    </button>
+                    <button type="reset" form="rdd-live-form" id="rdd-live-reset"
+                            class="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50">
+                        <i data-lucide="rotate-ccw" class="h-4 w-4"></i> Reset
+                    </button>
+                    <p id="rdd-live-hint" class="mt-2 text-center text-xs font-medium text-red-600"></p>
+                    <p id="rdd-live-cooldown" hidden class="mt-2 text-center text-xs font-medium text-amber-600">
+                        <i data-lucide="clock" class="mr-1 inline h-3.5 w-3.5 align-text-bottom"></i>Please wait <span id="rdd-live-cooldown-secs">0</span>s before starting another build.
+                    </p>
+                    <p class="mt-3 flex items-start gap-1.5 text-[11px] leading-snug text-gray-400">
+                        <i data-lucide="bell" class="mt-0.5 h-3 w-3 shrink-0"></i>
+                        You can switch pages after starting — we'll notify you when the file is ready.
+                    </p>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+        <!-- Live-data job progress (background — same behaviour as Export) -->
+        <div id="rdd-live-progress" class="hidden bg-white rounded-xl border border-blue-200 shadow-sm">
+            <div class="flex items-center gap-2 border-b border-blue-100 px-5 py-3">
+                <i data-lucide="loader" class="h-4 w-4 text-blue-500"></i>
+                <h3 class="text-sm font-bold text-gray-900">Your live data export</h3>
+                <span id="rdd-live-p-status" class="ml-auto inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold"></span>
+            </div>
+            <div class="px-5 py-4">
+                <p id="rdd-live-p-sub" class="mb-3 text-xs text-gray-500"></p>
+                <div id="rdd-live-p-notice" class="mb-3 flex items-start gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-800">
+                    <i data-lucide="bell" class="mt-0.5 h-3.5 w-3.5 shrink-0"></i>
+                    <span>You can switch pages &mdash; the build keeps running. We'll notify you in the
+                    <strong>bell</strong> when the Excel is ready to download.</span>
+                </div>
+                <div id="rdd-live-p-result"></div>
+            </div>
+        </div>
+
+        <!-- Recent live builds -->
+        <div class="bg-white rounded-xl border border-gray-200 shadow-sm">
+            <div class="flex items-center gap-2 border-b border-gray-200 px-5 py-3">
+                <i data-lucide="history" class="h-4 w-4 text-gray-400"></i>
+                <h3 class="text-sm font-bold text-gray-900">Recent live builds</h3>
+            </div>
+            <div id="rdd-live-recent" class="hidden overflow-x-auto">
+                <table class="min-w-full text-sm">
+                    <thead class="bg-gray-50 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                        <tr>
+                            <th class="px-5 py-2.5">Requested</th>
+                            <th class="px-5 py-2.5">Scope</th>
+                            <th class="px-5 py-2.5">Status</th>
+                            <th class="px-5 py-2.5">File</th>
+                        </tr>
+                    </thead>
+                    <tbody id="rdd-live-recent-body" class="divide-y divide-gray-100"></tbody>
+                </table>
+            </div>
+            <p id="rdd-live-recent-empty" class="px-5 py-8 text-center text-sm text-gray-400">No live builds yet.</p>
+        </div>
+    </div><!-- /#rdd-tab-live -->
+</div>
+
+<script>
+(function () {
+    const root = document.getElementById("rdd-root");
+    const form = document.getElementById("rdd-form");
+    const submitBtn = document.getElementById("rdd-submit");
+    const submitLabel = submitBtn.querySelector("span");
+    const hint = document.getElementById("rdd-hint");
+    const cooldownEl = document.getElementById("rdd-cooldown");
+    const cooldownSecsEl = document.getElementById("rdd-cooldown-secs");
+    const csrf = (form.querySelector("[name=csrfmiddlewaretoken]") || {}).value ||
+                 (window.getCookie ? window.getCookie("csrftoken") : "");
+
+    const MAX_SPAN = parseInt(root.dataset.maxSpan, 10) || 7;
+    const MAX_LOOKBACK = parseInt(root.dataset.maxLookback, 10) || 90;
+    const EXPORT_COOLDOWN = parseInt(root.dataset.exportCooldown, 10) || 120;
+    const LIVE_MAX_VEHICLES = parseInt(root.dataset.liveMaxVehicles, 10) || 3;
+
+    const base = window.location.pathname.replace(/\/+$/, "") + "/";
+    const URL_START = base + "export/start/";
+    const URL_STATUS = base + "export/status/";
+    const URL_DOWNLOAD = base + "export/download/";
+    const URL_QUOTA = base + "quota/";
+    const URL_SUGGEST = "/api/vehicle-suggestions/";
+    const URL_VALIDATE_VEHICLE = "/api/validate-vehicle-number/";
+    async function vehicleExists(reg) {
+        try {
+            const r = await fetch(URL_VALIDATE_VEHICLE + "?registration_number=" + encodeURIComponent(reg),
+                                  { headers: { "X-Requested-With": "XMLHttpRequest" } });
+            const data = await r.json();
+            return !!data.valid;
+        } catch (e) {
+            return true; // best-effort: never block on a network hiccup
+        }
+    }
+
+    const icons = () => { if (window.lucide) window.lucide.createIcons(); };
+
+    // ── weekly quota display ────────────────────────────────────────
+    // Server-rendered on load (assuming "fleet" scope); refreshed after each
+    // successful submit so the numbers reflect the just-used request, and
+    // re-rendered locally (no fetch) whenever the scope toggle changes since
+    // both fleet/vehicle counts are already in quotaData.
+    let quotaData = null; // {export: {total,vehicle,fleet}, live: {...}}
+    function quotaLineText(snapshot, scope) {
+        const s = snapshot[scope] || snapshot.fleet;
+        return snapshot.total.used + "/" + snapshot.total.limit + " total · " +
+               s.used + "/" + s.limit + " " + scope;
+    }
+    function renderQuotaLines() {
+        if (!quotaData) return;
+        const exportEl = document.getElementById("rdd-quota-line");
+        if (exportEl) {
+            exportEl.textContent = quotaLineText(quotaData.export, form.scope.value === "vehicle" ? "vehicle" : "fleet");
+        }
+        const liveEl = document.getElementById("rdd-live-quota-line");
+        if (liveEl && liveForm) {
+            liveEl.textContent = quotaLineText(quotaData.live, liveForm.scope.value === "vehicle" ? "vehicle" : "fleet");
+        }
+    }
+    async function refreshQuota() {
+        try {
+            const r = await fetch(URL_QUOTA, { headers: { "X-Requested-With": "XMLHttpRequest" } });
+            const data = await r.json();
+            if (!data.success) return;
+            quotaData = { export: data.export, live: data.live };
+            renderQuotaLines();
+        } catch (e) { /* keep the server-rendered values on screen */ }
+    }
+
+    // Inline, on-page messages — never a browser alert() / confirm() popup.
+    // Writes straight into a hint/notice element on the page instead.
+    const NOTE_COLOR = { success: "#15803d", error: "#dc2626", info: "#1d4ed8", warning: "#b45309" };
+    function setNote(el, kind, msg) {
+        if (!el) return;
+        el.textContent = msg || "";
+        el.style.color = msg ? (NOTE_COLOR[kind] || "") : "";
+    }
+
+    // ── date bounds ──────────────────────────────────────────────────
+    const today = new Date();
+    const iso = (d) => d.toISOString().slice(0, 10);
+    const minDate = new Date(today); minDate.setDate(minDate.getDate() - MAX_LOOKBACK);
+    const startEl = document.getElementById("rdd-start");
+    const endEl = document.getElementById("rdd-end");
+    startEl.max = endEl.max = iso(today);
+    startEl.min = endEl.min = iso(minDate);
+    endEl.value = iso(today);
+    const defStart = new Date(today); defStart.setDate(defStart.getDate() - 1);
+    startEl.value = iso(defStart);
+
+    // ── scope segmented control ─────────────────────────────────────
+    const seg = document.getElementById("rdd-seg");
+    const vehWrap = document.getElementById("rdd-vehicle-wrap");
+    const vehInput = document.getElementById("rdd-vehicle");
+    const SEG_ON = ["bg-white", "text-blue-600", "font-semibold", "shadow-sm"];
+    const SEG_OFF = ["text-gray-600", "font-medium"];
+    function setSeg(active) {
+        seg.querySelectorAll("label").forEach((l) => {
+            const on = l === active;
+            SEG_ON.forEach((c) => l.classList.toggle(c, on));
+            SEG_OFF.forEach((c) => l.classList.toggle(c, !on));
+            l.querySelector("input").checked = on;
+        });
+    }
+    seg.querySelectorAll("label").forEach((lab) => {
+        lab.addEventListener("click", () => {
+            setSeg(lab);
+            const single = lab.dataset.scope === "vehicle";
+            vehWrap.classList.toggle("hidden", !single);
+            if (!single) { vehInput.value = ""; hideSug(); setVehHint(""); }
+            updateSummary();
+            renderQuotaLines();
+        });
+    });
+
+    // ── vehicle autocomplete + validation ───────────────────────────
+    const sugBox = document.getElementById("rdd-vehicle-sug");
+    const vehHint = document.getElementById("rdd-vehicle-hint");
+    let sugTimer = null;
+    function hideSug() { sugBox.classList.add("hidden"); sugBox.innerHTML = ""; }
+    function setVehHint(msg) {
+        vehHint.textContent = msg || "";
+        vehHint.classList.toggle("hidden", !msg);
+    }
+    vehInput.addEventListener("input", () => {
+        updateSummary();
+        setVehHint("");
+        const q = vehInput.value.trim();
+        clearTimeout(sugTimer);
+        if (q.length < 2) return hideSug();
+        sugTimer = setTimeout(async () => {
+            try {
+                const r = await fetch(URL_SUGGEST + "?q=" + encodeURIComponent(q) + "&limit=8",
+                                      { headers: { "X-Requested-With": "XMLHttpRequest" } });
+                const data = await r.json();
+                const list = data.suggestions || [];
+                if (!list.length) return hideSug();
+                sugBox.innerHTML = list.map((s) =>
+                    '<li class="cursor-pointer px-3 py-1.5 text-gray-700 hover:bg-blue-50" data-v="' + s + '">' + s + "</li>"
+                ).join("");
+                sugBox.classList.remove("hidden");
+            } catch (e) { hideSug(); }
+        }, 200);
+    });
+    // Keep focus on the input when a suggestion is clicked (mousedown would
+    // otherwise blur it first and hide the list before the click lands).
+    sugBox.addEventListener("mousedown", (e) => e.preventDefault());
+    sugBox.addEventListener("click", (e) => {
+        const li = e.target.closest("li[data-v]");
+        if (!li) return;
+        vehInput.value = li.dataset.v; hideSug(); updateSummary();
+    });
+    document.addEventListener("click", (e) => { if (!vehWrap.contains(e.target)) hideSug(); });
+    vehInput.addEventListener("blur", async () => {
+        hideSug();
+        const q = vehInput.value.trim();
+        if (!q) return setVehHint("");
+        const ok = await vehicleExists(q);
+        setVehHint(ok ? "" : '"' + q + '" doesn\'t match any known vehicle — check for typos.');
+    });
+
+    // ── column filters + select-all + counts ───────────────────────
+    form.querySelectorAll(".rdd-filter").forEach((inp) => {
+        inp.addEventListener("input", () => {
+            const wrap = form.querySelector('[data-cols="' + inp.dataset.group + '"]');
+            const q = inp.value.trim().toLowerCase();
+            wrap.querySelectorAll(".rdd-col").forEach((row) => {
+                row.classList.toggle("hidden", !row.dataset.name.toLowerCase().includes(q));
+            });
+        });
+    });
+    form.querySelectorAll(".rdd-all").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const wrap = form.querySelector('[data-cols="' + btn.dataset.group + '"]');
+            const boxes = Array.from(wrap.querySelectorAll('input[type=checkbox]'))
+                .filter((b) => !b.closest(".rdd-col").classList.contains("hidden"));
+            const anyOff = boxes.some((b) => !b.checked);
+            boxes.forEach((b) => { b.checked = anyOff; });
+            updateSummary();
+        });
+    });
+    form.addEventListener("change", (e) => {
+        if (e.target.matches('input[type=checkbox], input[name=scope]')) updateSummary();
+    });
+    [startEl, endEl].forEach((el) => el.addEventListener("change", updateSummary));
+
+    // ── summary panel ──────────────────────────────────────────────
+    const geoCountEl = document.getElementById("rdd-geo-count");
+    const bmsCountEl = document.getElementById("rdd-bms-count");
+    const chipLoc = document.getElementById("chip-location");
+    const chipBms = document.getElementById("chip-bms");
+    const PILL_BASE = "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ";
+    const CHIP_BASE = "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold ";
+    const CHIP_ON = {
+        emerald: "border-emerald-200 bg-emerald-50 text-emerald-700",
+        amber: "border-amber-200 bg-amber-50 text-amber-700",
+    };
+    const CHIP_OFF = "border-gray-200 bg-gray-100 text-gray-400";
+    function setChip(el, on, tint) {
+        el.className = CHIP_BASE + (on ? CHIP_ON[tint] : CHIP_OFF);
+    }
+    function counts() {
+        return {
+            geo: form.querySelectorAll('input[name="location_columns"]:checked').length,
+            bms: form.querySelectorAll('input[name="bms_columns"]:checked').length,
+        };
+    }
+    function updateSummary() {
+        const c = counts();
+        geoCountEl.textContent = c.geo;
+        bmsCountEl.textContent = c.bms;
+        geoCountEl.className = PILL_BASE + (c.geo ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-500");
+        bmsCountEl.className = PILL_BASE + (c.bms ? "bg-amber-100 text-amber-700" : "bg-gray-100 text-gray-500");
+        setChip(chipLoc, c.geo > 0, "emerald");
+        setChip(chipBms, c.bms > 0, "amber");
+
+        const single = form.scope.value === "vehicle";
+        document.getElementById("sum-scope").textContent =
+            single ? (vehInput.value.trim() || "Single vehicle") : "Entire fleet";
+        document.getElementById("sum-range").textContent =
+            (startEl.value && endEl.value) ? (startEl.value + " → " + endEl.value) : "—";
+        let days = "—";
+        if (startEl.value && endEl.value) {
+            const d = Math.round((new Date(endEl.value) - new Date(startEl.value)) / 86400000) + 1;
+            days = d + (d === 1 ? " day" : " days");
+        }
+        document.getElementById("sum-days").textContent = days;
+        const total = c.geo + c.bms;
+        document.getElementById("sum-cols").textContent =
+            total ? (total + " selected (+" + {{ mandatory_columns|length }} + " always)") : "0 selected";
+        icons();
+    }
+
+    // ── status helpers ─────────────────────────────────────────────
+    const STATUS_CLASS = {
+        succeeded: "bg-green-100 text-green-700", SUCCEEDED: "bg-green-100 text-green-700",
+        partial: "bg-amber-100 text-amber-700",
+        failed: "bg-red-100 text-red-700", FAILED: "bg-red-100 text-red-700",
+        CANCELLED: "bg-red-100 text-red-700", LOST: "bg-red-100 text-red-700", TIMEOUT: "bg-red-100 text-red-700",
+        running: "bg-blue-100 text-blue-700", RUNNING: "bg-blue-100 text-blue-700", QUEUED: "bg-blue-100 text-blue-700",
+        pending: "bg-gray-100 text-gray-600", PENDING: "bg-gray-100 text-gray-600",
+    };
+    const chip = (s, label) =>
+        '<span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ' +
+        (STATUS_CLASS[s] || "bg-gray-100 text-gray-600") + '">' + (label || s) + "</span>";
+
+    // Human-friendly names for the internal dataset codes — Export uses
+    // "location"/"bms", Live uses "points"/"obd"; both read the same to users.
+    const DATASET_LABEL = { location: "Geolocation", points: "Geolocation", bms: "BMS", obd: "BMS" };
+    const dsLabel = (code) => DATASET_LABEL[code] || code;
+    function fileLinks(job) {
+        if (!job.files || !job.files.length) return "";
+        // The S3 download link is presigned and only lives ~1h; once
+        // urls_expire_at has passed, show a plain "Expired" label instead
+        // of a link that looks clickable but won't reliably work anymore.
+        if (job.urls_expired) {
+            return job.files.map((f) =>
+                '<span class="inline-flex items-center gap-1 text-xs font-medium text-gray-400" title="Download link expired ~1 hour after the export finished">' +
+                '<i data-lucide="clock" class="h-3.5 w-3.5"></i>' +
+                (f.name || "file") + " — Expired</span>"
+            ).join("<br>");
+        }
+        return job.files.map((f) =>
+            '<a class="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline" href="' +
+            URL_DOWNLOAD + f.download_query + '"><i data-lucide="download" class="h-3.5 w-3.5"></i>' +
+            (f.name || "download") + (f.size_mb != null ? " (" + f.size_mb + " MB)" : "") + "</a>"
+        ).join("<br>");
+    }
+
+    // ── progress panel ─────────────────────────────────────────────
+    const pWrap = document.getElementById("rdd-progress");
+    const pSub = document.getElementById("rdd-p-sub");
+    const pStatus = document.getElementById("rdd-p-status");
+    const pJobs = document.getElementById("rdd-p-jobs");
+    const pNotice = document.getElementById("rdd-p-notice");
+    let pollTimer = null;
+
+    function renderProgress(exp) {
+        pSub.textContent = (exp.scope === "vehicle" ? exp.registration_number : "Fleet") +
+            " · " + exp.spv + " · " + exp.start_date + " → " + exp.end_date;
+        pStatus.className = "ml-auto inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold " +
+            (STATUS_CLASS[exp.status] || "bg-gray-100 text-gray-600");
+        pStatus.textContent = exp.status_display || exp.status;
+        if (exp.is_terminal) {
+            const done = {
+                succeeded: ["border-green-100 bg-green-50 text-green-800", "check-circle-2", "Your data export is complete — download below."],
+                partial: ["border-amber-100 bg-amber-50 text-amber-800", "alert-triangle", "Export partly complete — download what's ready below."],
+                failed: ["border-red-100 bg-red-50 text-red-800", "x-circle", "Export failed — see the details below."],
+            }[exp.status] || ["border-gray-100 bg-gray-50 text-gray-700", "info", "Export finished."];
+            pNotice.className = "mb-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs " + done[0];
+            pNotice.innerHTML = '<i data-lucide="' + done[1] + '" class="mt-0.5 h-3.5 w-3.5 shrink-0"></i><span>' + done[2] + "</span>";
+        } else {
+            pNotice.className = "mb-3 flex items-start gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-800";
+            pNotice.innerHTML = '<i data-lucide="bell" class="mt-0.5 h-3.5 w-3.5 shrink-0"></i>' +
+                "<span>You can leave this page &mdash; the export keeps running. We'll notify you in the " +
+                "<strong>bell</strong> when it's ready to download.</span>";
+        }
+        pJobs.innerHTML = (exp.jobs || []).map((j) =>
+            '<div class="flex items-center justify-between gap-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2.5 text-sm">' +
+            '<span class="font-semibold text-gray-700">' + dsLabel(j.dataset) + "</span>" +
+            '<span class="flex items-center gap-3 text-right">' +
+            (j.ready ? fileLinks(j) : (j.error ? '<span class="text-xs text-red-600">' + j.error + "</span>" : "")) +
+            chip(j.status, j.status_display) + "</span></div>"
+        ).join("");
+        icons();
+    }
+    async function poll(exportId) {
+        try {
+            const r = await fetch(URL_STATUS + "?export=" + exportId, { headers: { "X-Requested-With": "XMLHttpRequest" } });
+            if (!r.ok) throw new Error(r.status);
+            const exp = (await r.json()).export;
+            renderProgress(exp);
+            if (exp.is_terminal) {
+                clearInterval(pollTimer); pollTimer = null;
+                loadRecent();
+            }
+        } catch (e) { /* transient */ }
+    }
+
+    // Show the panel for an export and (re)start polling if it is still running.
+    function trackExport(exp, { scroll = false } = {}) {
+        if (!exp) return;
+        pWrap.classList.remove("hidden");
+        renderProgress(exp);
+        if (scroll) pWrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        clearInterval(pollTimer);
+        if (!exp.is_terminal) {
+            pollTimer = setInterval(() => poll(exp.export_id), 5000);
+        }
+    }
+
+    // ── recent table ──────────────────────────────────────────────
+    const recentWrap = document.getElementById("rdd-recent");
+    const recentBody = document.getElementById("rdd-recent-body");
+    const recentEmpty = document.getElementById("rdd-recent-empty");
+    function renderRecent(list) {
+        if (!list.length) { recentWrap.classList.add("hidden"); recentEmpty.classList.remove("hidden"); return; }
+        recentEmpty.classList.add("hidden"); recentWrap.classList.remove("hidden");
+        recentBody.innerHTML = list.map((e) => {
+            const files = (e.jobs || []).flatMap((j) => j.ready ? [fileLinks(j)] : []).join("<br>");
+            return "<tr>" +
+                '<td class="px-6 py-3 whitespace-nowrap text-gray-500">' + new Date(e.created_at).toLocaleString() + "</td>" +
+                '<td class="px-6 py-3 text-gray-700">' + (e.scope === "vehicle" ? e.registration_number : "Fleet") + "</td>" +
+                '<td class="px-6 py-3 whitespace-nowrap text-gray-700">' + e.start_date + " – " + e.end_date + "</td>" +
+                '<td class="px-6 py-3 text-gray-700">' + (e.datasets || []).join(", ") + "</td>" +
+                '<td class="px-6 py-3">' + chip(e.status, e.status_display) + "</td>" +
+                '<td class="px-6 py-3">' + (files || '<span class="text-gray-300">—</span>') + "</td></tr>";
+        }).join("");
+        icons();
+    }
+    async function loadRecent() {
+        try {
+            const r = await fetch(URL_STATUS, { headers: { "X-Requested-With": "XMLHttpRequest" } });
+            renderRecent((await r.json()).exports || []);
+        } catch (e) { /* keep server-rendered */ }
+    }
+
+    // ── reset ─────────────────────────────────────────────────────
+    document.getElementById("rdd-reset").addEventListener("click", () => {
+        setTimeout(() => {
+            setSeg(seg.querySelector('label[data-scope="fleet"]'));
+            vehWrap.classList.add("hidden");
+            startEl.value = iso(defStart); endEl.value = iso(today);
+            form.querySelectorAll(".rdd-filter").forEach((f) => { f.value = ""; f.dispatchEvent(new Event("input")); });
+            setNote(hint, "error", ""); setVehHint(""); updateSummary();
+        }, 0);
+    });
+
+    // ── cooldown ─────────────────────────────────────────────────
+    // Mirrors the server-side cooldown (dashboard.views.raw_data_dump._cooldown_response)
+    // so the button disables itself without needing a failed submit first, and
+    // survives a page reload/re-navigation via localStorage. The server is the
+    // real enforcement point — this is UI only.
+    const COOLDOWN_KEY = "rdd_cooldown_until";
+    let cooldownTimer = null;
+    function stopCooldown() {
+        if (cooldownTimer) { clearInterval(cooldownTimer); cooldownTimer = null; }
+        cooldownEl.hidden = true;
+        submitBtn.disabled = false;
+        submitLabel.textContent = "Start export";
+    }
+    function tickCooldown(untilMs) {
+        const remaining = Math.ceil((untilMs - Date.now()) / 1000);
+        if (remaining <= 0) { stopCooldown(); localStorage.removeItem(COOLDOWN_KEY); return; }
+        cooldownEl.hidden = false;
+        cooldownSecsEl.textContent = remaining;
+        submitBtn.disabled = true;
+        submitLabel.textContent = "Wait " + remaining + "s…";
+    }
+    function startCooldown(seconds) {
+        const untilMs = Date.now() + Math.max(0, seconds) * 1000;
+        try { localStorage.setItem(COOLDOWN_KEY, String(untilMs)); } catch (e) { /* private mode etc */ }
+        if (cooldownTimer) clearInterval(cooldownTimer);
+        tickCooldown(untilMs);
+        cooldownTimer = setInterval(() => tickCooldown(untilMs), 1000);
+    }
+    (function resumeCooldown() {
+        let until = 0;
+        try { until = parseInt(localStorage.getItem(COOLDOWN_KEY), 10) || 0; } catch (e) { /* ignore */ }
+        if (until > Date.now()) startCooldown(Math.ceil((until - Date.now()) / 1000));
+    })();
+
+    // ── submit ───────────────────────────────────────────────────
+    form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        if (submitBtn.disabled) return; // mid-cooldown or a request already in flight
+        setNote(hint, "error", "");
+        const c = counts();
+        if (!c.geo && !c.bms) { setNote(hint, "error", "Pick at least one column."); return; }
+        if (form.scope.value === "vehicle" && !vehInput.value.trim()) { setNote(hint, "error", "Enter a registration number."); return; }
+        if (form.scope.value === "vehicle") {
+            const reg = vehInput.value.trim();
+            const ok = await vehicleExists(reg);
+            if (!ok) {
+                setVehHint('"' + reg + '" doesn\'t match any known vehicle — check for typos.');
+                setNote(hint, "error", "Fix the registration number before starting the export.");
+                return;
+            }
+        }
+        const s = new Date(startEl.value), e = new Date(endEl.value);
+        if (!startEl.value || !endEl.value) { setNote(hint, "error", "Pick a date range."); return; }
+        if (e < s) { setNote(hint, "error", "End date is before start date."); return; }
+        if ((e - s) / 86400000 > MAX_SPAN) { setNote(hint, "error", "Range exceeds " + MAX_SPAN + " days."); return; }
+
+        submitBtn.disabled = true;
+        submitLabel.textContent = "Starting…";
+        let started = false;
+        try {
+            const r = await fetch(URL_START, {
+                method: "POST",
+                headers: { "X-CSRFToken": csrf, "X-Requested-With": "XMLHttpRequest" },
+                body: new FormData(form),
+            });
+            const data = await r.json();
+            if (!r.ok || !data.success) {
+                if (r.status === 429 && data.cooldown) {
+                    // Server is the source of truth for how long is left — trust it
+                    // over our own local guess.
+                    startCooldown(data.retry_after_seconds || EXPORT_COOLDOWN);
+                }
+                setNote(hint, "error", (data.errors || ["Could not start export."]).join(" "));
+                return;
+            }
+            started = true;
+            setNote(hint, "success", "Export started — you can leave this page. We'll notify you in the bell when it's ready.");
+            trackExport(data.export, { scroll: true });
+            poll(data.export_id);
+            loadRecent();
+            refreshQuota();
+            startCooldown(EXPORT_COOLDOWN);
+        } catch (err) {
+            setNote(hint, "error", "Network error starting the export.");
+        } finally {
+            if (!started && !cooldownTimer) { submitBtn.disabled = false; submitLabel.textContent = "Start export"; }
+        }
+    });
+
+    // ── resume on load ───────────────────────────────────────────
+    // The export runs server-side; navigating away never cancels it. On load,
+    // reattach to a specific export (from the bell link's ?export=<id>) or to
+    // the most recent one that is still running.
+    const FOCUS_ID = "{{ focus_export_id|escapejs }}";
+    async function resumeOnLoad() {
+        try {
+            if (FOCUS_ID) {
+                const r = await fetch(URL_STATUS + "?export=" + encodeURIComponent(FOCUS_ID),
+                                      { headers: { "X-Requested-With": "XMLHttpRequest" } });
+                if (r.ok) { trackExport((await r.json()).export, { scroll: true }); return; }
+            }
+            const r = await fetch(URL_STATUS, { headers: { "X-Requested-With": "XMLHttpRequest" } });
+            const list = (await r.json()).exports || [];
+            const active = list.find((e) => !e.is_terminal);
+            if (active) trackExport(active);
+        } catch (e) { /* ignore */ }
+    }
+
+    updateSummary();
+    loadRecent();
+    refreshQuota();
+    resumeOnLoad();
+    icons();
+
+    // ══════════════════ Tabs ══════════════════
+    const tabBtns = document.querySelectorAll(".rdd-tabbtn");
+    const panels = {
+        export: document.getElementById("rdd-tab-export"),
+        live: document.getElementById("rdd-tab-live"),
+    };
+    tabBtns.forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const t = btn.dataset.tab;
+            tabBtns.forEach((b) => {
+                const on = b === btn;
+                b.classList.toggle("border-blue-600", on);
+                b.classList.toggle("text-blue-600", on);
+                b.classList.toggle("font-semibold", on);
+                b.classList.toggle("border-transparent", !on);
+                b.classList.toggle("text-gray-500", !on);
+                b.classList.toggle("font-medium", !on);
+            });
+            Object.entries(panels).forEach(([k, el]) => { if (el) el.hidden = k !== t; });
+            icons();
+        });
+    });
+
+    // ══════════════════ 24 Hrs Live Data ══════════════════
+    const liveForm = document.getElementById("rdd-live-form");
+    if (liveForm) (function () {
+        const URL_LIVE_START = base + "live/start/";
+        const URL_LIVE_STATUS = base + "live/status/";
+        const URL_LIVE_FILE = base + "live/download/";
+        const hintEl = document.getElementById("rdd-live-hint");
+        const submit = document.getElementById("rdd-live-submit");
+
+        // time-mode segmented control
+        const timeSeg = document.getElementById("rdd-live-timeseg");
+        const customWrap = document.getElementById("rdd-live-custom");
+        function setSegGeneric(segEl, active, showEl) {
+            segEl.querySelectorAll("label").forEach((l) => {
+                const on = l === active;
+                ["bg-white", "text-blue-600", "font-semibold", "shadow-sm"].forEach((c) => l.classList.toggle(c, on));
+                ["text-gray-600", "font-medium"].forEach((c) => l.classList.toggle(c, !on));
+                l.querySelector("input").checked = on;
+            });
+        }
+        const startTimeEl = document.getElementById("rdd-live-start");
+        const endTimeEl = document.getElementById("rdd-live-end");
+        timeSeg.querySelectorAll("label").forEach((lab) => {
+            lab.addEventListener("click", () => {
+                setSegGeneric(timeSeg, lab);
+                const custom = lab.dataset.mode === "custom";
+                customWrap.classList.toggle("hidden", !custom);
+                customWrap.classList.toggle("grid", custom);
+                updateLiveSummary();
+            });
+        });
+        // Custom range is fool-proofed to [now-24h, now] — can't be pushed into
+        // the future or further back than a day, on the picker or by typing.
+        const liveTimePad = (n) => String(n).padStart(2, "0");
+        const liveTimeFmt = (d) =>
+            `${d.getFullYear()}-${liveTimePad(d.getMonth() + 1)}-${liveTimePad(d.getDate())}T${liveTimePad(d.getHours())}:${liveTimePad(d.getMinutes())}`;
+        function clampLiveTime(el, minStr, maxStr) {
+            if (el.value && el.value < minStr) el.value = minStr;
+            if (el.value && el.value > maxStr) el.value = maxStr;
+        }
+        function applyLiveTimeBounds() {
+            const now = new Date();
+            const minStr = liveTimeFmt(new Date(now.getTime() - 864e5));
+            const maxStr = liveTimeFmt(now);
+            [startTimeEl, endTimeEl].forEach((el) => {
+                el.min = minStr; el.max = maxStr;
+                clampLiveTime(el, minStr, maxStr);
+            });
+        }
+        [startTimeEl, endTimeEl].forEach((el) => el.addEventListener("change", () => {
+            applyLiveTimeBounds();
+            updateLiveSummary();
+        }));
+        // default custom range = last 24h, with the same bounds applied
+        applyLiveTimeBounds();
+        endTimeEl.value = endTimeEl.max;
+        startTimeEl.value = startTimeEl.min;
+
+        // scope segmented control
+        const scopeSeg = document.getElementById("rdd-live-seg");
+        const vehWrapLive = document.getElementById("rdd-live-vehicle-wrap");
+        const vehInp = document.getElementById("rdd-live-veh");
+        scopeSeg.querySelectorAll("label").forEach((lab) => {
+            lab.addEventListener("click", () => {
+                setSegGeneric(scopeSeg, lab);
+                const single = lab.dataset.scope === "vehicle";
+                vehWrapLive.classList.toggle("hidden", !single);
+                if (!single) { vehInp.value = ""; hideLiveSug(); setLiveVehHint(""); }
+                updateLiveSummary();
+                renderQuotaLines();
+            });
+        });
+
+        // ── vehicle autocomplete + validation (comma-separated) ─────────
+        // Same /api/vehicle-suggestions/ endpoint as the Export tab, adapted
+        // for a comma-separated list: suggestions apply to the fragment
+        // currently being typed (after the last comma); picking one replaces
+        // only that fragment so earlier entries stay put. Existence
+        // validation runs on blur/comma-commit (never mid-keystroke, so a
+        // half-typed plate is never flashed as "invalid").
+        const liveSugBox = document.getElementById("rdd-live-veh-sug");
+        const liveVehHint = document.getElementById("rdd-live-veh-hint");
+        let liveSugTimer = null;
+        function hideLiveSug() { liveSugBox.classList.add("hidden"); liveSugBox.innerHTML = ""; }
+        function setLiveVehHint(msg) {
+            liveVehHint.textContent = msg || "";
+            liveVehHint.classList.toggle("hidden", !msg);
+        }
+        function splitEntries(raw) {
+            return raw.split(",").map((s) => s.trim()).filter(Boolean);
+        }
+        function replaceFragment(value) {
+            const parts = vehInp.value.split(",");
+            parts[parts.length - 1] = " " + value;
+            vehInp.value = parts.map((p) => p.trim()).join(", ") + ", ";
+            hideLiveSug();
+            updateLiveSummary();
+            vehInp.focus();
+        }
+        vehInp.addEventListener("input", () => {
+            updateLiveSummary();
+            setLiveVehHint("");
+            const parts = vehInp.value.split(",");
+            const q = parts[parts.length - 1].trim();
+            clearTimeout(liveSugTimer);
+            // Everything before the fragment being typed is already a
+            // committed entry — once that alone is at the cap, adding
+            // another (via suggestion or by finishing this fragment) would
+            // go over it, so stop offering more rather than let the user
+            // type past the limit only to be blocked on submit.
+            const committedCount = parts.slice(0, -1).map((p) => p.trim()).filter(Boolean).length;
+            if (committedCount >= LIVE_MAX_VEHICLES) {
+                hideLiveSug();
+                setLiveVehHint("You can add up to " + LIVE_MAX_VEHICLES + " vehicles at a time.");
+                return;
+            }
+            if (q.length < 2) return hideLiveSug();
+            liveSugTimer = setTimeout(async () => {
+                try {
+                    const r = await fetch(URL_SUGGEST + "?q=" + encodeURIComponent(q) + "&limit=8",
+                                          { headers: { "X-Requested-With": "XMLHttpRequest" } });
+                    const data = await r.json();
+                    const already = new Set(splitEntries(vehInp.value).map((v) => v.toUpperCase()));
+                    const list = (data.suggestions || []).filter((s) => !already.has(String(s).toUpperCase()));
+                    if (!list.length) return hideLiveSug();
+                    liveSugBox.innerHTML = list.map((s) =>
+                        '<li class="cursor-pointer px-3 py-1.5 text-gray-700 hover:bg-blue-50" data-v="' + s + '">' + s + "</li>"
+                    ).join("");
+                    liveSugBox.classList.remove("hidden");
+                } catch (e) { hideLiveSug(); }
+            }, 200);
+        });
+        // Clicking a suggestion would otherwise blur the input first (hiding
+        // the list before the click registers) — keep focus on mousedown.
+        liveSugBox.addEventListener("mousedown", (e) => e.preventDefault());
+        liveSugBox.addEventListener("click", (e) => {
+            const li = e.target.closest("li[data-v]");
+            if (!li) return;
+            replaceFragment(li.dataset.v);
+        });
+        document.addEventListener("click", (e) => { if (!vehWrapLive.contains(e.target)) hideLiveSug(); });
+
+        vehInp.addEventListener("blur", async () => {
+            hideLiveSug();
+            const entries = splitEntries(vehInp.value);
+            if (!entries.length) return setLiveVehHint("");
+            if (entries.length > LIVE_MAX_VEHICLES) {
+                return setLiveVehHint("You can add up to " + LIVE_MAX_VEHICLES + " vehicles at a time.");
+            }
+            const results = await Promise.all(entries.map(async (v) => [v, await vehicleExists(v)]));
+            const unknown = results.filter(([, ok]) => !ok).map(([v]) => v);
+            setLiveVehHint(
+                unknown.length
+                    ? (unknown.length === 1
+                        ? '"' + unknown[0] + '" doesn\'t match any known vehicle — check for typos.'
+                        : unknown.length + " entries don't match a known vehicle: " + unknown.join(", "))
+                    : ""
+            );
+        });
+
+        // filters + select-all + counts
+        liveForm.querySelectorAll(".rdd-live-filter").forEach((inp) => {
+            inp.addEventListener("input", () => {
+                const wrap = liveForm.querySelector('[data-cols="' + inp.dataset.group + '"]');
+                const q = inp.value.trim().toLowerCase();
+                wrap.querySelectorAll(".rdd-live-col").forEach((row) => {
+                    row.classList.toggle("hidden", !row.dataset.name.toLowerCase().includes(q));
+                });
+            });
+        });
+        liveForm.querySelectorAll(".rdd-live-all").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const wrap = liveForm.querySelector('[data-cols="' + btn.dataset.group + '"]');
+                const boxes = Array.from(wrap.querySelectorAll('input[type=checkbox]'))
+                    .filter((b) => !b.closest(".rdd-live-col").classList.contains("hidden"));
+                const anyOff = boxes.some((b) => !b.checked);
+                boxes.forEach((b) => { b.checked = anyOff; });
+                updateLiveSummary();
+            });
+        });
+        const pCount = document.getElementById("rdd-live-points-count");
+        const oCount = document.getElementById("rdd-live-obd-count");
+        const liveChipPoints = document.getElementById("live-chip-points");
+        const liveChipObd = document.getElementById("live-chip-obd");
+        function liveCounts() {
+            return {
+                points: liveForm.querySelectorAll('input[name="points_columns"]:checked').length,
+                obd: liveForm.querySelectorAll('input[name="obd_columns"]:checked').length,
+            };
+        }
+        function updateLiveSummary() {
+            const c = liveCounts();
+            pCount.textContent = c.points;
+            oCount.textContent = c.obd;
+            pCount.className = "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold " +
+                (c.points ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-500");
+            oCount.className = "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold " +
+                (c.obd ? "bg-amber-100 text-amber-700" : "bg-gray-100 text-gray-500");
+            setChip(liveChipPoints, c.points > 0, "emerald");
+            setChip(liveChipObd, c.obd > 0, "amber");
+
+            const single = liveForm.scope.value === "vehicle";
+            document.getElementById("live-sum-scope").textContent =
+                single ? (vehInp.value.trim() || "Vehicle(s)") : "Entire fleet";
+            document.getElementById("live-sum-window").textContent =
+                liveForm.time_mode.value === "custom"
+                    ? (startTimeEl.value && endTimeEl.value ? startTimeEl.value + " → " + endTimeEl.value : "Custom range")
+                    : "Last 24 hours";
+            const total = c.points + c.obd;
+            document.getElementById("live-sum-cols").textContent = total ? total + " selected" : "0 selected";
+            icons();
+        }
+        liveForm.addEventListener("change", (e) => {
+            if (e.target.matches('input[type=checkbox]')) updateLiveSummary();
+        });
+
+        // ── progress panel (background job — same shape as Export) ───────
+        const lpWrap = document.getElementById("rdd-live-progress");
+        const lpSub = document.getElementById("rdd-live-p-sub");
+        const lpStatus = document.getElementById("rdd-live-p-status");
+        const lpNotice = document.getElementById("rdd-live-p-notice");
+        const lpResult = document.getElementById("rdd-live-p-result");
+        let livePollTimer = null;
+
+        function fileLink(job) {
+            return '<a class="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline" href="' +
+                URL_LIVE_FILE + '?job=' + job.job_id + '"><i data-lucide="download" class="h-3.5 w-3.5"></i>' +
+                (job.file_name || "download") + "</a>";
+        }
+
+        function renderLiveProgress(job) {
+            lpSub.textContent = (job.scope === "vehicle" ? job.registration_number : "Fleet") +
+                " · " + job.spv + " · " + (job.datasets || []).map(dsLabel).join(" + ");
+            lpStatus.className = "ml-auto inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold " +
+                (STATUS_CLASS[job.status] || "bg-gray-100 text-gray-600");
+            lpStatus.textContent = job.status_display || job.status;
+            if (job.is_terminal) {
+                const done = job.status === "succeeded"
+                    ? ["border-green-100 bg-green-50 text-green-800", "check-circle-2", "Your live data Excel is ready — download below."]
+                    : ["border-red-100 bg-red-50 text-red-800", "x-circle", "Live data build failed — see the details below."];
+                lpNotice.className = "mb-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs " + done[0];
+                lpNotice.innerHTML = '<i data-lucide="' + done[1] + '" class="mt-0.5 h-3.5 w-3.5 shrink-0"></i><span>' + done[2] + "</span>";
+            } else {
+                lpNotice.className = "mb-3 flex items-start gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-800";
+                lpNotice.innerHTML = '<i data-lucide="bell" class="mt-0.5 h-3.5 w-3.5 shrink-0"></i>' +
+                    "<span>You can switch pages &mdash; the build keeps running. We'll notify you in the " +
+                    "<strong>bell</strong> when the Excel is ready to download.</span>";
+            }
+            if (job.ready) {
+                lpResult.innerHTML = '<div class="flex items-center justify-between gap-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2.5 text-sm">' +
+                    fileLink(job) + "</div>";
+            } else if (job.status === "failed") {
+                lpResult.innerHTML = '<p class="text-xs text-red-600">' + (job.error || "Build failed.") + "</p>";
+            } else {
+                lpResult.innerHTML = "";
+            }
+            icons();
+        }
+
+        async function pollLive(jobId) {
+            try {
+                const r = await fetch(URL_LIVE_STATUS + "?job=" + jobId, { headers: { "X-Requested-With": "XMLHttpRequest" } });
+                if (!r.ok) throw new Error(r.status);
+                const job = (await r.json()).job;
+                renderLiveProgress(job);
+                if (job.is_terminal) {
+                    clearInterval(livePollTimer); livePollTimer = null;
+                    loadRecentLive();
+                }
+            } catch (e) { /* transient */ }
+        }
+
+        function trackLive(job, { scroll = false } = {}) {
+            if (!job) return;
+            lpWrap.classList.remove("hidden");
+            renderLiveProgress(job);
+            if (scroll) lpWrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            clearInterval(livePollTimer);
+            if (!job.is_terminal) livePollTimer = setInterval(() => pollLive(job.job_id), 5000);
+        }
+
+        // ── recent live builds ───────────────────────────────────────
+        const lrWrap = document.getElementById("rdd-live-recent");
+        const lrBody = document.getElementById("rdd-live-recent-body");
+        const lrEmpty = document.getElementById("rdd-live-recent-empty");
+        function renderRecentLive(list) {
+            if (!list.length) { lrWrap.classList.add("hidden"); lrEmpty.classList.remove("hidden"); return; }
+            lrEmpty.classList.add("hidden"); lrWrap.classList.remove("hidden");
+            lrBody.innerHTML = list.map((j) => "<tr>" +
+                '<td class="px-5 py-2.5 whitespace-nowrap text-gray-500">' + new Date(j.created_at).toLocaleString() + "</td>" +
+                '<td class="px-5 py-2.5 text-gray-700">' + (j.scope === "vehicle" ? j.registration_number : "Fleet") + "</td>" +
+                '<td class="px-5 py-2.5">' + chip(j.status, j.status_display) + "</td>" +
+                '<td class="px-5 py-2.5">' + (j.ready ? fileLink(j) : '<span class="text-gray-300">—</span>') + "</td>" +
+                "</tr>").join("");
+            icons();
+        }
+        async function loadRecentLive() {
+            try {
+                const r = await fetch(URL_LIVE_STATUS, { headers: { "X-Requested-With": "XMLHttpRequest" } });
+                renderRecentLive((await r.json()).jobs || []);
+            } catch (e) { /* ignore */ }
+        }
+
+        // ── cooldown ─────────────────────────────────────────────────
+        // Mirrors the server-side cooldown (dashboard.views.raw_data_dump._cooldown_response,
+        // feature="live") the same way the Export tab's does — see that
+        // block for the full explanation. Kept as a separate timer/localStorage
+        // key so starting an export doesn't also gray out "Build Excel" and
+        // vice versa (the server enforces each independently too).
+        const LIVE_COOLDOWN_KEY = "rdd_live_cooldown_until";
+        const liveCooldownEl = document.getElementById("rdd-live-cooldown");
+        const liveCooldownSecsEl = document.getElementById("rdd-live-cooldown-secs");
+        const liveSubmitLabel = submit.querySelector("span");
+        let liveCooldownTimer = null;
+        function stopLiveCooldown() {
+            if (liveCooldownTimer) { clearInterval(liveCooldownTimer); liveCooldownTimer = null; }
+            liveCooldownEl.hidden = true;
+            submit.disabled = false;
+            liveSubmitLabel.textContent = "Build Excel";
+        }
+        function tickLiveCooldown(untilMs) {
+            const remaining = Math.ceil((untilMs - Date.now()) / 1000);
+            if (remaining <= 0) { stopLiveCooldown(); localStorage.removeItem(LIVE_COOLDOWN_KEY); return; }
+            liveCooldownEl.hidden = false;
+            liveCooldownSecsEl.textContent = remaining;
+            submit.disabled = true;
+            liveSubmitLabel.textContent = "Wait " + remaining + "s…";
+        }
+        function startLiveCooldown(seconds) {
+            const untilMs = Date.now() + Math.max(0, seconds) * 1000;
+            try { localStorage.setItem(LIVE_COOLDOWN_KEY, String(untilMs)); } catch (e) { /* private mode etc */ }
+            if (liveCooldownTimer) clearInterval(liveCooldownTimer);
+            tickLiveCooldown(untilMs);
+            liveCooldownTimer = setInterval(() => tickLiveCooldown(untilMs), 1000);
+        }
+        (function resumeLiveCooldown() {
+            let until = 0;
+            try { until = parseInt(localStorage.getItem(LIVE_COOLDOWN_KEY), 10) || 0; } catch (e) { /* ignore */ }
+            if (until > Date.now()) startLiveCooldown(Math.ceil((until - Date.now()) / 1000));
+        })();
+
+        // ── submit: start the background build ───────────────────────
+        liveForm.addEventListener("submit", async (ev) => {
+            ev.preventDefault();
+            if (submit.disabled) return; // mid-cooldown or a request already in flight
+            setNote(hintEl, "error", "");
+            const c = liveCounts();
+            if (!c.points && !c.obd) { setNote(hintEl, "error", "Pick at least one column."); return; }
+            if (liveForm.scope.value === "vehicle" && !vehInp.value.trim()) {
+                setNote(hintEl, "error", "Enter registration number(s)."); return;
+            }
+            if (liveForm.scope.value === "vehicle") {
+                const entries = splitEntries(vehInp.value);
+                if (entries.length > LIVE_MAX_VEHICLES) {
+                    setLiveVehHint("You can add up to " + LIVE_MAX_VEHICLES + " vehicles at a time.");
+                    setNote(hintEl, "error", "Remove some registration numbers before starting.");
+                    return;
+                }
+                const results = await Promise.all(entries.map(async (v) => [v, await vehicleExists(v)]));
+                const unknown = results.filter(([, ok]) => !ok).map(([v]) => v);
+                if (unknown.length) {
+                    setLiveVehHint(
+                        unknown.length === 1
+                            ? '"' + unknown[0] + '" doesn\'t match any known vehicle — check for typos.'
+                            : unknown.length + " entries don't match a known vehicle: " + unknown.join(", ")
+                    );
+                    setNote(hintEl, "error", "Fix the registration number(s) before starting.");
+                    return;
+                }
+            }
+            if (liveForm.time_mode.value === "custom") {
+                const s = document.getElementById("rdd-live-start").value;
+                const e2 = document.getElementById("rdd-live-end").value;
+                if (!s || !e2) { setNote(hintEl, "error", "Pick a start and end."); return; }
+                if (s >= e2) { setNote(hintEl, "error", "End must be after start."); return; }
+            }
+
+            submit.disabled = true;
+            liveSubmitLabel.textContent = "Starting…";
+            let started = false;
+            try {
+                const r = await fetch(URL_LIVE_START, {
+                    method: "POST",
+                    headers: { "X-CSRFToken": csrf, "X-Requested-With": "XMLHttpRequest" },
+                    body: new FormData(liveForm),
+                });
+                const data = await r.json();
+                if (!r.ok || !data.success) {
+                    if (r.status === 429 && data.cooldown) {
+                        // Server is the source of truth for how long is left.
+                        startLiveCooldown(data.retry_after_seconds || EXPORT_COOLDOWN);
+                    }
+                    setNote(hintEl, "error", (data.errors || ["Could not start the build."]).join(" "));
+                    return;
+                }
+                started = true;
+                setNote(hintEl, "success", "Build started — you can switch pages. We'll notify you in the bell when it's ready.");
+                trackLive(data.job, { scroll: true });
+                pollLive(data.job.job_id);
+                loadRecentLive();
+                refreshQuota();
+                startLiveCooldown(EXPORT_COOLDOWN);
+            } catch (err) {
+                setNote(hintEl, "error", "Network error starting the build.");
+            } finally {
+                if (!started && !liveCooldownTimer) { submit.disabled = false; liveSubmitLabel.textContent = "Build Excel"; }
+            }
+        });
+
+        // ── resume on load ────────────────────────────────────────────
+        // Always surfaces the most recent job's current state in the progress
+        // panel — running (and polls it) or already finished (shows the
+        // download link right away, no need to notice the recent-builds table).
+        const FOCUS_LIVE_ID = "{{ focus_live_job_id|escapejs }}";
+        async function resumeLiveOnLoad() {
+            try {
+                if (FOCUS_LIVE_ID) {
+                    const r = await fetch(URL_LIVE_STATUS + "?job=" + encodeURIComponent(FOCUS_LIVE_ID),
+                                          { headers: { "X-Requested-With": "XMLHttpRequest" } });
+                    if (r.ok) {
+                        tabBtns.forEach((b) => { if (b.dataset.tab === "live") b.click(); });
+                        trackLive((await r.json()).job, { scroll: true });
+                        return;
+                    }
+                }
+                const r = await fetch(URL_LIVE_STATUS, { headers: { "X-Requested-With": "XMLHttpRequest" } });
+                const list = (await r.json()).jobs || [];
+                if (list.length) trackLive(list[0]);
+            } catch (e) { /* ignore */ }
+        }
+
+        // ── reset ─────────────────────────────────────────────────────
+        document.getElementById("rdd-live-reset").addEventListener("click", () => {
+            setTimeout(() => {
+                setSegGeneric(timeSeg, timeSeg.querySelector('label[data-mode="last24"]'));
+                customWrap.classList.add("hidden"); customWrap.classList.remove("grid");
+                setSegGeneric(scopeSeg, scopeSeg.querySelector('label[data-scope="fleet"]'));
+                vehInp.classList.add("hidden"); vehInp.value = "";
+                liveForm.querySelectorAll(".rdd-live-filter").forEach((f) => { f.value = ""; f.dispatchEvent(new Event("input")); });
+                setNote(hintEl, "error", "");
+                updateLiveSummary();
+            }, 0);
+        });
+
+        updateLiveSummary();
+        loadRecentLive();
+        resumeLiveOnLoad();
+    })();
+})();
+</script>
+{% endblock %}

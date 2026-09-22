@@ -1,0 +1,394 @@
+"""
+Celery tasks for the dashboard app.
+
+``run_raw_data_export`` backs the Raw Data Dump page: it takes a
+:class:`~dashboard.models.RawDataExport` row (already fanned out into one or two
+:class:`~dashboard.models.RawDataExportJob` children by the view), submits every
+job to the Voltrack export backend, polls each to a terminal state, stores the
+presigned download URLs, and drops an in-app notification when the request is
+ready — so the user can leave the page and come back.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+
+from celery import shared_task
+from django.conf import settings
+from django.utils import timezone
+
+from dashboard.models import RawDataExport, RawDataExportJob, RawLiveDataJob
+from dashboard.services import raw_data_service as rds
+from dashboard.services import raw_live_data_service as rls
+from dashboard.services.notificationservice import create_notification
+
+logger = logging.getLogger(__name__)
+
+# Where the "ready" notification points. Wired to the real URL name in the
+# Raw Data Dump view step; kept resolvable-with-fallback until then.
+_FALLBACK_LINK = "/raw-data-dump/"
+
+# Shown to the user for any backend/API failure (timeout, 5xx, connection
+# drop, unexpected exception, ...). The real exception is always logged
+# server-side first -- this is deliberately generic so a raw stack trace,
+# internal URL, or backend error payload never reaches the UI.
+JOB_FRIENDLY_ERROR = "There might be some issue on our end — please try again after some time."
+
+
+def _detail_link(export: RawDataExport) -> str:
+    try:
+        from django.urls import reverse
+
+        return f"{reverse('dashboard:raw_data_dump')}?export={export.id}"
+    except Exception:
+        return f"{_FALLBACK_LINK}?export={export.id}"
+
+
+def _build_params(export: RawDataExport, job: RawDataExportJob) -> rds.ExportParams:
+    return rds.ExportParams(
+        vendor=job.vendor or export.vendor,
+        start_date=export.start_date.strftime("%Y-%m-%d"),
+        end_date=export.end_date.strftime("%Y-%m-%d"),
+        spv=export.spv or None,
+        registration_number=(
+            export.registration_number
+            if export.scope == RawDataExport.Scope.VEHICLE else None
+        ),
+        columns=list(job.columns or []),
+    )
+
+
+def _mirror_status(job: RawDataExportJob):
+    """on_poll callback — copy the backend's QUEUED/RUNNING state onto our row."""
+
+    def _cb(status_payload: dict):
+        backend = (status_payload.get("status") or "").upper()
+        if backend in {RawDataExportJob.Status.QUEUED, RawDataExportJob.Status.RUNNING}:
+            if job.status != backend:
+                job.status = backend
+                job.save(update_fields=["status", "updated_at"])
+        if not job.job_id and status_payload.get("job_id"):
+            job.job_id = status_payload["job_id"]
+            job.save(update_fields=["job_id", "updated_at"])
+
+    return _cb
+
+
+def _run_one_job(export: RawDataExport, job: RawDataExportJob) -> None:
+    """Submit + poll a single dataset job; record the terminal outcome.
+
+    Every failure branch logs the real exception server-side and stores only
+    JOB_FRIENDLY_ERROR on the job -- the specifics (backend URL, HTTP status,
+    raw API payload, Python traceback) are exactly what should never reach
+    the UI, per JOB_FRIENDLY_ERROR's own docstring above.
+    """
+    params = _build_params(export, job)
+    try:
+        params.validate()
+    except rds.RawDataValidationError as exc:
+        # The one exception to the "always generic" rule: this is a bug in
+        # our own param-building, not a backend/API failure, so it's worth
+        # knowing about immediately rather than just in the logs.
+        logger.error("raw-data export %s job %s: invalid params: %s", export.id, job.id, exc)
+        job.apply_failure(RawDataExportJob.Status.FAILED, JOB_FRIENDLY_ERROR)
+        return
+
+    try:
+        start = rds.start_export(job.dataset, params, validate=False)
+        job.job_id = start.get("job_id", "")
+        job.status = (start.get("status") or RawDataExportJob.Status.RUNNING).upper()
+        job.save(update_fields=["job_id", "status", "updated_at"])
+
+        status_payload = rds.run_export(
+            job.dataset, params, job_id=job.job_id, on_poll=_mirror_status(job)
+        )
+        job.apply_success(status_payload)
+        logger.info(
+            "raw-data export %s job %s (%s) SUCCEEDED: %d file(s)",
+            export.id, job.id, job.dataset, len(job.download_urls),
+        )
+    except rds.RawDataExportFailed as exc:
+        logger.warning(
+            "raw-data export %s job %s FAILED: status=%s reason=%s",
+            export.id, job.id, exc.status, exc.reason or str(exc),
+        )
+        job.apply_failure(
+            exc.status if exc.status in RawDataExportJob.Status.values
+            else RawDataExportJob.Status.FAILED,
+            JOB_FRIENDLY_ERROR,
+        )
+    except rds.RawDataJobNotFound as exc:
+        logger.warning("raw-data export %s job %s LOST: %s", export.id, job.id, exc)
+        job.apply_failure(RawDataExportJob.Status.LOST, JOB_FRIENDLY_ERROR)
+    except rds.RawDataExportTimeout as exc:
+        logger.warning("raw-data export %s job %s TIMED OUT: %s", export.id, job.id, exc)
+        job.apply_failure(RawDataExportJob.Status.TIMEOUT, JOB_FRIENDLY_ERROR)
+    except rds.RawDataAPIError as exc:
+        logger.warning("raw-data export %s job %s API error: %s", export.id, job.id, exc)
+        job.apply_failure(RawDataExportJob.Status.FAILED, JOB_FRIENDLY_ERROR)
+    except Exception as exc:  # never let one job wedge the whole request
+        logger.exception("raw-data export %s job %s crashed", export.id, job.id)
+        job.apply_failure(RawDataExportJob.Status.FAILED, JOB_FRIENDLY_ERROR)
+
+
+def _notify(export: RawDataExport) -> None:
+    """Send the single 'ready'/'failed' notification for a finished request."""
+    if export.notified_at:
+        return
+
+    span = f"{export.start_date:%d %b} to {export.end_date:%d %b %Y}"
+    target = (
+        export.registration_number
+        if export.scope == RawDataExport.Scope.VEHICLE
+        else f"{(export.spv or 'fleet').upper()} fleet"
+    )
+    link = _detail_link(export)
+
+    if export.status == RawDataExport.Status.SUCCEEDED:
+        create_notification(
+            export.user,
+            "Your data export is complete",
+            f"The {target} export for {span} is ready. Click here to download.",
+            "success", link,
+        )
+    elif export.status == RawDataExport.Status.PARTIAL:
+        ok = ", ".join(
+            j.dataset for j in export.jobs.all()
+            if j.status == RawDataExportJob.Status.SUCCEEDED
+        )
+        create_notification(
+            export.user,
+            "Your data export is partly complete",
+            f"The {target} export for {span} finished with only {ok} ready. "
+            "Click here to download what completed.",
+            "warning", link,
+        )
+    else:  # FAILED
+        create_notification(
+            export.user,
+            "Your data export failed",
+            f"The {target} export for {span} could not be completed. "
+            "Open the page to try again.",
+            "error", link,
+        )
+
+    export.notified_at = timezone.now()
+    export.save(update_fields=["notified_at", "updated_at"])
+
+
+@shared_task(bind=True, name="dashboard.tasks.run_raw_data_export", max_retries=0)
+def run_raw_data_export(self, export_id: int) -> dict:
+    """
+    Drive one Raw Data Dump request to completion. Idempotent-ish: jobs already
+    in a terminal state are skipped, so a re-run only resumes what's unfinished.
+    """
+    try:
+        export = RawDataExport.objects.prefetch_related("jobs").get(pk=export_id)
+    except RawDataExport.DoesNotExist:
+        logger.warning("run_raw_data_export: export %s not found", export_id)
+        return {"export_id": export_id, "status": "missing"}
+
+    export.celery_task_id = self.request.id or ""
+    export.status = RawDataExport.Status.RUNNING
+    export.save(update_fields=["celery_task_id", "status", "updated_at"])
+
+    for job in export.jobs.all():
+        if job.is_terminal:
+            continue
+        _run_one_job(export, job)
+
+    export.recompute_status()
+    if export.is_terminal:
+        _notify(export)
+
+    logger.info("run_raw_data_export %s -> %s", export_id, export.status)
+    return {
+        "export_id": export_id,
+        "status": export.status,
+        "jobs": {j.dataset: j.status for j in export.jobs.all()},
+    }
+
+
+def _run_export_in_thread(export_id: int) -> None:
+    """Run the export in a daemon thread (no Celery). For dev / no-broker setups."""
+    from django.db import close_old_connections
+
+    def _target():
+        try:
+            run_raw_data_export.run(export_id)  # .run() = execute the body now
+        except Exception:
+            logger.exception("threaded raw-data export %s crashed", export_id)
+        finally:
+            close_old_connections()
+
+    threading.Thread(
+        target=_target, name=f"raw-data-export-{export_id}", daemon=True
+    ).start()
+
+
+def enqueue_raw_data_export(export_id: int) -> str | None:
+    """
+    Hand a request to the background.
+
+    Uses the Celery queue when a broker is configured (``CELERY_BROKER_URL``);
+    otherwise, or if the broker is unreachable, falls back to a daemon thread so
+    the feature works without extra infrastructure. Returns the Celery task id,
+    or ``None`` for the threaded path.
+    """
+    if getattr(settings, "CELERY_BROKER_URL", None):
+        try:
+            return run_raw_data_export.delay(export_id).id
+        except Exception:
+            logger.warning(
+                "raw-data export %s: Celery broker unreachable, running in-thread",
+                export_id, exc_info=True,
+            )
+    _run_export_in_thread(export_id)
+    return None
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 24 Hrs Live Data — same "start → leave the page → notified → download" flow,
+# but this job does the work itself (page TWINS, build the .xlsx) rather than
+# polling a remote job.
+# ═══════════════════════════════════════════════════════════════════════════
+_LIVE_SHEET_NAME = {"points": "Geolocation", "obd": "BMS"}
+
+
+def _live_detail_link(job: RawLiveDataJob) -> str:
+    try:
+        from django.urls import reverse
+
+        return f"{reverse('dashboard:raw_data_dump')}?live_job={job.id}"
+    except Exception:
+        return f"{_FALLBACK_LINK}?live_job={job.id}"
+
+
+def _notify_live(job: RawLiveDataJob) -> None:
+    if job.notified_at:
+        return
+
+    target = job.registration_number or f"{(job.spv or 'fleet').upper()} fleet"
+    link = _live_detail_link(job)
+
+    if job.status == RawLiveDataJob.Status.SUCCEEDED:
+        create_notification(
+            job.user,
+            "Your live data Excel is ready",
+            f"The 24h live export for {target} is ready. Click here to download.",
+            "success", link,
+        )
+    else:
+        create_notification(
+            job.user,
+            "Your live data export failed",
+            f"The 24h live export for {target} could not be completed"
+            f"{': ' + job.error if job.error else ''}. Open the page to try again.",
+            "error", link,
+        )
+
+    job.notified_at = timezone.now()
+    job.save(update_fields=["notified_at", "updated_at"])
+
+
+@shared_task(bind=True, name="dashboard.tasks.run_raw_live_export", max_retries=0)
+def run_raw_live_export(self, job_id: int) -> dict:
+    """
+    Page every requested TWINS dataset for one :class:`RawLiveDataJob`, build the
+    .xlsx, save it via Django's default storage, and notify the user.
+    """
+    try:
+        job = RawLiveDataJob.objects.get(pk=job_id)
+    except RawLiveDataJob.DoesNotExist:
+        logger.warning("run_raw_live_export: job %s not found", job_id)
+        return {"job_id": job_id, "status": "missing"}
+
+    job.celery_task_id = self.request.id or ""
+    job.status = RawLiveDataJob.Status.RUNNING
+    job.save(update_fields=["celery_task_id", "status", "updated_at"])
+
+    try:
+        specs = []
+        total_rows = 0
+        truncated = False
+        for dataset in job.datasets:
+            columns = job.columns.get(dataset) or []
+            vendor = rls.vendor_for(dataset, job.spv)
+            if not vendor:
+                raise rls.RawLiveDataError(f"no vendor configured for {job.spv}")
+            rows, meta = rls.fetch_live_points(
+                dataset, vendor=vendor, spv=job.spv,
+                registration_number=job.registration_number or None,
+                start_time=job.start_time or None,
+                end_time=job.end_time or None,
+            )
+            total_rows += len(rows)
+            truncated = truncated or bool(meta.get("truncated"))
+            specs.append((_LIVE_SHEET_NAME.get(dataset, dataset), rows, columns))
+
+        xlsx = rls.build_multi_sheet_workbook(specs)
+
+        from django.core.files.base import ContentFile
+        from django.core.files.storage import default_storage
+        from django.utils.text import slugify
+
+        stamp = timezone.localtime().strftime("%Y%m%d_%H%M%S")
+        who = slugify(job.registration_number) if job.registration_number else "fleet"
+        job.file_name = f"live24h_{slugify(job.spv)}_{who}_{stamp}.xlsx"
+        job.file_path = default_storage.save(
+            f"raw_live_exports/{job.user_id}/{job.id}.xlsx", ContentFile(xlsx)
+        )
+        job.row_count = total_rows
+        job.truncated = truncated
+        job.status = RawLiveDataJob.Status.SUCCEEDED
+        job.save(update_fields=[
+            "file_path", "file_name", "row_count", "truncated", "status", "updated_at",
+        ])
+        logger.info(
+            "run_raw_live_export %s SUCCEEDED: %d rows, %d sheet(s), truncated=%s",
+            job_id, total_rows, len(specs), truncated,
+        )
+    except rls.RawLiveDataError as exc:
+        logger.warning("run_raw_live_export %s failed: %s", job_id, exc)
+        job.status = RawLiveDataJob.Status.FAILED
+        job.error = JOB_FRIENDLY_ERROR
+        job.save(update_fields=["status", "error", "updated_at"])
+    except Exception as exc:  # keep the task (and the notification) alive
+        logger.exception("run_raw_live_export %s crashed", job_id)
+        job.status = RawLiveDataJob.Status.FAILED
+        job.error = JOB_FRIENDLY_ERROR
+        job.save(update_fields=["status", "error", "updated_at"])
+
+    _notify_live(job)
+    return {"job_id": job_id, "status": job.status, "row_count": job.row_count}
+
+
+def _run_live_export_in_thread(job_id: int) -> None:
+    from django.db import close_old_connections
+
+    def _target():
+        try:
+            run_raw_live_export.run(job_id)
+        except Exception:
+            logger.exception("threaded raw-live export %s crashed", job_id)
+        finally:
+            close_old_connections()
+
+    threading.Thread(
+        target=_target, name=f"raw-live-export-{job_id}", daemon=True
+    ).start()
+
+
+def enqueue_raw_live_export(job_id: int) -> str | None:
+    """Same broker-or-thread fallback as :func:`enqueue_raw_data_export`."""
+    if getattr(settings, "CELERY_BROKER_URL", None):
+        try:
+            return run_raw_live_export.delay(job_id).id
+        except Exception:
+            logger.warning(
+                "raw-live export %s: Celery broker unreachable, running in-thread",
+                job_id, exc_info=True,
+            )
+    _run_live_export_in_thread(job_id)
+    return None

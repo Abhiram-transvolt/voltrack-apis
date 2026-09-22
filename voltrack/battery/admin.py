@@ -4,7 +4,7 @@ from import_export import resources, fields
 from import_export.admin import ImportExportModelAdmin
 from import_export.widgets import DateWidget
 from dateutil import parser
-from .models import BatterySwapHistory, BatteryMaster, ChargerMaster
+from .models import BatterySwapHistory, BatteryMaster, BatteryUsageHistory, ChargerMaster
 
 
 class FlexibleDateWidget(DateWidget):
@@ -82,6 +82,117 @@ class BatteryMasterResource(resources.ModelResource):
             'physical_check_pack_c',
             'model',
             'depot',
+            'manufacturer',
+            'chemistry',
+            'manufacturing_date',
+            'manufacturing_batch',
+            'nominal_voltage_v',
+            'nominal_capacity_ah',
+            'nominal_energy_kwh',
+            'usable_energy_kwh',
+            'status',
+            'battery_passport_id',
+            'battery_identification_code',
+            'responsible_economic_operator_id',
+            'manufacturing_place',
+            'battery_category',
+            'battery_weight_kg',
+            'eu_declaration_of_conformity',
+            'eu_declaration_of_conformity_id',
+            'test_reports_results',
+            'separate_collection_symbol',
+            'labels_symbols_meaning',
+            'cadmium_lead_symbol',
+            'critical_raw_materials',
+            'component_materials_name',
+            'component_materials_cas_number',
+            'component_materials_composition_percent',
+            'hazardous_substances_name',
+            'hazardous_substances_hazard_class',
+            'hazardous_substances_identifiers',
+            'hazardous_substances_location',
+            'hazardous_substances_concentration_range',
+            'substances_impact_statement',
+            'carbon_footprint_kg_per_kwh',
+            'carbon_footprint_share_raw_material',
+            'carbon_footprint_share_manufacturing',
+            'carbon_footprint_share_distribution',
+            'carbon_footprint_share_end_of_life',
+            'carbon_footprint_performance_class',
+            'carbon_footprint_study_link',
+            'due_diligence_report_info',
+            'third_party_supply_chain_assurances',
+            'eu_taxonomy_disclosure_statement',
+            'sustainability_report',
+            'removal_manual',
+            'disassembly_dismantling_manual',
+            'spare_parts_supplier_address',
+            'spare_parts_supplier_email',
+            'spare_parts_supplier_web',
+            'component_part_numbers',
+            'extinguishing_agent',
+            'safety_measures_instructions',
+            'recycled_nickel_preconsumer_percent',
+            'recycled_cobalt_preconsumer_percent',
+            'recycled_lithium_preconsumer_percent',
+            'recycled_lead_preconsumer_percent',
+            'recycled_nickel_postconsumer_percent',
+            'recycled_cobalt_postconsumer_percent',
+            'recycled_lithium_postconsumer_percent',
+            'recycled_lead_postconsumer_percent',
+            'renewable_content_percent',
+            'eol_role_waste_prevention',
+            'eol_role_separate_collection',
+            'eol_collection_takeback_info',
+            'certified_usable_battery_energy_kwh',
+            'initial_self_discharge_rate_percent_per_month',
+            'rated_capacity_ah',
+            'minimum_voltage_v',
+            'maximum_voltage_v',
+            'original_power_capability_w',
+            'max_permitted_battery_power_w',
+            'power_to_energy_ratio_percent',
+            'initial_round_trip_efficiency_percent',
+            'round_trip_efficiency_at_50pct_cycle_life_percent',
+            'initial_internal_resistance_cell_ohm',
+            'initial_internal_resistance_pack_ohm',
+            'initial_internal_resistance_module_ohm',
+            'expected_cycle_life',
+            'cycle_life_reference_test',
+            'cycle_life_test_c_rate',
+            'capacity_threshold_for_exhaustion_percent',
+            'soce_threshold_for_exhaustion_percent',
+            'warranty_period_years',
+            'date_put_into_service',
+            'temp_range_idle_lower_c',
+            'temp_range_idle_upper_c',
+            'created_at',
+            'updated_at',
+        )
+        export_order = fields
+        skip_unchanged = True
+        report_skipped = True
+
+
+class BatteryUsageHistoryResource(resources.ModelResource):
+    """Resource class for BatteryUsageHistory import/export functionality"""
+
+    class Meta:
+        model = BatteryUsageHistory
+        import_id_fields = ['battery', 'date']
+        fields = (
+            'id',
+            'battery',
+            'date',
+            'distance_km',
+            'energy_charged_kwh',
+            'energy_discharged_kwh',
+            'cycle_count',
+            'soh_percent',
+            'capacity_kwh',
+            'max_temperature',
+            'min_temperature',
+            'thermal_event_count',
             'created_at',
             'updated_at',
         )
@@ -264,16 +375,21 @@ class BatteryMasterAdmin(ImportExportModelAdmin):
         'physical_check_pack_c',
         'model',
         'depot',
+        'manufacturer',
+        'chemistry',
+        'status',
         'updated_at',
     )
-    
+
     list_filter = (
         'model',
         'depot',
+        'chemistry',
+        'status',
         'created_at',
         'updated_at',
     )
-    
+
     search_fields = (
         'registration_number',
         'chassis_no',
@@ -283,6 +399,9 @@ class BatteryMasterAdmin(ImportExportModelAdmin):
         'physical_check_pack_a',
         'physical_check_pack_b',
         'physical_check_pack_c',
+        'manufacturer',
+        'chemistry',
+        'manufacturing_batch',
     )
     
     readonly_fields = ('created_at', 'updated_at')
@@ -310,17 +429,143 @@ class BatteryMasterAdmin(ImportExportModelAdmin):
                 'physical_check_pack_c',
             )
         }),
+        ('Battery Specifications', {
+            'fields': (
+                'manufacturer',
+                'chemistry',
+                'manufacturing_date',
+                'manufacturing_batch',
+                'nominal_voltage_v',
+                'nominal_capacity_ah',
+                'nominal_energy_kwh',
+                'usable_energy_kwh',
+                'status',
+            )
+        }),
+        ('Battery Passport (EU Battery Regulation)', {
+            'fields': (
+                'battery_passport_id',
+                'battery_identification_code',
+                'responsible_economic_operator_id',
+                'manufacturing_place',
+                'battery_category',
+                'battery_weight_kg',
+                'eu_declaration_of_conformity',
+                'eu_declaration_of_conformity_id',
+                'test_reports_results',
+                'separate_collection_symbol',
+                'labels_symbols_meaning',
+                'cadmium_lead_symbol',
+                'critical_raw_materials',
+                'component_materials_name',
+                'component_materials_cas_number',
+                'component_materials_composition_percent',
+                'hazardous_substances_name',
+                'hazardous_substances_hazard_class',
+                'hazardous_substances_identifiers',
+                'hazardous_substances_location',
+                'hazardous_substances_concentration_range',
+                'substances_impact_statement',
+                'carbon_footprint_kg_per_kwh',
+                'carbon_footprint_share_raw_material',
+                'carbon_footprint_share_manufacturing',
+                'carbon_footprint_share_distribution',
+                'carbon_footprint_share_end_of_life',
+                'carbon_footprint_performance_class',
+                'carbon_footprint_study_link',
+                'due_diligence_report_info',
+                'third_party_supply_chain_assurances',
+                'eu_taxonomy_disclosure_statement',
+                'sustainability_report',
+                'removal_manual',
+                'disassembly_dismantling_manual',
+                'spare_parts_supplier_address',
+                'spare_parts_supplier_email',
+                'spare_parts_supplier_web',
+                'component_part_numbers',
+                'extinguishing_agent',
+                'safety_measures_instructions',
+                'recycled_nickel_preconsumer_percent',
+                'recycled_cobalt_preconsumer_percent',
+                'recycled_lithium_preconsumer_percent',
+                'recycled_lead_preconsumer_percent',
+                'recycled_nickel_postconsumer_percent',
+                'recycled_cobalt_postconsumer_percent',
+                'recycled_lithium_postconsumer_percent',
+                'recycled_lead_postconsumer_percent',
+                'renewable_content_percent',
+                'eol_role_waste_prevention',
+                'eol_role_separate_collection',
+                'eol_collection_takeback_info',
+                'certified_usable_battery_energy_kwh',
+                'initial_self_discharge_rate_percent_per_month',
+                'rated_capacity_ah',
+                'minimum_voltage_v',
+                'maximum_voltage_v',
+                'original_power_capability_w',
+                'max_permitted_battery_power_w',
+                'power_to_energy_ratio_percent',
+                'initial_round_trip_efficiency_percent',
+                'round_trip_efficiency_at_50pct_cycle_life_percent',
+                'initial_internal_resistance_cell_ohm',
+                'initial_internal_resistance_pack_ohm',
+                'initial_internal_resistance_module_ohm',
+                'expected_cycle_life',
+                'cycle_life_reference_test',
+                'cycle_life_test_c_rate',
+                'capacity_threshold_for_exhaustion_percent',
+                'soce_threshold_for_exhaustion_percent',
+                'warranty_period_years',
+                'date_put_into_service',
+                'temp_range_idle_lower_c',
+                'temp_range_idle_upper_c',
+            ),
+            'classes': ('collapse',),
+            'description': 'EU Battery Regulation / Battery Pass data dictionary fields. Collapsed by default — optional.',
+        }),
         ('System Information', {
             'fields': ('created_at', 'updated_at'),
             'classes': ('collapse',)
         }),
     )
-    
+
     list_per_page = 50
-    
+
     def get_queryset(self, request):
         qs = super().get_queryset(request)
         return qs.select_related()
+
+
+@admin.register(BatteryUsageHistory)
+class BatteryUsageHistoryAdmin(ImportExportModelAdmin):
+    resource_class = BatteryUsageHistoryResource
+    list_display = (
+        'battery',
+        'date',
+        'distance_km',
+        'soh_percent',
+        'capacity_kwh',
+        'cycle_count',
+        'thermal_event_count',
+    )
+
+    list_filter = (
+        'date',
+    )
+
+    search_fields = (
+        'battery__registration_number',
+    )
+
+    date_hierarchy = 'date'
+
+    readonly_fields = ('created_at', 'updated_at')
+
+    list_per_page = 50
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        return qs.select_related('battery')
 
 
 @admin.register(ChargerMaster)

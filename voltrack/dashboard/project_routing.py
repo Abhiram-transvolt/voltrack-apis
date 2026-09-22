@@ -24,6 +24,7 @@ DASHBOARD_PROJECT_SEGMENTS = {
     "feedbacklist",
     "administration",
     "vehicles",
+    "raw-data-dump",
     "api",
 }
 
