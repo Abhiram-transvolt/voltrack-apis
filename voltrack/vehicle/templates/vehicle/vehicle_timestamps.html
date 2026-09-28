@@ -96,7 +96,7 @@
 
     <!-- Filter Form -->
     <form id="filterForm" method="GET" class="bg-white p-5 rounded-lg border shadow-sm">
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">Registration No.</label>
                 <input type="text" name="registration_number" value="{{ selected_reg_no }}"
@@ -112,6 +112,19 @@
                     <option value="both" {% if selected_vendor == 'both' %}selected{% endif %}>Both</option>
                     {% for vendor in possible_vendors %}
                     <option value="{{ vendor }}" {% if selected_vendor == vendor %}selected{% endif %}>{{ vendor|title }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            {% if depots %}
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Depot</label>
+                <select name="depot" onchange="this.form.submit()"
+                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                    <option value="">All</option>
+                    {% for depot in depots %}
+                    <option value="{{ depot }}" {% if selected_depot == depot %}selected{% endif %}>{{ depot }}
                     </option>
                     {% endfor %}
                 </select>
@@ -178,9 +191,9 @@
                         </th>
                         {% if show_type_length_columns %}
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none group"
-                            onclick="sortTable({{ col.vehicle_type }}, 'text', this)">
+                            onclick="sortTable({{ col.length }}, 'text', this)">
                             <div class="flex items-center">
-                                Vehicle Type
+                                Length
                                 <svg class="ml-1 w-4 h-4 sort-icon text-gray-400 group-hover:text-gray-500 transition-colors"
                                     fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -189,9 +202,9 @@
                             </div>
                         </th>
                         <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none group"
-                            onclick="sortTable({{ col.length }}, 'text', this)">
+                            onclick="sortTable({{ col.vehicle_type }}, 'text', this)">
                             <div class="flex items-center">
-                                Length
+                                Vehicle Type
                                 <svg class="ml-1 w-4 h-4 sort-icon text-gray-400 group-hover:text-gray-500 transition-colors"
                                     fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -261,10 +274,10 @@
                         </td>
                         {% if show_type_length_columns %}
                         <td class="px-4 py-3 text-gray-600 whitespace-nowrap">
-                            {{ row.vehicle_type }}
+                            {{ row.length }}
                         </td>
                         <td class="px-4 py-3 text-gray-600 whitespace-nowrap">
-                            {{ row.length }}
+                            {{ row.vehicle_type }}
                         </td>
                         {% endif %}
                         <td class="px-4 py-3 whitespace-nowrap">
@@ -311,22 +324,22 @@
 
             <div class="flex items-center space-x-2">
                 {% if page_obj.has_previous %}
-                <a href="?page=1{% if selected_reg_no %}&registration_number={{ selected_reg_no|urlencode }}{% endif %}{% if selected_vendor %}&vendor={{ selected_vendor|urlencode }}{% endif %}{% if selected_status %}&status={{ selected_status|urlencode }}{% endif %}"
+                <a href="?page=1{% if selected_reg_no %}&registration_number={{ selected_reg_no|urlencode }}{% endif %}{% if selected_vendor %}&vendor={{ selected_vendor|urlencode }}{% endif %}{% if selected_status %}&status={{ selected_status|urlencode }}{% endif %}{% if selected_depot %}&depot={{ selected_depot|urlencode }}{% endif %}"
                     class="px-3 py-1 border border-gray-300 rounded text-sm text-gray-600 hover:bg-gray-50 transition-colors">
                     First
                 </a>
-                <a href="?page={{ page_obj.previous_page_number }}{% if selected_reg_no %}&registration_number={{ selected_reg_no|urlencode }}{% endif %}{% if selected_vendor %}&vendor={{ selected_vendor|urlencode }}{% endif %}{% if selected_status %}&status={{ selected_status|urlencode }}{% endif %}"
+                <a href="?page={{ page_obj.previous_page_number }}{% if selected_reg_no %}&registration_number={{ selected_reg_no|urlencode }}{% endif %}{% if selected_vendor %}&vendor={{ selected_vendor|urlencode }}{% endif %}{% if selected_status %}&status={{ selected_status|urlencode }}{% endif %}{% if selected_depot %}&depot={{ selected_depot|urlencode }}{% endif %}"
                     class="px-3 py-1 border border-gray-300 rounded text-sm text-gray-600 hover:bg-gray-50 transition-colors">
                     Previous
                 </a>
                 {% endif %}
 
                 {% if page_obj.has_next %}
-                <a href="?page={{ page_obj.next_page_number }}{% if selected_reg_no %}&registration_number={{ selected_reg_no|urlencode }}{% endif %}{% if selected_vendor %}&vendor={{ selected_vendor|urlencode }}{% endif %}{% if selected_status %}&status={{ selected_status|urlencode }}{% endif %}"
+                <a href="?page={{ page_obj.next_page_number }}{% if selected_reg_no %}&registration_number={{ selected_reg_no|urlencode }}{% endif %}{% if selected_vendor %}&vendor={{ selected_vendor|urlencode }}{% endif %}{% if selected_status %}&status={{ selected_status|urlencode }}{% endif %}{% if selected_depot %}&depot={{ selected_depot|urlencode }}{% endif %}"
                     class="px-3 py-1 border border-gray-300 rounded text-sm text-gray-600 hover:bg-gray-50 transition-colors">
                     Next
                 </a>
-                <a href="?page={{ page_obj.paginator.num_pages }}{% if selected_reg_no %}&registration_number={{ selected_reg_no|urlencode }}{% endif %}{% if selected_vendor %}&vendor={{ selected_vendor|urlencode }}{% endif %}{% if selected_status %}&status={{ selected_status|urlencode }}{% endif %}"
+                <a href="?page={{ page_obj.paginator.num_pages }}{% if selected_reg_no %}&registration_number={{ selected_reg_no|urlencode }}{% endif %}{% if selected_vendor %}&vendor={{ selected_vendor|urlencode }}{% endif %}{% if selected_status %}&status={{ selected_status|urlencode }}{% endif %}{% if selected_depot %}&depot={{ selected_depot|urlencode }}{% endif %}"
                     class="px-3 py-1 border border-gray-300 rounded text-sm text-gray-600 hover:bg-gray-50 transition-colors">
                     Last
                 </a>

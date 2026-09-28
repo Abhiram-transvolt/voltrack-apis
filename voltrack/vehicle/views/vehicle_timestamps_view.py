@@ -44,6 +44,7 @@ def vehicle_timestamps_view(request):
     # Get filter parameters
     filter_reg_no = request.GET.get("registration_number", "").strip()
     filter_status = request.GET.get("status", "").strip()
+    filter_depot = request.GET.get("depot", "").strip()
     
     selected_vendor = request.GET.get("vendor", "").strip()
     if not selected_vendor:
@@ -178,12 +179,16 @@ def vehicle_timestamps_view(request):
                 pass
             
         master = vehicle_master.get(reg_no.strip().upper()) or {}
+        depot = master.get("depot") or "-"
+
+        if filter_depot and filter_depot.lower() != depot.lower():
+            continue
 
         vehicle_data.append({
             "spv": spv,
             "vendor": vendor_name,
             "registration_number": reg_no,
-            "depot": master.get("depot") or "-",
+            "depot": depot,
             "vehicle_type": master.get("vehicle_type") or "-",
             "length": master.get("length") or "-",
             "geo_status": geo_status.title(),
@@ -211,6 +216,12 @@ def vehicle_timestamps_view(request):
         status_set.add(item.get("obd_status", "Unknown").title())
     unique_statuses = sorted(list(status_set))
 
+    # Depot filter options come from the Vehicle master rows actually
+    # matched above, not the full master table.
+    unique_depots = sorted({
+        v["depot"] for v in vehicle_master.values() if v.get("depot")
+    })
+
     show_vendor_column = len(possible_vendors) > 1 and selected_vendor == "both"
 
     # Which columns actually appear varies with show_vendor_column and
@@ -225,8 +236,8 @@ def vehicle_timestamps_view(request):
     col["depot"] = _next_col
     _next_col += 1
     if show_type_length_columns:
-        col["vehicle_type"] = _next_col
-        col["length"] = _next_col + 1
+        col["length"] = _next_col
+        col["vehicle_type"] = _next_col + 1
         _next_col += 2
     col["geo_status"] = _next_col
     col["obd_status"] = _next_col + 1
@@ -245,7 +256,7 @@ def vehicle_timestamps_view(request):
             header.append("Vendor")
         header.append("Depot")
         if show_type_length_columns:
-            header += ["Vehicle Type", "Length"]
+            header += ["Length", "Vehicle Type"]
         header += ["Geo Status", "OBD Status", "Last Geo Timestamp", "Last CAN Timestamp"]
         writer.writerow(header)
 
@@ -255,7 +266,7 @@ def vehicle_timestamps_view(request):
                 line.append(row["vendor"].title())
             line.append(row["depot"])
             if show_type_length_columns:
-                line += [row["vehicle_type"], row["length"]]
+                line += [row["length"], row["vehicle_type"]]
             line += [
                 row["geo_status"], row["obd_status"],
                 row["last_geo_timestamp"], row["last_can_timestamp"],
@@ -279,7 +290,9 @@ def vehicle_timestamps_view(request):
         "total_count": len(vehicle_data),
         "selected_reg_no": filter_reg_no,
         "selected_status": filter_status,
+        "selected_depot": filter_depot,
         "statuses": unique_statuses,
+        "depots": unique_depots,
         "possible_vendors": possible_vendors,
         "selected_vendor": selected_vendor,
         "show_vendor_column": show_vendor_column,

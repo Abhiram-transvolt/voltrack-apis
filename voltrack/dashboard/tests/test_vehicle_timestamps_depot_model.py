@@ -193,3 +193,55 @@ class VehicleTimestampsDepotModelTests(TestCase):
         self.assertIn("Length", content)
         self.assertIn("Bus", content)
         self.assertIn("12m", content)
+        # Length column comes before Vehicle Type in both header and row.
+        header_line = content.splitlines()[0]
+        self.assertLess(header_line.index("Length"), header_line.index("Vehicle Type"))
+        row_line = content.splitlines()[1]
+        self.assertLess(row_line.index("12m"), row_line.index("Bus"))
+
+    def test_depot_filter_narrows_results(self):
+        Vehicle.objects.create(
+            registration_number="MH14CD5678", depot="Nashik Depot",
+            vehicle_type="Truck", length="9m",
+        )
+        payload = [
+            {
+                "spv": "ultratech", "vendor": "intangles",
+                "registration_number": "MH12AB1234",
+                "geo_status": "available", "obd_status": "available",
+                "latest_gps_timestamp": None, "latest_obd_timestamp": None,
+                "updated_at": "",
+            },
+            {
+                "spv": "ultratech", "vendor": "intangles",
+                "registration_number": "MH14CD5678",
+                "geo_status": "available", "obd_status": "available",
+                "latest_gps_timestamp": None, "latest_obd_timestamp": None,
+                "updated_at": "",
+            },
+        ]
+        request = self.factory.get("/vehicle/timestamps/", {"depot": "Nashik Depot"})
+        request.user = self.user
+        request.session = SessionStore()
+        request.session["selected_project"] = "ULTRATECH"
+
+        from django.test.signals import template_rendered
+
+        captured = {}
+
+        def on_render(sender, template, context, **kwargs):
+            if "data" in context:
+                captured["data"] = list(context["data"])
+
+        template_rendered.connect(on_render)
+        try:
+            with patch("vehicle.views.vehicle_timestamps_view.requests.get",
+                        return_value=self._fake_twins_response(payload)):
+                response = vehicle_timestamps_view(request)
+        finally:
+            template_rendered.disconnect(on_render)
+
+        self.assertEqual(response.status_code, 200)
+        rows = captured["data"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["registration_number"], "MH14CD5678")
