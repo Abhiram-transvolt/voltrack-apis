@@ -1,3 +1,5 @@
+import uuid
+
 from django.db import models
 
 
@@ -155,7 +157,7 @@ class BatteryMaster(models.Model):
     # ==========================================================================
 
     # -- General battery and manufacturer information --------------------------
-    battery_passport_id = models.CharField(max_length=255, blank=True, null=True, verbose_name="Battery Passport ID", help_text="Unique identifier for the battery passport (Art. 77(3))")
+    battery_passport_id = models.CharField(max_length=255, unique=True, blank=True, verbose_name="Battery Passport ID", help_text="Unique identifier for the battery passport (Art. 77(3)) — auto-generated on save if left blank; this is the value encoded in the battery's QR label")
     battery_identification_code = models.CharField(max_length=255, blank=True, null=True, verbose_name="Battery Identification", help_text="Model identification and batch/serial/product number")
     responsible_economic_operator_id = models.CharField(max_length=255, blank=True, null=True, verbose_name="Responsible Economic Operator ID")
     manufacturing_place = models.CharField(max_length=255, blank=True, null=True, verbose_name="Manufacturing Place")
@@ -271,3 +273,12 @@ class BatteryMaster(models.Model):
     
     def __str__(self):
         return f"{self.registration_number} - {self.model or 'Unknown Model'}"
+
+    def save(self, *args, **kwargs):
+        # battery_passport_id is the QR-scannable passport identity (unique,
+        # non-blank). Auto-generate it here — not just at the API layer — so
+        # every creation path (Ninja API, Django admin, plain ORM/migrations)
+        # ends up with one, without duplicating this logic at each call site.
+        if not self.battery_passport_id:
+            self.battery_passport_id = str(uuid.uuid4())
+        super().save(*args, **kwargs)

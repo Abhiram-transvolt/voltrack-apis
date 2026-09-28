@@ -101,3 +101,24 @@ class TokenRefreshOut(Schema):
 
 class ErrorOut(Schema):
     detail: str
+
+
+class ProjectOut(Schema):
+    code: str
+    name: str
+    slug: str
+
+
+class AssignPackIn(Schema):
+    """Mobile 'map this battery' form: a scanned pack serial that didn't
+    resolve to any vehicle gets attached to one here. Deliberately narrow —
+    just enough to identify the vehicle and record the serial; full passport
+    detail entry stays in the web admin (see resolve_battery_scan in api.py
+    for why a scan can come back unmapped in the first place)."""
+    registration_number: str
+    pack_slot: str  # "a" | "b" | "c" -> battery_pack_a/b/c
+    serial: str
+    model: Optional[str] = None
+    chassis_no: Optional[str] = None
+    depot: Optional[str] = None
+    force: bool = False

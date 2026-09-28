@@ -322,13 +322,22 @@
                                 </span>
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-700">
-                                <button type="button"
-                                        class="battery-history-btn inline-flex items-center gap-1 px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-medium transition"
-                                        data-battery-id="{{ record.id }}"
-                                        data-registration="{{ record.registration_number }}">
-                                    <i data-lucide="history" class="w-3.5 h-3.5"></i>
-                                    History
-                                </button>
+                                <div class="flex items-center gap-1.5">
+                                    <button type="button"
+                                            class="battery-history-btn inline-flex items-center gap-1 px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-medium transition"
+                                            data-battery-id="{{ record.id }}"
+                                            data-registration="{{ record.registration_number }}">
+                                        <i data-lucide="history" class="w-3.5 h-3.5"></i>
+                                        History
+                                    </button>
+                                    <button type="button"
+                                            class="battery-qr-btn inline-flex items-center gap-1 px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-medium transition"
+                                            data-registration="{{ record.registration_number }}"
+                                            data-passport-id="{{ record.battery_passport_id|default:'' }}">
+                                        <i data-lucide="qr-code" class="w-3.5 h-3.5"></i>
+                                        QR
+                                    </button>
+                                </div>
                             </td>
                         </tr>
                         {% endfor %}
@@ -345,6 +354,87 @@
     </div>
     {% endif %}
 </div>
+
+<!-- Battery Passport QR Modal -->
+<div id="batteryQrModal" class="fixed inset-0 z-[95] hidden">
+    <div class="absolute inset-0 bg-black/50" data-close-modal="batteryQrModal"></div>
+    <div class="relative mx-auto mt-20 w-full max-w-sm bg-white rounded-lg shadow-xl">
+        <div class="flex items-center justify-between px-5 py-4 border-b">
+            <h2 class="text-lg font-semibold">Battery Passport QR — <span id="batteryQrVehicle">--</span></h2>
+            <button type="button" data-close-modal="batteryQrModal" class="text-gray-400 hover:text-gray-600">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+        <div class="p-5 flex flex-col items-center gap-3" id="batteryQrPrintArea">
+            <p id="batteryQrMissingCode" class="hidden text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2 text-center">
+                This battery has no Battery Passport ID yet — save the record once via Edit to generate one.
+            </p>
+            <div id="batteryQrCanvas"></div>
+            <p class="text-xs font-mono text-gray-600 break-all text-center" id="batteryQrCodeText"></p>
+        </div>
+        <div class="flex items-center justify-end gap-2 px-5 py-4 border-t">
+            <button type="button" data-close-modal="batteryQrModal" class="px-3 py-1.5 rounded bg-gray-100 hover:bg-gray-200 text-sm">Close</button>
+            <button type="button" id="batteryQrPrintBtn" class="px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-sm">Print</button>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+// ── Battery Passport QR modal ────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', function () {
+    const modal = document.getElementById('batteryQrModal');
+    if (!modal) return;
+
+    const canvasHost = document.getElementById('batteryQrCanvas');
+    const codeText = document.getElementById('batteryQrCodeText');
+    const missingCodeMsg = document.getElementById('batteryQrMissingCode');
+    let qrInstance = null;
+
+    document.querySelectorAll('.battery-qr-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const registration = btn.getAttribute('data-registration');
+            const code = btn.getAttribute('data-passport-id');
+
+            document.getElementById('batteryQrVehicle').textContent = registration;
+            canvasHost.innerHTML = '';
+            qrInstance = null;
+
+            if (!code) {
+                missingCodeMsg.classList.remove('hidden');
+                codeText.textContent = '';
+                document.getElementById('batteryQrPrintBtn').disabled = true;
+            } else {
+                missingCodeMsg.classList.add('hidden');
+                codeText.textContent = code;
+                document.getElementById('batteryQrPrintBtn').disabled = false;
+                qrInstance = new QRCode(canvasHost, {
+                    text: code,
+                    width: 220,
+                    height: 220,
+                    correctLevel: QRCode.CorrectLevel.M,
+                });
+            }
+
+            if (window.lucide) window.lucide.createIcons();
+            openModal('batteryQrModal');
+        });
+    });
+
+    document.getElementById('batteryQrPrintBtn')?.addEventListener('click', function () {
+        const win = window.open('', '_blank', 'width=400,height=500');
+        win.document.write(
+            '<html><head><title>Battery Passport QR</title></head><body style="text-align:center;font-family:sans-serif;padding-top:40px;">' +
+            document.getElementById('batteryQrPrintArea').innerHTML +
+            '</body></html>'
+        );
+        win.document.close();
+        win.focus();
+        win.print();
+        win.close();
+    });
+});
+</script>
 
 <script>
 // CSV export for battery master table
