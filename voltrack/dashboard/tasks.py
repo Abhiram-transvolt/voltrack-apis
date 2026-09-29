@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from celery import shared_task
 from django.conf import settings
@@ -327,29 +328,65 @@ def run_raw_live_export(self, job_id: int) -> dict:
         # whatever succeeded, and the job is marked PARTIAL rather than
         # FAILED so the user gets a usable file instead of nothing.
         failed_datasets: list[str] = []
+        # A dataset can come back with a clean 200 OK and zero rows -- TWINS
+        # simply has nothing for that vehicle/time window (e.g. a BMS unit
+        # that hasn't reported in). That's not an error (nothing to retry or
+        # log as a failure), but it used to be silently indistinguishable
+        # from a real result: the job showed "Succeeded" with an empty sheet
+        # and no indication anything was missing. Track it separately so the
+        # user gets the same PARTIAL notice they'd get for a real failure.
+        empty_datasets: list[str] = []
+
+        def _fetch_one(dataset: str):
+            vendor = rls.vendor_for(dataset, job.spv)
+            if not vendor:
+                raise rls.RawLiveDataError(f"no vendor configured for {job.spv}")
+            return rls.fetch_live_points(
+                dataset, vendor=vendor, spv=job.spv,
+                registration_number=job.registration_number or None,
+                start_time=job.start_time or None,
+                end_time=job.end_time or None,
+            )
+
+        # Geolocation and BMS are independent TWINS endpoints -- paging one
+        # doesn't need to finish before the other starts. Fetching them
+        # concurrently (rather than one after another) roughly halves wall
+        # time for a two-dataset request and, since each call is a fresh
+        # `requests.get` with its own params, running them in parallel
+        # threads is safe (no shared mutable state between them).
+        results: dict[str, tuple[list[dict], dict]] = {}
+        errors: dict[str, rls.RawLiveDataError] = {}
+        with ThreadPoolExecutor(max_workers=len(job.datasets) or 1) as pool:
+            future_to_dataset = {
+                pool.submit(_fetch_one, dataset): dataset for dataset in job.datasets
+            }
+            for future in as_completed(future_to_dataset):
+                dataset = future_to_dataset[future]
+                try:
+                    results[dataset] = future.result()
+                except rls.RawLiveDataError as exc:
+                    errors[dataset] = exc
+
         for dataset in job.datasets:
             columns = job.columns.get(dataset) or []
             sheet_name = _LIVE_SHEET_NAME.get(dataset, dataset)
-            try:
-                vendor = rls.vendor_for(dataset, job.spv)
-                if not vendor:
-                    raise rls.RawLiveDataError(f"no vendor configured for {job.spv}")
-                rows, meta = rls.fetch_live_points(
-                    dataset, vendor=vendor, spv=job.spv,
-                    registration_number=job.registration_number or None,
-                    start_time=job.start_time or None,
-                    end_time=job.end_time or None,
-                )
-            except rls.RawLiveDataError as exc:
+            if dataset in errors:
                 logger.warning(
                     "run_raw_live_export %s: %s dataset failed, continuing with the rest: %s",
-                    job_id, sheet_name, exc,
+                    job_id, sheet_name, errors[dataset],
                 )
                 failed_datasets.append(sheet_name)
                 continue
+            rows, meta = results[dataset]
             total_rows += len(rows)
             truncated = truncated or bool(meta.get("truncated"))
             specs.append((sheet_name, rows, columns))
+            if not rows:
+                logger.warning(
+                    "run_raw_live_export %s: %s dataset returned zero rows for vehicle=%r window=%r-%r",
+                    job_id, sheet_name, job.registration_number, job.start_time, job.end_time,
+                )
+                empty_datasets.append(sheet_name)
 
         if not specs:
             # Every requested dataset failed -- nothing to build a file from,
@@ -372,13 +409,21 @@ def run_raw_live_export(self, job_id: int) -> dict:
         )
         job.row_count = total_rows
         job.truncated = truncated
-        if failed_datasets:
+        if failed_datasets or empty_datasets:
             job.status = RawLiveDataJob.Status.PARTIAL
-            included = ", ".join(name for name, _, _ in specs)
-            job.error = (
-                f"{', '.join(failed_datasets)} could not be loaded — the file "
-                f"only includes {included}."
-            )
+            notes = []
+            if failed_datasets:
+                included = ", ".join(name for name, _, _ in specs)
+                notes.append(
+                    f"{', '.join(failed_datasets)} could not be loaded — the file "
+                    f"only includes {included}."
+                )
+            if empty_datasets:
+                notes.append(
+                    f"{', '.join(empty_datasets)} returned no data for the selected "
+                    "vehicle(s)/time window."
+                )
+            job.error = " ".join(notes)
         else:
             job.status = RawLiveDataJob.Status.SUCCEEDED
             job.error = ""

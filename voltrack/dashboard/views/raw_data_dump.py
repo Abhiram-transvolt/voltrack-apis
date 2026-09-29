@@ -76,7 +76,14 @@ RAW_DATA_LIMITS = {
 # vehicle-scope request (the comma-separated field). Independent of the
 # weekly request-count quota above -- this limits the size of a single
 # request, not how many requests a user can make.
-LIVE_MAX_VEHICLES_PER_REQUEST = 3
+LIVE_MAX_VEHICLES_PER_REQUEST = 5
+
+
+def _can_fleet_live(user) -> bool:
+    """Whole-fleet 24 Hrs Live Data pulls are heavy (every vehicle, every
+    dataset) -- reserve them for admins. Everyone else is limited to
+    vehicle-scope requests of up to LIVE_MAX_VEHICLES_PER_REQUEST plates."""
+    return bool(user.is_staff)
 
 
 def _bms_table_for(spv: str) -> frozenset[str]:
@@ -380,6 +387,7 @@ def raw_data_dump(request):
         "live_points_available": bool(live_points["allowed"]),
         "live_obd_available": bool(live_obd["allowed"]),
         "live_max_vehicles": LIVE_MAX_VEHICLES_PER_REQUEST,
+        "can_fleet_live": _can_fleet_live(request.user),
         "recent_exports": (
             RawDataExport.objects
             .filter(user=request.user)
@@ -425,6 +433,11 @@ def raw_live_data_start(request):
         return JsonResponse(
             {"success": False, "errors": ["scope must be 'fleet' or 'vehicle'"]},
             status=400,
+        )
+    if scope == RawLiveDataJob.Scope.FLEET and not _can_fleet_live(request.user):
+        return JsonResponse(
+            {"success": False, "errors": ["Entire-fleet export is admin-only."]},
+            status=403,
         )
     # Early, unlocked check so a quota-exhausted user sees that message
     # immediately rather than a generic form error further down. The
@@ -474,8 +487,8 @@ def raw_live_data_start(request):
     # (mirrors the min/max on the date/time pickers — enforced again here so a
     # bypassed or hand-crafted request can't ask for a window outside it).
     if (request.POST.get("time_mode") or "last24").strip().lower() == "custom":
-        start_time = rls.to_twins_ts(request.POST.get("start_time"))
-        end_time = rls.to_twins_ts(request.POST.get("end_time"))
+        start_time = rls.to_twins_ts(request.POST.get("start_time"), assume_ist=True)
+        end_time = rls.to_twins_ts(request.POST.get("end_time"), assume_ist=True)
         if not start_time or not end_time:
             return JsonResponse(
                 {"success": False, "errors": ["Pick both a start and end date/time."]},

@@ -27,6 +27,7 @@ import logging
 import time
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
+from zoneinfo import ZoneInfo
 
 import requests
 from django.conf import settings
@@ -72,11 +73,20 @@ class RawLiveDataError(Exception):
     """TWINS request failed or returned an unusable payload."""
 
 
+IST = ZoneInfo("Asia/Kolkata")
+
+
 # ── time helpers ───────────────────────────────────────────────────────────
-def to_twins_ts(value) -> str | None:
+def to_twins_ts(value, *, assume_ist: bool = False) -> str | None:
     """
     Normalise a datetime / ISO-ish string to TWINS' ``2026-09-10T00:00:00Z``.
     Returns None for a blank value (caller then omits the param → "last 24 h").
+
+    ``assume_ist`` -- the "24 Hrs Live Data" custom-range picker is labelled
+    "(IST)" and submits a naive ``datetime-local`` value with no offset. Pass
+    True for that value so it's interpreted as IST (not UTC) before being
+    converted; leave False for values that are already UTC (e.g. the
+    server-computed bounds in :func:`default_window`).
     """
     if value in (None, ""):
         return None
@@ -93,6 +103,8 @@ def to_twins_ts(value) -> str | None:
             dt = datetime.strptime(s[:10], "%Y-%m-%d")
     if dt.tzinfo is not None:
         dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    elif assume_ist:
+        dt = dt.replace(tzinfo=IST).astimezone(timezone.utc).replace(tzinfo=None)
     return dt.strftime(TWINS_TS_FMT)
 
 

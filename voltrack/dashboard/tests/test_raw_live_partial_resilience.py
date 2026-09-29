@@ -49,6 +49,72 @@ class LiveDataPartialResilienceTests(TestCase):
         self.assertIn("Geolocation", self.job.error)
         self.assertGreater(self.job.row_count, 0)
 
+    def test_dataset_with_a_clean_but_empty_response_is_flagged_partial(self):
+        """
+        Regression: TWINS can return 200 OK with zero rows for one dataset
+        (e.g. a BMS unit hasn't reported in the requested window) while the
+        other dataset has real data. That's not a RawLiveDataError, so it
+        used to sail through as a plain SUCCEEDED job with a silently empty
+        sheet -- the user saw "Succeeded" but the BMS tab had no data and no
+        explanation why.
+        """
+        def _fake(dataset, **kwargs):
+            if dataset == "obd":
+                return [], {"truncated": False}
+            return [{"registration_number": "MH12AB1234"}], {"truncated": False}
+
+        with patch.object(rls, "vendor_for", return_value="intangles"), \
+             patch.object(rls, "fetch_live_points", side_effect=_fake), \
+             patch.object(default_storage, "save", return_value="fake/path.xlsx"):
+            run_raw_live_export.run(self.job.id)
+
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.status, RawLiveDataJob.Status.PARTIAL)
+        self.assertTrue(self.job.ready)
+        self.assertIn("BMS", self.job.error)
+        self.assertIn("no data", self.job.error)
+        self.assertGreater(self.job.row_count, 0)  # Geolocation still has rows
+
+    def test_both_datasets_are_fetched_and_land_in_their_own_sheet(self):
+        """
+        Regression: both Geolocation and BMS must actually be fetched (the
+        datasets now run concurrently in a thread pool rather than one after
+        another) and each ends up as real rows in its own sheet of the
+        built .xlsx -- not just present in job.datasets.
+        """
+        calls = []
+
+        def _fake(dataset, **kwargs):
+            calls.append(dataset)
+            if dataset == "obd":
+                return [{"registration_number": "MH12AB1234", "a_max_cell_volt": "55"}], {"truncated": False}
+            return [{"registration_number": "MH12AB1234", "latitude": "18.5"}], {"truncated": False}
+
+        saved_xlsx = {}
+
+        def _fake_save(path, content):
+            saved_xlsx["bytes"] = content.read()
+            return "fake/path.xlsx"
+
+        with patch.object(rls, "vendor_for", return_value="intangles"), \
+             patch.object(rls, "fetch_live_points", side_effect=_fake), \
+             patch.object(default_storage, "save", side_effect=_fake_save):
+            run_raw_live_export.run(self.job.id)
+
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.status, RawLiveDataJob.Status.SUCCEEDED)
+        self.assertCountEqual(calls, ["points", "obd"])
+
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        wb = load_workbook(BytesIO(saved_xlsx["bytes"]))
+        self.assertEqual(set(wb.sheetnames), {"Geolocation", "BMS"})
+        geo_rows = list(wb["Geolocation"].iter_rows(values_only=True))
+        bms_rows = list(wb["BMS"].iter_rows(values_only=True))
+        self.assertEqual(len(geo_rows), 2)  # header + 1 data row
+        self.assertEqual(len(bms_rows), 2)
+
     def test_all_datasets_failing_is_a_real_failure(self):
         with patch.object(rls, "vendor_for", return_value="intangles"), \
              patch.object(rls, "fetch_live_points", side_effect=self._fetch_side_effect(fails={"points", "obd"})):

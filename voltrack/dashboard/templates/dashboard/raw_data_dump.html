@@ -367,6 +367,7 @@
                     <span class="mb-1.5 block text-[13px] font-semibold text-gray-700">What to fetch</span>
                     <div class="flex flex-wrap items-center gap-3">
                         <div id="rdd-live-seg" class="inline-flex gap-1 rounded-lg border border-gray-200 bg-gray-100 p-1">
+                            {% if can_fleet_live %}
                             <label data-scope="fleet"
                                    class="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-white px-3 py-1.5 text-[13px] font-semibold text-blue-600 shadow-sm transition-colors">
                                 <i data-lucide="layers" class="h-4 w-4"></i> Entire fleet
@@ -377,8 +378,20 @@
                                 <i data-lucide="car" class="h-4 w-4"></i> Vehicle(s)
                                 <input type="radio" name="scope" value="vehicle" class="sr-only">
                             </label>
+                            {% else %}
+                            <label data-scope="vehicle"
+                                   class="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-white px-3 py-1.5 text-[13px] font-semibold text-blue-600 shadow-sm transition-colors">
+                                <i data-lucide="car" class="h-4 w-4"></i> Vehicle(s)
+                                <input type="radio" name="scope" value="vehicle" checked class="sr-only">
+                            </label>
+                            {% endif %}
                         </div>
-                        <div id="rdd-live-vehicle-wrap" class="relative hidden">
+                        {% if not can_fleet_live %}
+                        <span class="inline-flex items-center gap-1 text-xs text-gray-400">
+                            <i data-lucide="lock" class="h-3.5 w-3.5"></i> Entire-fleet export is admin-only.
+                        </span>
+                        {% endif %}
+                        <div id="rdd-live-vehicle-wrap" class="relative{% if not can_fleet_live %}{% else %} hidden{% endif %}">
                             <input type="text" id="rdd-live-veh" name="registration_number" autocomplete="off"
                                    placeholder="Up to {{ live_max_vehicles }} registration numbers, comma-separated"
                                    class="w-80 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/25">
@@ -1515,8 +1528,9 @@
             setTimeout(() => {
                 setSegGeneric(timeSeg, timeSeg.querySelector('label[data-mode="last24"]'));
                 customWrap.classList.add("hidden"); customWrap.classList.remove("grid");
-                setSegGeneric(scopeSeg, scopeSeg.querySelector('label[data-scope="fleet"]'));
-                vehInp.classList.add("hidden"); vehInp.value = "";
+                setSegGeneric(scopeSeg, scopeSeg.querySelector('label[data-scope="fleet"]') || scopeSeg.querySelector('label[data-scope="vehicle"]'));
+                vehWrapLive.classList.toggle("hidden", !!scopeSeg.querySelector('label[data-scope="fleet"]'));
+                vehInp.value = "";
                 liveForm.querySelectorAll(".rdd-live-filter").forEach((f) => { f.value = ""; f.dispatchEvent(new Event("input")); });
                 setNote(hintEl, "error", "");
                 updateLiveSummary();
