@@ -122,6 +122,58 @@ def default_window(tolerance_minutes: int = 0) -> tuple[str, str]:
     return to_twins_ts(now - timedelta(hours=24) - pad), to_twins_ts(now + pad)
 
 
+# Unix epoch *seconds* for "now" is a 10-digit number (~1.8e9 in 2026);
+# epoch *milliseconds* is a 13-digit number (~1.8e12). Anything at or past
+# this threshold is unambiguously milliseconds -- there's no real gps_time
+# that could land here as plain seconds for centuries either direction.
+_EPOCH_MS_THRESHOLD = 10**12
+
+
+def gps_time_to_ist(value) -> str:
+    """
+    Convert a TWINS ``gps_time`` value to a readable IST string, so the
+    Excel sheet doesn't make the reader do the +5:30 conversion by hand.
+
+    ``gps_time`` comes back as a Unix epoch timestamp (e.g. ``1790667113``),
+    either as seconds or milliseconds -- TWINS isn't consistent about which,
+    so both are handled, along with either an int/float or that same value
+    as a string. Also accepts an ISO-ish string (``2026-09-29 06:01:00`` /
+    ``2026-09-29T06:01:00Z``) in case a caller ever passes one.
+
+    Returns "" for a missing/unparseable value -- this only feeds a
+    spreadsheet cell, never raises.
+    """
+    if value in (None, ""):
+        return ""
+
+    if isinstance(value, (int, float)):
+        epoch = value
+    else:
+        s = str(value).strip()
+        try:
+            epoch = float(s)
+        except ValueError:
+            epoch = None
+
+    if epoch is not None:
+        if abs(epoch) >= _EPOCH_MS_THRESHOLD:
+            epoch = epoch / 1000
+        dt = datetime.fromtimestamp(epoch, tz=timezone.utc)
+    else:
+        s = str(value).strip().replace(" ", "T")
+        if s.endswith("Z"):
+            s = s[:-1]
+        try:
+            dt = datetime.fromisoformat(s)
+        except ValueError:
+            return ""
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+
+    dt_ist = dt.astimezone(IST)
+    return dt_ist.strftime("%Y-%m-%d %H:%M:%S")
+
+
 # ── column resolution (SPV-specific) ──────────────────────────────────────
 def resolve_live_columns(dataset: str, spv: str) -> list[str]:
     """
@@ -288,6 +340,25 @@ def _cell(value):
     if isinstance(value, (dict, list, tuple)):
         return json.dumps(value, ensure_ascii=False)
     return value
+
+
+def with_gps_time_ist(rows: list[dict], columns: list[str]) -> list[str]:
+    """
+    Mutate ``rows`` in place, adding a ``gps_time_ist`` key next to
+    ``gps_time`` on each one, and return a new column list with
+    ``gps_time_ist`` inserted right after ``gps_time`` (a no-op, returning
+    ``columns`` unchanged, if ``gps_time`` wasn't requested).
+    """
+    if "gps_time" not in columns:
+        return columns
+    for row in rows:
+        row["gps_time_ist"] = gps_time_to_ist(row.get("gps_time"))
+    out: list[str] = []
+    for col in columns:
+        out.append(col)
+        if col == "gps_time":
+            out.append("gps_time_ist")
+    return out
 
 
 def build_live_workbook(rows: list[dict], columns: list[str], *, sheet_name: str = "Live 24h") -> bytes:

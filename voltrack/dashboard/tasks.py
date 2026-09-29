@@ -380,6 +380,10 @@ def run_raw_live_export(self, job_id: int) -> dict:
             rows, meta = results[dataset]
             total_rows += len(rows)
             truncated = truncated or bool(meta.get("truncated"))
+            # Add a derived GPS Time (IST) column next to the raw (UTC)
+            # gps_time -- readers shouldn't have to do the +5:30 conversion
+            # by hand.
+            columns = rls.with_gps_time_ist(rows, columns)
             specs.append((sheet_name, rows, columns))
             if not rows:
                 logger.warning(

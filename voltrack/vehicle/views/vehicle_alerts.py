@@ -24,6 +24,16 @@ SEVERITY_ALIAS = {
 
 NO_DATA_PROJECTS = {"STAR_CEMENT"}
 
+# DTC Alerts pulls from the webhook API under a different vendor than the
+# rest of the app uses for ULTRATECH (SPV_VENDOR_MAP always maps it to
+# "intangles"). Scoped to this page only -- other ULTRATECH views keep using
+# SPV_VENDOR_MAP as-is.
+_VENDOR_OVERRIDE = {"ULTRATECH": "iplt"}
+
+
+def _vendor_for(spv: str) -> str:
+    return _VENDOR_OVERRIDE.get(spv) or SPV_VENDOR_MAP.get(spv, "intangles")
+
 QUICK_RANGES = [
     ("Yesterday", "yesterday"),
     ("7D",        "last7"),
@@ -157,7 +167,7 @@ def vehicle_alerts(request):
     while the page shows its loading indicators.
     """
     spv    = request.session.get("selected_project", "ULTRATECH")
-    vendor = SPV_VENDOR_MAP.get(spv, "intangles")
+    vendor = _vendor_for(spv)
 
     quick_range      = request.GET.get("quick_range", "").strip()
     start_date_param = request.GET.get("start_date", "").strip()
@@ -211,7 +221,7 @@ def vehicle_alerts_summary_data(request):
           severity_counts, error }
     """
     spv    = request.session.get("selected_project", "ULTRATECH")
-    vendor = SPV_VENDOR_MAP.get(spv, "intangles")
+    vendor = _vendor_for(spv)
 
     if spv in NO_DATA_PROJECTS:
         return JsonResponse({
@@ -302,7 +312,7 @@ def vehicle_alerts_next_page(request):
         }
     """
     spv    = request.session.get("selected_project", "ULTRATECH")
-    vendor = SPV_VENDOR_MAP.get(spv, "intangles")
+    vendor = _vendor_for(spv)
 
     cursor         = request.GET.get("cursor", "").strip() or None
     start_date     = request.GET.get("start_date", "").strip() or None
@@ -381,7 +391,7 @@ def vehicle_alerts_search(request):
         }
     """
     spv    = request.session.get("selected_project", "ULTRATECH")
-    vendor = SPV_VENDOR_MAP.get(spv, "intangles")
+    vendor = _vendor_for(spv)
 
     vehicle_number = request.GET.get("vehicle_number", "").strip() or None
     start_date     = request.GET.get("start_date", "").strip() or None
@@ -466,7 +476,7 @@ def vehicle_alerts_events(request):
     Returns JSON: { "success": bool, "alerts": list, "error": str | None }
     """
     spv    = request.session.get("selected_project", "ULTRATECH")
-    vendor = SPV_VENDOR_MAP.get(spv, "intangles")
+    vendor = _vendor_for(spv)
 
     vehicle_number = request.GET.get("vehicle_number", "").strip() or None
     dtc_code       = request.GET.get("dtc_code",   "").strip() or None
