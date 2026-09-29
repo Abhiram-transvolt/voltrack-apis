@@ -85,6 +85,18 @@ def fetch_speed_data(params, timeout=15):
     return response.json()
 
 
+def fetch_all_speed_pages(params, timeout=15):
+    """Fetch every page of speed-violation data matching params (for CSV export)."""
+    page_params = {**params, "page": 1, "page_size": 100}
+    first = fetch_speed_data(page_params, timeout=timeout)
+    all_rows = list(first.get("data", []))
+    total_pages = first.get("total_pages", 0)
+    for page_num in range(2, total_pages + 1):
+        page_params = {**params, "page": page_num, "page_size": 100}
+        all_rows.extend(fetch_speed_data(page_params, timeout=timeout).get("data", []))
+    return all_rows
+
+
 def get_speed_fallback_data(base_filters):
     """
     Walk backwards in 30-day chunks to find the most recent period with data.
@@ -245,6 +257,51 @@ def speed_violation_report(request):
                 context["start_date"] = fb_start
                 context["end_date"] = fb_end
 
+        # CSV export — always export the full filtered dataset (every page),
+        # not just whatever page happens to be on screen.
+        if export_csv:
+            resolved_start = context["start_date"] or start_date
+            resolved_end = context["end_date"] or end_date
+            csv_params = dict(base_filters)
+            if resolved_start:
+                csv_params["start_date"] = resolved_start
+            if resolved_end:
+                csv_params["end_date"] = resolved_end
+            all_rows = fetch_all_speed_pages(csv_params)
+
+            response = HttpResponse(content_type="text/csv")
+            safe_spv = _safe_filename_part(spv)
+            safe_vendor = _safe_filename_part(vendor)
+            safe_start = _safe_filename_part(resolved_start or "default")
+            safe_end = _safe_filename_part(resolved_end or "default")
+            filename = f"speed_violations_{safe_spv}_{safe_vendor}_{safe_start}_to_{safe_end}.csv"
+            response["Content-Disposition"] = f'attachment; filename="{filename}"'
+            writer = csv.writer(response)
+            writer.writerow([
+                "Registration", "SPV", "Vendor",
+                "Start Time (IST)", "End Time (IST)", "Duration (HH:MM:SS)",
+                "Start Speed (km/h)", "Max Speed (km/h)", "Speed Threshold (km/h)",
+                "Max Speed Time (IST)", "Readings Count",
+                "Latitude", "Longitude",
+            ])
+            for row in all_rows:
+                writer.writerow([
+                    row.get("registration_number", ""),
+                    row.get("spv", ""),
+                    row.get("vendor", ""),
+                    to_ist(row.get("start_time")),
+                    to_ist(row.get("end_time")),
+                    format_duration(row.get("duration")),
+                    round(float(row["start_speed"]), 1) if row.get("start_speed") is not None else "",
+                    round(float(row["max_speed"]), 1) if row.get("max_speed") is not None else "",
+                    round(float(row["speed_threshold"]), 1) if row.get("speed_threshold") is not None else "",
+                    to_ist(row.get("max_speed_time")),
+                    row.get("readings_count", ""),
+                    row.get("latitude", ""),
+                    row.get("longitude", ""),
+                ])
+            return response
+
         # Fetch current page
         if page == 1:
             rows = initial_data.get("data", [])
@@ -267,41 +324,6 @@ def speed_violation_report(request):
                 row["speed_threshold"] = round(float(row["speed_threshold"]), 1)
 
         filtered_total = len(rows)
-
-        # CSV export
-        if export_csv and rows:
-            response = HttpResponse(content_type="text/csv")
-            safe_spv = _safe_filename_part(spv)
-            safe_vendor = _safe_filename_part(vendor)
-            safe_start = _safe_filename_part(start_date or "default")
-            safe_end = _safe_filename_part(end_date or "default")
-            filename = f"speed_violations_{safe_spv}_{safe_vendor}_{safe_start}_to_{safe_end}.csv"
-            response["Content-Disposition"] = f'attachment; filename="{filename}"'
-            writer = csv.writer(response)
-            writer.writerow([
-                "Registration", "SPV", "Vendor",
-                "Start Time (IST)", "End Time (IST)", "Duration (HH:MM:SS)",
-                "Start Speed (km/h)", "Max Speed (km/h)", "Speed Threshold (km/h)",
-                "Max Speed Time (IST)", "Readings Count",
-                "Latitude", "Longitude",
-            ])
-            for row in rows:
-                writer.writerow([
-                    row.get("registration_number", ""),
-                    row.get("spv", ""),
-                    row.get("vendor", ""),
-                    row.get("start_time", ""),
-                    row.get("end_time", ""),
-                    row.get("duration", ""),
-                    row.get("start_speed", ""),
-                    row.get("max_speed", ""),
-                    row.get("speed_threshold", ""),
-                    row.get("max_speed_time", ""),
-                    row.get("readings_count", ""),
-                    row.get("latitude", ""),
-                    row.get("longitude", ""),
-                ])
-            return response
 
         # Summary stats
         most_violations = "--"

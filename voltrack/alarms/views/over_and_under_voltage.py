@@ -44,8 +44,8 @@ def classify_vehicle_voltage(record, thresholds):
     Returns:
         str: Classification - 'over', 'under', or 'normal'
     """
-    voltage_max = float(record.get('voltage_max', 0))
-    voltage_min = float(record.get('voltage_min', 0))
+    voltage_max = _safe_float(record.get('voltage_max'))
+    voltage_min = _safe_float(record.get('voltage_min'))
     
     if voltage_max > thresholds['over_threshold']:
         return 'over'
