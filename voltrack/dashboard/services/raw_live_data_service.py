@@ -31,6 +31,9 @@ from zoneinfo import ZoneInfo
 
 import requests
 from django.conf import settings
+from openpyxl.cell import WriteOnlyCell
+from openpyxl.styles import Font, PatternFill
+from openpyxl.utils import get_column_letter
 
 from dashboard.raw_data_columns import (
     LIVE_24_HRS_BMS_DATA_COLUMNS,
@@ -369,19 +372,36 @@ def build_live_workbook(rows: list[dict], columns: list[str], *, sheet_name: str
     return build_multi_sheet_workbook([(sheet_name, rows, columns)])
 
 
+_HEADER_FONT = Font(color="FFFFFF", bold=True)
+_HEADER_FILL = PatternFill(start_color="1F2937", end_color="1F2937", fill_type="solid")
+
+
 def build_multi_sheet_workbook(sheets: list[tuple[str, list[dict], list[str]]]) -> bytes:
     """
     One .xlsx with a sheet per ``(name, rows, columns)`` entry — used when the
     user asks for both the geolocation and BMS datasets in a single download.
+
+    The header row is styled (dark fill, bold white text) to stand out from
+    the data, and an Excel autofilter is turned on over the whole sheet by
+    default so a reader can filter/sort immediately without having to select
+    the range and enable it themselves.
     """
     from openpyxl import Workbook
 
     wb = Workbook(write_only=True)
     for name, rows, columns in sheets:
         ws = wb.create_sheet(title=(name or "Sheet")[:31])
-        ws.append(list(columns))
+        header_cells = []
+        for col in columns:
+            cell = WriteOnlyCell(ws, value=col)
+            cell.font = _HEADER_FONT
+            cell.fill = _HEADER_FILL
+            header_cells.append(cell)
+        ws.append(header_cells)
         for row in rows:
             ws.append([_cell(row.get(col)) for col in columns])
+        last_col = get_column_letter(max(len(columns), 1))
+        ws.auto_filter.ref = f"A1:{last_col}{len(rows) + 1}"
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()

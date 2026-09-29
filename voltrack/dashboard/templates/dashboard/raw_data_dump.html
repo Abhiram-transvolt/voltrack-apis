@@ -1171,6 +1171,14 @@
         function splitEntries(raw) {
             return raw.split(",").map((s) => s.trim()).filter(Boolean);
         }
+        // replaceFragment() always appends ", " to invite the next entry --
+        // fine while still typing, but leaves a trailing comma sitting in
+        // the box once the user is done (e.g. picked 2 of the 5 allowed and
+        // moved on). Strip it back down to just the committed entries.
+        function normalizeVehInput() {
+            const entries = splitEntries(vehInp.value);
+            vehInp.value = entries.join(", ");
+        }
         function replaceFragment(value) {
             const parts = vehInp.value.split(",");
             parts[parts.length - 1] = " " + value;
@@ -1224,6 +1232,7 @@
 
         vehInp.addEventListener("blur", async () => {
             hideLiveSug();
+            normalizeVehInput();
             const entries = splitEntries(vehInp.value);
             if (!entries.length) return setLiveVehHint("");
             if (entries.length > LIVE_MAX_VEHICLES) {
@@ -1450,6 +1459,7 @@
                 setNote(hintEl, "error", "Enter registration number(s)."); return;
             }
             if (liveForm.scope.value === "vehicle") {
+                normalizeVehInput();
                 const entries = splitEntries(vehInp.value);
                 if (entries.length > LIVE_MAX_VEHICLES) {
                     setLiveVehHint("You can add up to " + LIVE_MAX_VEHICLES + " vehicles at a time.");
