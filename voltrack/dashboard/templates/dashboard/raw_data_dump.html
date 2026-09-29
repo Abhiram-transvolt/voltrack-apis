@@ -386,11 +386,7 @@
                             </label>
                             {% endif %}
                         </div>
-                        {% if not can_fleet_live %}
-                        <span class="inline-flex items-center gap-1 text-xs text-gray-400">
-                            <i data-lucide="lock" class="h-3.5 w-3.5"></i> Entire-fleet export is admin-only.
-                        </span>
-                        {% endif %}
+                        
                         <div id="rdd-live-vehicle-wrap" class="relative{% if not can_fleet_live %}{% else %} hidden{% endif %}">
                             <input type="text" id="rdd-live-veh" name="registration_number" autocomplete="off"
                                    placeholder="Up to {{ live_max_vehicles }} registration numbers, comma-separated"
@@ -1309,9 +1305,14 @@
         let livePollTimer = null;
 
         function fileLink(job) {
+            const sheets = (job.datasets || []).map(dsLabel);
+            const sheetsNote = sheets.length > 1
+                ? ' <span class="font-normal text-gray-400">&middot; ' + sheets.length +
+                  " sheets in this file: " + sheets.join(", ") + "</span>"
+                : "";
             return '<a class="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline" href="' +
                 URL_LIVE_FILE + '?job=' + job.job_id + '"><i data-lucide="download" class="h-3.5 w-3.5"></i>' +
-                (job.file_name || "download") + "</a>";
+                (job.file_name || "download") + "</a>" + sheetsNote;
         }
 
         function renderLiveProgress(job) {
@@ -1321,8 +1322,13 @@
                 (STATUS_CLASS[job.status] || "bg-gray-100 text-gray-600");
             lpStatus.textContent = job.status_display || job.status;
             if (job.is_terminal) {
+                const sheetNames = (job.datasets || []).map(dsLabel);
+                const readyMsg = sheetNames.length > 1
+                    ? "Your live data Excel is ready — download below. It has one sheet per dataset: " +
+                      sheetNames.join(", ") + "."
+                    : "Your live data Excel is ready — download below.";
                 const done = job.status === "succeeded"
-                    ? ["border-green-100 bg-green-50 text-green-800", "check-circle-2", "Your live data Excel is ready — download below."]
+                    ? ["border-green-100 bg-green-50 text-green-800", "check-circle-2", readyMsg]
                     : job.status === "partial"
                     ? ["border-amber-100 bg-amber-50 text-amber-800", "alert-triangle", "Partly ready — one dataset didn't load, but you can still download what's there."]
                     : ["border-red-100 bg-red-50 text-red-800", "x-circle", "Live data build failed — see the details below."];

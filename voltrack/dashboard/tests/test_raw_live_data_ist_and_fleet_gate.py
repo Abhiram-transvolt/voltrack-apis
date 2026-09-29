@@ -84,7 +84,7 @@ class LiveFleetAdminGateTests(TestCase):
         self.assertEqual(RawLiveDataJob.objects.count(), 0)
 
     def test_admin_can_start_a_fleet_wide_live_build(self):
-        self.user.is_staff = True
+        self.user.is_superuser = True
         self.user.save()
 
         with patch("dashboard.tasks.enqueue_raw_live_export", return_value=None):
@@ -95,7 +95,7 @@ class LiveFleetAdminGateTests(TestCase):
         self.assertEqual(RawLiveDataJob.objects.count(), 1)
         self.assertEqual(RawLiveDataJob.objects.get().scope, "fleet")
 
-    def test_page_context_flags_fleet_access_by_staff_status(self):
+    def test_page_context_flags_fleet_access_by_superuser_status(self):
         from django.contrib.sessions.backends.db import SessionStore
         from django.test.signals import template_rendered
 
@@ -120,7 +120,7 @@ class LiveFleetAdminGateTests(TestCase):
 
         self.assertFalse(captured["can_fleet_live"])
 
-        self.user.is_staff = True
+        self.user.is_superuser = True
         self.user.save()
         template_rendered.connect(on_render)
         try:

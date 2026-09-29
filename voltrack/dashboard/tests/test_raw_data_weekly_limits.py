@@ -173,9 +173,9 @@ class ViewIntegrationTests(TestCase):
         from dashboard.views.raw_data_dump import raw_live_data_start
 
         # Fleet-scope requests are admin-only (see _can_fleet_live) -- use a
-        # staff user here so this test exercises the quota check, not that
+        # superuser here so this test exercises the quota check, not that
         # gate.
-        self.user.is_staff = True
+        self.user.is_superuser = True
         self.user.save()
         self.user.profile.raw_live_max_fleet_per_week = 0
         self.user.profile.save()
