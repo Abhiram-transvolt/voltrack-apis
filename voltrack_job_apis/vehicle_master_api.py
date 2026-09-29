@@ -3,9 +3,11 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from typing import Optional
 import logging
+import re
 import time
 
 from api_auth_service import get_db
+from .parameter_validator import validate_registration_number, validate_spv_strict
 
 router = APIRouter()
 
@@ -20,6 +22,30 @@ def clean(value):
     if isinstance(value, str) and value.strip() == "":
         return None
     return value
+
+
+# ---------------------------------------------------------
+# vehicle_type
+# ---------------------------------------------------------
+# Fixed set of valid vehicle types. Must match one of these in full -- no
+# partial/substring matching. "AC" used to be matched with ILIKE, which
+# also matches "Non AC" (since "AC" is a substring of it), so filtering by
+# either value silently returned both.
+VALID_VEHICLE_TYPES = {"AC", "NON AC"}
+
+
+def validate_vehicle_type(value: Optional[str]) -> Optional[str]:
+    """Normalize (collapsing -/_/whitespace to a single space, uppercased)
+    and validate against VALID_VEHICLE_TYPES. Raises 400 on anything else."""
+    if value is None:
+        return None
+    normalized = re.sub(r"[-_\s]+", " ", value.strip()).upper()
+    if normalized not in VALID_VEHICLE_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid vehicle_type '{value}'. Must be one of: AC, Non AC.",
+        )
+    return normalized
 
 
 # ---------------------------------------------------------
@@ -39,7 +65,7 @@ def build_filters(
 
     if registration_number:
         filters.append("v.registration_number = :registration_number")
-        params["registration_number"] = registration_number.upper()
+        params["registration_number"] = validate_registration_number(registration_number)
 
     if vendor:
         filters.append("vd.vendor_name ILIKE :vendor")
@@ -54,8 +80,8 @@ def build_filters(
         params["category"] = category
 
     if spv:
-        filters.append("v.project_name ILIKE :spv")
-        params["spv"] = f"%{spv}%"
+        filters.append("v.project_name = :spv")
+        params["spv"] = validate_spv_strict(spv)
 
     if company_name:
         filters.append("v.company_name ILIKE :company_name")
@@ -75,12 +101,12 @@ def build_filters(
 def get_vehicle_master(
     request: Request,
     registration_number: Optional[str] = Query(None),
-    vendor: Optional[str] = Query(None),
-    model_number: Optional[str] = Query(None),
-    category: Optional[str] = Query(None),
+    vendor: Optional[str] = Query(None, min_length=2, max_length=50),
+    model_number: Optional[str] = Query(None, min_length=2, max_length=50),
+    category: Optional[str] = Query(None, min_length=2, max_length=50),
     spv: Optional[str] = Query(None),
-    company_name: Optional[str] = Query(None),
-    depot: Optional[str] = Query(None),
+    company_name: Optional[str] = Query(None, min_length=2, max_length=100),
+    depot: Optional[str] = Query(None, min_length=2, max_length=50),
     limit: int = Query(1000, le=10000),
     db: Session = Depends(get_db),
 ):
@@ -185,6 +211,8 @@ def get_vehicle_master(
             "duration_sec": duration
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(str(e))
         raise HTTPException(status_code=500, detail="Internal Server Error")
@@ -198,10 +226,10 @@ def get_vehicle_master_base(
     request: Request,
     registration_number: Optional[str] = Query(None),
     spv: Optional[str] = Query(None),
-    company_name: Optional[str] = Query(None),
-    vehicle_type: Optional[str] = Query(None),
-    vehicle_category: Optional[str] = Query(None),
-    depot: Optional[str] = Query(None),
+    company_name: Optional[str] = Query(None, min_length=2, max_length=100),
+    vehicle_type: Optional[str] = Query(None, min_length=2, max_length=50),
+    vehicle_category: Optional[str] = Query(None, min_length=2, max_length=50),
+    depot: Optional[str] = Query(None, min_length=2, max_length=50),
     limit: int = Query(1000, le=10000),
     db: Session = Depends(get_db),
 ):
@@ -213,19 +241,19 @@ def get_vehicle_master_base(
 
         if registration_number:
             filters.append("registration_number = :registration_number")
-            params["registration_number"] = registration_number.upper()
+            params["registration_number"] = validate_registration_number(registration_number)
 
         if spv:
-            filters.append("project_name ILIKE :spv")
-            params["spv"] = f"%{spv}%"
+            filters.append("project_name = :spv")
+            params["spv"] = validate_spv_strict(spv)
 
         if company_name:
             filters.append("company_name ILIKE :company_name")
             params["company_name"] = f"%{company_name}%"
 
         if vehicle_type:
-            filters.append("vehicle_type ILIKE :vehicle_type")
-            params["vehicle_type"] = f"%{vehicle_type}%"
+            filters.append("UPPER(vehicle_type) = :vehicle_type")
+            params["vehicle_type"] = validate_vehicle_type(vehicle_type)
 
         if vehicle_category:
             filters.append("vehicle_category ILIKE :vehicle_category")
@@ -305,6 +333,8 @@ def get_vehicle_master_base(
             "duration_sec": duration
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(str(e))
         raise HTTPException(status_code=500, detail="Internal Server Error")
@@ -318,8 +348,8 @@ def get_vehicle_basic_details(
     request: Request,
     registration_number: Optional[str] = Query(None),
     spv: Optional[str] = Query(None),
-    depot: Optional[str] = Query(None),
-    vehicle_type: Optional[str] = Query(None),
+    depot: Optional[str] = Query(None, min_length=2, max_length=50),
+    vehicle_type: Optional[str] = Query(None, min_length=2, max_length=50),
     limit: int = Query(1000, le=10000),
     db: Session = Depends(get_db),
 ):
@@ -331,19 +361,19 @@ def get_vehicle_basic_details(
 
         if registration_number:
             filters.append("registration_number = :registration_number")
-            params["registration_number"] = registration_number.upper()
+            params["registration_number"] = validate_registration_number(registration_number)
 
         if spv:
-            filters.append("project_name ILIKE :spv")
-            params["spv"] = f"%{spv}%"
+            filters.append("project_name = :spv")
+            params["spv"] = validate_spv_strict(spv)
 
         if depot:
             filters.append("depot ILIKE :depot")
             params["depot"] = f"%{depot}%"
 
         if vehicle_type:
-            filters.append("vehicle_type ILIKE :vehicle_type")
-            params["vehicle_type"] = f"%{vehicle_type}%"
+            filters.append("UPPER(vehicle_type) = :vehicle_type")
+            params["vehicle_type"] = validate_vehicle_type(vehicle_type)
 
         where_clause = ""
         if filters:
@@ -388,6 +418,8 @@ def get_vehicle_basic_details(
             "duration_sec": duration
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(str(e))
         raise HTTPException(status_code=500, detail="Internal Server Error")

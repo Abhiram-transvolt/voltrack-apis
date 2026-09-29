@@ -103,3 +103,46 @@ def test_query_failure_returns_500(client, mock_athena):
     mock_athena.side_effect = Exception("boom")
     response = client.get("/api/v1/analytics/daily-distance-baseline")
     assert response.status_code == 500
+
+
+# --------------------------------------------------
+# start_date / end_date ordering
+# --------------------------------------------------
+def test_end_date_before_start_date_returns_400(client, mock_athena):
+    """Regression test: this used to return 200 with an empty result set
+    (an unsatisfiable dt >= ... AND dt <= ... range) instead of being
+    rejected as invalid input."""
+    response = client.get(
+        "/api/v1/analytics/daily-distance-baseline?start_date=2026-08-01&end_date=2026-07-01"
+    )
+    assert response.status_code == 400
+    assert "end_date" in response.json()["detail"]
+    mock_athena.assert_not_called()  # rejected before ever reaching Athena
+
+
+def test_end_date_equal_to_start_date_is_allowed(client, mock_athena):
+    mock_athena.return_value = []
+    response = client.get(
+        "/api/v1/analytics/daily-distance-baseline?start_date=2026-08-01&end_date=2026-08-01"
+    )
+    assert response.status_code == 200
+
+
+def test_end_date_after_start_date_is_allowed(client, mock_athena):
+    mock_athena.return_value = []
+    response = client.get(
+        "/api/v1/analytics/daily-distance-baseline?start_date=2026-08-01&end_date=2026-08-10"
+    )
+    assert response.status_code == 200
+
+
+def test_start_date_alone_is_allowed(client, mock_athena):
+    mock_athena.return_value = []
+    response = client.get("/api/v1/analytics/daily-distance-baseline?start_date=2026-08-01")
+    assert response.status_code == 200
+
+
+def test_end_date_alone_is_allowed(client, mock_athena):
+    mock_athena.return_value = []
+    response = client.get("/api/v1/analytics/daily-distance-baseline?end_date=2026-08-01")
+    assert response.status_code == 200

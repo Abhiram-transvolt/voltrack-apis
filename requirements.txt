@@ -20,6 +20,7 @@ PyAthena==3.25.0
 pandas==2.2.3
 numpy==2.3.4
 pyarrow==23.0.0
+openpyxl==3.1.5
 
 # ===== Utilities =====
 python-dotenv==1.1.1

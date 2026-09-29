@@ -40,6 +40,8 @@ from voltrack_job_apis.pack_voltage_differential_apis import router as pack_volt
 from voltrack_job_apis.soc_differential_apis import router as soc_differential_router
 from voltrack_job_apis.daily_bms_charging_session_apis import router as daily_bms_charging_session_router
 from voltrack_job_apis.battery_intervention_log_apis import router as battery_intervention_log_router
+from voltrack_raw_data_apis.geo_location_api import router as raw_data_location_router
+from voltrack_raw_data_apis.bms_can_data_api import router as raw_data_bms_router
 
 import logging
 
@@ -128,6 +130,8 @@ app.include_router(pack_voltage_differential_router, prefix="/api/v1/analytics",
 app.include_router(soc_differential_router, prefix="/api/v1/analytics", tags=["SOC Differential Analytics"])
 app.include_router(daily_bms_charging_session_router, prefix="/api/v1/analytics", tags=["Daily BMS Charging Session Analytics"])
 app.include_router(battery_intervention_log_router, prefix="/api/v1", tags=["Battery Intervention Log"])
+app.include_router(raw_data_location_router, prefix="/api/v1", tags=["Raw Data Export"])
+app.include_router(raw_data_bms_router, prefix="/api/v1", tags=["Raw Data Export"])
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def health_check():

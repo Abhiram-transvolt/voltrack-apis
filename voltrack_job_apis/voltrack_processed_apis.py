@@ -4,6 +4,11 @@ from sqlalchemy import text
 from .db_connection import get_db, get_jobs_clone_db
 from typing import Optional
 from datetime import datetime
+from .parameter_validator import (
+    validate_date_range,
+    validate_registration_number,
+    validate_spv_strict as validate_spv,
+)
 
 router = APIRouter()
 
@@ -27,6 +32,8 @@ def get_speed_violation_summary(
     If dates not provided, returns last 7 days of data
     """
     try:
+        validate_date_range(start_date, end_date)
+
         # Build WHERE clause
         where_clauses = []
         params = {}
@@ -68,12 +75,12 @@ def get_speed_violation_summary(
         # Optional: registration_number
         if registration_number:
             where_clauses.append("registration_number = :registration_number")
-            params["registration_number"] = registration_number
+            params["registration_number"] = validate_registration_number(registration_number)
         
         # Optional: spv
         if spv:
             where_clauses.append("spv = :spv")
-            params["spv"] = spv
+            params["spv"] = validate_spv(spv)
         
         # Build final query
         where_clause = " AND ".join(where_clauses)
@@ -165,6 +172,8 @@ def get_low_soc_sessions(
     If dates not provided, returns last 7 days of data
     """
     try:
+        validate_date_range(start_date, end_date)
+
         # Build WHERE clause
         where_clauses = []
         params = {}
@@ -206,12 +215,12 @@ def get_low_soc_sessions(
         # Optional: registration_number
         if registration_number:
             where_clauses.append("registration_number = :registration_number")
-            params["registration_number"] = registration_number
+            params["registration_number"] = validate_registration_number(registration_number)
         
         # Optional: spv
         if spv:
             where_clauses.append("spv = :spv")
-            params["spv"] = spv
+            params["spv"] = validate_spv(spv)
         
         # Build final query
         where_clause = " AND ".join(where_clauses)
@@ -300,6 +309,8 @@ def get_soc_jump_drop(
     If dates not provided, returns last 7 days of data
     """
     try:
+        validate_date_range(start_date, end_date)
+
         # Build WHERE clause
         where_clauses = []
         params = {}
@@ -341,12 +352,12 @@ def get_soc_jump_drop(
         # Optional: registration_number
         if registration_number:
             where_clauses.append("registration_number = :registration_number")
-            params["registration_number"] = registration_number
+            params["registration_number"] = validate_registration_number(registration_number)
         
         # Optional: spv
         if spv:
             where_clauses.append("spv = :spv")
-            params["spv"] = spv
+            params["spv"] = validate_spv(spv)
         
         # Optional: event_type
         if event_type:
@@ -444,13 +455,15 @@ def get_energy_efficiency(
     If dates not provided, returns last 7 days of data
     """
     try:
+        validate_date_range(start_date, end_date)
+
         # Build WHERE clause
         where_clauses = []
         params = {}
         
         # Required: spv
         where_clauses.append("spv = :spv")
-        params["spv"] = spv
+        params["spv"] = validate_spv(spv)
         
         # Date range (default to last 7 days if not provided)
         if start_date:
@@ -483,7 +496,7 @@ def get_energy_efficiency(
         # Optional: registration_number
         if registration_number:
             where_clauses.append("registration_number = :registration_number")
-            params["registration_number"] = registration_number
+            params["registration_number"] = validate_registration_number(registration_number)
         
         # Optional: vendor
         if vendor:
@@ -583,13 +596,15 @@ def get_charging_sessions(
     If dates not provided, returns last 7 days of data
     """
     try:
+        validate_date_range(start_date, end_date)
+
         # Build WHERE clause
         where_clauses = []
         params = {}
         
         # Required: spv
         where_clauses.append("spv = :spv")
-        params["spv"] = spv
+        params["spv"] = validate_spv(spv)
         
         # Date range (default to last 7 days if not provided)
         if start_date:
@@ -622,7 +637,7 @@ def get_charging_sessions(
         # Optional: registration_number
         if registration_number:
             where_clauses.append("registration_number = :registration_number")
-            params["registration_number"] = registration_number
+            params["registration_number"] = validate_registration_number(registration_number)
         
         # Optional: vendor
         if vendor:
@@ -728,6 +743,8 @@ def get_battery_voltages_temperature(
     If dates not provided, returns last 7 days of data
     """
     try:
+        validate_date_range(start_date, end_date)
+
         # Build WHERE clause
         where_clauses = []
         params = {}
@@ -767,12 +784,12 @@ def get_battery_voltages_temperature(
         # Optional: registration_number
         if registration_number:
             where_clauses.append("registration_number = :registration_number")
-            params["registration_number"] = registration_number
+            params["registration_number"] = validate_registration_number(registration_number)
         
         # Optional: spv
         if spv:
             where_clauses.append("spv = :spv")
-            params["spv"] = spv
+            params["spv"] = validate_spv(spv)
         
         # Build final query
         where_clause = " AND ".join(where_clauses)

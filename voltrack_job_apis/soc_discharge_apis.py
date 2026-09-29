@@ -12,7 +12,8 @@ from .parameter_validator import (
     get_default_source_soc,
     validate_source_regex,
     validate_vendor_strict as validate_vendor,
-    validate_spv_strict as validate_spv
+    validate_spv_strict as validate_spv,
+    validate_registration_number,
 )
 
 router = APIRouter()
@@ -184,7 +185,7 @@ def build_filters(
         filters.append(f"dt BETWEEN DATE '{validated_start}' AND DATE '{validated_end}'")
 
     if registration_number:
-        filters.append(f"registration_number = '{sanitize(registration_number)}'")
+        filters.append(f"registration_number = '{validate_registration_number(registration_number)}'")
     if vendor:
         filters.append(f"vendor = '{validate_vendor(vendor)}'")
     if spv:
@@ -324,11 +325,21 @@ async def efficiency_trend(
     start_api = time.time()
     logger.info(f"Request /efficiency-trend from {request.client.host} for {registration_number}")
 
-    filters = [f"registration_number = '{sanitize(registration_number)}'"]
+    filters = [f"registration_number = '{validate_registration_number(registration_number)}'"]
     if start_date:
+        try:
+            start_parsed = datetime.strptime(start_date, "%Y-%m-%d").date()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="start_date must be in YYYY-MM-DD format")
         filters.append(f"dt >= DATE '{start_date}'")
     if end_date:
+        try:
+            end_parsed = datetime.strptime(end_date, "%Y-%m-%d").date()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="end_date must be in YYYY-MM-DD format")
         filters.append(f"dt <= DATE '{end_date}'")
+    if start_date and end_date and start_parsed > end_parsed:
+        raise HTTPException(status_code=400, detail="start_date cannot be greater than end_date")
 
     where_clause = "WHERE " + " AND ".join(filters)
 
@@ -401,7 +412,7 @@ async def vehicle_summary(
     start_api = time.time()
     logger.info(f"Request /vehicle-summary from {request.client.host} for {registration_number}")
 
-    filters = [f"registration_number = '{sanitize(registration_number)}'"]
+    filters = [f"registration_number = '{validate_registration_number(registration_number)}'"]
     effective_source = validate_source_regex(source)
     if effective_source:
         filters.append(f"source = '{effective_source}'")

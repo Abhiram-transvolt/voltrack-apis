@@ -2,18 +2,23 @@
 Tests for the updated_at time filters on
 GET /api/v1/battery-intervention-log/full-details
 """
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 import pytest
+from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 
 from voltrack_job_apis.battery_intervention_log_apis import (
     IST,
+    VENDOR_SPV_LIST,
     parse_timestamp,
     parse_updated_since,
+    validate_depot,
 )
 
 ENDPOINT = "/api/v1/battery-intervention-log/full-details"
+CREATE_ENDPOINT = "/api/v1/battery-intervention-log"
 
 
 @pytest.fixture
@@ -227,3 +232,278 @@ def test_response_structure_preserved(client, query):
     body = client.get(ENDPOINT).json()
     assert {"data", "count", "duration_sec"} <= set(body)
     assert {"id", "updated_at", "attachments", "capa_actions"} <= set(body["data"][0])
+
+
+# --------------------------------------------------
+# depot: exact match against VENDOR_SPV_LIST, not a substring search
+# --------------------------------------------------
+@pytest.mark.parametrize("value", ["ultratech", "UltraTech", "ULTRATECH", "UlTrAtEcH"])
+def test_validate_depot_accepts_any_case(value):
+    assert validate_depot(value) == "ULTRATECH"
+
+
+@pytest.mark.parametrize("value", sorted(VENDOR_SPV_LIST))
+def test_validate_depot_accepts_every_known_depot(value):
+    assert validate_depot(value.lower()) == value
+
+
+def test_validate_depot_rejects_a_short_value():
+    """The original bug: a single letter used to match nearly every row via
+    substring search. It must now be rejected outright, not broadly matched."""
+    with pytest.raises(HTTPException) as exc:
+        validate_depot("a")
+    assert exc.value.status_code == 400
+
+
+def test_validate_depot_rejects_a_partial_name():
+    """No substring matching at all — "ultra" must not silently match ULTRATECH."""
+    with pytest.raises(HTTPException) as exc:
+        validate_depot("ultra")
+    assert exc.value.status_code == 400
+
+
+def test_validate_depot_error_does_not_leak_the_valid_list():
+    """The list of valid depots is deliberately not included in the error, so
+    it isn't exposed to a caller probing values."""
+    with pytest.raises(HTTPException) as exc:
+        validate_depot("not-a-real-depot")
+    for name in VENDOR_SPV_LIST:
+        assert name not in exc.value.detail
+
+
+def test_depot_query_param_rejects_invalid_value(client, query):
+    resp = client.get(f"{ENDPOINT}?depot=a")
+    assert resp.status_code == 400
+    assert "GTI" not in resp.json()["detail"]  # valid options never reach the caller
+
+
+def test_depot_query_param_accepts_any_case(client, query):
+    query["rows"] = [row(1, datetime(2026, 8, 13, 12, 0, tzinfo=IST))]
+    resp = client.get(f"{ENDPOINT}?depot=ultratech")
+    assert resp.status_code == 200
+    assert query["params"]["depot"] == "ULTRATECH"
+
+
+def test_depot_query_param_is_an_exact_match_not_a_substring(client, query):
+    """Regression test for the original report: depot=a must no longer match
+    via a %a% wildcard — it is rejected before the query ever runs."""
+    query["rows"] = [row(1, datetime(2026, 8, 13, 12, 0, tzinfo=IST))]
+    client.get(f"{ENDPOINT}?depot=ultratech")
+    assert query["params"]["depot"] == "ULTRATECH"  # no surrounding %...%
+
+
+# --------------------------------------------------
+# from_date / to_date ordering
+# --------------------------------------------------
+def test_to_date_before_from_date_returns_400(client, query):
+    """Regression test: this used to return 200 with an empty result set
+    (the AND'd date range was simply impossible to satisfy) instead of being
+    rejected as invalid input."""
+    resp = client.get(f"{ENDPOINT}?from_date=2026-08-15&to_date=2026-08-01")
+    assert resp.status_code == 400
+    assert "to_date" in resp.json()["detail"]
+
+
+def test_to_date_equal_to_from_date_is_allowed(client, query):
+    """A single-day range is valid, not an inverted one."""
+    query["rows"] = []
+    resp = client.get(f"{ENDPOINT}?from_date=2026-08-15&to_date=2026-08-15")
+    assert resp.status_code == 200
+
+
+def test_to_date_after_from_date_is_allowed(client, query):
+    query["rows"] = []
+    resp = client.get(f"{ENDPOINT}?from_date=2026-08-01&to_date=2026-08-15")
+    assert resp.status_code == 200
+
+
+def test_from_date_alone_is_allowed(client, query):
+    query["rows"] = []
+    resp = client.get(f"{ENDPOINT}?from_date=2026-08-15")
+    assert resp.status_code == 200
+
+
+def test_to_date_alone_is_allowed(client, query):
+    query["rows"] = []
+    resp = client.get(f"{ENDPOINT}?to_date=2026-08-15")
+    assert resp.status_code == 200
+
+
+# --------------------------------------------------
+# POST /battery-intervention-log — create
+# --------------------------------------------------
+
+VALID_PAYLOAD = {
+    "issue_reported_date": "2026-09-02",
+    "vehicle_number": "MH12AB1234",
+    "depot": "nagpur",
+    "severity": "high",
+}
+
+
+def _stub_insert(mock_db_session, *, id=1, issue_id="AAAAAA", status_="open",
+                  vehicle_number="MH12AB1234", severity="high",
+                  issue_reported_date=date(2026, 9, 2)):
+    """Make db.execute(insert, params).one() return a row with the columns
+    the RETURNING clause selects, and db.commit()/rollback() no-ops."""
+    row = MagicMock()
+    row.id, row.issue_id, row.status = id, issue_id, status_
+    row.vehicle_number, row.severity = vehicle_number, severity
+    row.issue_reported_date = issue_reported_date
+
+    result = MagicMock()
+    result.one.return_value = row
+    mock_db_session.execute.return_value = result
+    return result
+
+
+def test_create_empty_body_reports_every_missing_field_together(client):
+    resp = client.post(CREATE_ENDPOINT, json={})
+    assert resp.status_code == 400
+    body = resp.json()
+    for field in ("issue_reported_date", "vehicle_number", "depot", "severity"):
+        assert field in body
+        assert body[field] == ["This field is required."]
+
+
+def test_create_collects_every_bad_field_in_one_response(client):
+    """Not just the first invalid field — every problem, together, in one 400."""
+    resp = client.post(CREATE_ENDPOINT, json={
+        "issue_reported_date": "not-a-date",
+        "vehicle_number": "TOO_SHORT",
+        "depot": "not-a-real-depot",
+        "severity": "catastrophic",
+        "affected_quantity": -1,
+        "downtime_hours": "abc",
+        "rca_category": "not-a-real-category",
+    })
+    assert resp.status_code == 400
+    body = resp.json()
+    assert set(body.keys()) == {
+        "issue_reported_date", "vehicle_number", "depot", "severity",
+        "affected_quantity", "downtime_hours", "rca_category",
+    }
+
+
+def test_create_invalid_depot_error_does_not_leak_the_valid_list(client):
+    """Same contract as the GET endpoint's depot validation."""
+    resp = client.post(CREATE_ENDPOINT, json={**VALID_PAYLOAD, "depot": "not-a-depot"})
+    assert resp.status_code == 400
+    assert "GTI" not in str(resp.json())
+
+
+def test_create_negative_affected_quantity_rejected(client):
+    resp = client.post(CREATE_ENDPOINT, json={**VALID_PAYLOAD, "affected_quantity": -5})
+    assert resp.status_code == 400
+    assert resp.json()["affected_quantity"] == ["Must be at least 0."]
+
+
+def test_create_field_too_long_rejected(client):
+    resp = client.post(CREATE_ENDPOINT, json={**VALID_PAYLOAD, "owner": "x" * 101})
+    assert resp.status_code == 400
+    assert "101" in resp.json()["owner"][0]
+
+
+def test_create_minimal_payload_succeeds_with_defaults(client, mock_db_session):
+    _stub_insert(mock_db_session)
+    resp = client.post(CREATE_ENDPOINT, json=VALID_PAYLOAD)
+
+    assert resp.status_code == 201
+    body = resp.json()
+    assert set(body.keys()) == {
+        "id", "issue_id", "status", "vehicle_number", "severity", "issue_reported_date",
+    }
+
+    params = mock_db_session.execute.call_args[0][1]
+    assert params["status"] == "open"           # default
+    assert params["team"] == "BFI"               # default
+    assert params["effectiveness_check"] == "pending"  # default
+    # NOT NULL in the DB with no default; omitted here -> stored as "", not None
+    assert params["alarm_type"] == ""
+    assert params["issue"] == ""
+    assert params["cause"] == ""
+    assert params["solution"] == ""
+    assert params["depot"] == "NAGPUR"           # canonicalized
+
+
+def test_create_full_payload_normalizes_choice_case(client, mock_db_session):
+    _stub_insert(mock_db_session)
+    resp = client.post(CREATE_ENDPOINT, json={
+        **VALID_PAYLOAD,
+        "vehicle_number": "mh12ab1234",
+        "severity": "CRITICAL",
+        "status": "IN_PROGRESS",
+        "rca_category": "Equipment_Failure",
+        "effectiveness_check": "EFFECTIVE",
+    })
+    assert resp.status_code == 201
+
+    params = mock_db_session.execute.call_args[0][1]
+    assert params["vehicle_number"] == "MH12AB1234"
+    assert params["severity"] == "critical"
+    assert params["status"] == "in_progress"
+    assert params["rca_category"] == "equipment_failure"
+    assert params["effectiveness_check"] == "effective"
+
+
+def test_create_issue_id_is_six_uppercase_hex_chars(client, mock_db_session):
+    _stub_insert(mock_db_session)
+    client.post(CREATE_ENDPOINT, json=VALID_PAYLOAD)
+
+    issue_id = mock_db_session.execute.call_args[0][1]["issue_id"]
+    assert len(issue_id) == 6
+    assert issue_id == issue_id.upper()
+    int(issue_id, 16)  # raises ValueError if it isn't valid hex
+
+
+def test_create_retries_on_issue_id_collision(client, mock_db_session):
+    """The first attempt hits the UNIQUE constraint on issue_id; the second
+    succeeds. Must not surface as an error to the caller."""
+    collision = IntegrityError(
+        "INSERT ...", {}, Exception(
+            'duplicate key value violates unique constraint '
+            '"vehicle_batteryinterventionlog_issue_id_key"'
+        )
+    )
+    success_result = MagicMock()
+    row = MagicMock()
+    row.id, row.issue_id, row.status = 42, "BBBBBB", "open"
+    row.vehicle_number, row.severity = "MH12AB1234", "high"
+    row.issue_reported_date = date(2026, 9, 2)
+    success_result.one.return_value = row
+
+    mock_db_session.execute.side_effect = [collision, success_result]
+
+    resp = client.post(CREATE_ENDPOINT, json=VALID_PAYLOAD)
+    assert resp.status_code == 201
+    assert mock_db_session.execute.call_count == 2
+    mock_db_session.rollback.assert_called_once()
+
+
+def test_create_unrelated_integrity_error_is_not_retried(client, mock_db_session):
+    """Only an issue_id collision is worth retrying — any other constraint
+    violation is a real problem and must surface as a 500, not be masked."""
+    other_violation = IntegrityError(
+        "INSERT ...", {}, Exception(
+            'violates check constraint "vehicle_batteryinterventionlog_affected_quantity_check"'
+        )
+    )
+    mock_db_session.execute.side_effect = other_violation
+
+    resp = client.post(CREATE_ENDPOINT, json=VALID_PAYLOAD)
+    assert resp.status_code == 500
+    assert mock_db_session.execute.call_count == 1  # no retry
+
+
+def test_create_exhausting_retries_returns_500(client, mock_db_session):
+    collision = IntegrityError(
+        "INSERT ...", {}, Exception(
+            'duplicate key value violates unique constraint '
+            '"vehicle_batteryinterventionlog_issue_id_key"'
+        )
+    )
+    mock_db_session.execute.side_effect = collision  # every attempt collides
+
+    resp = client.post(CREATE_ENDPOINT, json=VALID_PAYLOAD)
+    assert resp.status_code == 500
+    assert mock_db_session.execute.call_count == 5  # ISSUE_ID_MAX_ATTEMPTS

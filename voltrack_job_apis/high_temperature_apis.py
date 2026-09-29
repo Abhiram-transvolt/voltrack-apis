@@ -16,7 +16,15 @@ from .parameter_validator import (
     get_default_source,
     validate_source_regex,
     validate_vendor_strict as validate_vendor,
-    validate_spv_strict as validate_spv
+    validate_spv_strict as validate_spv,
+    validate_registration_number as validate_registration,
+    # Aliased: this module defines its own stricter local validate_date_range
+    # (mandatory pairing, no future dates) that neither endpoint here has
+    # ever actually enforced — a one-sided range is a documented, tested
+    # contract (test_partial_date_range_is_allowed). Only the inverted-range
+    # check applies here, so the shared, narrower helper is used under a
+    # different name to avoid silently shadowing/being shadowed by the local one.
+    validate_date_range as validate_date_order,
 )
 
 
@@ -43,15 +51,6 @@ logger.addHandler(handler)
 # ---------------------------------------------------------
 # Validation Utilities
 # ---------------------------------------------------------
-REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
-
-
-def validate_registration(reg: str) -> str:
-    reg = reg.upper()
-    if not REG_NUMBER_REGEX.match(reg):
-        raise HTTPException(status_code=400, detail="Invalid registration_number")
-    return reg
-
 
 
 
@@ -275,6 +274,7 @@ async def get_high_temperature(
             }.items() if v is not None
         }
         validate_query_parameters(request, "high-temperature", provided_params)
+        validate_date_order(start_date, end_date)
 
         filters = build_filters(registration_number, vendor, spv, status, start_date, end_date)
 
@@ -749,6 +749,8 @@ async def get_min_max_temperature(
     client_host = request.client.host
 
     try:
+        validate_date_order(start_date, end_date)
+
         # ---------------------------------------------------------
         # FILTERS
         # ---------------------------------------------------------
@@ -759,7 +761,7 @@ async def get_min_max_temperature(
             start_date=start_date,
             end_date=end_date
         )
-        
+
         # Apply default source based on vendor if not explicitly provided
         effective_source = source or get_default_source(vendor, spv)
         if effective_source:

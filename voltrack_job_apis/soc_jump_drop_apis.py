@@ -12,7 +12,8 @@ from .parameter_validator import (
     get_default_source_soc,
     validate_source_regex,
     validate_vendor_strict as validate_vendor,
-    validate_spv_strict as validate_spv
+    validate_spv_strict as validate_spv,
+    validate_registration_number as validate_registration,
 )
 
 router = APIRouter()
@@ -32,19 +33,6 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s"
 )
 logger = logging.getLogger("soc_jump_drop_api")
-
-# ----------------------
-# Validation Utilities
-# ----------------------
-REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
-
-def validate_registration(reg: str) -> str:
-    reg = reg.upper()
-    if not REG_NUMBER_REGEX.match(reg):
-        raise HTTPException(status_code=400, detail="Invalid registration_number")
-    return reg
-
-
 
 # ---------------------------------------------------------
 # Vendor Mapping
@@ -216,6 +204,8 @@ async def get_soc_jump_drop(
         }.items() if v is not None
     }
     validate_query_parameters(request, "soc-jump-drop", provided_params)
+    # Ordering + mandatory-pairing + no-future-dates already enforced
+    # above via validate_date_range() at the top of this function.
 
     filters = build_filters(registration_number, vendor, spv, event_type, start_date, end_date)
     effective_source = source or get_default_source_soc(vendor, spv)
@@ -385,7 +375,13 @@ async def fleet_soc_anomalies(request: Request):
 # EXTREME SOC EVENTS
 # ==========================================================
 @router.get("/soc-jump-drop/extreme-events")
-async def extreme_soc_events(request: Request, threshold: int = Query(20)):
+async def extreme_soc_events(
+    request: Request,
+    # gt=0: threshold <= 0 makes ABS(soc_change) >= threshold true for every
+    # row (ABS is never negative), silently turning "extreme events only"
+    # into "every event, unfiltered" with no error.
+    threshold: int = Query(20, gt=0),
+):
     start_api = time.time()
     logger.info(f"Request /extreme-events from {request.client.host} with threshold {threshold}")
 

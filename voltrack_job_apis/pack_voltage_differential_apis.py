@@ -8,11 +8,13 @@ import logging
 
 from aws_s3_service import AthenaService
 from voltrack_job_apis.parameter_validator import (
-    validate_query_parameters, 
-    get_default_source, 
+    validate_query_parameters,
+    get_default_source,
     validate_source_regex,
     validate_vendor_strict as validate_vendor,
-    validate_spv_strict as validate_spv
+    validate_spv_strict as validate_spv,
+    validate_registration_number as validate_registration,
+    REGISTRATION_NUMBER_REGEX,
 )
 
 router = APIRouter()
@@ -36,16 +38,6 @@ logger = logging.getLogger("pack_voltage_differential_api")
 # ----------------------
 # Validation
 # ----------------------
-REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
-
-def validate_registration(reg: str) -> str:
-    reg = reg.upper()
-    if not REG_NUMBER_REGEX.match(reg):
-        raise HTTPException(status_code=400, detail="Invalid registration_number")
-    return reg
-
-
-
 def validate_status(status: Optional[str]) -> Optional[str]:
     """Normalize status name."""
     if status is None:
@@ -125,7 +117,7 @@ def decode_cursor(cursor: str):
         raise HTTPException(status_code=400, detail="Invalid cursor date format")
         
     reg = reg.upper()
-    if not REG_NUMBER_REGEX.match(reg):
+    if not REGISTRATION_NUMBER_REGEX.match(reg):
         raise HTTPException(status_code=400, detail="Invalid cursor registration format")
 
     return dt, reg
@@ -150,9 +142,10 @@ def build_filters(
         filters.append(f"dt BETWEEN DATE '{validated_start}' AND DATE '{validated_end}'")
 
     if registration_number:
-        # Since it says prefix in image, we use LIKE
+        # Full-length exact match only -- see validate_registration_number()
+        # for why partial values are rejected instead of prefix-matched.
         reg_val = validate_registration(registration_number)
-        filters.append(f"registration_number LIKE '{reg_val}%'")
+        filters.append(f"registration_number = '{reg_val}'")
     if vendor:
         filters.append(f"vendor = '{validate_vendor(vendor)}'")
     if spv:
@@ -241,6 +234,8 @@ async def get_pack_voltage_imbalance(
         }.items() if v is not None
     }
     validate_query_parameters(request, "pack-voltage-differential", provided_params)
+    # Ordering + mandatory-pairing + no-future-dates already enforced
+    # above via validate_date_range() at the top of this function.
 
     filters = build_filters(registration_number, vendor, spv, status, start_date, end_date)
     effective_source = source or get_default_source(vendor, spv)

@@ -4,7 +4,11 @@ from aws_s3_service import AthenaService
 from datetime import datetime
 from utils import ist_start_to_epoch_ms, ist_end_to_epoch_ms
 from query_columns import get_location_columns, get_bms_columns, get_mcu_columns, get_vcu_columns, get_mcu_raw_parsed_columns, get_vcu_raw_parsed_columns, get_bms_raw_parsed_columns
-from voltrack_job_apis.parameter_validator import validate_query_parameters
+from voltrack_job_apis.parameter_validator import (
+    validate_query_parameters,
+    validate_registration_number,
+    validate_spv_strict as validate_spv,
+)
 import boto3
 import os
 import uuid
@@ -58,8 +62,7 @@ def batch_export_location(
         raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
     
     # Validate optional spv parameter if provided
-    if spv is not None and not spv.strip():
-        raise HTTPException(status_code=400, detail="spv cannot be empty if provided")
+    spv = validate_spv(spv)
     
     # Validate date format
     try:
@@ -190,8 +193,7 @@ def batch_export_bms(
         raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
     
     # Validate optional spv parameter if provided
-    if spv is not None and not spv.strip():
-        raise HTTPException(status_code=400, detail="spv cannot be empty if provided")
+    spv = validate_spv(spv)
     
     # Validate date format
     try:
@@ -322,8 +324,7 @@ def batch_export_mcu(
         raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
     
     # Validate optional spv parameter if provided
-    if spv is not None and not spv.strip():
-        raise HTTPException(status_code=400, detail="spv cannot be empty if provided")
+    spv = validate_spv(spv)
     
     # Validate date format
     try:
@@ -454,8 +455,7 @@ def batch_export_vcu(
         raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
     
     # Validate optional spv parameter if provided
-    if spv is not None and not spv.strip():
-        raise HTTPException(status_code=400, detail="spv cannot be empty if provided")
+    spv = validate_spv(spv)
     
     # Validate date format
     try:
@@ -582,17 +582,15 @@ def batch_export_telemetry(
     # Validate required parameters
     if not vendor or not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
-    if not spv or not spv.strip():
-        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+    spv = validate_spv(spv)
     if not start_date or not start_date.strip():
         raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
     if not end_date or not end_date.strip():
         raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
-    
+
     # Validate optional registration_number if provided
-    if registration_number is not None and not registration_number.strip():
-        raise HTTPException(status_code=400, detail="registration_number cannot be empty if provided")
-    
+    registration_number = validate_registration_number(registration_number)
+
     # Validate date format
     try:
         datetime.strptime(start_date, '%Y-%m-%d')
@@ -605,10 +603,6 @@ def batch_export_telemetry(
     end_dt = datetime.strptime(end_date, '%Y-%m-%d')
     if end_dt < start_dt:
         raise HTTPException(status_code=400, detail="end_date must be greater than or equal to start_date")
-    
-    # Validate length
-    if registration_number and len(registration_number) > 50:
-        raise HTTPException(status_code=400, detail="registration_number exceeds maximum length of 50 characters")
     
     athena = AthenaService()
     
@@ -929,8 +923,7 @@ def batch_export_mcu_raw_parsed(
         raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
     
     # Validate optional spv parameter if provided
-    if spv is not None and not spv.strip():
-        raise HTTPException(status_code=400, detail="spv cannot be empty if provided")
+    spv = validate_spv(spv)
     
     # Validate date format
     try:
@@ -1060,8 +1053,7 @@ def batch_export_vcu_raw_parsed(
         raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
     
     # Validate optional spv parameter if provided
-    if spv is not None and not spv.strip():
-        raise HTTPException(status_code=400, detail="spv cannot be empty if provided")
+    spv = validate_spv(spv)
     
     # Validate date format
     try:
@@ -1191,8 +1183,7 @@ def batch_export_bms_raw_parsed(
         raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
     
     # Validate optional spv parameter if provided
-    if spv is not None and not spv.strip():
-        raise HTTPException(status_code=400, detail="spv cannot be empty if provided")
+    spv = validate_spv(spv)
     
     # Validate date format
     try:

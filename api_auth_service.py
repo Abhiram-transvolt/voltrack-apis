@@ -73,6 +73,10 @@ def get_db():
     try:
         yield db
     finally:
+        # See the matching comment in _load_api_key: an explicit rollback
+        # before close guarantees no open transaction survives back into the
+        # pool, whether or not the route handler committed.
+        db.rollback()
         db.close()
 
 
@@ -340,6 +344,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 "endpoint_access": result.endpoint_access or {},
             }
         finally:
+            # Explicit rollback before close: this is a read-only lookup, but
+            # SQLAlchemy still opens a transaction for it under autocommit=False,
+            # and under concurrent load (a cold Redis cache sending every request
+            # here at once) sessions were observed returning to the pool without
+            # it, leaving the connection idle in transaction and eventually
+            # blocking anything that needs a table-level lock (e.g. a migration).
+            # A rollback here is a no-op on a clean session and guarantees the
+            # connection goes back to the pool with no open transaction either way.
+            db.rollback()
             db.close()
 
     @staticmethod

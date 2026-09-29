@@ -1,13 +1,18 @@
-from fastapi import APIRouter, Depends, Query, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, Query, HTTPException, Request, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import text
-from typing import Optional
+from typing import Any, Dict, List, Optional
 from datetime import date, datetime, timedelta, timezone
 import logging
 import re
+import secrets
 import time
 
 from api_auth_service import get_db
+from .parameter_validator import validate_registration_number
 
 router = APIRouter()
 
@@ -16,6 +21,34 @@ logger.setLevel(logging.INFO)
 
 # API timestamps are IST. India has no DST, so a fixed +05:30 offset is exact.
 IST = timezone(timedelta(hours=5, minutes=30), name="IST")
+
+# Fixed set of valid depots. `depot` must name one of these in full — no
+# partial/substring matching, unlike alarm_type or rca_category — since a
+# short or partial value (e.g. "a") would otherwise match nearly every row.
+VENDOR_SPV_LIST = {
+    "ULTRATECH",
+    "NAGPUR",
+    "MBMT",
+    "UMT",
+    "VECV",
+    "STAR_CEMENT",
+    "JM_BAXI",
+    "GTI",
+}
+
+
+def validate_depot(value: str) -> str:
+    """
+    Validate `depot` against VENDOR_SPV_LIST, accepting any case.
+
+    Returns the canonical uppercase name for querying. Raises 400 if the
+    value doesn't match one exactly. The valid list is deliberately not
+    included in the response, so it isn't exposed to a caller probing values.
+    """
+    normalized = value.strip().upper()
+    if normalized not in VENDOR_SPV_LIST:
+        raise HTTPException(status_code=400, detail=f"Invalid depot '{value}'.")
+    return normalized
 
 
 # ---------------------------------------------------------
@@ -112,6 +145,34 @@ def clean(value):
     if isinstance(value, str) and value.strip() == "":
         return None
     return value
+
+
+# ---------------------------------------------------------
+# Optional-column support
+#
+# Some deployments haven't run the migration adding
+# vehicle_batteryinterventionlog.dtc_event_summary yet. Rather than 500ing,
+# probe once (per process) whether the column exists and only select/return
+# it when it does.
+# ---------------------------------------------------------
+_column_exists_cache: Dict[str, bool] = {}
+
+
+def column_exists(db: Session, table: str, column: str) -> bool:
+    cache_key = f"{table}.{column}"
+    if cache_key in _column_exists_cache:
+        return _column_exists_cache[cache_key]
+
+    exists = db.execute(
+        text(
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_name = :table AND column_name = :column"
+        ),
+        {"table": table, "column": column},
+    ).first() is not None
+
+    _column_exists_cache[cache_key] = exists
+    return exists
 
 
 def user_dict(row, prefix):
@@ -351,8 +412,12 @@ def build_filters(
         params["vehicle_number"] = vehicle_number.upper()
 
     if depot:
+        # No wildcards: depot is already validated against VENDOR_SPV_LIST and
+        # normalized to uppercase by the caller, so this is an exact match,
+        # case-insensitive only against however the value happens to be
+        # stored in the database.
         filters.append("bil.depot ILIKE :depot")
-        params["depot"] = f"%{depot}%"
+        params["depot"] = depot
 
     if status_:
         filters.append("bil.status ILIKE :status")
@@ -449,6 +514,13 @@ def get_battery_intervention_log_full(
     # caught by the generic 500 handler below.
     since, after, before = resolve_time_filters(updated_since, updated_after, updated_before)
     time_filtered = any((since, after, before))
+    depot = validate_depot(depot) if depot else None
+
+    if from_date and to_date and to_date < from_date:
+        raise HTTPException(
+            status_code=400,
+            detail="to_date must not be earlier than from_date.",
+        )
 
     try:
         filters, params = build_filters(
@@ -465,6 +537,13 @@ def get_battery_intervention_log_full(
             updated_since=since,
             updated_after=after,
             updated_before=before,
+        )
+
+        has_dtc_event_summary = column_exists(
+            db, "vehicle_batteryinterventionlog", "dtc_event_summary"
+        )
+        dtc_event_summary_select = (
+            "bil.dtc_event_summary," if has_dtc_event_summary else ""
         )
 
         where_clause = ""
@@ -514,7 +593,7 @@ def get_battery_intervention_log_full(
             bil.reinspection_date,
             bil.target_closure_date,
             bil.team,
-            bil.dtc_event_summary,
+            {dtc_event_summary_select}
 
             v.registration_number AS vehicle_registration_number,
             v.project_name AS vehicle_project_name,
@@ -600,7 +679,11 @@ def get_battery_intervention_log_full(
                 "reinspection_date": row.get("reinspection_date"),
                 "target_closure_date": row.get("target_closure_date"),
                 "team": clean(row.get("team")),
-                "dtc_event_summary": clean(row.get("dtc_event_summary")),
+                **(
+                    {"dtc_event_summary": clean(row.get("dtc_event_summary"))}
+                    if has_dtc_event_summary
+                    else {}
+                ),
 
                 "vehicle": {
                     "registration_number": clean(row.get("vehicle_registration_number")),
@@ -637,3 +720,304 @@ def get_battery_intervention_log_full(
         # error above surfaced as a bare "Internal Server Error" without it.
         logger.error("battery-intervention-log full-details failed: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail="Internal Server Error")
+
+
+# ---------------------------------------------------------
+# CREATE ENDPOINT
+#
+# Error contract is deliberately NOT FastAPI's automatic 422 body-validation
+# response: the body is accepted as a raw dict and validated by hand, field by
+# field, into {"field": ["message", ...]} at 400 — every failure (missing,
+# wrong type, bad choice, too long) reported the same way, and every field's
+# problems collected together rather than stopping at the first one.
+# ---------------------------------------------------------
+
+SEVERITY_CHOICES = {"low", "medium", "high", "critical"}
+STATUS_CHOICES = {"open", "in_progress", "under_review", "resolved", "closed"}
+EFFECTIVENESS_CHECK_CHOICES = {"pending", "effective", "ineffective"}
+RCA_CATEGORY_CHOICES = {"equipment_failure", "human_error", "process_gap", "external_factor"}
+
+DEFAULT_STATUS = "open"
+DEFAULT_TEAM = "BFI"
+DEFAULT_EFFECTIVENESS_CHECK = "pending"
+
+ISSUE_ID_LENGTH = 6          # matches the varchar(6) column and existing data
+ISSUE_ID_MAX_ATTEMPTS = 5    # collisions are rare (16.7M possibilities) but the
+                              # UNIQUE constraint means one is still possible
+
+
+class FieldErrors:
+    """Collects every field's validation problems, so the response reports
+    all of them in one 400 instead of the caller fixing them one at a time."""
+
+    def __init__(self):
+        self.errors: Dict[str, List[str]] = {}
+
+    def add(self, field: str, message: str) -> None:
+        self.errors.setdefault(field, []).append(message)
+
+    def add_from_http_exception(self, field: str, exc: HTTPException) -> None:
+        detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+        self.add(field, detail)
+
+
+def _get_str(payload: Dict[str, Any], field: str, errors: FieldErrors,
+             *, required: bool, max_length: Optional[int] = None,
+             default: Optional[str] = None) -> Optional[str]:
+    """Extract and validate a string field. Blank/whitespace-only counts as
+    absent, matching how this file's own `clean()` treats them on the way out."""
+    raw = payload.get(field)
+
+    if raw is None or (isinstance(raw, str) and raw.strip() == ""):
+        if required:
+            errors.add(field, "This field is required.")
+            return None
+        return default
+
+    if not isinstance(raw, str):
+        errors.add(field, "Must be a string.")
+        return None
+
+    value = raw.strip()
+    if max_length is not None and len(value) > max_length:
+        errors.add(field, f"Must be at most {max_length} characters (got {len(value)}).")
+        return None
+
+    return value
+
+
+def _get_choice(payload: Dict[str, Any], field: str, choices: set, errors: FieldErrors,
+                 *, required: bool, default: Optional[str] = None) -> Optional[str]:
+    value = _get_str(payload, field, errors, required=required, default=default)
+    if value is None:
+        return None
+    normalized = value.lower()
+    if normalized not in choices:
+        errors.add(field, f"Must be one of: {', '.join(sorted(choices))}.")
+        return None
+    return normalized
+
+
+def _get_date(payload: Dict[str, Any], field: str, errors: FieldErrors,
+               *, required: bool) -> Optional[date]:
+    raw = payload.get(field)
+    if raw is None or raw == "":
+        if required:
+            errors.add(field, "This field is required.")
+        return None
+    if not isinstance(raw, str):
+        errors.add(field, "Must be a date string in YYYY-MM-DD format.")
+        return None
+    try:
+        return date.fromisoformat(raw.strip())
+    except ValueError:
+        errors.add(field, "Must be a valid date in YYYY-MM-DD format.")
+        return None
+
+
+def _get_int(payload: Dict[str, Any], field: str, errors: FieldErrors,
+              *, min_value: Optional[int] = None) -> Optional[int]:
+    raw = payload.get(field)
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        errors.add(field, "Must be an integer.")
+        return None
+    if min_value is not None and raw < min_value:
+        errors.add(field, f"Must be at least {min_value}.")
+        return None
+    return raw
+
+
+def _get_float(payload: Dict[str, Any], field: str, errors: FieldErrors) -> Optional[float]:
+    raw = payload.get(field)
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        errors.add(field, "Must be a number.")
+        return None
+    return float(raw)
+
+
+def generate_issue_id() -> str:
+    """6 uppercase hex characters — matches the format of existing issue_id
+    values in the table (e.g. '9242C7', '5A2034')."""
+    return secrets.token_hex(ISSUE_ID_LENGTH // 2).upper()
+
+
+@router.post("/battery-intervention-log", status_code=status.HTTP_201_CREATED)
+def create_battery_intervention_log(
+    request: Request,
+    payload: Dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+):
+    """
+    Create a battery intervention log entry in the same table
+    `full-details` reads from (`vehicle_batteryinterventionlog`).
+
+    `attachments` is intentionally not accepted here: the attachment row's
+    `file` column is a storage path resolved by the Django app's own storage
+    backend (S3 or local disk), which this FastAPI service has no visibility
+    into. Add attachments through the existing Django-side flow for now.
+
+    `reported_by`, `last_updated_by`, `closed_by` (auth_user foreign keys on
+    this table) are also not set here: this endpoint authenticates via an API
+    token (tmpl_api_auth), which has no corresponding Django `auth_user` row
+    to attribute them to. They stay NULL on creation, same as they would for
+    any record with no known human author yet.
+    """
+    errors = FieldErrors()
+
+    issue_reported_date = _get_date(payload, "issue_reported_date", errors, required=True)
+
+    vehicle_number_raw = _get_str(payload, "vehicle_number", errors, required=True, max_length=20)
+    vehicle_number = None
+    if vehicle_number_raw is not None:
+        try:
+            vehicle_number = validate_registration_number(vehicle_number_raw)
+        except HTTPException as e:
+            errors.add_from_http_exception("vehicle_number", e)
+
+    depot_raw = _get_str(payload, "depot", errors, required=True, max_length=100)
+    depot = None
+    if depot_raw is not None:
+        try:
+            depot = validate_depot(depot_raw)
+        except HTTPException as e:
+            errors.add_from_http_exception("depot", e)
+
+    severity = _get_choice(payload, "severity", SEVERITY_CHOICES, errors, required=True)
+
+    status_value = _get_choice(payload, "status", STATUS_CHOICES, errors,
+                                required=False, default=DEFAULT_STATUS)
+    team = _get_str(payload, "team", errors, required=False, max_length=50, default=DEFAULT_TEAM)
+    project_depot = _get_str(payload, "project_depot", errors, required=False, max_length=100)
+    vehicle_model = _get_str(payload, "vehicle_model", errors, required=False, max_length=100)
+
+    # NOT NULL in the database with no default, but optional per this API's
+    # contract — an omitted value is stored as "" (empty string), consistent
+    # with how this file's own `clean()` already treats "" as null on read.
+    alarm_type = _get_str(payload, "alarm_type", errors, required=False, max_length=100, default="")
+    issue = _get_str(payload, "issue", errors, required=False, default="")
+    cause = _get_str(payload, "cause", errors, required=False, default="")
+    solution = _get_str(payload, "solution", errors, required=False, default="")
+
+    battery_pack_id_serial_number = _get_str(payload, "battery_pack_id_serial_number", errors,
+                                              required=False, max_length=100)
+    asset_tag = _get_str(payload, "asset_tag", errors, required=False, max_length=100)
+    affected_quantity = _get_int(payload, "affected_quantity", errors, min_value=0)
+    fault_code = _get_str(payload, "fault_code", errors, required=False, max_length=100)
+    target_closure_date = _get_date(payload, "target_closure_date", errors, required=False)
+    owner = _get_str(payload, "owner", errors, required=False, max_length=100)
+    reinspection_date = _get_date(payload, "reinspection_date", errors, required=False)
+
+    # "suggested" values only (per the field spec) — length-checked, not
+    # restricted to a fixed choice set the way rca_category is.
+    rca_methodology = _get_str(payload, "rca_methodology", errors, required=False, max_length=100)
+    rca_category = _get_choice(payload, "rca_category", RCA_CATEGORY_CHOICES, errors, required=False)
+
+    resolved_by = _get_str(payload, "resolved_by", errors, required=False, max_length=100)
+    preventive_measures = _get_str(payload, "preventive_measures", errors, required=False)
+    observation = _get_str(payload, "observation", errors, required=False)
+    downtime_hours = _get_float(payload, "downtime_hours", errors)
+    issue_resolved_date = _get_date(payload, "issue_resolved_date", errors, required=False)
+    effectiveness_check = _get_choice(payload, "effectiveness_check", EFFECTIVENESS_CHECK_CHOICES,
+                                       errors, required=False, default=DEFAULT_EFFECTIVENESS_CHECK)
+    remarks = _get_str(payload, "remarks", errors, required=False)
+
+    if errors.errors:
+        return JSONResponse(status_code=status.HTTP_400_BAD_REQUEST, content=errors.errors)
+
+    now = datetime.now(IST)
+
+    insert = text("""
+        INSERT INTO vehicle_batteryinterventionlog (
+            issue_id, issue_reported_date, vehicle_number, depot, severity,
+            status, team, project_depot, vehicle_model, alarm_type,
+            battery_pack_id_serial_number, asset_tag, affected_quantity,
+            fault_code, target_closure_date, owner, reinspection_date,
+            issue, cause, rca_methodology, rca_category, solution,
+            resolved_by, preventive_measures, observation, downtime_hours,
+            issue_resolved_date, effectiveness_check, remarks,
+            created_at, updated_at
+        ) VALUES (
+            :issue_id, :issue_reported_date, :vehicle_number, :depot, :severity,
+            :status, :team, :project_depot, :vehicle_model, :alarm_type,
+            :battery_pack_id_serial_number, :asset_tag, :affected_quantity,
+            :fault_code, :target_closure_date, :owner, :reinspection_date,
+            :issue, :cause, :rca_methodology, :rca_category, :solution,
+            :resolved_by, :preventive_measures, :observation, :downtime_hours,
+            :issue_resolved_date, :effectiveness_check, :remarks,
+            :created_at, :updated_at
+        )
+        RETURNING id, issue_id, status, vehicle_number, severity, issue_reported_date
+    """)
+
+    params = {
+        "issue_reported_date": issue_reported_date,
+        "vehicle_number": vehicle_number,
+        "depot": depot,
+        "severity": severity,
+        "status": status_value,
+        "team": team,
+        "project_depot": project_depot,
+        "vehicle_model": vehicle_model,
+        "alarm_type": alarm_type,
+        "battery_pack_id_serial_number": battery_pack_id_serial_number,
+        "asset_tag": asset_tag,
+        "affected_quantity": affected_quantity,
+        "fault_code": fault_code,
+        "target_closure_date": target_closure_date,
+        "owner": owner,
+        "reinspection_date": reinspection_date,
+        "issue": issue,
+        "cause": cause,
+        "rca_methodology": rca_methodology,
+        "rca_category": rca_category,
+        "solution": solution,
+        "resolved_by": resolved_by,
+        "preventive_measures": preventive_measures,
+        "observation": observation,
+        "downtime_hours": downtime_hours,
+        "issue_resolved_date": issue_resolved_date,
+        "effectiveness_check": effectiveness_check,
+        "remarks": remarks,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    for attempt in range(ISSUE_ID_MAX_ATTEMPTS):
+        params["issue_id"] = generate_issue_id()
+        try:
+            row = db.execute(insert, params).one()
+            db.commit()
+            return JSONResponse(
+                status_code=status.HTTP_201_CREATED,
+                content={
+                    "id": row.id,
+                    "issue_id": row.issue_id,
+                    "status": row.status,
+                    "vehicle_number": row.vehicle_number,
+                    "severity": row.severity,
+                    "issue_reported_date": row.issue_reported_date.isoformat(),
+                },
+            )
+        except IntegrityError as e:
+            db.rollback()
+            # Only retry a genuine issue_id collision on the unique index —
+            # anything else (a real constraint violation) should surface,
+            # not be masked behind repeated retries.
+            if "issue_id" in str(e.orig) and attempt < ISSUE_ID_MAX_ATTEMPTS - 1:
+                logger.warning("issue_id collision on attempt %d, retrying", attempt + 1)
+                continue
+            logger.error("battery-intervention-log create failed: %s", e, exc_info=True)
+            raise HTTPException(status_code=500, detail="Internal Server Error")
+        except Exception as e:
+            db.rollback()
+            logger.error("battery-intervention-log create failed: %s", e, exc_info=True)
+            raise HTTPException(status_code=500, detail="Internal Server Error")
+
+    # Exhausted all attempts — vanishingly unlikely at 16.7M possible codes,
+    # but fail loudly rather than insert a row without a real issue_id.
+    logger.error("Could not generate a unique issue_id after %d attempts", ISSUE_ID_MAX_ATTEMPTS)
+    raise HTTPException(status_code=500, detail="Internal Server Error")

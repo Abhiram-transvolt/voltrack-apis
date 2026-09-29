@@ -29,7 +29,7 @@ def test_vendor_too_short_422(client):
 def test_invalid_registration_number_format(client):
     response = client.get("/api/v1/analytics/motor-temperature?registration_number=bad_reg!")
     assert response.status_code == 400
-    assert response.json()["detail"]["error"] == "INVALID_REGISTRATION_NUMBER"
+    assert "Invalid registration_number" in response.json()["detail"]
 
 
 def test_unsupported_vendor_rejected(client):

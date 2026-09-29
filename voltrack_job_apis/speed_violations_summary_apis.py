@@ -9,11 +9,13 @@ import time
 
 from aws_s3_service import AthenaService
 from .parameter_validator import (
-    validate_query_parameters, 
-    get_default_source, 
+    validate_query_parameters,
+    validate_date_range,
+    get_default_source,
     validate_source_regex,
     validate_vendor_strict as validate_vendor,
-    validate_spv_strict as validate_spv
+    validate_spv_strict as validate_spv,
+    validate_registration_number as validate_registration,
 )
 
 router = APIRouter()
@@ -43,21 +45,6 @@ if not logger.handlers:
     formatter = logging.Formatter("%(asctime)s - %(levelname)s - %(message)s")
     handler.setFormatter(formatter)
     logger.addHandler(handler)
-
-# ==========================================================
-# VALIDATION
-# ==========================================================
-
-REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
-
-
-def validate_registration(reg: str) -> str:
-    reg = reg.upper()
-
-    if not REG_NUMBER_REGEX.match(reg):
-        raise HTTPException(status_code=400, detail="Invalid registration_number")
-
-    return reg
 
 # ==========================================================
 # Vendor Mapping
@@ -252,6 +239,7 @@ async def get_speed_violations(
             }.items() if v is not None
         }
         validate_query_parameters(request, "speed-violations-summary", provided_params)
+        validate_date_range(start_date, end_date)
         
         # Filters
         filters = build_filters(

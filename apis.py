@@ -5,7 +5,11 @@ from datetime import datetime, timedelta
 from aws_s3_service import AthenaService
 from utils import ist_start_to_epoch_ms, ist_end_to_epoch_ms
 from query_columns import get_location_columns, get_bms_columns, get_mcu_columns, get_vcu_columns
-from voltrack_job_apis.parameter_validator import validate_query_parameters
+from voltrack_job_apis.parameter_validator import (
+    validate_query_parameters,
+    validate_registration_number,
+    validate_spv_strict as validate_spv,
+)
 import logging
 import time
 logger = logging.getLogger(__name__)
@@ -68,6 +72,7 @@ def get_bms_and_location(
     if end_dt < start_dt:
         raise HTTPException(status_code=400, detail="Invalid date range")
 
+    spv = validate_spv(spv)
     use_vcu = end_dt >= CUTOVER_DATE
     athena = AthenaService()
 
@@ -88,7 +93,7 @@ def get_bms_and_location(
     ]
 
     if registration_number:
-        where_clauses.insert(0, f"l.registration_number = '{registration_number}'")
+        where_clauses.insert(0, f"l.registration_number = '{validate_registration_number(registration_number)}'")
 
     if cursor:
         where_clauses.append(f"l.gps_time < {cursor}")
@@ -286,22 +291,16 @@ def get_location(
     validate_query_parameters(request, "location", provided_params)
     
     # Validate required parameters
-    if not registration_number or not registration_number.strip():
-        raise HTTPException(status_code=400, detail="registration_number is required and cannot be empty")
+    registration_number = validate_registration_number(registration_number)
     if not vendor or not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
-    if not spv or not spv.strip():
-        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+    spv = validate_spv(spv)
     if not start_date or not start_date.strip():
         raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
     if not end_date or not end_date.strip():
         raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
-    
+
     # Validate maximum length
-    if len(registration_number) > 50:
-        raise HTTPException(status_code=400, detail="registration_number exceeds maximum length of 50 characters")
-    if len(spv) > 100:
-        raise HTTPException(status_code=400, detail="spv exceeds maximum length of 100 characters")
     if len(vendor) > 100:
         raise HTTPException(status_code=400, detail="vendor exceeds maximum length of 100 characters")
     
@@ -402,22 +401,16 @@ def get_bms(
     Get BMS data for a vehicle within date range with cursor pagination
     """
     # Validate required parameters
-    if not registration_number or not registration_number.strip():
-        raise HTTPException(status_code=400, detail="registration_number is required and cannot be empty")
+    registration_number = validate_registration_number(registration_number)
     if not vendor or not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
-    if not spv or not spv.strip():
-        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+    spv = validate_spv(spv)
     if not start_date or not start_date.strip():
         raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
     if not end_date or not end_date.strip():
         raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
-    
+
     # Validate maximum length
-    if len(registration_number) > 50:
-        raise HTTPException(status_code=400, detail="registration_number exceeds maximum length of 50 characters")
-    if len(spv) > 100:
-        raise HTTPException(status_code=400, detail="spv exceeds maximum length of 100 characters")
     if len(vendor) > 100:
         raise HTTPException(status_code=400, detail="vendor exceeds maximum length of 100 characters")
     
@@ -533,22 +526,16 @@ def get_mcu(
     validate_query_parameters(request, "mcu", provided_params)
     
     # Validate required parameters
-    if not registration_number or not registration_number.strip():
-        raise HTTPException(status_code=400, detail="registration_number is required and cannot be empty")
+    registration_number = validate_registration_number(registration_number)
     if not vendor or not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
-    if not spv or not spv.strip():
-        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+    spv = validate_spv(spv)
     if not start_date or not start_date.strip():
         raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
     if not end_date or not end_date.strip():
         raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
-    
+
     # Validate maximum length
-    if len(registration_number) > 50:
-        raise HTTPException(status_code=400, detail="registration_number exceeds maximum length of 50 characters")
-    if len(spv) > 100:
-        raise HTTPException(status_code=400, detail="spv exceeds maximum length of 100 characters")
     if len(vendor) > 100:
         raise HTTPException(status_code=400, detail="vendor exceeds maximum length of 100 characters")
     
@@ -664,22 +651,16 @@ def get_vcu(
     validate_query_parameters(request, "vcu", provided_params)
     
     # Validate required parameters
-    if not registration_number or not registration_number.strip():
-        raise HTTPException(status_code=400, detail="registration_number is required and cannot be empty")
+    registration_number = validate_registration_number(registration_number)
     if not vendor or not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
-    if not spv or not spv.strip():
-        raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+    spv = validate_spv(spv)
     if not start_date or not start_date.strip():
         raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
     if not end_date or not end_date.strip():
         raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
-    
+
     # Validate maximum length
-    if len(registration_number) > 50:
-        raise HTTPException(status_code=400, detail="registration_number exceeds maximum length of 50 characters")
-    if len(spv) > 100:
-        raise HTTPException(status_code=400, detail="spv exceeds maximum length of 100 characters")
     if len(vendor) > 100:
         raise HTTPException(status_code=400, detail="vendor exceeds maximum length of 100 characters")
     
@@ -788,18 +769,10 @@ def get_latest_vehicle_distance(
         raise HTTPException(status_code=400, detail="vendor exceeds maximum length of 100 characters")
     
     # Validate optional parameters if provided
-    if registration_number is not None:
-        if not registration_number.strip():
-            raise HTTPException(status_code=400, detail="registration_number cannot be empty if provided")
-        if len(registration_number) > 50:
-            raise HTTPException(status_code=400, detail="registration_number exceeds maximum length of 50 characters")
-    
-    if spv is not None:
-        if not spv.strip():
-            raise HTTPException(status_code=400, detail="spv cannot be empty if provided")
-        if len(spv) > 100:
-            raise HTTPException(status_code=400, detail="spv exceeds maximum length of 100 characters")
-    
+    registration_number = validate_registration_number(registration_number)
+
+    spv = validate_spv(spv)
+
     # Validate dates if provided
     start_epoch_ms = None
     end_epoch_ms = None
@@ -916,12 +889,10 @@ def get_bms_updated(
     columns: Optional[str] = Query(default=None)  # comma-separated
 ):
     
-    if not registration_number.strip():
-        raise HTTPException(status_code=400, detail="registration_number required")
+    registration_number = validate_registration_number(registration_number)
     if not vendor.strip():
         raise HTTPException(status_code=400, detail="vendor required")
-    if not spv.strip():
-        raise HTTPException(status_code=400, detail="spv required")
+    spv = validate_spv(spv)
 
     try:
         start_dt = datetime.strptime(start_date, "%Y-%m-%d")

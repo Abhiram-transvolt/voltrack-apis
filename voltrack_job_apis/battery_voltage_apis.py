@@ -9,10 +9,11 @@ import time
 from fastapi.concurrency import run_in_threadpool
 from aws_s3_service import AthenaService
 from .parameter_validator import (
-    validate_query_parameters, 
+    validate_query_parameters,
     get_default_source,
     validate_vendor_strict as validate_vendor,
-    validate_spv_strict as validate_spv
+    validate_spv_strict as validate_spv,
+    validate_registration_number as validate_registration,
 )
 
 router = APIRouter()
@@ -34,18 +35,6 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # ---------------------------------------------------------
 # Validation Utilities
 # ---------------------------------------------------------
-REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
-
-
-def validate_registration(reg: str) -> str:
-    reg = reg.upper()
-    if not REG_NUMBER_REGEX.match(reg):
-        raise HTTPException(status_code=400, detail="Invalid registration_number")
-    return reg
-
-
-
-
 
 # ---------------------------------------------------------
 # Vendor Mapping
@@ -257,6 +246,8 @@ async def get_battery_voltage_temperature(
             }.items() if v is not None
         }
         validate_query_parameters(request, "battery-voltage", provided_params)
+        # Ordering + mandatory-pairing + no-future-dates already enforced
+        # above via validate_date_range() at the top of this function.
         
         # Build filters with validated parameters
         filters = build_filters(

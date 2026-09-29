@@ -6,7 +6,9 @@ from typing import Optional
 from datetime import datetime, timedelta, timezone
 from .parameter_validator import (
     validate_vendor_strict as validate_vendor,
-    validate_spv_strict as validate_spv
+    validate_spv_strict as validate_spv,
+    validate_date_range,
+    validate_registration_number,
 )
 import logging
 import time
@@ -38,12 +40,14 @@ async def get_live_alerts(
     start_api = time.time()
     logger.info(f"Request /livealerts from {request.client.host}")
 
+    validate_date_range(start_date, end_date)
+
     filters = []
     params = {}
     
     if registration_number:
         filters.append("registration_number = :reg")
-        params["reg"] = sanitize(registration_number)
+        params["reg"] = validate_registration_number(registration_number)
     
     if vendor:
         filters.append("vendor = :vendor")

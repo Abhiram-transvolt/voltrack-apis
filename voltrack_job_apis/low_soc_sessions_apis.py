@@ -13,16 +13,17 @@ from api_auth_service import get_db
 from aws_s3_service import AthenaService
 from .parameter_validator import (
     validate_query_parameters,
+    validate_date_range,
     get_default_source_soc,
     validate_vendor_strict as validate_vendor,
-    validate_spv_strict as validate_spv
+    validate_spv_strict as validate_spv,
+    validate_registration_number as validate_registration,
 )
 
 router = APIRouter()
 athena = AthenaService()
 TABLE = '"voltrack_jobs".low_soc_sessions'
 IST = timezone(timedelta(hours=5, minutes=30))
-REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
 logger = logging.getLogger("low_soc_api")
 
 
@@ -129,16 +130,6 @@ def get_depot_mapping(db: Session, registration_numbers):
         row["registration_number"]: row["depot"]
         for row in rows
     }
-
-# ---------------------------------------------------------
-# Validation Utilities
-# ---------------------------------------------------------
-def validate_registration(reg: str) -> str:
-    reg = reg.upper()
-    if not REG_NUMBER_REGEX.match(reg):
-        raise HTTPException(status_code=400, detail="Invalid registration_number")
-    return reg
-
 
 
 
@@ -255,6 +246,7 @@ async def get_discharge_sessions(
             }.items() if v is not None
         }
         validate_query_parameters(request, "low-soc-sessions", provided_params)
+        validate_date_range(start_date, end_date)
         
         filters = build_filters(registration_number, vendor, spv, start_date, end_date)
 

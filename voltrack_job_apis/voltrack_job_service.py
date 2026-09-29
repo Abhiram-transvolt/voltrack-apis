@@ -5,10 +5,17 @@ from .db_connection import get_db
 from api_auth_service import get_db as get_auth_db
 from typing import Optional
 from datetime import datetime, timedelta
+from .parameter_validator import (
+    validate_date_range,
+    validate_registration_number,
+    validate_spv_strict as validate_spv,
+)
+# from warnings import deprecated
+from typing_extensions import deprecated
 
 router = APIRouter()
 
-
+@deprecated('This endpoint is deprecated and will be removed in future versions. Please use the new endpoints for vehicle SOH analytics.')
 @router.get("/vehicle-soh-daily")
 def get_vehicle_soh_daily(
     registration_number: Optional[str] = Query(default=None, description="Vehicle registration number (optional)"),
@@ -25,10 +32,12 @@ def get_vehicle_soh_daily(
     Otherwise filters based on provided parameters.
     """
     try:
+        validate_date_range(start_date, end_date)
+
         # Build WHERE clause based on parameters
         where_clauses = []
         params = {}
-        
+
         # Check if any filter parameter is provided
         has_filters = any([registration_number, spv, vendor, start_date, end_date])
         
@@ -46,11 +55,11 @@ def get_vehicle_soh_daily(
             # Apply filters based on provided parameters
             if registration_number:
                 where_clauses.append("registration_number = :registration_number")
-                params["registration_number"] = registration_number
+                params["registration_number"] = validate_registration_number(registration_number)
             
             if spv:
                 where_clauses.append("spv = :spv")
-                params["spv"] = spv
+                params["spv"] = validate_spv(spv)
             
             if vendor:
                 where_clauses.append("lower(vendor) = lower(:vendor)")

@@ -193,6 +193,17 @@ class TestExtremeEvents:
         query = mock_athena.call_args[0][0]
         assert "ABS(soc_change) >= 35" in query
 
+    def test_zero_threshold_rejected(self, client):
+        # ABS(soc_change) >= 0 is always true -- this would silently return
+        # every row instead of erroring, so it's rejected outright.
+        response = client.get("/api/v1/analytics/soc-jump-drop/extreme-events?threshold=0")
+        assert response.status_code == 422
+
+    def test_negative_threshold_rejected(self, client):
+        # Same failure mode as threshold=0: ABS(x) >= -5 is always true.
+        response = client.get("/api/v1/analytics/soc-jump-drop/extreme-events?threshold=-5")
+        assert response.status_code == 422
+
     def test_valid_data(self, client, mock_athena):
         mock_athena.return_value = [{
             "registration_number": "MH12AB1234", "event_type": "DROP",

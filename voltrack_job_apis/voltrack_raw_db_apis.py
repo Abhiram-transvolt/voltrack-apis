@@ -4,7 +4,11 @@ from typing import Optional, List, Dict
 from fastapi import APIRouter, Query, HTTPException, Request
 from datetime import datetime
 from sqlalchemy import text
-from .parameter_validator import validate_query_parameters
+from .parameter_validator import (
+    validate_query_parameters,
+    validate_registration_number,
+    validate_spv_strict,
+)
 
 router = APIRouter()
 
@@ -15,8 +19,10 @@ def normalize_vendor(vendor: str) -> str:
 
 
 def normalize_spv(spv: Optional[str]) -> Optional[str]:
-    """Normalize SPV name to uppercase. Accepts both lower and upper case."""
-    return spv.upper() if spv else spv
+    """Normalize + validate spv against the fixed VALID_SPVS list. Kept under
+    its old name since it's the drop-in replacement used at the one call
+    site below; validate_spv_strict raises 400 on anything not in the list."""
+    return validate_spv_strict(spv)
 
 
 def _validate_params(
@@ -33,11 +39,15 @@ def _validate_params(
     if len(vendor) > 100:
         raise HTTPException(status_code=400, detail="vendor exceeds maximum length of 100 characters")
     
-    if spv is not None and len(spv) > 100:
-        raise HTTPException(status_code=400, detail="spv exceeds maximum length of 100 characters")
-    
-    if registration_number is not None and len(registration_number) > 50:
-        raise HTTPException(status_code=400, detail="registration_number exceeds maximum length of 50 characters")
+    # Also raises if spv isn't one of VALID_SPVS; the return value is
+    # discarded here since normalization happens once, centrally, in
+    # get_raw_parsed_data() via normalize_spv().
+    validate_spv_strict(spv)
+
+    # Also raises on malformed input (wrong length/charset); the return
+    # value is discarded here since normalization happens once, centrally,
+    # in get_raw_parsed_data().
+    validate_registration_number(registration_number)
     
     if start_date:
         try:
@@ -89,6 +99,7 @@ def get_raw_parsed_data(
     # Normalize vendor and spv to uppercase for case-insensitive matching
     vendor = normalize_vendor(vendor)
     spv = normalize_spv(spv)
+    registration_number = validate_registration_number(registration_number)
     
     with raw_db_engine.connect() as connection:
         # First, get total count

@@ -7,7 +7,11 @@ from query_columns import (
 	get_bms_raw_parsed_columns,
 	get_vcu_raw_parsed_columns,
 )
-from voltrack_job_apis.parameter_validator import validate_query_parameters
+from voltrack_job_apis.parameter_validator import (
+    validate_query_parameters,
+    validate_registration_number,
+    validate_spv_strict as validate_spv,
+)
 from typing import Optional
 router = APIRouter()
 
@@ -26,21 +30,15 @@ def _validate_common_params(
 	start_date: str,
 	end_date: str,
 ):
-	if not registration_number or not registration_number.strip():
-		raise HTTPException(status_code=400, detail="registration_number is required and cannot be empty")
+	validate_registration_number(registration_number)
 	if not vendor or not vendor.strip():
 		raise HTTPException(status_code=400, detail="vendor is required and cannot be empty")
-	if not spv or not spv.strip():
-		raise HTTPException(status_code=400, detail="spv is required and cannot be empty")
+	validate_spv(spv)
 	if not start_date or not start_date.strip():
 		raise HTTPException(status_code=400, detail="start_date is required and cannot be empty")
 	if not end_date or not end_date.strip():
 		raise HTTPException(status_code=400, detail="end_date is required and cannot be empty")
 
-	if len(registration_number) > 50:
-		raise HTTPException(status_code=400, detail="registration_number exceeds maximum length of 50 characters")
-	if len(spv) > 100:
-		raise HTTPException(status_code=400, detail="spv exceeds maximum length of 100 characters")
 	if len(vendor) > 100:
 		raise HTTPException(status_code=400, detail="vendor exceeds maximum length of 100 characters")
 
@@ -123,9 +121,9 @@ def _execute_raw_parsed_query(
 
     base_where_clauses = [
         _build_time_where(start_date, end_date),
-        f"spv = '{spv}'",
+        f"spv = '{validate_spv(spv)}'",
         f"lower(vendor) = lower('{vendor}')",
-        f"registration_number = '{registration_number}'",
+        f"registration_number = '{validate_registration_number(registration_number)}'",
     ]
 
     where_clauses = list(base_where_clauses)

@@ -12,6 +12,14 @@ def test_invalid_registration_number(client):
     assert response.status_code == 400
 
 
+def test_registration_number_partial_rejected(client):
+    # BFI-1768: a partial value like "MP" used to slip through with no
+    # error/info message. Registration numbers must be the full 10-char
+    # plate now.
+    response = client.get("/api/v1/analytics/voltage-differential?registration_number=MP")
+    assert response.status_code == 400
+
+
 def test_invalid_vendor(client):
     response = client.get("/api/v1/analytics/voltage-differential?vendor=nope")
     assert response.status_code == 400

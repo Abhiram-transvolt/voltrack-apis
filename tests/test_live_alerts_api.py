@@ -48,18 +48,12 @@ def test_valid_data(client, mock_db_session):
     assert item["rule"] == "Overspeed"
 
 
-def test_registration_number_quotes_stripped(client, mock_db_session):
-    """sanitize() strips single quotes to guard the raw f-string-free params
-    dict passed to SQLAlchemy text(); it does not enforce a strict format."""
-    captured = {}
-
-    def fake_execute(query, params):
-        captured["params"] = params
-        return []
-
-    mock_db_session.execute.side_effect = fake_execute
-    client.get("/api/v1/analytics/livealerts?registration_number=MH12'AB1234")
-    assert captured["params"]["reg"] == "MH12AB1234"
+def test_registration_number_invalid_chars_rejected(client, mock_db_session):
+    """registration_number now goes through validate_registration_number(),
+    which rejects non-alphanumeric input outright instead of silently
+    stripping it via sanitize()."""
+    response = client.get("/api/v1/analytics/livealerts?registration_number=MH12'AB1234")
+    assert response.status_code == 400
 
 
 def test_vendor_and_spv_normalized(client, mock_db_session):
@@ -121,3 +115,21 @@ def test_default_limit_applied(client, mock_db_session):
     mock_db_session.execute.side_effect = fake_execute
     client.get("/api/v1/analytics/livealerts")
     assert captured["params"]["limit"] == 100
+
+
+def test_end_date_before_start_date_returns_400(client):
+    """Regression test: this endpoint had no ordering check at all — an
+    inverted range silently returned 200 with an empty/wrong result set."""
+    response = client.get(
+        "/api/v1/analytics/livealerts?start_date=2026-08-15&end_date=2026-08-01"
+    )
+    assert response.status_code == 400
+    assert "end_date" in response.json()["detail"]
+
+
+def test_end_date_after_start_date_is_allowed(client, mock_db_session):
+    mock_db_session.execute.return_value = []
+    response = client.get(
+        "/api/v1/analytics/livealerts?start_date=2026-08-01&end_date=2026-08-15"
+    )
+    assert response.status_code == 200

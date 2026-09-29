@@ -12,10 +12,17 @@ from sqlalchemy import text
 from api_auth_service import get_db
 from aws_s3_service import AthenaService
 from .parameter_validator import (
-    validate_query_parameters, 
+    validate_query_parameters,
     get_default_source,
     validate_vendor_strict as validate_vendor,
-    validate_spv_strict as validate_spv
+    validate_spv_strict as validate_spv,
+    validate_registration_number as validate_registration,
+    # Aliased: this module's own local validate_date_range (mandatory
+    # pairing, no future dates) is already wired into /daily-soh. /all-soh
+    # has never enforced that stricter contract, so it gets only the
+    # inverted-range check, under a different name to avoid colliding with
+    # the local one.
+    validate_date_range as validate_date_order,
 )
 
 router = APIRouter()
@@ -44,8 +51,6 @@ logger.addHandler(handler)
 # Validation Utilities
 # ---------------------------------------------------------
 
-REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
-
 SPV_VENDOR_MAPPING = {
     "intangles": ["ULTRATECH", "VECV", "MBMT", "UMT"],
     "eka": ["NAGPUR", "UMT", "MBMT"],
@@ -60,12 +65,6 @@ for vendor, spvs in SPV_VENDOR_MAPPING.items():
     for spv in spvs:
         SPV_TO_VENDOR[spv.upper()] = vendor
 
-
-def validate_registration(reg: str) -> str:
-    reg = reg.upper()
-    if not REG_NUMBER_REGEX.match(reg):
-        raise HTTPException(status_code=400, detail="Invalid registration_number")
-    return reg
 
 
 
@@ -251,7 +250,10 @@ async def get_daily_soh(
             }.items() if v is not None
         }
         validate_query_parameters(request, "daily-soh", provided_params)
-        
+        # Ordering + mandatory-pairing + no-future-dates already fully
+        # enforced above via validate_date_range() at the top of this
+        # function (line ~187) — no second check needed here.
+
         filters = build_filters(registration_number, vendor, spv, start_date, end_date)
         
         # Apply default source based on SPV or vendor if not explicitly provided
@@ -573,6 +575,8 @@ async def latest_soh_all_vehicles(
     client_host = request.client.host
 
     try:
+
+        validate_date_order(start_date, end_date)
 
         # ======================================================
         # VEHICLE MASTER FILTERS

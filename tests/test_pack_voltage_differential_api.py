@@ -17,11 +17,18 @@ from datetime import date, timedelta
 import pytest
 
 
-def test_registration_number_prefix_match_uses_like(client, mock_athena):
+def test_registration_number_partial_rejected(client):
+    # Partial registration numbers used to silently prefix-match via LIKE;
+    # now they're rejected outright -- the full 10-char plate is required.
+    response = client.get("/api/v1/analytics/pack-voltage-imbalance?registration_number=MH12")
+    assert response.status_code == 400
+
+
+def test_registration_number_full_match_uses_equality(client, mock_athena):
     mock_athena.return_value = []
-    client.get("/api/v1/analytics/pack-voltage-imbalance?registration_number=MH12")
+    client.get("/api/v1/analytics/pack-voltage-imbalance?registration_number=MH12AB1234")
     query = mock_athena.call_args[0][0]
-    assert "registration_number LIKE 'MH12%'" in query
+    assert "registration_number = 'MH12AB1234'" in query
 
 
 def test_invalid_vendor(client):

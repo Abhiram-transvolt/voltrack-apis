@@ -15,6 +15,10 @@ from .parameter_validator import (
     validate_vendor_strict as validate_vendor,
     validate_spv_strict as validate_spv
 )
+from .parameter_validator import (
+    validate_registration_number as validate_registration,
+    validate_spv_strict as validate_spv,
+)
 
 router = APIRouter()
 athena = AthenaService()
@@ -30,7 +34,6 @@ logger.setLevel(logging.INFO)
 # ---------------------------------------------------------
 # Regex Validation
 # ---------------------------------------------------------
-REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
 SAFE_STRING_REGEX = re.compile(r"^[A-Za-z0-9_\-]+$")
 SAFE_WORD_REGEX = re.compile(r"^[A-Za-z0-9_\-\s]+$")
 
@@ -39,30 +42,57 @@ SAFE_WORD_REGEX = re.compile(r"^[A-Za-z0-9_\-\s]+$")
 # ---------------------------------------------------------
 # Validation Utilities
 # ---------------------------------------------------------
-def validate_registration(reg: str) -> str:
+def validate_safe_string(
+    value: str,
+    field: str
+) -> str:
 
-    reg = reg.upper().strip()
+    value = value.strip()
 
-    if not REG_NUMBER_REGEX.match(reg):
+    if not SAFE_STRING_REGEX.match(value):
 
         raise HTTPException(
             status_code=400,
             detail={
-                "error": "INVALID_REGISTRATION_NUMBER",
+                "error": f"INVALID_{field.upper()}",
                 "message": (
-                    "registration_number can only contain "
-                    "A-Z, 0-9 and hyphen (-)"
+                    f"{field} contains invalid characters"
                 )
             }
         )
 
-    return reg
+    return value
 
-def resolve_motor_temperature_source(
-    vendor: Optional[str],
-    spv: Optional[str],
-    source: Optional[str]
-) -> Optional[str]:
+
+def validate_safe_word(
+    value: str,
+    field: str
+) -> str:
+
+    value = value.strip()
+
+    if not SAFE_WORD_REGEX.match(value):
+
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": f"INVALID_{field.upper()}",
+                "message": (
+                    f"{field} contains invalid characters"
+                )
+            }
+        )
+
+    return value
+
+
+SOURCE_MAPPING = {
+    "eka": ["mcu_raw_parsed"],
+    "intangles": ["mcu", "mcu_raw_parsed"]
+}
+
+
+def get_motor_temperature_default_source(vendor: Optional[str]) -> Optional[str]:
     """
     Resolves the source by mapping generic sources (raw_parsed, translated)
     to motor_temperature specific sources (mcu_raw_parsed, mcu).

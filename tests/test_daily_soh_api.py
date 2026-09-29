@@ -433,3 +433,23 @@ class TestAllSoh:
         params = mock_db_session.execute.call_args[0][1]
         assert params["company_name"] == "%Ultra%"
         assert params["depot"] == "%Mumbai%"
+
+    def test_end_date_before_start_date_returns_400(self, client):
+        """Regression test: /all-soh had no ordering check at all — unlike
+        /daily-soh, which already rejects this via its own stricter,
+        mandatory-pairing validator."""
+        response = client.get(
+            "/api/v1/analytics/daily-soh/all-soh?start_date=2026-08-15&end_date=2026-08-01"
+        )
+        assert response.status_code == 400
+        assert "end_date" in response.json()["detail"]
+
+    def test_partial_date_range_still_allowed(self, client, mock_db_session, mock_athena):
+        """/all-soh must keep allowing a one-sided range — only the inverted
+        case is now rejected, not partial ranges or missing dates."""
+        mock_result = MagicMock()
+        mock_result.mappings().all.return_value = []
+        mock_db_session.execute.return_value = mock_result
+
+        response = client.get("/api/v1/analytics/daily-soh/all-soh?start_date=2026-08-01")
+        assert response.status_code == 200

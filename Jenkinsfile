@@ -87,6 +87,38 @@ pipeline {
             }
         }
 
+        stage('Tester Sign-off') {
+            when { anyOf { branch 'uat'; branch 'production' } }
+            steps {
+                slackSend(channel: 'D0BGGPYMDH6', color: 'warning',
+                    message: "Tester sign-off needed: voltrack-apis #${env.BUILD_NUMBER} deploying to ${env.DEPLOY_ENV} (${env.GIT_SHA}). Review: ${env.BUILD_URL}console")
+                slackSend(channel: 'C0AQ2V8NY85', color: 'warning',
+                    message: "Tester sign-off needed: voltrack-apis #${env.BUILD_NUMBER} deploying to ${env.DEPLOY_ENV} (${env.GIT_SHA}). Review: ${env.BUILD_URL}console")
+                script {
+                    def approved
+                    try {
+                        timeout(time: 24, unit: 'HOURS') {
+                            approved = input(
+                                id: 'TesterSignoff',
+                                message: "Confirm all test cases pass and quality OK for ${env.DEPLOY_ENV} deploy?",
+                                submitter: 'shresth',
+                                parameters: [booleanParam(defaultValue: false, name: 'Approved')]
+                            )
+                        }
+                    } catch (err) {
+                        slackSend(channel: 'D0BGGPYMDH6', color: 'danger',
+                            message: "Tester sign-off timed out (24h) or was aborted for ${env.JOB_NAME} #${env.BUILD_NUMBER} - deploy cancelled.")
+                        slackSend(channel: 'C0AQ2V8NY85', color: 'danger',
+                            message: "Tester sign-off timed out (24h) or was aborted for ${env.JOB_NAME} #${env.BUILD_NUMBER} - deploy cancelled.")
+                        error("Tester sign-off timed out or aborted - deploy cancelled.")
+                    }
+                    if (!approved) {
+                        error("Tester sign-off rejected - aborting deploy.")
+                    }
+                }
+            }
+        }
+
         stage('Deploy (CloudFormation)') {
             steps {
                 withCredentials([
@@ -170,6 +202,8 @@ print(' '.join(f'{k}={v}' for k, v in kv.items()))
     post {
         success {
             script {
+                slackSend(channel: 'C0C2L8WHDC1', color: 'good',
+                    message: "voltrack-apis ${env.DEPLOY_ENV} #${env.BUILD_NUMBER} (${env.IMAGE_TAG}) - SUCCESS - ${env.BUILD_URL}")
                 try {
                     withCredentials([string(credentialsId: 'slack-webhook', variable: 'SLACK_WEBHOOK_URL')]) {
                         sh '''
@@ -185,6 +219,8 @@ print(' '.join(f'{k}={v}' for k, v in kv.items()))
         }
         failure {
             script {
+                slackSend(channel: 'C0C2L8WHDC1', color: 'danger',
+                    message: "voltrack-apis ${env.DEPLOY_ENV ?: 'unknown'} #${env.BUILD_NUMBER} - FAILED - ${env.BUILD_URL}")
                 try {
                     withCredentials([string(credentialsId: 'slack-webhook', variable: 'SLACK_WEBHOOK_URL')]) {
                         sh '''

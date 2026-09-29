@@ -330,14 +330,14 @@ class TestValidateRegistration:
     def test_lowercase_normalized(self):
         assert validate_registration("mh12ab1234") == "MH12AB1234"
 
-    def test_hyphenated_allowed(self):
-        assert validate_registration("MH-12-AB-1234") == "MH-12-AB-1234"
-
     @pytest.mark.parametrize("bad_value", [
         "INVALID_REG",       # underscore not allowed
         "MH12AB1234;DROP",   # sql injection attempt
         "MH12 AB1234",       # space
         "MH12AB1234'--",
+        "MH-12-AB-1234",     # hyphens not allowed -- not a real plate format
+        "MH40D",             # too short / partial -- see BFI-1765/BFI-1768
+        "MH12AB12345",       # too long
         "",
     ])
     def test_invalid_values_rejected(self, bad_value):

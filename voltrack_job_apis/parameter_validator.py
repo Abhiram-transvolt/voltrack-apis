@@ -8,8 +8,8 @@ Provides strict validation for query parameters to:
 """
 
 from fastapi import HTTPException, Request
-from typing import Optional, Dict, Any
-from datetime import date
+from typing import Optional, Dict, Any, Union
+from datetime import date, datetime
 import re
 
 # Define allowed parameters for each endpoint
@@ -162,6 +162,17 @@ ENDPOINT_PARAMETERS = {
         "required": {"vendor", "start_date", "end_date"},
         "optional": {"spv", "registration_number"},
     },
+
+    # Raw Data CSV Export APIs (caller-selected columns, <= 1 week range)
+    "raw-data-location-export": {
+        "required": {"vendor", "start_date", "end_date"},
+        "optional": {"spv", "registration_number", "columns"},
+    },
+
+    "raw-data-bms-export": {
+        "required": {"vendor", "start_date", "end_date"},
+        "optional": {"spv", "registration_number", "columns"},
+    },
     
     # Raw DB APIs
     "vcu-raw-parsed": {
@@ -251,6 +262,44 @@ def validate_query_parameters(
         )
     
     return {"valid": True, "warnings": []}
+
+def _as_date(value: Union[str, date, None]) -> Optional[date]:
+    """Coerce a date-or-YYYY-MM-DD-string to a date. Returns None, rather
+    than raising, on anything unparseable — malformed-format errors belong to
+    whatever endpoint-specific parsing runs afterward, not to this check."""
+    if value is None or isinstance(value, date):
+        return value
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def validate_date_range(
+    start: Union[str, date, None],
+    end: Union[str, date, None],
+    start_field: str = "start_date",
+    end_field: str = "end_date",
+) -> None:
+    """
+    Reject an inverted date range (end before start) with a 400.
+
+    Accepts either `date` objects (endpoints typed `Optional[date]`) or plain
+    "YYYY-MM-DD" strings (endpoints typed `Optional[str]`, parsed later via
+    utils.ist_start_to_epoch_ms) — the two styles both exist across these
+    endpoints, so this works with whichever a given file already uses.
+
+    A value that fails to parse as a date is left for that endpoint's own
+    parsing to reject with its own message; this function only ever raises
+    for a range that parses fine but is backwards.
+    """
+    start_d, end_d = _as_date(start), _as_date(end)
+    if start_d and end_d and end_d < start_d:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{end_field} must not be earlier than {start_field}.",
+        )
+
 
 VENDOR_SPV_SOURCE_MAPPING = {
     ("eka", "nagpur"): "raw_parsed",
@@ -360,3 +409,34 @@ def validate_spv_strict(spv: Optional[str]) -> Optional[str]:
             detail=f"spv '{spv.upper()}' is not supported"
         )
     return spv.upper()
+
+# ---------------------------------------------------------
+# Registration number
+# ---------------------------------------------------------
+# Vehicle registration numbers in this system are always the full plate:
+# state + district + series + number (e.g. "MH12AB1234") — exactly 10
+# alphanumeric characters. A shorter value is a partial/typo'd input, not a
+# valid filter; several endpoints used to silently treat it as a prefix
+# search (LIKE 'xxx%'), which hid the mistake instead of reporting it.
+REGISTRATION_NUMBER_LENGTH = 10
+REGISTRATION_NUMBER_REGEX = re.compile(r"^[A-Z0-9]+$")
+
+def validate_registration_number(registration_number: Optional[str]) -> Optional[str]:
+    """
+    Single source of truth for validating a registration_number query param.
+    Every endpoint that accepts registration_number should call this instead
+    of rolling its own regex/length check.
+    """
+    if registration_number is None:
+        return None
+    reg = registration_number.strip().upper()
+    if not REGISTRATION_NUMBER_REGEX.match(reg) or len(reg) != REGISTRATION_NUMBER_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Invalid registration_number '{registration_number}'. "
+                f"Must be the full {REGISTRATION_NUMBER_LENGTH}-character vehicle "
+                f"registration number (e.g. 'MH12AB1234')."
+            ),
+        )
+    return reg

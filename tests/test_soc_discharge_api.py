@@ -139,17 +139,23 @@ class TestEfficiencyTrend:
         assert item["efficiency_kwh_per_km"] == 0.5
         assert item["distance_km"] == 100.0
 
-    def test_registration_number_is_sanitized_not_strictly_validated(self, client, mock_athena):
-        """This endpoint uses sanitize() (quote-stripping) rather than the
-        strict REG_NUMBER_REGEX validator used elsewhere, so lowercase/odd
-        but quote-free registration numbers are accepted as-is."""
+    def test_registration_number_lowercase_normalized(self, client, mock_athena):
+        """This endpoint now goes through validate_registration_number(),
+        which uppercases and strictly validates -- same as every other
+        endpoint."""
         mock_athena.return_value = []
         response = client.get(
             "/api/v1/analytics/soc-discharge/efficiency-trend?registration_number=mh12ab1234"
         )
         assert response.status_code == 200
         query = mock_athena.call_args[0][0]
-        assert "registration_number = 'mh12ab1234'" in query
+        assert "registration_number = 'MH12AB1234'" in query
+
+    def test_registration_number_invalid_chars_rejected(self, client):
+        response = client.get(
+            "/api/v1/analytics/soc-discharge/efficiency-trend?registration_number=mh12'ab1234"
+        )
+        assert response.status_code == 400
 
     def test_date_filters_applied(self, client, mock_athena):
         mock_athena.return_value = []

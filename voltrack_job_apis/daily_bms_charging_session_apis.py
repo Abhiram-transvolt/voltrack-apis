@@ -9,7 +9,8 @@ from fastapi.concurrency import run_in_threadpool
 from aws_s3_service import AthenaService
 from .parameter_validator import (
     validate_vendor_strict as validate_vendor,
-    validate_spv_strict as validate_spv
+    validate_spv_strict as validate_spv,
+    validate_registration_number as validate_registration,
 )
 
 router = APIRouter()
@@ -19,17 +20,6 @@ TABLE = '"voltrack_silver".daily_distance'
 
 logger = logging.getLogger("daily_bms_charging_session_api")
 logger.setLevel(logging.INFO)
-
-REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
-
-def validate_registration(reg: str) -> str:
-    reg = reg.upper()
-    if not REG_NUMBER_REGEX.match(reg):
-        raise HTTPException(status_code=400, detail="Invalid registration_number")
-    return reg
-
-
-
 
 
 
@@ -66,9 +56,14 @@ async def get_daily_bms_charging_session(
     logger.info("Executing daily BMS charging session query")
 
     # Validate combinations
-    
+    if start_date and end_date and end_date < start_date:
+        raise HTTPException(
+            status_code=400,
+            detail="end_date must not be earlier than start_date.",
+        )
+
     filters = []
-    
+
     if registration_number:
         filters.append(f"registration_number = '{validate_registration(registration_number)}'")
     if spv:

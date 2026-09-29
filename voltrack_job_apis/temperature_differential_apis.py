@@ -8,11 +8,12 @@ import logging
 
 from aws_s3_service import AthenaService
 from .parameter_validator import (
-    validate_query_parameters, 
-    get_default_source, 
+    validate_query_parameters,
+    get_default_source,
     validate_source_regex,
     validate_vendor_strict as validate_vendor,
-    validate_spv_strict as validate_spv
+    validate_spv_strict as validate_spv,
+    validate_registration_number as validate_registration,
 )
 
 router = APIRouter()
@@ -32,18 +33,6 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s"
 )
 logger = logging.getLogger("temperature_differential_api")
-
-# ----------------------
-# Validation
-# ----------------------
-REG_NUMBER_REGEX = re.compile(r"^[A-Z0-9\-]+$")
-
-def validate_registration(reg: str) -> str:
-    reg = reg.upper()
-    if not REG_NUMBER_REGEX.match(reg):
-        raise HTTPException(status_code=400, detail="Invalid registration_number")
-    return reg
-
 
 
 # ---------------------------------------------------------
@@ -250,6 +239,8 @@ async def get_temperature_differential(
         }.items() if v is not None
     }
     validate_query_parameters(request, "temperature-differential", provided_params)
+    # Ordering + mandatory-pairing + no-future-dates already enforced
+    # above via validate_date_range() at the top of this function.
 
     filters = build_filters(registration_number, vendor, spv, start_date, end_date)
     effective_source = source or get_default_source(vendor, spv)
