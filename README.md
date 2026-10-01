@@ -1,5 +1,7 @@
 # Voltrack APIs Documentation
 
+Voltrack APIs - REST APIs that serve vehicle GPS location and battery (BMS) telemetry data.
+
 ## Overview
 
 Voltrack APIs provide access to vehicle telemetry data including GPS location tracking and Battery Management System (BMS) metrics. The APIs query data from AWS Athena for scalable analytics.
