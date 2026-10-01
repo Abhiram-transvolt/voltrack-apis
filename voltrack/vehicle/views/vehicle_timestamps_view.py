@@ -79,7 +79,11 @@ def vehicle_timestamps_view(request):
             if selected_spv:
                 api_params['spv'] = selected_spv.lower()
                 
-            base_url = getattr(settings, "TWINS_API_URL", "https://twins.transvolt.org/")
+            # settings.TWINS_API_URL is always *present* (set from an env var
+            # in settings.py) but is None whenever that env var isn't set --
+            # getattr's default only kicks in for a missing attribute, not a
+            # None one, so it alone doesn't catch this. `or` does.
+            base_url = getattr(settings, "TWINS_API_URL", None) or "https://twins.transvolt.org/"
             if not base_url.endswith('/'):
                 base_url += '/'
             
