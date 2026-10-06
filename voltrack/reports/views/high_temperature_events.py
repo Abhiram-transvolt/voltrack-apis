@@ -8,8 +8,18 @@ import logging
 import json
 import csv
 from datetime import datetime, timedelta
+from urllib.parse import urlencode
 
 logger = logging.getLogger(__name__)
+
+HIGH_TEMP_THRESHOLD = 40.0
+
+
+def _max_temp(record):
+    try:
+        return float(record.get('max_temperature'))
+    except (TypeError, ValueError):
+        return float('-inf')
 
 
 @login_required
@@ -27,6 +37,14 @@ def high_temperature_events_report(request):
     vehicle_search = request.GET.get('vehicle_search', '')
     start_date = request.GET.get('start_date', yesterday)
     end_date = request.GET.get('end_date', yesterday)
+    temp_filter = 'high' if request.GET.get('temp_filter') == 'high' else ''
+    table_vehicle = request.GET.get('table_vehicle', '').strip()
+    table_status = request.GET.get('table_status', '').strip()
+    table_min_temp = request.GET.get('table_min_temp', '').strip()
+    try:
+        min_temp_value = float(table_min_temp) if table_min_temp else None
+    except ValueError:
+        min_temp_value, table_min_temp = None, ''
     page = int(request.GET.get('page', 1))
     
     # Pagination settings
@@ -38,7 +56,11 @@ def high_temperature_events_report(request):
         'filter_params': {
             'vehicle_search': vehicle_search,
             'start_date': start_date,
-            'end_date': end_date
+            'end_date': end_date,
+            'temp_filter': temp_filter,
+            'table_vehicle': table_vehicle,
+            'table_status': table_status,
+            'table_min_temp': table_min_temp
         },
         'selected_project': selected_project,
         'page': page,
@@ -97,9 +119,50 @@ def high_temperature_events_report(request):
                 
                 print(f"DEBUG: Fetched batch with {len(records_batch) if 'records_batch' in locals() else 0} records. has_next={has_next}")
             
+            # High temp events: one per vehicle per day, only when the day's
+            # max temperature is above the threshold (not the API's raw count).
+            high_events = {}
+            for record in all_records:
+                if _max_temp(record) <= HIGH_TEMP_THRESHOLD:
+                    continue
+                key = (record.get('registration_number'), record.get('dt'))
+                existing = high_events.get(key)
+                if existing is None or _max_temp(record) > _max_temp(existing):
+                    high_events[key] = record
+            high_records = list(high_events.values())
+
+            summary_total_records = len(all_records)
+            summary_vehicles = len(set(r.get('registration_number') for r in all_records))
+            summary_high_vehicles = len(set(r.get('registration_number') for r in high_records))
+
+            # KPI card filter: show only high temperature records in the table
+            if temp_filter == 'high':
+                all_records = sorted(high_records, key=_max_temp, reverse=True)
+
+            context['status_options'] = sorted(
+                {r.get('status') for r in all_records if r.get('status')}
+            )
+
+            # Filters above the table (applied before pagination)
+            if table_vehicle:
+                all_records = [
+                    r for r in all_records
+                    if table_vehicle.lower() in str(r.get('registration_number', '')).lower()
+                ]
+            if table_status:
+                all_records = [r for r in all_records if r.get('status') == table_status]
+            if min_temp_value is not None:
+                all_records = [r for r in all_records if _max_temp(r) >= min_temp_value]
+
+            extra = {k: v for k, v in (
+                ('temp_filter', temp_filter), ('table_vehicle', table_vehicle),
+                ('table_status', table_status), ('table_min_temp', table_min_temp)) if v}
+            context['extra_qs'] = ('&' + urlencode(extra)) if extra else ''
+            context['table_filtered'] = bool(table_vehicle or table_status or min_temp_value is not None)
+
             total_records = len(all_records)
             context['total_records'] = total_records
-            
+
             # Calculate pagination
             total_pages = (total_records + items_per_page - 1) // items_per_page
             context['total_pages'] = total_pages
@@ -118,43 +181,21 @@ def high_temperature_events_report(request):
             paginated_records = all_records[start_idx:end_idx]
             context['records'] = paginated_records
             
-            # Calculate summary statistics
-            # Count unique vehicles with high_temp_readings_count > 0
-            high_temp_vehicles = len(set(
-                record.get('registration_number') for record in all_records 
-                if int(record.get('high_temp_readings_count', 0) or 0) > 0
-            ))
-            vehicles_count = len(set(record.get('registration_number') for record in all_records))
-            
-            # Sum of all high temp readings
-            total_high_temp_readings = sum(
-                int(record.get('high_temp_readings_count', 0) or 0) for record in all_records
-            )
-            
             context['summary'] = {
-                'total_records': total_records,
-                'high_temp_vehicles': high_temp_vehicles,
-                'vehicles_affected': vehicles_count,
-                'total_high_temp_readings': total_high_temp_readings
+                'total_records': summary_total_records,
+                'high_temp_vehicles': summary_high_vehicles,
+                'vehicles_affected': summary_vehicles,
             }
-            
-            # Prepare chart data - high temp readings count by vehicle (use all records for chart)
-            vehicle_high_temp = {}
-            for record in all_records:
-                reg_number = record.get('registration_number', 'Unknown')
-                high_temp_count = int(record.get('high_temp_readings_count', 0) or 0)
-                
-                # Sum high temp readings if vehicle appears multiple times
-                if reg_number not in vehicle_high_temp:
-                    vehicle_high_temp[reg_number] = 0
-                vehicle_high_temp[reg_number] += high_temp_count
-            
-            # Sort by high temp count descending
-            sorted_vehicles = sorted(vehicle_high_temp.items(), key=lambda x: x[1], reverse=True)
-            
-            # Only set chart data if there are actual high temps
-            total_high_temps = sum(v[1] for v in sorted_vehicles)
-            if total_high_temps > 0:
+
+            # Chart (multi-day ranges only): number of days each vehicle had a
+            # high temp event, counted from the records (one per vehicle/day).
+            vehicle_days = {}
+            for record in high_records:
+                reg_number = record.get('registration_number') or 'Unknown'
+                vehicle_days[reg_number] = vehicle_days.get(reg_number, 0) + 1
+            sorted_vehicles = sorted(vehicle_days.items(), key=lambda x: x[1], reverse=True)
+
+            if sorted_vehicles and start_date != end_date:
                 context['chart_data'] = {
                     'vehicles': [v[0] for v in sorted_vehicles],
                     'high_temps': [v[1] for v in sorted_vehicles],

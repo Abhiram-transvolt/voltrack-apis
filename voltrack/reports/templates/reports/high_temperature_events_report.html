@@ -221,22 +221,25 @@
     <!-- Summary Cards -->
     <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
         <!-- Total Records -->
-        <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
+        <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}" title="Show all records"
+           class="block bg-white p-5 rounded-lg border shadow-sm hover:shadow-md transition {% if not filter_params.temp_filter %}border-blue-500 ring-1 ring-blue-500{% else %}border-gray-200{% endif %}">
             <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Total Records</p>
             <p class="text-3xl font-bold text-gray-900 text-right">{{ summary.total_records }}</p>
-        </div>
+        </a>
 
         <!-- High Temp Vehicles -->
-        <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
+        <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&temp_filter=high" title="Show high temperature (&gt; 40°C) vehicles"
+           class="block bg-white p-5 rounded-lg border shadow-sm hover:shadow-md transition {% if filter_params.temp_filter %}border-red-500 ring-1 ring-red-500{% else %}border-gray-200{% endif %}">
             <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">High Temp Vehicles</p>
             <p class="text-3xl font-bold text-red-600 text-right">{{ summary.high_temp_vehicles }}</p>
-        </div>
+        </a>
 
         <!-- Total Vehicles -->
-        <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
+        <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}" title="Show all records"
+           class="block bg-white p-5 rounded-lg border border-gray-200 shadow-sm hover:shadow-md transition">
             <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Total Vehicles</p>
             <p class="text-3xl font-bold text-blue-600 text-right">{{ summary.vehicles_affected }}</p>
-        </div>
+        </a>
 
         <!-- Total High Temp Readings -->
         <!-- <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
@@ -246,12 +249,12 @@
     </div>
 
     <!-- Chart Section -->
-    {% if chart_data.vehicles and total_records > 0 %}
+    {% if chart_data.vehicles and filter_params.start_date != filter_params.end_date %}
     <div class="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
         <div class="mb-4 flex items-center justify-between">
             <div>
-                <h2 class="text-lg font-semibold text-gray-900">High Temperature Readings by Vehicle</h2>
-                <p class="text-sm text-gray-500 mt-1">Temperature event count per vehicle</p>
+                <h2 class="text-lg font-semibold text-gray-900">High Temperature Event Days by Vehicle</h2>
+                <p class="text-sm text-gray-500 mt-1">Click a bar to filter the table. Number of days each vehicle had a high temperature event (max &gt; 40°C) in the selected range</p>
             </div>
             <button id="resetChartBtn" class="px-3 py-1.5 bg-gray-200 hover:bg-gray-300 text-gray-800 text-sm rounded transition font-medium flex items-center gap-2">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -267,7 +270,7 @@
     {% endif %}
 
     <!-- Records Table -->
-    {% if records %}
+    {% if records or table_filtered or filter_params.temp_filter %}
     <div class="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
         <div class="p-6 border-b border-gray-200 flex items-center justify-between">
             <div>
@@ -282,6 +285,18 @@
                 {% endif %}
             </div>
             <div class="flex items-center gap-2">
+                <form method="GET" class="flex items-center">
+                    <input type="hidden" name="vehicle_search" value="{{ filter_params.vehicle_search }}">
+                    <input type="hidden" name="start_date" value="{{ filter_params.start_date }}">
+                    <input type="hidden" name="end_date" value="{{ filter_params.end_date }}">
+                    {% if filter_params.temp_filter %}<input type="hidden" name="temp_filter" value="high">{% endif %}
+                    {% if filter_params.table_vehicle %}<input type="hidden" name="table_vehicle" value="{{ filter_params.table_vehicle }}">{% endif %}
+                    <select name="table_status" onchange="showLoading(); this.form.submit();" title="Filter by status"
+                            class="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="">All Status</option>
+                        {% for s in status_options %}<option value="{{ s }}" {% if s == filter_params.table_status %}selected{% endif %}>{{ s }}</option>{% endfor %}
+                    </select>
+                </form>
                 <input type="text" id="tableSearch" placeholder="Search..." 
                        class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-56 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <a id="downloadCsvBtn"
@@ -294,6 +309,7 @@
             </div>
         </div>
 
+        {% if records %}
         <div class="overflow-x-auto">
             <table class="w-full text-sm">
                 <thead class="bg-gray-50 border-b border-gray-200">
@@ -389,6 +405,9 @@
                 </tbody>
             </table>
         </div>
+        {% else %}
+        <div class="p-10 text-center text-sm text-gray-500">No records match the selected filters.</div>
+        {% endif %}
 
         <!-- Pagination Controls -->
         {% if total_pages > 1 %}
@@ -398,11 +417,11 @@
             </div>
             <div class="flex gap-2">
                 {% if page > 1 %}
-                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page=1" 
+                <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}{{ extra_qs }}&page=1" 
                    class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="First Page">
                     « First
                 </a>
-                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page={{ page|add:'-1' }}" 
+                <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}{{ extra_qs }}&page={{ page|add:'-1' }}" 
                    class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="Previous Page">
                     ← Previous
                 </a>
@@ -416,11 +435,11 @@
                 {% endif %}
 
                 {% if page < total_pages %}
-                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page={{ page|add:'1' }}" 
+                <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}{{ extra_qs }}&page={{ page|add:'1' }}" 
                    class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="Next Page">
                     Next →
                 </a>
-                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page={{ total_pages }}" 
+                <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}{{ extra_qs }}&page={{ total_pages }}" 
                    class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="Last Page">
                     Last »
                 </a>
@@ -700,17 +719,17 @@ function setupTemperatureChart() {
             y: chartData.high_temps,
             type: 'bar',
             marker: {
-                color: chartData.high_temps.map(val => val > 100 ? '#dc2626' : val > 50 ? '#f59e0b' : '#3b82f6')
+                color: chartData.high_temps.map(val => val > 5 ? '#dc2626' : val > 2 ? '#f59e0b' : '#3b82f6')
             },
             text: chartData.high_temps,
             textposition: 'outside',
             textfont: { color: chartTheme.text },
-            hovertemplate: '<b>%{x}</b><br>High Temp Readings: %{y}<extra></extra>'
+            hovertemplate: '<b>%{x}</b><br>High Temp Days: %{y}<extra></extra>'
         };
         
         let layout = {
             title: {
-                text: 'High Temperature Readings by Vehicle',
+                text: 'High Temperature Event Days by Vehicle',
                 font: { size: 16, color: chartTheme.title }
             },
             xaxis: {
@@ -722,7 +741,7 @@ function setupTemperatureChart() {
                 zerolinecolor: chartTheme.grid
             },
             yaxis: {
-                title: 'High Temp Reading Count',
+                title: 'Days with High Temp Event', dtick: 1, rangemode: 'tozero',
                 titlefont: { color: chartTheme.text },
                 tickfont: { color: chartTheme.text },
                 gridcolor: chartTheme.grid,
@@ -745,7 +764,19 @@ function setupTemperatureChart() {
             responsive: true
         };
         
-        Plotly.newPlot('temperatureChart', [trace], layout, config);
+        Plotly.newPlot('temperatureChart', [trace], layout, config).then(function(chartEl) {
+            chartEl.style.cursor = 'pointer';
+            chartEl.on('plotly_click', function(ev) {
+                const point = ev.points && ev.points[0];
+                if (!point) return;
+                const params = new URLSearchParams(window.location.search);
+                params.set('table_vehicle', point.x);
+                params.set('temp_filter', 'high');
+                params.delete('page');
+                showLoading();
+                window.location.search = params.toString();
+            });
+        });
     }
     {% endif %}
 }
