@@ -263,8 +263,13 @@
                 Reset
             </button>
         </div>
-        <div style="height: 400px;">
-            <div id="temperatureChart"></div>
+        <div id="temperatureChartViewport" style="height: 420px; overflow-x: auto;">
+            <div id="temperatureChart" style="height: 100%;"></div>
+        </div>
+        <div class="flex items-center gap-4 mt-3 text-xs text-gray-500">
+            <span class="flex items-center gap-1.5"><span class="inline-block w-3 h-3 rounded-sm" style="background:#dc2626"></span>High (top 25%)</span>
+            <span class="flex items-center gap-1.5"><span class="inline-block w-3 h-3 rounded-sm" style="background:#f59e0b"></span>Medium</span>
+            <span class="flex items-center gap-1.5"><span class="inline-block w-3 h-3 rounded-sm" style="background:#3b82f6"></span>Low</span>
         </div>
     </div>
     {% endif %}
@@ -713,41 +718,51 @@ function setupTemperatureChart() {
     
     if (chartData.vehicles && chartData.vehicles.length > 0) {
         const chartTheme = getChartTheme();
+        const viewport = document.getElementById('temperatureChartViewport');
+        const container = document.getElementById('temperatureChart');
+        const viewportWidth = (viewport && viewport.clientWidth) || 900;
+        // Fixed slot per vehicle so bars stay readable; the viewport scrolls
+        // horizontally when there are many vehicles.
+        const plotWidth = Math.max(viewportWidth, chartData.vehicles.length * 64);
+        container.style.width = plotWidth + 'px';
 
-        let trace = {
+        const counts = chartData.high_temps;
+        const maxCount = Math.max(...counts, 1);
+        const barColor = v => v >= maxCount * 0.75 ? '#dc2626' : v >= maxCount * 0.4 ? '#f59e0b' : '#3b82f6';
+
+        const trace = {
             x: chartData.vehicles,
-            y: chartData.high_temps,
+            y: counts,
             type: 'bar',
-            marker: {
-                color: chartData.high_temps.map(val => val > 5 ? '#dc2626' : val > 2 ? '#f59e0b' : '#3b82f6')
-            },
-            text: chartData.high_temps,
+            marker: { color: counts.map(barColor), line: { color: '#333333', width: 1 } },
+            text: counts.map(String),
             textposition: 'outside',
-            textfont: { color: chartTheme.text },
-            hovertemplate: '<b>%{x}</b><br>High Temp Days: %{y}<extra></extra>'
+            cliponaxis: false,
+            textfont: { color: chartTheme.text, size: 11 },
+            hovertemplate: '<b>%{x}</b><br>Days with high temp event: %{y}<extra></extra>'
         };
-        
-        let layout = {
-            title: {
-                text: 'High Temperature Event Days by Vehicle',
-                font: { size: 16, color: chartTheme.title }
-            },
+
+        const layout = {
+            bargap: 0.35,
             xaxis: {
-                title: 'Vehicle',
+                title: { text: 'Vehicle', font: { color: chartTheme.text } },
+                type: 'category',
                 tickangle: -45,
-                titlefont: { color: chartTheme.text },
-                tickfont: { color: chartTheme.text },
+                tickfont: { color: chartTheme.text, size: 11 },
                 gridcolor: chartTheme.grid,
-                zerolinecolor: chartTheme.grid
+                zerolinecolor: chartTheme.grid,
+                automargin: true
             },
             yaxis: {
-                title: 'Days with High Temp Event', dtick: 1, rangemode: 'tozero',
-                titlefont: { color: chartTheme.text },
+                title: { text: 'Days with High Temp Event', font: { color: chartTheme.text } },
                 tickfont: { color: chartTheme.text },
                 gridcolor: chartTheme.grid,
-                zerolinecolor: chartTheme.grid
+                zerolinecolor: chartTheme.grid,
+                dtick: 1,
+                rangemode: 'tozero',
+                range: [0, maxCount + 0.8]
             },
-            margin: { b: 120, l: 60, r: 40, t: 60 },
+            margin: { b: 130, l: 60, r: 30, t: 20 },
             hovermode: 'closest',
             hoverlabel: {
                 bgcolor: chartTheme.hoverBg,
@@ -756,16 +771,15 @@ function setupTemperatureChart() {
             },
             font: { color: chartTheme.text },
             plot_bgcolor: chartTheme.plotBg,
-            paper_bgcolor: chartTheme.paperBg
+            paper_bgcolor: chartTheme.paperBg,
+            width: plotWidth,
+            autosize: false
         };
-        
-        let config = {
-            displayModeBar: false,
-            responsive: true
-        };
-        
-        Plotly.newPlot('temperatureChart', [trace], layout, config).then(function(chartEl) {
-            chartEl.style.cursor = 'pointer';
+
+        Plotly.newPlot('temperatureChart', [trace], layout, { displayModeBar: false, responsive: true }).then(function(chartEl) {
+            const setCursor = () => chartEl.querySelectorAll('.bars path, .bar path').forEach(el => el.style.cursor = 'pointer');
+            setCursor();
+            chartEl.on('plotly_afterplot', setCursor);
             chartEl.on('plotly_click', function(ev) {
                 const point = ev.points && ev.points[0];
                 if (!point) return;
@@ -789,12 +803,11 @@ function syncTemperatureChartTheme() {
 
     Plotly.relayout(chartEl, {
         'font.color': chartTheme.text,
-        'title.font.color': chartTheme.title,
-        'xaxis.titlefont.color': chartTheme.text,
+                'xaxis.title.font.color': chartTheme.text,
         'xaxis.tickfont.color': chartTheme.text,
         'xaxis.gridcolor': chartTheme.grid,
         'xaxis.zerolinecolor': chartTheme.grid,
-        'yaxis.titlefont.color': chartTheme.text,
+        'yaxis.title.font.color': chartTheme.text,
         'yaxis.tickfont.color': chartTheme.text,
         'yaxis.gridcolor': chartTheme.grid,
         'yaxis.zerolinecolor': chartTheme.grid,
