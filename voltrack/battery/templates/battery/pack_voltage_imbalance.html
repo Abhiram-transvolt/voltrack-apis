@@ -117,32 +117,21 @@
 </style>
 <div class="px-4 py-6 md:px-6 lg:px-8 space-y-6">
 
-    <!-- Header & Filters -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-        <div>
-            <h1 class="text-2xl font-bold text-gray-900 ">Pack Voltage Imbalance</h1>
-            <p class="text-sm text-gray-500 ">Monitor battery pack voltage imbalance across the fleet</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-3 bg-white p-3 rounded-lg border border-gray-200 shadow-sm">
-            <!-- Filters -->
-            <div class="flex items-center gap-2">
-                <input type="text" id="filter-reg-no" placeholder="Registration No." data-vehicle-suggester
-                    class="border border-gray-300 rounded-md px-3 py-1.5 text-sm w-52 focus:outline-none focus:ring-2 focus:ring-blue-500" />
-            </div>
-            <div class="flex items-center gap-2">
-                <input type="date" id="filter-start-date"
-                    class="text-sm border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500   " />
-                <span class="text-gray-500">to</span>
-                <input type="date" id="filter-end-date"
-                    class="text-sm border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500   " />
-            </div>
-
-
-            <button id="resetFiltersBtn"
-                class="px-3 py-2 text-gray-600 bg-gray-100 hover:bg-gray-200   :bg-gray-600 text-sm font-medium rounded-md transition-colors"><i
-                    data-lucide="rotate-ccw" class="w-4 h-4"></i></button>
-        </div>
+    <!-- Header -->
+    <div>
+        <h1 class="text-2xl font-bold text-gray-900">Pack Voltage Imbalance</h1>
+        <p class="text-sm text-gray-500">Monitor battery pack voltage imbalance across the fleet</p>
     </div>
+
+    <!-- Filters: shared toolbar component. This page fetches data via AJAX
+         (fetchData()), not a GET-form reload, so the form's submit and the
+         "Reset All" link are intercepted in JS below rather than left to
+         navigate -- see the toolbar-wiring block further down. Field ids
+         are pinned to the ones this page's JS has always used, so nothing
+         else on the page needs to change. -->
+    <form id="filterForm">
+        {% include "dashboard/components/toolbar.html" with show_registration_number=True registration_number_id="filter-reg-no" show_date_range=True date_from_id="filter-start-date" date_to_id="filter-end-date" show_submit=True show_reset=True %}
+    </form>
 
 
 
@@ -696,7 +685,7 @@
 
         // UI Elements
         const elements = {
-            resetFiltersBtn: document.getElementById('resetFiltersBtn'),
+            resetFiltersBtn: document.getElementById('toolbarResetAllBtn'),
             searchInput: document.getElementById('tableSearch'),
             exportCsvBtn: document.getElementById('exportCsvBtn'),
             dataTable: document.getElementById('dataTable'),
@@ -2372,30 +2361,34 @@
         });
 
         // Event Listeners
-        document.getElementById('filter-start-date').addEventListener('change', fetchData);
-        document.getElementById('filter-end-date').addEventListener('change', fetchData);
-        document.getElementById('filter-reg-no').addEventListener('change', fetchData);
-        
-        elements.resetFiltersBtn.addEventListener('click', () => {
-            const today = new Date();
-            const yesterday = new Date(today);
-            yesterday.setDate(today.getDate() - 1);
-            const lastWeek = new Date(yesterday);
-            lastWeek.setDate(yesterday.getDate() - 7);
-            
-            const startInput = document.getElementById('filter-start-date');
-            const endInput = document.getElementById('filter-end-date');
-            
-            startInput.value = lastWeek.toISOString().split('T')[0];
-            endInput.value = yesterday.toISOString().split('T')[0];
-            endInput.min = startInput.value;
-            startInput.max = endInput.value;
-            
+        // Changing a date or the registration box does not refetch on its own;
+        // Apply Filters and Reset Filters are the two things that load data.
+        // The toolbar's Apply button is a native type="submit" and its Reset
+        // is a plain <a href="?">, both meant for a GET-reload page -- this
+        // page fetches via AJAX instead, so both are intercepted here rather
+        // than left to navigate. Enter-to-submit in the registration box
+        // (and the vehicle suggester's own Enter handling for picking a
+        // highlighted suggestion) both work for free via the native
+        // form-submit-on-Enter behavior this gives the field.
+        const filterForm = document.getElementById('filterForm');
+        if (filterForm) {
+            filterForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                fetchData();
+            });
+        } else {
+            console.error('filterForm is missing; filters cannot be applied.');
+        }
+
+        elements.resetFiltersBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            applyDefaultDateRange();
+
             document.getElementById('filter-reg-no').value = '';
             elements.searchInput.value = '';
             activeSeverityFilter = null;
             currentSort = { col: 'max_diff', asc: false };
-            
+
             if (typeof dailyMaxTrendChart !== 'undefined' && dailyMaxTrendChart) dailyMaxTrendChart.resetZoom();
             if (typeof singleDayVehiclesChart !== 'undefined' && singleDayVehiclesChart) singleDayVehiclesChart.resetZoom();
             if (typeof topPriorityChart !== 'undefined' && topPriorityChart) topPriorityChart.resetZoom();

@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Avg, Count, F, FloatField, Max, Min, Q, Sum
+from django.db.models import Avg, Case, Count, F, FloatField, IntegerField, Max, Min, Q, Sum, When
 from django.db.models.functions import TruncMonth, TruncWeek
 from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import render
@@ -82,6 +82,24 @@ def _safe_pct(a, b):
     return round(a / b * 100, 1) if b else 0
 
 
+def _order_by_date_then_severity(qs):
+    """Newest issues first; within the same date, most critical first.
+    Severity is a CharField ('low'/'medium'/.../'critical') so a plain
+    order_by would sort alphabetically -- rank it explicitly instead.
+    """
+    severity_rank = Case(
+        When(severity='critical', then=4),
+        When(severity='high', then=3),
+        When(severity='medium', then=2),
+        When(severity='low', then=1),
+        default=0,
+        output_field=IntegerField(),
+    )
+    return qs.annotate(_severity_rank=severity_rank).order_by(
+        '-issue_reported_date', '-_severity_rank'
+    )
+
+
 def _paginate_logs(filtered_qs, request, per_page=25):
     """Paginate a filtered BatteryInterventionLog queryset and build the
     compact page-range + query-string context shared by the full report page
@@ -125,7 +143,7 @@ def battery_intervention_logs_partial(request):
         'reported_by', 'last_updated_by'
     ).prefetch_related('capa_actions', 'attachments')
 
-    filtered_qs = _apply_filters(base_qs, request).order_by('-issue_reported_date')
+    filtered_qs = _order_by_date_then_severity(_apply_filters(base_qs, request))
     total = filtered_qs.count()
 
     page_obj, page_range, total_pages, query_string = _paginate_logs(filtered_qs, request)
@@ -172,7 +190,6 @@ def battery_intervention_report(request):
     ).prefetch_related('capa_actions', 'attachments')
 
     filtered_qs = _apply_filters(base_qs, request)
-    filtered_qs = filtered_qs.order_by('-issue_reported_date')
 
     # ── KPI Summary ────────────────────────────────────────────────────────
     total         = filtered_qs.count()
@@ -498,8 +515,9 @@ def battery_intervention_report(request):
         .distinct().order_by('alarm_type')
     )
 
-    # ── Pagination (25 rows per page) ──────────────────────────────────────
-    page_obj, page_range, total_pages, query_string = _paginate_logs(filtered_qs, request)
+    # ── Pagination (25 rows per page) — sorted by date, then criticality ───
+    table_qs = _order_by_date_then_severity(filtered_qs)
+    page_obj, page_range, total_pages, query_string = _paginate_logs(table_qs, request)
 
     under_review = filtered_qs.filter(status='under_review').count()
 

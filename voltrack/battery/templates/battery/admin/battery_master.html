@@ -73,7 +73,60 @@
     body.theme-dark .bg-gray-100.text-gray-700:hover {
         background-color: #334155 !important;
     }
+
+    /* ── Add Battery / Usage History modal dark mode ─────────────────────── */
+    body.theme-dark #addBatteryModal .bg-white,
+    body.theme-dark #usageHistoryModal .bg-white {
+        background-color: #0f172a !important;
+        color: #e2e8f0;
+    }
+    body.theme-dark #addBatteryModal h2,
+    body.theme-dark #addBatteryModal h3,
+    body.theme-dark #usageHistoryModal h2,
+    body.theme-dark #usageHistoryModal h3 {
+        color: #f8fafc;
+    }
+    body.theme-dark #addBatteryModal label,
+    body.theme-dark #usageHistoryModal label {
+        color: #cbd5e1;
+    }
+    body.theme-dark #addBatteryModal input,
+    body.theme-dark #addBatteryModal select,
+    body.theme-dark #usageHistoryModal input,
+    body.theme-dark #usageHistoryModal select {
+        background-color: #111827 !important;
+        color: #e2e8f0 !important;
+        border-color: #475569 !important;
+    }
+    body.theme-dark #addBatteryModal .border-t,
+    body.theme-dark #addBatteryModal .border-b,
+    body.theme-dark #usageHistoryModal .border-t,
+    body.theme-dark #usageHistoryModal .border-b {
+        border-color: #334155 !important;
+    }
+
+    .battery-fab {
+        position: fixed;
+        bottom: 1.5rem;
+        right: 1.5rem;
+        z-index: 90;
+        width: 3.25rem;
+        height: 3.25rem;
+        border-radius: 9999px;
+        background-color: #2563eb;
+        color: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 10px 15px -3px rgba(0,0,0,0.2), 0 4px 6px -4px rgba(0,0,0,0.2);
+        transition: background-color 0.15s ease, transform 0.15s ease;
+    }
+    .battery-fab:hover {
+        background-color: #1d4ed8;
+        transform: scale(1.05);
+    }
 </style>
+{% csrf_token %}
 <div class="space-y-6">
     <!-- Header -->
     <div class="flex justify-between items-start">
@@ -191,6 +244,13 @@
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check C</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Model</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Depot</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Manufacturer</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Chemistry</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Voltage (V)</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Capacity (Ah)</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Energy (kWh)</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y">
@@ -241,11 +301,40 @@
                                     {{ record.depot|default:"--" }}
                                 </span>
                             </td>
+                            <td class="px-6 py-4 text-sm text-gray-700">
+                                {{ record.manufacturer|default:"--" }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700">
+                                {{ record.chemistry|default:"--" }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700">
+                                {{ record.nominal_voltage_v|default:"--" }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700">
+                                {{ record.nominal_capacity_ah|default:"--" }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700">
+                                {{ record.nominal_energy_kwh|default:"--" }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700">
+                                <span class="px-2 py-1 rounded-full bg-gray-100 text-gray-700 text-xs font-semibold">
+                                    {{ record.get_status_display|default:"--" }}
+                                </span>
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-700">
+                                <button type="button"
+                                        class="battery-history-btn inline-flex items-center gap-1 px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-medium transition"
+                                        data-battery-id="{{ record.id }}"
+                                        data-registration="{{ record.registration_number }}">
+                                    <i data-lucide="history" class="w-3.5 h-3.5"></i>
+                                    History
+                                </button>
+                            </td>
                         </tr>
                         {% endfor %}
                     {% else %}
                         <tr>
-                            <td colspan="10" class="px-6 py-8 text-xl text-center text-gray-500">
+                            <td colspan="17" class="px-6 py-8 text-xl text-center text-gray-500">
                                 No records found. Try changing depot.
                             </td>
                         </tr>
@@ -306,6 +395,634 @@ document.addEventListener('DOMContentLoaded', function() {
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
     });
+});
+</script>
+
+<!-- Floating Add Battery button -->
+<button type="button" id="openAddBatteryModal" class="battery-fab" title="Add battery" aria-label="Add battery">
+    <i data-lucide="plus" class="w-6 h-6"></i>
+</button>
+
+<!-- Toast -->
+<div id="batteryToast" class="fixed top-5 right-5 z-[100] hidden transition-all duration-300">
+    <div class="rounded-lg shadow-lg px-4 py-3 text-sm font-medium text-white" id="batteryToastBody">Saved.</div>
+</div>
+
+<!-- Add Battery Modal -->
+<div id="addBatteryModal" class="fixed inset-0 z-[95] hidden">
+    <div class="absolute inset-0 bg-black/50" data-close-modal="addBatteryModal"></div>
+    <div class="relative mx-auto mt-10 mb-10 w-full max-w-2xl bg-white rounded-lg shadow-xl flex flex-col max-h-[85vh]">
+        <div class="flex items-center justify-between px-5 py-4 border-b">
+            <h2 class="text-lg font-semibold">Add Battery Master Record</h2>
+            <button type="button" data-close-modal="addBatteryModal" class="text-gray-400 hover:text-gray-600">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                </svg>
+            </button>
+        </div>
+        <form id="addBatteryForm" class="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+            <p id="addBatteryError" class="hidden text-sm text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2"></p>
+
+            <div>
+                <h3 class="text-xs font-semibold uppercase text-gray-500 mb-2">Vehicle Information</h3>
+                <div class="grid grid-cols-2 gap-3">
+                    <label class="text-sm">Registration Number *
+                        <input required name="registration_number" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Chassis No
+                        <input name="chassis_no" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Model
+                        <input name="model" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Depot
+                        <input name="depot" type="text" value="{{ selected_project|default:'' }}" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                </div>
+            </div>
+
+            <div>
+                <h3 class="text-xs font-semibold uppercase text-gray-500 mb-2">Battery Pack Serial Numbers</h3>
+                <div class="grid grid-cols-3 gap-3">
+                    <label class="text-sm">Pack A
+                        <input name="battery_pack_a" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Pack B
+                        <input name="battery_pack_b" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Pack C
+                        <input name="battery_pack_c" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Check A
+                        <input name="physical_check_pack_a" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Check B
+                        <input name="physical_check_pack_b" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Check C
+                        <input name="physical_check_pack_c" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                </div>
+            </div>
+
+            <div>
+                <h3 class="text-xs font-semibold uppercase text-gray-500 mb-2">Battery Specifications</h3>
+                <div class="grid grid-cols-2 gap-3">
+                    <label class="text-sm">Manufacturer
+                        <input name="manufacturer" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Chemistry
+                        <input name="chemistry" type="text" placeholder="e.g. LFP, NMC" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Manufacturing Date
+                        <input name="manufacturing_date" type="date" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Manufacturing Batch
+                        <input name="manufacturing_batch" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Nominal Voltage (V)
+                        <input name="nominal_voltage_v" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Nominal Capacity (Ah)
+                        <input name="nominal_capacity_ah" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Nominal Energy (kWh)
+                        <input name="nominal_energy_kwh" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Usable Energy (kWh)
+                        <input name="usable_energy_kwh" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Status
+                        <select name="status" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                            {% for value, label in status_choices %}
+                            <option value="{{ value }}" {% if value == "INSTALLED" %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                </div>
+            </div>
+
+            <div class="border-t pt-4">
+                <p class="text-xs text-gray-500 mb-3">Battery Passport (EU Battery Regulation) fields — optional, collapsed by default.</p>
+
+                <details class="mb-3">
+                    <summary class="cursor-pointer text-xs font-semibold uppercase text-gray-500">General Battery Passport Info</summary>
+                    <div class="grid grid-cols-2 gap-3 mt-3">
+                        <label class="text-sm">Battery Passport ID
+                            <input name="battery_passport_id" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Battery Identification Code
+                            <input name="battery_identification_code" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Responsible Economic Operator ID
+                            <input name="responsible_economic_operator_id" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Manufacturing Place
+                            <input name="manufacturing_place" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Battery Category
+                            <select name="battery_category" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                                <option value="">--</option>
+                                <option value="LMT">LMT Battery</option>
+                                <option value="EV">Electric Vehicle Battery</option>
+                                <option value="INDUSTRIAL">Industrial Battery</option>
+                                <option value="STATIONARY_BESS">Stationary Battery Energy Storage System</option>
+                            </select>
+                        </label>
+                        <label class="text-sm">Battery Weight (kg)
+                            <input name="battery_weight_kg" type="number" step="0.001" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                    </div>
+                </details>
+
+                <details class="mb-3">
+                    <summary class="cursor-pointer text-xs font-semibold uppercase text-gray-500">Compliance, Labels &amp; Certifications</summary>
+                    <div class="grid grid-cols-2 gap-3 mt-3">
+                        <label class="text-sm">EU Declaration of Conformity
+                            <input name="eu_declaration_of_conformity" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">EU Declaration of Conformity ID
+                            <input name="eu_declaration_of_conformity_id" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Test Reports Results
+                            <input name="test_reports_results" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Separate Collection Symbol
+                            <input name="separate_collection_symbol" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Meaning of Labels/Symbols
+                            <input name="labels_symbols_meaning" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Cadmium/Lead Symbol
+                            <input name="cadmium_lead_symbol" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                    </div>
+                </details>
+
+                <details class="mb-3">
+                    <summary class="cursor-pointer text-xs font-semibold uppercase text-gray-500">Materials &amp; Composition</summary>
+                    <div class="grid grid-cols-2 gap-3 mt-3">
+                        <label class="text-sm col-span-2">Critical Raw Materials
+                            <input name="critical_raw_materials" type="text" placeholder="comma-separated list" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm col-span-2">Cathode/Anode/Electrolyte — Material Names
+                            <input name="component_materials_name" type="text" placeholder="comma-separated" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Component Material CAS Numbers
+                            <input name="component_materials_cas_number" type="text" placeholder="comma-separated" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Component Material Composition (%)
+                            <input name="component_materials_composition_percent" type="text" placeholder="comma-separated" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Hazardous Substances — Names
+                            <input name="hazardous_substances_name" type="text" placeholder="comma-separated" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Hazardous Substances — Hazard Classes
+                            <input name="hazardous_substances_hazard_class" type="text" placeholder="comma-separated" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Hazardous Substances — CAS/CLP IDs
+                            <input name="hazardous_substances_identifiers" type="text" placeholder="comma-separated" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Hazardous Substances — Location
+                            <input name="hazardous_substances_location" type="text" placeholder="comma-separated" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Hazardous Substances — Concentration Range (%)
+                            <input name="hazardous_substances_concentration_range" type="text" placeholder="comma-separated" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm col-span-2">Impact of Substances (Env/Health/Safety)
+                            <input name="substances_impact_statement" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                    </div>
+                </details>
+
+                <details class="mb-3">
+                    <summary class="cursor-pointer text-xs font-semibold uppercase text-gray-500">Carbon Footprint</summary>
+                    <div class="grid grid-cols-2 gap-3 mt-3">
+                        <label class="text-sm">Carbon Footprint (kg CO2e/kWh)
+                            <input name="carbon_footprint_kg_per_kwh" type="number" step="0.0001" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Performance Class
+                            <input name="carbon_footprint_performance_class" type="text" placeholder="A, B, C..." class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Share — Raw Material Acquisition (%)
+                            <input name="carbon_footprint_share_raw_material" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Share — Manufacturing (%)
+                            <input name="carbon_footprint_share_manufacturing" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Share — Distribution (%)
+                            <input name="carbon_footprint_share_distribution" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Share — End of Life/Recycling (%)
+                            <input name="carbon_footprint_share_end_of_life" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm col-span-2">Carbon Footprint Study Link
+                            <input name="carbon_footprint_study_link" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                    </div>
+                </details>
+
+                <details class="mb-3">
+                    <summary class="cursor-pointer text-xs font-semibold uppercase text-gray-500">Supply Chain Due Diligence</summary>
+                    <div class="grid grid-cols-2 gap-3 mt-3">
+                        <label class="text-sm col-span-2">Due Diligence Report Info
+                            <input name="due_diligence_report_info" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm col-span-2">Third Party Supply Chain Assurances
+                            <input name="third_party_supply_chain_assurances" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">EU Taxonomy Disclosure Statement
+                            <input name="eu_taxonomy_disclosure_statement" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Sustainability Report
+                            <input name="sustainability_report" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                    </div>
+                </details>
+
+                <details class="mb-3">
+                    <summary class="cursor-pointer text-xs font-semibold uppercase text-gray-500">Circularity &amp; Resource Efficiency</summary>
+                    <div class="grid grid-cols-2 gap-3 mt-3">
+                        <label class="text-sm col-span-2">Manual for Removal from Appliance
+                            <input name="removal_manual" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm col-span-2">Manual for Disassembly/Dismantling
+                            <input name="disassembly_dismantling_manual" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Spare Parts Supplier — Address
+                            <input name="spare_parts_supplier_address" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Spare Parts Supplier — Email
+                            <input name="spare_parts_supplier_email" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm col-span-2">Spare Parts Supplier — Web
+                            <input name="spare_parts_supplier_web" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm col-span-2">Part Numbers for Components
+                            <input name="component_part_numbers" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Extinguishing Agent
+                            <input name="extinguishing_agent" type="text" placeholder="A, B, C, D, K" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm col-span-2">Safety Measures/Instructions
+                            <input name="safety_measures_instructions" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Recycled Nickel — Pre-consumer (%)
+                            <input name="recycled_nickel_preconsumer_percent" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Recycled Cobalt — Pre-consumer (%)
+                            <input name="recycled_cobalt_preconsumer_percent" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Recycled Lithium — Pre-consumer (%)
+                            <input name="recycled_lithium_preconsumer_percent" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Recycled Lead — Pre-consumer (%)
+                            <input name="recycled_lead_preconsumer_percent" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Recycled Nickel — Post-consumer (%)
+                            <input name="recycled_nickel_postconsumer_percent" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Recycled Cobalt — Post-consumer (%)
+                            <input name="recycled_cobalt_postconsumer_percent" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Recycled Lithium — Post-consumer (%)
+                            <input name="recycled_lithium_postconsumer_percent" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Recycled Lead — Post-consumer (%)
+                            <input name="recycled_lead_postconsumer_percent" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Renewable Content Share (%)
+                            <input name="renewable_content_percent" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm col-span-2">End-of-Life — Role in Waste Prevention
+                            <input name="eol_role_waste_prevention" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm col-span-2">End-of-Life — Role in Separate Collection
+                            <input name="eol_role_separate_collection" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm col-span-2">End-of-Life — Collection/Take-back/Recycling Info
+                            <input name="eol_collection_takeback_info" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                    </div>
+                </details>
+
+                <details class="mb-3">
+                    <summary class="cursor-pointer text-xs font-semibold uppercase text-gray-500">Performance &amp; Durability</summary>
+                    <div class="grid grid-cols-2 gap-3 mt-3">
+                        <label class="text-sm">Certified Usable Battery Energy (kWh)
+                            <input name="certified_usable_battery_energy_kwh" type="number" step="0.001" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Initial Self-discharge Rate (%/month)
+                            <input name="initial_self_discharge_rate_percent_per_month" type="number" step="0.001" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Rated Capacity (Ah)
+                            <input name="rated_capacity_ah" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Minimum Voltage (V)
+                            <input name="minimum_voltage_v" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Maximum Voltage (V)
+                            <input name="maximum_voltage_v" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Original Power Capability (W)
+                            <input name="original_power_capability_w" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Max Permitted Battery Power (W)
+                            <input name="max_permitted_battery_power_w" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Power/Energy Ratio (%)
+                            <input name="power_to_energy_ratio_percent" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Initial Round Trip Efficiency (%)
+                            <input name="initial_round_trip_efficiency_percent" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Round Trip Efficiency @ 50% Cycle Life (%)
+                            <input name="round_trip_efficiency_at_50pct_cycle_life_percent" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Internal Resistance — Cell (Ohm)
+                            <input name="initial_internal_resistance_cell_ohm" type="number" step="0.000001" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Internal Resistance — Pack (Ohm)
+                            <input name="initial_internal_resistance_pack_ohm" type="number" step="0.000001" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Internal Resistance — Module (Ohm)
+                            <input name="initial_internal_resistance_module_ohm" type="number" step="0.000001" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Expected Cycle Life (cycles)
+                            <input name="expected_cycle_life" type="number" step="1" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Cycle-life Reference Test
+                            <input name="cycle_life_reference_test" type="text" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">C-rate of Cycle-life Test (A/Ah)
+                            <input name="cycle_life_test_c_rate" type="number" step="0.001" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Capacity Threshold for Exhaustion (%)
+                            <input name="capacity_threshold_for_exhaustion_percent" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">SOCE Threshold for Exhaustion (%)
+                            <input name="soce_threshold_for_exhaustion_percent" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Warranty Period (Years)
+                            <input name="warranty_period_years" type="number" step="1" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Date Put Into Service
+                            <input name="date_put_into_service" type="date" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Idle Temp Range — Lower (°C)
+                            <input name="temp_range_idle_lower_c" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-sm">Idle Temp Range — Upper (°C)
+                            <input name="temp_range_idle_upper_c" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                        </label>
+                    </div>
+                </details>
+            </div>
+        </form>
+        <div class="flex justify-end gap-2 px-5 py-4 border-t bg-white">
+            <button type="button" data-close-modal="addBatteryModal" class="px-4 py-1.5 text-sm rounded bg-gray-100 hover:bg-gray-200 text-gray-700">Cancel</button>
+            <button type="submit" form="addBatteryForm" id="addBatterySubmitBtn" class="px-4 py-1.5 text-sm rounded bg-blue-600 hover:bg-blue-700 text-white font-medium">Save Battery</button>
+        </div>
+    </div>
+</div>
+
+<!-- Usage History Modal -->
+<div id="usageHistoryModal" class="fixed inset-0 z-[95] hidden">
+    <div class="absolute inset-0 bg-black/50" data-close-modal="usageHistoryModal"></div>
+    <div class="relative mx-auto mt-10 mb-10 w-full max-w-3xl bg-white rounded-lg shadow-xl flex flex-col max-h-[85vh]">
+        <div class="flex items-center justify-between px-5 py-4 border-b">
+            <h2 class="text-lg font-semibold">Usage History — <span id="usageHistoryVehicle">--</span></h2>
+            <button type="button" data-close-modal="usageHistoryModal" class="text-gray-400 hover:text-gray-600">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                </svg>
+            </button>
+        </div>
+        <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+            <p id="usageHistoryError" class="hidden text-sm text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2"></p>
+            <div class="overflow-x-auto border rounded">
+                <table class="w-full text-sm">
+                    <thead class="bg-gray-50 border-b">
+                        <tr>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Distance (km)</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Charged (kWh)</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Discharged (kWh)</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Cycles</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">SOH (%)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="usageHistoryRows" class="divide-y">
+                        <tr><td colspan="6" class="px-3 py-4 text-center text-gray-400">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <form id="addUsageForm" class="border-t pt-4">
+                <h3 class="text-xs font-semibold uppercase text-gray-500 mb-2">Add Usage Entry</h3>
+                <div class="grid grid-cols-3 gap-3">
+                    <label class="text-sm">Date *
+                        <input required name="date" type="date" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Distance (km)
+                        <input name="distance_km" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Cycle Count
+                        <input name="cycle_count" type="number" step="0.001" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Energy Charged (kWh)
+                        <input name="energy_charged_kwh" type="number" step="0.001" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Energy Discharged (kWh)
+                        <input name="energy_discharged_kwh" type="number" step="0.001" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">SOH (%)
+                        <input name="soh_percent" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Capacity (kWh)
+                        <input name="capacity_kwh" type="number" step="0.001" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Max Temp
+                        <input name="max_temperature" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Min Temp
+                        <input name="min_temperature" type="number" step="0.01" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                    <label class="text-sm">Thermal Events
+                        <input name="thermal_event_count" type="number" step="1" class="mt-1 w-full border rounded px-2.5 py-1.5 text-sm">
+                    </label>
+                </div>
+                <div class="flex justify-end mt-3">
+                    <button type="submit" id="addUsageSubmitBtn" class="px-4 py-1.5 text-sm rounded bg-blue-600 hover:bg-blue-700 text-white font-medium">Add Entry</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // The battery app is served under a project-prefixed path (e.g. /ultratech/battery/master/),
+    // so build the API base off the current page path rather than hardcoding the unprefixed route.
+    const API_BASE = window.location.pathname.replace(/master\/?$/, 'api/battery-master/master/');
+
+    function getCookie(name) {
+        const match = document.cookie.match('(^|;\\s*)' + name + '=([^;]*)');
+        return match ? decodeURIComponent(match[2]) : null;
+    }
+
+    function showToast(message, kind) {
+        const toast = document.getElementById('batteryToast');
+        const body = document.getElementById('batteryToastBody');
+        if (!toast || !body) return;
+        body.textContent = message;
+        body.className = 'rounded-lg shadow-lg px-4 py-3 text-sm font-medium text-white ' + (kind === 'error' ? 'bg-red-600' : 'bg-green-600');
+        toast.classList.remove('hidden');
+        clearTimeout(toast._hideTimer);
+        toast._hideTimer = setTimeout(() => toast.classList.add('hidden'), 3000);
+    }
+
+    function openModal(id) { document.getElementById(id)?.classList.remove('hidden'); }
+    function closeModal(id) { document.getElementById(id)?.classList.add('hidden'); }
+
+    document.querySelectorAll('[data-close-modal]').forEach(el => {
+        el.addEventListener('click', () => closeModal(el.getAttribute('data-close-modal')));
+    });
+
+    // ── Add Battery ──────────────────────────────────────────────────────
+    const openAddBtn = document.getElementById('openAddBatteryModal');
+    if (openAddBtn) {
+        openAddBtn.addEventListener('click', () => {
+            document.getElementById('addBatteryError')?.classList.add('hidden');
+            document.getElementById('addBatteryForm')?.reset();
+            openModal('addBatteryModal');
+        });
+    }
+
+    function formToPayload(form) {
+        const payload = {};
+        new FormData(form).forEach((value, key) => {
+            payload[key] = value === '' ? null : value;
+        });
+        return payload;
+    }
+
+    const addBatteryForm = document.getElementById('addBatteryForm');
+    if (addBatteryForm) {
+        addBatteryForm.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const errorEl = document.getElementById('addBatteryError');
+            const submitBtn = document.getElementById('addBatterySubmitBtn');
+            errorEl.classList.add('hidden');
+            submitBtn.disabled = true;
+            try {
+                const res = await fetch(API_BASE, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCookie('csrftoken'),
+                    },
+                    body: JSON.stringify(formToPayload(addBatteryForm)),
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    errorEl.textContent = data.detail || 'Could not save battery record.';
+                    errorEl.classList.remove('hidden');
+                    return;
+                }
+                showToast('Battery record saved.', 'success');
+                closeModal('addBatteryModal');
+                setTimeout(() => location.reload(), 600);
+            } catch (err) {
+                errorEl.textContent = 'Network error — please try again.';
+                errorEl.classList.remove('hidden');
+            } finally {
+                submitBtn.disabled = false;
+            }
+        });
+    }
+
+    // ── Usage History ────────────────────────────────────────────────────
+    let currentBatteryId = null;
+
+    function renderUsageRows(entries) {
+        const tbody = document.getElementById('usageHistoryRows');
+        if (!entries.length) {
+            tbody.innerHTML = '<tr><td colspan="6" class="px-3 py-4 text-center text-gray-400">No usage entries yet.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = entries.map(entry => `
+            <tr>
+                <td class="px-3 py-2">${entry.date}</td>
+                <td class="px-3 py-2">${entry.distance_km ?? '--'}</td>
+                <td class="px-3 py-2">${entry.energy_charged_kwh ?? '--'}</td>
+                <td class="px-3 py-2">${entry.energy_discharged_kwh ?? '--'}</td>
+                <td class="px-3 py-2">${entry.cycle_count ?? '--'}</td>
+                <td class="px-3 py-2">${entry.soh_percent ?? '--'}</td>
+            </tr>
+        `).join('');
+    }
+
+    async function loadUsageHistory(batteryId) {
+        const tbody = document.getElementById('usageHistoryRows');
+        tbody.innerHTML = '<tr><td colspan="6" class="px-3 py-4 text-center text-gray-400">Loading...</td></tr>';
+        try {
+            const res = await fetch(`${API_BASE}${batteryId}/usage/`, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            const data = await res.json();
+            renderUsageRows(res.ok ? data : []);
+        } catch (err) {
+            tbody.innerHTML = '<tr><td colspan="6" class="px-3 py-4 text-center text-red-500">Could not load usage history.</td></tr>';
+        }
+    }
+
+    document.querySelectorAll('.battery-history-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            currentBatteryId = btn.getAttribute('data-battery-id');
+            document.getElementById('usageHistoryVehicle').textContent = btn.getAttribute('data-registration');
+            document.getElementById('usageHistoryError')?.classList.add('hidden');
+            document.getElementById('addUsageForm')?.reset();
+            openModal('usageHistoryModal');
+            loadUsageHistory(currentBatteryId);
+        });
+    });
+
+    const addUsageForm = document.getElementById('addUsageForm');
+    if (addUsageForm) {
+        addUsageForm.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            if (!currentBatteryId) return;
+            const errorEl = document.getElementById('usageHistoryError');
+            const submitBtn = document.getElementById('addUsageSubmitBtn');
+            errorEl.classList.add('hidden');
+            submitBtn.disabled = true;
+            try {
+                const res = await fetch(`${API_BASE}${currentBatteryId}/usage/`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCookie('csrftoken'),
+                    },
+                    body: JSON.stringify(formToPayload(addUsageForm)),
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    errorEl.textContent = data.detail || 'Could not save usage entry.';
+                    errorEl.classList.remove('hidden');
+                    return;
+                }
+                showToast('Usage entry added.', 'success');
+                addUsageForm.reset();
+                loadUsageHistory(currentBatteryId);
+            } catch (err) {
+                errorEl.textContent = 'Network error — please try again.';
+                errorEl.classList.remove('hidden');
+            } finally {
+                submitBtn.disabled = false;
+            }
+        });
+    }
+
+    if (window.lucide) lucide.createIcons();
 });
 </script>
 {% endblock %}

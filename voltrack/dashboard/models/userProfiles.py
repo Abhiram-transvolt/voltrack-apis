@@ -20,6 +20,36 @@ class UserProfile(models.Model):
         default=False,
         help_text="True if user was created/authenticated via Microsoft MSAL, False if manually created",
     )
+
+    # Raw Data Dump per-user weekly quotas. Each is nullable: leave blank to
+    # use the site-wide default (dashboard.views.raw_data_dump.RAW_DATA_LIMITS)
+    # instead of a per-user override. "Total" is a cap across both scopes for
+    # that feature; "vehicle"/"fleet" cap that scope specifically.
+    raw_export_max_total_per_week = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="Raw Data Dump 'Export' tab: max requests/week (blank = site default).",
+    )
+    raw_export_max_vehicle_per_week = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="Raw Data Dump 'Export' tab: max single-vehicle requests/week (blank = site default).",
+    )
+    raw_export_max_fleet_per_week = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="Raw Data Dump 'Export' tab: max fleet-wide requests/week (blank = site default).",
+    )
+    raw_live_max_total_per_week = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="Raw Data Dump '24 Hrs Live Data' tab: max requests/week (blank = site default).",
+    )
+    raw_live_max_vehicle_per_week = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="Raw Data Dump '24 Hrs Live Data' tab: max single-vehicle requests/week (blank = site default).",
+    )
+    raw_live_max_fleet_per_week = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="Raw Data Dump '24 Hrs Live Data' tab: max fleet-wide requests/week (blank = site default).",
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

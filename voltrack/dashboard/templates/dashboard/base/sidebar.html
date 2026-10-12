@@ -557,6 +557,19 @@
                 </li>
                 {% endif %}
 
+                <!-- Raw Data Dump (Page Code: 5001) -->
+                {% if '5001' in user_page_codes %}
+                {% is_new '2026-09-11' 30 as show_raw_data_dump_badge %}
+                <li>
+                    <a href="{% url 'dashboard:raw_data_dump' %}"
+                        class="flex items-center px-2 py-2 text-sm rounded-md transition-colors {% if 'raw-data-dump' in request.path %}bg-blue-50 text-blue-700 font-semibold{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}"
+                        {% if 'raw-data-dump' in request.path %}aria-current="page" {% endif %}>
+                        <i data-lucide="database" class="w-4 h-4 mr-3"></i>
+                        <span class="truncate">Raw Data Dump</span>{% if show_raw_data_dump_badge %}{% include 'dashboard/newflashing.html' %}{% endif %}
+                    </a>
+                </li>
+                {% endif %}
+
                 <!-- Masters (Page Codes: 4001, 4002) - not project-specific -->
                 {% if '4001' in user_page_codes or '4002' in user_page_codes %}
                 <li>

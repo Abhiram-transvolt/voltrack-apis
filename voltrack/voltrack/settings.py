@@ -67,8 +67,13 @@ ALLOWED_HOSTS = [
     "voltrack.transvolt.org",
     "uat-voltrack.transvolt.org",
     "dev-voltrack.transvolt.org",
-    '*'
 ]
+
+if DEBUG:
+    # Local development only -- a bare '*' here disables Django's
+    # Host-header validation entirely, even with the real hostnames listed
+    # above, so it's never added outside DEBUG.
+    ALLOWED_HOSTS += ["localhost", "127.0.0.1"]
 
 CSRF_TRUSTED_ORIGINS = [
     'https://voltrack.transvolt.org',
@@ -77,6 +82,23 @@ CSRF_TRUSTED_ORIGINS = [
      "https://*.ngrok-free.dev",
     # You can add more trusted origins here if needed
 ]
+
+if not DEBUG:
+    # Cookies should never go out over plain HTTP in prod/UAT (both are only
+    # ever reached over https:// per CSRF_TRUSTED_ORIGINS above). This does
+    # NOT force an HTTP->HTTPS redirect (SECURE_SSL_REDIRECT) -- that's
+    # deliberately left off until it's confirmed how TLS termination works
+    # in front of this app (a reverse proxy without SECURE_PROXY_SSL_HEADER
+    # configured would otherwise redirect-loop and take the site down).
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    # HSTS: tells the browser to only ever use HTTPS for this host from now
+    # on. Left off include_subdomains/preload for now since those are much
+    # harder to undo (every subdomain must also always be HTTPS-ready, and
+    # preload removal can take months to propagate) -- worth revisiting once
+    # the base HSTS header has been live without issues for a while.
+    SECURE_HSTS_SECONDS = 2592000  # 30 days
+    SECURE_CONTENT_TYPE_NOSNIFF = True
 
 # Application definition
 

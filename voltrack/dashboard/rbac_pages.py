@@ -45,6 +45,16 @@ PAGE_CODE_BY_VIEW = {
     ("dashboard", "view_feedback"): "1001",
     ("dashboard", "update_feedback_status"): "1001",
     ("dashboard", "revision_history"): "1002",
+    # -- Raw Data Dump (code 5001) -----------------------------------------
+    ("dashboard", "raw_data_dump"): "5001",
+    ("dashboard", "raw_data_quota"): "5001",
+    ("dashboard", "raw_data_export_start"): "5001",
+    ("dashboard", "raw_data_export_status"): "5001",
+    ("dashboard", "raw_data_export_download"): "5001",
+    ("dashboard", "raw_live_data_start"): "5001",
+    ("dashboard", "raw_live_data_status"): "5001",
+    ("dashboard", "raw_live_data_download"): "5001",
+
     ("dashboard", "vehicle_list"): "901",
     ("dashboard", "vehicle_detail"): "901",
     ("dashboard", "api_vehicle_detail"): "901",

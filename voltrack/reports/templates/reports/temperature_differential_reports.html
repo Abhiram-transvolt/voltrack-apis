@@ -164,8 +164,8 @@
                 <h2 class="text-lg font-semibold text-gray-900">Pack Temperature Differential by Date &mdash; {{ filter_params.vehicle_search }}</h2>
                 <p class="text-sm text-gray-500 mt-1">Click a bar to see full-day temperature analysis for that date</p>
                 {% else %}
-                <h2 class="text-lg font-semibold text-gray-900">Threshold Crossing Frequency by Vehicle</h2>
-                <p class="text-sm text-gray-500 mt-1">Click a vehicle bar to drill into its per-date data</p>
+                <h2 class="text-lg font-semibold text-gray-900">Temperature Differential Days by Vehicle</h2>
+                <p class="text-sm text-gray-500 mt-1">Number of days each vehicle crossed the {{ threshold }}°C differential threshold &mdash; click a bar to see per-date details</p>
                 {% endif %}
             </div>
             <button id="resetChartBtn" class="px-3 py-1.5 bg-gray-200 hover:bg-gray-300 text-gray-800 text-sm rounded transition font-medium flex items-center gap-2">
@@ -178,6 +178,11 @@
         <div id="temperatureChartFrame" style="height: 400px; position: relative;">
             <div id="temperatureChartViewport" style="height: 100%; overflow-x: auto;">
                 <div id="temperatureChart" style="height: 100%;"></div>
+                <!-- Static 3D pack view: oblique projection drawn on a canvas
+                     (X = vehicle/date, Y = differential, Z = pack A/B/C). -->
+                <div id="temperatureChart3dWrap" style="height: 100%; display: none;">
+                    <canvas id="temperatureChart3dCanvas" style="display: block;"></canvas>
+                </div>
             </div>
             <canvas id="temperatureChartBrandingLayer" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;"></canvas>
         </div>
@@ -551,6 +556,28 @@ function ragColorTemp(v) {
     return '#6bbc89';
 }
 
+const TEMP_CHART_DATA = {% if chart_data.json %}{{ chart_data.json|safe }}{% else %}null{% endif %};
+// 3D view state: pack charts render as static pseudo-3D bars by default
+let CHART_3D = false;
+
+// Shared click handler for the 2D (Plotly) and 3D (canvas) pack charts
+function handlePackChartClick(clickedX, clickedPack) {
+    const cd = TEMP_CHART_DATA;
+    if (!cd) return;
+    if (cd.type === 'multi_day') {
+        const vehicleInput = document.querySelector('[name="vehicle_search"]');
+        if (vehicleInput) vehicleInput.value = clickedX;
+        const form = document.getElementById('filterForm');
+        if (form) { showLoading(); if (typeof form.requestSubmit === 'function') form.requestSubmit(); else form.submit(); }
+    } else if (cd.type === 'vehicle_day') {
+        const rec = ALL_TABLE_RECORDS.find(r => r.reg === cd.vehicle && r.dt === clickedX);
+        if (rec) openFullDayModal(rec, clickedPack);
+    } else {
+        const rec = ALL_TABLE_RECORDS.find(r => r.reg === clickedX);
+        if (rec) openFullDayModal(rec, clickedPack);
+    }
+}
+
 // ── Main chart ───────────────────────────────────────────────────────────────
 function setupTemperatureChart() {
     {% if chart_data.json %}
@@ -602,14 +629,13 @@ function setupTemperatureChart() {
         layout = {
             barmode: 'group',
             xaxis: {
-                title: chartData.type === 'vehicle_day' ? 'Date' : 'Vehicle',
+                title: { text: chartData.type === 'vehicle_day' ? 'Date' : 'Vehicle', font: { color: chartTheme.text } },
                 tickangle: xValues.length <= 6 ? 0 : -45,
-                titlefont: { color: chartTheme.text }, tickfont: { color: chartTheme.text },
+                tickfont: { color: chartTheme.text },
                 gridcolor: chartTheme.grid, zerolinecolor: chartTheme.grid,
             },
             yaxis: {
-                title: 'Temperature Differential (°C)',
-                titlefont: { color: chartTheme.text }, tickfont: { color: chartTheme.text },
+                title: { text: 'Temperature Differential (°C)', font: { color: chartTheme.text } }, tickfont: { color: chartTheme.text },
                 gridcolor: chartTheme.grid, zerolinecolor: chartTheme.grid,
             },
             legend: { orientation: 'h', y: 1.1, font: { color: chartTheme.text } },
@@ -624,20 +650,21 @@ function setupTemperatureChart() {
         };
 
     } else {
-        // multi_day: frequency chart
+        // multi_day: number of days each vehicle crossed the threshold
+        const maxFreq = Math.max(...chartData.frequencies, 1);
         traces = [{
             x: chartData.vehicles,
             y: chartData.frequencies,
             type: 'bar',
-            marker: { color: chartData.frequencies.map(v => v >= 20 ? '#d06d6d' : v >= 10 ? '#eec47b' : '#79d89c'), line: { width: 1.5, color: 'rgba(0,0,0,0.25)' } },
+            marker: { color: chartData.frequencies.map(v => v >= maxFreq * 0.75 ? '#dc2626' : v >= maxFreq * 0.40 ? '#f59e0b' : '#3b82f6'), line: { width: 1, color: '#333333' } },
             text: chartData.frequencies.map(String),
             textposition: 'outside',
             textfont: { color: chartTheme.text },
-            hovertemplate: '<b>%{x}</b><br>Days exceeded threshold: %{y}<extra></extra>',
+            hovertemplate: '<b>%{x}</b><br>Days with high temp differential: %{y}<extra></extra>',
         }];
         layout = {
-            xaxis: { title: 'Vehicle', tickangle: -45, titlefont: { color: chartTheme.text }, tickfont: { color: chartTheme.text }, gridcolor: chartTheme.grid, zerolinecolor: chartTheme.grid },
-            yaxis: { title: 'Days Exceeded Threshold', titlefont: { color: chartTheme.text }, tickfont: { color: chartTheme.text }, gridcolor: chartTheme.grid, zerolinecolor: chartTheme.grid, dtick: 1 },
+            xaxis: { title: { text: 'Vehicle', font: { color: chartTheme.text } }, tickangle: -45, tickfont: { color: chartTheme.text }, gridcolor: chartTheme.grid, zerolinecolor: chartTheme.grid },
+            yaxis: { title: { text: 'Days with High Temp Differential', font: { color: chartTheme.text } }, tickfont: { color: chartTheme.text }, gridcolor: chartTheme.grid, zerolinecolor: chartTheme.grid, dtick: 1, rangemode: 'tozero' },
             margin: { b: 120, l: 65, r: 40, t: 40 },
             hovermode: 'closest',
             hoverlabel: { bgcolor: chartTheme.hoverBg, bordercolor: chartTheme.hoverBorder, font: { color: chartTheme.text } },
@@ -656,35 +683,433 @@ function setupTemperatureChart() {
         chartEl.querySelectorAll('.bars path, .bar path').forEach(el => el.style.cursor = 'pointer');
         chartEl.on('plotly_afterplot', () => chartEl.querySelectorAll('.bars path, .bar path').forEach(el => el.style.cursor = 'pointer'));
         chartEl.on('plotly_click', function(data) {
-            const clickedX    = data.points[0].x;
-            const packMap     = { 0: 'A', 1: 'B', 2: 'C' };
-            const clickedPack = packMap[data.points[0].curveNumber] || '';
-
-            if (chartData.type === 'multi_day') {
-                const vehicleInput = document.querySelector('[name="vehicle_search"]');
-                if (vehicleInput) vehicleInput.value = clickedX;
-                const form = document.getElementById('filterForm');
-                if (form) { showLoading(); if (typeof form.requestSubmit === 'function') form.requestSubmit(); else form.submit(); }
-            } else if (chartData.type === 'vehicle_day') {
-                const rec = ALL_TABLE_RECORDS.find(r => r.reg === chartData.vehicle && r.dt === clickedX);
-                if (rec) openFullDayModal(rec, clickedPack);
-            } else {
-                const rec = ALL_TABLE_RECORDS.find(r => r.reg === clickedX);
-                if (rec) openFullDayModal(rec, clickedPack);
-            }
+            const packMap = { 0: 'A', 1: 'B', 2: 'C' };
+            handlePackChartClick(data.points[0].x, packMap[data.points[0].curveNumber] || '');
         });
     });
     {% endif %}
 }
 
+// ── Pseudo-3D bars (Chart.js) — same style as the tear-sheet imbalance card ──
+function shadeHex(color, amount) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(color || ''));
+    if (!m) return color;
+    const n = parseInt(m[1], 16);
+    const clamp = v => Math.min(255, Math.max(0, v));
+    const r = clamp(((n >> 16) & 255) + amount);
+    const g = clamp(((n >> 8) & 255) + amount);
+    const b = clamp((n & 255) + amount);
+    return `rgb(${r},${g},${b})`;
+}
+
+// ── Static 3D pack chart (hand-drawn oblique projection) ────────────────────
+// X = vehicle/date, Y = cell imbalance (V), Z = pack A/B/C receding into depth.
+//
+// Drawn directly on a canvas rather than with a 3D library: this is the same
+// oblique (parallel) projection a spreadsheet uses, it renders identically on
+// every load, and it is static by construction — nothing to rotate, pan, or
+// zoom. Depth is a fixed screen offset per pack, so bar widths never foreshorten.
+
+// One solid colour per pack, as a spreadsheet 3D column chart does it.
+const PACK_COLORS = { A: '#5B9BD5', B: '#FFD966', C: '#ED9B63' };
+
+const PACK3D = {
+    depthX: 30,        // screen px right, per pack step
+    depthY: 22,        // screen px up, per pack step
+    barDepth: 0.62,    // bar thickness as a fraction of one pack step
+    barWidth: 0.52,    // bar width as a fraction of one category step
+    padTop: 44,
+    padLeft: 74,       // value-axis labels
+    padRight: 78,      // pack labels on the right
+    // Vehicle labels are never truncated. If one is wider than maxUprightStep
+    // the labels are angled instead, and the column pitch and bottom padding
+    // are both derived from the widest measured label.
+    labelFont: 'bold 11px system-ui, sans-serif',
+    maxUprightStep: 96,
+    minStep: 56,
+    legendBand: 34,    // space reserved under the labels for the legend
+};
+
+// Front / top / right faces. Top is lightened and the right side darkened, which
+// is what gives a flat fill the read of a solid block.
+const FACE_TOP_SHADE = 26;
+const FACE_SIDE_SHADE = -34;
+
+let pack3dHitboxes = [];   // {poly, label, pack, value} for hover + drill-down
+
+function niceTicks(max, count) {
+    if (!(max > 0)) return { ticks: [0], max: 1 };
+    const raw = max / count;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const norm = raw / mag;
+    const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10) * mag;
+    const top = Math.ceil(max / step) * step;
+    const ticks = [];
+    for (let v = 0; v <= top + step / 2; v += step) ticks.push(Number(v.toFixed(6)));
+    return { ticks, max: top };
+}
+
+function pointInPoly(px, py, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+        if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+}
+
+function render3dPackChart() {
+    const cd = TEMP_CHART_DATA;
+    if (!cd) return false;
+    if (cd.type !== 'single_day' && cd.type !== 'vehicle_day') return false;
+    const labels = cd.type === 'single_day' ? cd.vehicles : cd.dates;
+    if (!labels || !labels.length) return false;
+
+    const wrap = document.getElementById('temperatureChart3dWrap');
+    const canvas = document.getElementById('temperatureChart3dCanvas');
+    const viewport = document.getElementById('temperatureChartViewport');
+    if (!wrap || !canvas || !viewport) return false;
+
+    const theme = getChartTheme();
+    const packKeys = ['a', 'b', 'c'];
+    const packNames = packKeys.map(p => 'Pack ' + p.toUpperCase());
+    const series = packKeys.map(p => (cd['pack_' + p + '_diffs'] || []).map(v => Number(v) || 0));
+
+    const viewW = viewport.clientWidth || 900;
+    const viewH = viewport.clientHeight || 400;
+    const ctx = canvas.getContext('2d');
+
+    // Measure the labels before sizing anything: registration numbers are long,
+    // so the chart is laid out to fit them in full rather than truncating. The
+    // widest label decides both the column pitch and the bottom padding.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.font = PACK3D.labelFont;
+    let maxLabelW = 0;
+    labels.forEach(l => {
+        maxLabelW = Math.max(maxLabelW, ctx.measureText(String(l)).width);
+    });
+
+    // Upright while the labels are short enough to sit under their own column;
+    // beyond that, angle them (as the 2D chart does) so they still fit whole.
+    const rotateLabels = (maxLabelW + 14) > PACK3D.maxUprightStep;
+    const COS45 = Math.SQRT1_2;
+    const catStepNeeded = rotateLabels
+        ? Math.max(PACK3D.minStep, maxLabelW * COS45 + 12)
+        : Math.max(PACK3D.minStep, maxLabelW + 14);
+    // Angled labels occupy vertical space equal to their projected height.
+    const labelBand = rotateLabels ? (maxLabelW * COS45 + 14) : 18;
+    const padBottom = labelBand + PACK3D.legendBand;
+
+    const nCat = labels.length;
+    const nPack = packKeys.length;
+    const totalDepthX = nPack * PACK3D.depthX;
+    const totalDepthY = nPack * PACK3D.depthY;
+
+    // Widen with the fleet so columns keep a usable width; the wrapper scrolls
+    // horizontally when it overflows, exactly like the 2D chart.
+    const needed = PACK3D.padLeft + PACK3D.padRight + totalDepthX + nCat * catStepNeeded;
+    const W = Math.max(viewW, Math.ceil(needed));
+    const H = viewH;
+
+    const dpr = window.devicePixelRatio || 1;
+    wrap.style.width = W + 'px';
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    // Plot box for the front plane (depth 0)
+    const plotW = W - PACK3D.padLeft - PACK3D.padRight - totalDepthX;
+    const plotH = H - PACK3D.padTop - padBottom - totalDepthY;
+    if (plotW <= 20 || plotH <= 20) return false;
+    const ox = PACK3D.padLeft;
+    const oy = PACK3D.padTop + totalDepthY + plotH;   // front-bottom-left
+
+    const flat = series.reduce((a, s) => a.concat(s), []);
+    const dataMax = Math.max(0, TEMP_THRESHOLD, ...flat);
+    const { ticks, max: yMax } = niceTicks(dataMax || 1, 6);
+
+    const catStep = plotW / nCat;
+    const barW = catStep * PACK3D.barWidth;
+    const yScale = plotH / yMax;
+
+    // Oblique projection: depth d (in pack steps) shifts right and up.
+    const px = (x, d) => x + d * PACK3D.depthX;
+    const py = (y, d) => y - d * PACK3D.depthY;
+
+    function quad(p1, p2, p3, p4, fill) {
+        ctx.beginPath();
+        ctx.moveTo(p1[0], p1[1]);
+        ctx.lineTo(p2[0], p2[1]);
+        ctx.lineTo(p3[0], p3[1]);
+        ctx.lineTo(p4[0], p4[1]);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.strokeStyle = theme.grid;
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+    }
+
+    // ── Walls and gridlines (drawn at the back, behind every bar) ───────────
+    const dBack = nPack;
+    ctx.save();
+    ctx.strokeStyle = theme.grid;
+    ctx.lineWidth = 1;
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillStyle = theme.text;
+    ticks.forEach(t => {
+        const yFront = oy - t * yScale;
+        // gridline across the back wall
+        ctx.beginPath();
+        ctx.moveTo(px(ox, dBack), py(yFront, dBack));
+        ctx.lineTo(px(ox + plotW, dBack), py(yFront, dBack));
+        ctx.stroke();
+        // depth line along the left wall, front to back
+        ctx.beginPath();
+        ctx.moveTo(px(ox, 0), py(yFront, 0));
+        ctx.lineTo(px(ox, dBack), py(yFront, dBack));
+        ctx.stroke();
+        // value label at the front-left
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(t.toFixed(1), ox - 10, yFront);
+    });
+    // floor: front edge and its two depth rails
+    ctx.beginPath();
+    ctx.moveTo(px(ox, 0), py(oy, 0));
+    ctx.lineTo(px(ox + plotW, 0), py(oy, 0));
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(px(ox + plotW, 0), py(oy, 0));
+    ctx.lineTo(px(ox + plotW, dBack), py(oy, dBack));
+    ctx.stroke();
+    ctx.restore();
+
+    // ── Threshold line on the back wall ─────────────────────────────────────
+    if (TEMP_THRESHOLD <= yMax) {
+        const yT = oy - TEMP_THRESHOLD * yScale;
+        ctx.save();
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(px(ox, 0), py(yT, 0));
+        ctx.lineTo(px(ox, dBack), py(yT, dBack));
+        ctx.lineTo(px(ox + plotW, dBack), py(yT, dBack));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#ef4444';
+        ctx.font = '11px system-ui, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText('Threshold (' + TEMP_THRESHOLD + '°C)', px(ox + plotW, dBack), py(yT, dBack) - 3);
+        ctx.restore();
+    }
+
+    // ── Bars: back row first so nearer rows overlap correctly ───────────────
+    pack3dHitboxes = [];
+    for (let p = nPack - 1; p >= 0; p--) {
+        const colour = PACK_COLORS[packKeys[p].toUpperCase()] || '#5B9BD5';
+        const top = shadeHex(colour, FACE_TOP_SHADE);
+        const side = shadeHex(colour, FACE_SIDE_SHADE);
+        const d0 = p;                       // near face of this row
+        const d1 = p + PACK3D.barDepth;     // far face
+
+        for (let i = 0; i < nCat; i++) {
+            const v = series[p][i] || 0;
+            const cx = ox + (i + 0.5) * catStep;
+            const x0 = cx - barW / 2, x1 = cx + barW / 2;
+            const yTop = oy - v * yScale;
+            if (v <= 0) continue;
+
+            const fTL = [px(x0, d0), py(yTop, d0)], fTR = [px(x1, d0), py(yTop, d0)];
+            const fBL = [px(x0, d0), py(oy, d0)],  fBR = [px(x1, d0), py(oy, d0)];
+            const bTL = [px(x0, d1), py(yTop, d1)], bTR = [px(x1, d1), py(yTop, d1)];
+            const bBR = [px(x1, d1), py(oy, d1)];
+
+            quad(fTR, bTR, bBR, fBR, side);          // right face
+            quad(fTL, bTL, bTR, fTR, top);           // top face
+            quad(fTL, fTR, fBR, fBL, colour);        // front face
+
+            pack3dHitboxes.push({
+                poly: [fTL, fTR, fBR, fBL],
+                label: labels[i],
+                pack: packKeys[p].toUpperCase(),
+                value: v,
+            });
+        }
+    }
+
+    // ── Axis labels ─────────────────────────────────────────────────────────
+    ctx.save();
+    ctx.fillStyle = theme.text;
+    // Vehicle / date labels under the front row — always drawn in full.
+    ctx.font = PACK3D.labelFont;
+    labels.forEach((lab, i) => {
+        const cx = ox + (i + 0.5) * catStep;
+        const text = String(lab);
+        if (rotateLabels) {
+            // Angled: anchor the label's right end just under its column so the
+            // text trails down-left, clear of its neighbours.
+            ctx.save();
+            ctx.translate(cx + 4, oy + 10);
+            ctx.rotate(-Math.PI / 4);
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, 0, 0);
+            ctx.restore();
+        } else {
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            ctx.fillText(text, cx, oy + 9);
+        }
+    });
+    // pack labels stepping up the right-hand side, one per depth row
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (let p = 0; p < nPack; p++) {
+        const d = p + PACK3D.barDepth / 2;
+        ctx.fillText(packNames[p], px(ox + plotW, d) + 10, py(oy, d));
+    }
+    // axis titles
+    ctx.save();
+    ctx.translate(16, PACK3D.padTop + totalDepthY + plotH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText('Temperature Differential (°C)', 0, 0);
+    ctx.restore();
+    ctx.restore();
+
+    // ── Title ───────────────────────────────────────────────────────────────
+    ctx.save();
+    ctx.fillStyle = theme.title || theme.text;
+    ctx.font = 'bold 14px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(
+        cd.type === 'single_day'
+            ? 'Pack Temperature Differential by Vehicle'
+            : 'Pack Temperature Differential by Date',
+        W / 2, 14
+    );
+    ctx.restore();
+
+    // ── Legend, centred under the plot ──────────────────────────────────────
+    ctx.save();
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    const entries = packNames.map((n, p) => ({
+        name: n,
+        colour: PACK_COLORS[packKeys[p].toUpperCase()] || '#5B9BD5',
+    }));
+    const gap = 18, swatch = 11;
+    const totalW = entries.reduce(
+        (a, e) => a + swatch + 5 + ctx.measureText(e.name).width + gap, -gap);
+    let lx = (W - totalW) / 2;
+    const ly = H - 18;
+    entries.forEach(e => {
+        ctx.fillStyle = e.colour;
+        ctx.fillRect(lx, ly - swatch / 2, swatch, swatch);
+        ctx.strokeStyle = shadeHex(e.colour, -50);
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(lx, ly - swatch / 2, swatch, swatch);
+        lx += swatch + 5;
+        ctx.fillStyle = theme.text;
+        ctx.textAlign = 'left';
+        ctx.fillText(e.name, lx, ly);
+        lx += ctx.measureText(e.name).width + gap;
+    });
+    ctx.restore();
+
+    bindPack3dInteractions(canvas);
+    return true;
+}
+
+// Hover tooltip + click-through to the drill-down. Reading the chart, not
+// moving it — the view itself stays fixed.
+function bindPack3dInteractions(canvas) {
+    if (canvas.$packBound) return;
+    canvas.$packBound = true;
+
+    const tip = document.createElement('div');
+    tip.style.cssText = 'position:fixed;z-index:60;pointer-events:none;display:none;' +
+        'background:rgba(17,24,39,0.94);color:#f9fafb;font:11px system-ui,sans-serif;' +
+        'padding:6px 8px;border-radius:6px;white-space:nowrap;';
+    document.body.appendChild(tip);
+
+    function hit(evt) {
+        const r = canvas.getBoundingClientRect();
+        const mx = evt.clientX - r.left, my = evt.clientY - r.top;
+        // Front rows are pushed last, so scan backwards to pick the nearest bar.
+        for (let n = pack3dHitboxes.length - 1; n >= 0; n--) {
+            if (pointInPoly(mx, my, pack3dHitboxes[n].poly)) return pack3dHitboxes[n];
+        }
+        return null;
+    }
+
+    canvas.addEventListener('mousemove', function (evt) {
+        const h = hit(evt);
+        canvas.style.cursor = h ? 'pointer' : 'default';
+        if (!h) { tip.style.display = 'none'; return; }
+        tip.innerHTML = '<b>' + h.label + '</b><br>Pack ' + h.pack + ': ' + h.value.toFixed(1) + ' °C';
+        tip.style.display = 'block';
+        tip.style.left = (evt.clientX + 12) + 'px';
+        tip.style.top = (evt.clientY + 12) + 'px';
+    });
+    canvas.addEventListener('mouseleave', function () {
+        tip.style.display = 'none';
+        canvas.style.cursor = 'default';
+    });
+    canvas.addEventListener('click', function (evt) {
+        const h = hit(evt);
+        if (h) handlePackChartClick(h.label, h.pack);
+    });
+}
+
+function setChartMode3d(on) {
+    const plotDiv  = document.getElementById('temperatureChart');
+    const wrap     = document.getElementById('temperatureChart3dWrap');
+    const branding = document.getElementById('temperatureChartBrandingLayer');
+    if (on) {
+        CHART_3D = true;
+        if (plotDiv) plotDiv.style.display = 'none';
+        if (wrap) wrap.style.display = '';
+        // Render only once the wrapper is visible: the canvas is sized from the
+        // viewport, and a hidden container measures zero.
+        if (!render3dPackChart()) {
+            CHART_3D = false;
+            if (wrap) wrap.style.display = 'none';
+            if (plotDiv) plotDiv.style.display = '';
+            return;
+        }
+        // Watermark stays on in 3D — it used to be hidden here, which left the
+        // 3D view unbranded.
+        if (branding) branding.style.display = '';
+        drawTemperatureChartBranding();
+    } else {
+        CHART_3D = false;
+        if (wrap) wrap.style.display = 'none';
+        if (plotDiv)  plotDiv.style.display  = '';
+        if (branding) branding.style.display = '';
+        drawTemperatureChartBranding();
+    }
+}
+
 function syncTemperatureChartTheme() {
+    if (CHART_3D) render3dPackChart();
     const chartEl = document.getElementById('temperatureChart');
     if (!chartEl || !chartEl.data || typeof Plotly === 'undefined') return;
     const ct = getChartTheme();
     Plotly.relayout(chartEl, {
-        'font.color': ct.text, 'xaxis.titlefont.color': ct.text, 'xaxis.tickfont.color': ct.text,
+        'font.color': ct.text, 'xaxis.title.font.color': ct.text, 'xaxis.tickfont.color': ct.text,
         'xaxis.gridcolor': ct.grid, 'xaxis.zerolinecolor': ct.grid,
-        'yaxis.titlefont.color': ct.text, 'yaxis.tickfont.color': ct.text,
+        'yaxis.title.font.color': ct.text, 'yaxis.tickfont.color': ct.text,
         'yaxis.gridcolor': ct.grid, 'yaxis.zerolinecolor': ct.grid,
         'legend.font.color': ct.text, 'hoverlabel.bgcolor': ct.hoverBg,
         'hoverlabel.bordercolor': ct.hoverBorder, 'hoverlabel.font.color': ct.text,
@@ -1058,8 +1483,8 @@ function renderPackTempChart(divId, sorted, pack, dateStr, diffMs) {
             range: xRangeStart !== null ? [xRangeStart, xRangeEnd] : undefined,
         },
         yaxis: {
-            title: '°C', tickfont: { color:theme.text, size:10 },
-            titlefont: { color:theme.text, size:11 }, gridcolor:theme.grid, zerolinecolor:theme.grid,
+            title: { text: '°C', font: { color:theme.text, size:11 } }, tickfont: { color:theme.text, size:10 },
+            gridcolor:theme.grid, zerolinecolor:theme.grid,
         },
         legend: { font:{ color:theme.text, size:10 }, orientation:'h', y:-0.28 },
         hovermode: 'x unified',
@@ -1092,8 +1517,8 @@ function render7DayTempTrend(divId, history) {
     Plotly.newPlot(divId, traces, {
         barmode: 'group',
         margin: { t:8, b:65, l:55, r:15 },
-        xaxis: { title:'Date', tickangle:-40, titlefont:{ color:theme.text, size:11 }, tickfont:{ color:theme.text, size:10 }, gridcolor:theme.grid },
-        yaxis: { title:'Diff (°C)', titlefont:{ color:theme.text, size:11 }, tickfont:{ color:theme.text, size:10 }, gridcolor:theme.grid },
+        xaxis: { title:{ text:'Date', font:{ color:theme.text, size:11 } }, tickangle:-40, tickfont:{ color:theme.text, size:10 }, gridcolor:theme.grid },
+        yaxis: { title: { text: 'Diff (°C)', font: { color: theme.text, size:11 } }, tickfont:{ color:theme.text, size:10 }, gridcolor:theme.grid },
         legend: { font:{ color:theme.text, size:10 } },
         plot_bgcolor: theme.plotBg, paper_bgcolor: 'rgba(0,0,0,0)',
         font: { color:theme.text },
@@ -1138,6 +1563,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     {% if chart_data.json %}
     setupTemperatureChart();
+    setChartMode3d(true);   // no-op for the multi-day counts chart (stays 2D)
     const themeObserver = new MutationObserver(() => syncTemperatureChartTheme());
     themeObserver.observe(document.body, { attributes:true, attributeFilter:['class'] });
     {% endif %}
@@ -1150,6 +1576,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const resetBtn = document.getElementById('resetChartBtn');
     if (resetBtn) {
         resetBtn.addEventListener('click', () => {
+            if (CHART_3D) { render3dPackChart(); return; }
             const chartDiv = document.getElementById('temperatureChart');
             if (chartDiv) Plotly.relayout(chartDiv, { 'xaxis.autorange':true, 'yaxis.autorange':true });
         });

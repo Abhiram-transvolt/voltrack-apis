@@ -221,22 +221,25 @@
     <!-- Summary Cards -->
     <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
         <!-- Total Records -->
-        <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
+        <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}" title="Show all records"
+           class="block bg-white p-5 rounded-lg border shadow-sm hover:shadow-md transition {% if not filter_params.temp_filter %}border-blue-500 ring-1 ring-blue-500{% else %}border-gray-200{% endif %}">
             <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Total Records</p>
             <p class="text-3xl font-bold text-gray-900 text-right">{{ summary.total_records }}</p>
-        </div>
+        </a>
 
         <!-- High Temp Vehicles -->
-        <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
+        <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&temp_filter=high" title="Show high temperature (&gt; 40°C) vehicles"
+           class="block bg-white p-5 rounded-lg border shadow-sm hover:shadow-md transition {% if filter_params.temp_filter %}border-red-500 ring-1 ring-red-500{% else %}border-gray-200{% endif %}">
             <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">High Temp Vehicles</p>
             <p class="text-3xl font-bold text-red-600 text-right">{{ summary.high_temp_vehicles }}</p>
-        </div>
+        </a>
 
         <!-- Total Vehicles -->
-        <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
+        <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}" title="Show all records"
+           class="block bg-white p-5 rounded-lg border border-gray-200 shadow-sm hover:shadow-md transition">
             <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Total Vehicles</p>
             <p class="text-3xl font-bold text-blue-600 text-right">{{ summary.vehicles_affected }}</p>
-        </div>
+        </a>
 
         <!-- Total High Temp Readings -->
         <!-- <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm">
@@ -246,12 +249,12 @@
     </div>
 
     <!-- Chart Section -->
-    {% if chart_data.vehicles and total_records > 0 %}
+    {% if chart_data.vehicles and filter_params.start_date != filter_params.end_date %}
     <div class="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
         <div class="mb-4 flex items-center justify-between">
             <div>
-                <h2 class="text-lg font-semibold text-gray-900">High Temperature Readings by Vehicle</h2>
-                <p class="text-sm text-gray-500 mt-1">Temperature event count per vehicle</p>
+                <h2 class="text-lg font-semibold text-gray-900">High Temperature Event Days by Vehicle</h2>
+                <p class="text-sm text-gray-500 mt-1">Click a bar to filter the table. Number of days each vehicle had a high temperature event (max &gt; 40°C) in the selected range</p>
             </div>
             <button id="resetChartBtn" class="px-3 py-1.5 bg-gray-200 hover:bg-gray-300 text-gray-800 text-sm rounded transition font-medium flex items-center gap-2">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -260,14 +263,19 @@
                 Reset
             </button>
         </div>
-        <div style="height: 400px;">
-            <div id="temperatureChart"></div>
+        <div id="temperatureChartViewport" style="height: 420px; overflow-x: auto;">
+            <div id="temperatureChart" style="height: 100%;"></div>
+        </div>
+        <div class="flex items-center gap-4 mt-3 text-xs text-gray-500">
+            <span class="flex items-center gap-1.5"><span class="inline-block w-3 h-3 rounded-sm" style="background:#dc2626"></span>High (top 25%)</span>
+            <span class="flex items-center gap-1.5"><span class="inline-block w-3 h-3 rounded-sm" style="background:#f59e0b"></span>Medium</span>
+            <span class="flex items-center gap-1.5"><span class="inline-block w-3 h-3 rounded-sm" style="background:#3b82f6"></span>Low</span>
         </div>
     </div>
     {% endif %}
 
     <!-- Records Table -->
-    {% if records %}
+    {% if records or table_filtered or filter_params.temp_filter %}
     <div class="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
         <div class="p-6 border-b border-gray-200 flex items-center justify-between">
             <div>
@@ -282,6 +290,18 @@
                 {% endif %}
             </div>
             <div class="flex items-center gap-2">
+                <form method="GET" class="flex items-center">
+                    <input type="hidden" name="vehicle_search" value="{{ filter_params.vehicle_search }}">
+                    <input type="hidden" name="start_date" value="{{ filter_params.start_date }}">
+                    <input type="hidden" name="end_date" value="{{ filter_params.end_date }}">
+                    {% if filter_params.temp_filter %}<input type="hidden" name="temp_filter" value="high">{% endif %}
+                    {% if filter_params.table_vehicle %}<input type="hidden" name="table_vehicle" value="{{ filter_params.table_vehicle }}">{% endif %}
+                    <select name="table_status" onchange="showLoading(); this.form.submit();" title="Filter by status"
+                            class="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="">All Status</option>
+                        {% for s in status_options %}<option value="{{ s }}" {% if s == filter_params.table_status %}selected{% endif %}>{{ s }}</option>{% endfor %}
+                    </select>
+                </form>
                 <input type="text" id="tableSearch" placeholder="Search..." 
                        class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-56 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <a id="downloadCsvBtn"
@@ -294,6 +314,7 @@
             </div>
         </div>
 
+        {% if records %}
         <div class="overflow-x-auto">
             <table class="w-full text-sm">
                 <thead class="bg-gray-50 border-b border-gray-200">
@@ -389,6 +410,9 @@
                 </tbody>
             </table>
         </div>
+        {% else %}
+        <div class="p-10 text-center text-sm text-gray-500">No records match the selected filters.</div>
+        {% endif %}
 
         <!-- Pagination Controls -->
         {% if total_pages > 1 %}
@@ -398,11 +422,11 @@
             </div>
             <div class="flex gap-2">
                 {% if page > 1 %}
-                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page=1" 
+                <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}{{ extra_qs }}&page=1" 
                    class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="First Page">
                     « First
                 </a>
-                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page={{ page|add:'-1' }}" 
+                <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}{{ extra_qs }}&page={{ page|add:'-1' }}" 
                    class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="Previous Page">
                     ← Previous
                 </a>
@@ -416,11 +440,11 @@
                 {% endif %}
 
                 {% if page < total_pages %}
-                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page={{ page|add:'1' }}" 
+                <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}{{ extra_qs }}&page={{ page|add:'1' }}" 
                    class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="Next Page">
                     Next →
                 </a>
-                <a href="?vehicle_search={{ filter_params.vehicle_search }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&page={{ total_pages }}" 
+                <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}{{ extra_qs }}&page={{ total_pages }}" 
                    class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-100 transition" title="Last Page">
                     Last »
                 </a>
@@ -694,41 +718,51 @@ function setupTemperatureChart() {
     
     if (chartData.vehicles && chartData.vehicles.length > 0) {
         const chartTheme = getChartTheme();
+        const viewport = document.getElementById('temperatureChartViewport');
+        const container = document.getElementById('temperatureChart');
+        const viewportWidth = (viewport && viewport.clientWidth) || 900;
+        // Fixed slot per vehicle so bars stay readable; the viewport scrolls
+        // horizontally when there are many vehicles.
+        const plotWidth = Math.max(viewportWidth, chartData.vehicles.length * 64);
+        container.style.width = plotWidth + 'px';
 
-        let trace = {
+        const counts = chartData.high_temps;
+        const maxCount = Math.max(...counts, 1);
+        const barColor = v => v >= maxCount * 0.75 ? '#dc2626' : v >= maxCount * 0.4 ? '#f59e0b' : '#3b82f6';
+
+        const trace = {
             x: chartData.vehicles,
-            y: chartData.high_temps,
+            y: counts,
             type: 'bar',
-            marker: {
-                color: chartData.high_temps.map(val => val > 100 ? '#dc2626' : val > 50 ? '#f59e0b' : '#3b82f6')
-            },
-            text: chartData.high_temps,
+            marker: { color: counts.map(barColor), line: { color: '#333333', width: 1 } },
+            text: counts.map(String),
             textposition: 'outside',
-            textfont: { color: chartTheme.text },
-            hovertemplate: '<b>%{x}</b><br>High Temp Readings: %{y}<extra></extra>'
+            cliponaxis: false,
+            textfont: { color: chartTheme.text, size: 11 },
+            hovertemplate: '<b>%{x}</b><br>Days with high temp event: %{y}<extra></extra>'
         };
-        
-        let layout = {
-            title: {
-                text: 'High Temperature Readings by Vehicle',
-                font: { size: 16, color: chartTheme.title }
-            },
+
+        const layout = {
+            bargap: 0.35,
             xaxis: {
-                title: 'Vehicle',
+                title: { text: 'Vehicle', font: { color: chartTheme.text } },
+                type: 'category',
                 tickangle: -45,
-                titlefont: { color: chartTheme.text },
-                tickfont: { color: chartTheme.text },
+                tickfont: { color: chartTheme.text, size: 11 },
                 gridcolor: chartTheme.grid,
-                zerolinecolor: chartTheme.grid
+                zerolinecolor: chartTheme.grid,
+                automargin: true
             },
             yaxis: {
-                title: 'High Temp Reading Count',
-                titlefont: { color: chartTheme.text },
+                title: { text: 'Days with High Temp Event', font: { color: chartTheme.text } },
                 tickfont: { color: chartTheme.text },
                 gridcolor: chartTheme.grid,
-                zerolinecolor: chartTheme.grid
+                zerolinecolor: chartTheme.grid,
+                dtick: 1,
+                rangemode: 'tozero',
+                range: [0, maxCount + 0.8]
             },
-            margin: { b: 120, l: 60, r: 40, t: 60 },
+            margin: { b: 130, l: 60, r: 30, t: 20 },
             hovermode: 'closest',
             hoverlabel: {
                 bgcolor: chartTheme.hoverBg,
@@ -737,15 +771,26 @@ function setupTemperatureChart() {
             },
             font: { color: chartTheme.text },
             plot_bgcolor: chartTheme.plotBg,
-            paper_bgcolor: chartTheme.paperBg
+            paper_bgcolor: chartTheme.paperBg,
+            width: plotWidth,
+            autosize: false
         };
-        
-        let config = {
-            displayModeBar: false,
-            responsive: true
-        };
-        
-        Plotly.newPlot('temperatureChart', [trace], layout, config);
+
+        Plotly.newPlot('temperatureChart', [trace], layout, { displayModeBar: false, responsive: true }).then(function(chartEl) {
+            const setCursor = () => chartEl.querySelectorAll('.bars path, .bar path').forEach(el => el.style.cursor = 'pointer');
+            setCursor();
+            chartEl.on('plotly_afterplot', setCursor);
+            chartEl.on('plotly_click', function(ev) {
+                const point = ev.points && ev.points[0];
+                if (!point) return;
+                const params = new URLSearchParams(window.location.search);
+                params.set('table_vehicle', point.x);
+                params.set('temp_filter', 'high');
+                params.delete('page');
+                showLoading();
+                window.location.search = params.toString();
+            });
+        });
     }
     {% endif %}
 }
@@ -758,12 +803,11 @@ function syncTemperatureChartTheme() {
 
     Plotly.relayout(chartEl, {
         'font.color': chartTheme.text,
-        'title.font.color': chartTheme.title,
-        'xaxis.titlefont.color': chartTheme.text,
+                'xaxis.title.font.color': chartTheme.text,
         'xaxis.tickfont.color': chartTheme.text,
         'xaxis.gridcolor': chartTheme.grid,
         'xaxis.zerolinecolor': chartTheme.grid,
-        'yaxis.titlefont.color': chartTheme.text,
+        'yaxis.title.font.color': chartTheme.text,
         'yaxis.tickfont.color': chartTheme.text,
         'yaxis.gridcolor': chartTheme.grid,
         'yaxis.zerolinecolor': chartTheme.grid,

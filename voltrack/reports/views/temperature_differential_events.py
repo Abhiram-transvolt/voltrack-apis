@@ -20,6 +20,29 @@ def _any_pack_over_threshold(record):
     return a >= TEMP_DIFF_THRESHOLD or b >= TEMP_DIFF_THRESHOLD or c >= TEMP_DIFF_THRESHOLD
 
 
+def _merge_vehicle_days(records):
+    """Collapse raw records to one row per (vehicle, date).
+
+    For each pack the record with the highest diff wins, together with that
+    pack's highest/lowest temperature and diff time, so a vehicle counts at
+    most once per day no matter how many raw events the API returned.
+    """
+    merged = {}
+    for rec in records:
+        key = (rec.get('registration_number', 'Unknown'), rec.get('dt') or '')
+        existing = merged.get(key)
+        if existing is None:
+            merged[key] = dict(rec)
+            continue
+        for p in ('a', 'b', 'c'):
+            new_diff = float(rec.get(f'pack_{p}_diff') or 0)
+            if new_diff > float(existing.get(f'pack_{p}_diff') or 0):
+                for f in ('diff', 'highest_temp', 'lowest_temp', 'diff_time'):
+                    name = f'pack_{p}_{f}'
+                    existing[name] = rec.get(name)
+    return sorted(merged.values(), key=lambda r: (r.get('dt', ''), r.get('registration_number', '')), reverse=True)
+
+
 def _build_table_record(r):
     a_diff = float(r.get('pack_a_diff') or 0)
     b_diff = float(r.get('pack_b_diff') or 0)
@@ -124,6 +147,8 @@ def temperature_differential_report(request):
                 else:
                     has_next = False
 
+            # One row per vehicle per day (see _merge_vehicle_days)
+            all_records = _merge_vehicle_days(all_records)
             total_records = len(all_records)
 
             high_diff_vehicle_set = set(
@@ -190,13 +215,13 @@ def temperature_differential_report(request):
                 }
 
             else:
-                # Multi-day, multiple vehicles → frequency count
+                # Multi-day, multiple vehicles → number of days each vehicle crossed the threshold
                 vehicle_freq: dict = {}
                 for record in all_records:
                     reg = record.get('registration_number', 'Unknown')
                     if _any_pack_over_threshold(record):
                         vehicle_freq[reg] = vehicle_freq.get(reg, 0) + 1
-                sorted_vehicles = sorted(vehicle_freq.items(), key=lambda x: x[1], reverse=True)
+                sorted_vehicles = sorted(vehicle_freq.items(), key=lambda x: (-x[1], x[0]))
                 chart_json = {
                     'type':        'multi_day',
                     'vehicles':    [v[0] for v in sorted_vehicles],

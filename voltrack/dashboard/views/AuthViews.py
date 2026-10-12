@@ -8,23 +8,81 @@ from django.contrib.auth.models import User
 from django.core.cache import cache
 import random
 import string
+import time
 from ..services.microsoftAuth import microsoft_auth_service
 from email_service.services.emailservice import cns_email_service
 from ..forms import LoginCaptchaForm
 from .utils import session_login
+
+# ── Login throttling ────────────────────────────────────────────────────────
+# After LOGIN_FAILURE_LIMIT wrong-password attempts for the same username,
+# that username is locked out of login for LOGIN_LOCKOUT_SECONDS. The failure
+# counter is cleared the moment the lockout is applied, so the next window
+# after it expires starts fresh at LOGIN_FAILURE_LIMIT tries again -- not an
+# ever-shrinking allowance. A successful login also clears any partial count.
+LOGIN_FAILURE_LIMIT = 5
+LOGIN_LOCKOUT_SECONDS = 10 * 60  # 10 minutes
+
+
+def _login_throttle_keys(username: str) -> tuple[str, str]:
+    key = (username or "").strip().lower()
+    return f"login_fail_count_{key}", f"login_locked_until_{key}"
+
+
+def _login_lockout_remaining_seconds(username: str) -> int:
+    """Seconds left in an active lockout for this username, or 0 if not locked."""
+    _, locked_key = _login_throttle_keys(username)
+    locked_until = cache.get(locked_key)
+    if not locked_until:
+        return 0
+    return max(int(locked_until - time.time()), 0)
+
+
+def _record_login_failure(username: str) -> None:
+    fail_key, locked_key = _login_throttle_keys(username)
+    # cache.add only succeeds if the key doesn't exist yet, so the first
+    # failure in a window seeds the counter at 1 with the TTL attached;
+    # every failure after that just increments the same TTL'd key.
+    if cache.add(fail_key, 1, LOGIN_LOCKOUT_SECONDS):
+        count = 1
+    else:
+        count = cache.incr(fail_key)
+    if count >= LOGIN_FAILURE_LIMIT:
+        cache.set(locked_key, time.time() + LOGIN_LOCKOUT_SECONDS, LOGIN_LOCKOUT_SECONDS)
+        cache.delete(fail_key)
+
+
+def _clear_login_failures(username: str) -> None:
+    fail_key, locked_key = _login_throttle_keys(username)
+    cache.delete(fail_key)
+    cache.delete(locked_key)
+
+
+def _format_lockout_message(remaining_seconds: int) -> str:
+    minutes = max(1, (remaining_seconds + 59) // 60)
+    return (
+        f"Too many failed login attempts. Please try again in "
+        f"{minutes} minute{'s' if minutes != 1 else ''}."
+    )
+
 
 @never_cache
 @csrf_protect
 def login_view(request):
     """Handle user login"""
     if request.user.is_authenticated:
-        return redirect("dashboard:dashboard") 
+        return redirect("dashboard:dashboard")
 
     captcha_form = LoginCaptchaForm(request.POST or None)
 
     if request.method == "POST":
         username = request.POST.get("username")
         password = request.POST.get("password")
+
+        remaining = _login_lockout_remaining_seconds(username) if username else 0
+        if remaining:
+            messages.error(request, _format_lockout_message(remaining))
+            return render(request, "dashboard/auth/login.html", {"captcha_form": captcha_form})
 
         if not captcha_form.is_valid():
             messages.error(request, "Captcha validation failed. Please try again.")
@@ -33,6 +91,7 @@ def login_view(request):
         if username and password:
             user = authenticate(request, username=username, password=password)
             if user is not None:
+                _clear_login_failures(username)
                 from ..models import UserProfile
 
                 profile, created = UserProfile.objects.get_or_create(user=user)
@@ -53,9 +112,14 @@ def login_view(request):
                 else:
                     return redirect("dashboard:dashboard")
             else:
-                messages.error(
-                    request, "Invalid username or password. Please try again."
-                )
+                _record_login_failure(username)
+                remaining = _login_lockout_remaining_seconds(username)
+                if remaining:
+                    messages.error(request, _format_lockout_message(remaining))
+                else:
+                    messages.error(
+                        request, "Invalid username or password. Please try again."
+                    )
                 captcha_form = LoginCaptchaForm()
         else:
             messages.error(request, "Please enter both username and password.")

@@ -9,6 +9,7 @@ from battery.views.pack_voltage_imbalance import (
 from battery.views.pack_soc_imbalance import (
     pack_soc_imbalance_view, pack_soc_imbalance_api, pack_soc_imbalance_live_api,
 )
+from battery.api import battery_master_api
 
 app_name = 'battery'
 
@@ -38,4 +39,7 @@ urlpatterns = [
     path('master/', battery_master.battery_master_list, name='battery_master_list'),
     path('swap-history/', battery_swap_history.battery_swap_history_list, name='swap_history_list'),
     path('charger-master/', charger_master.charger_master_list, name='charger_master_list'),
+
+    # Django Ninja API for Battery Master + Usage History
+    path('api/battery-master/', battery_master_api.urls),
 ]

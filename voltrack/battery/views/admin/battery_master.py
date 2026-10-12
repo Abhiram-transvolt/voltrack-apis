@@ -37,7 +37,9 @@ def battery_master_list(request):
             Q(physical_check_pack_b__icontains=search_query) |
             Q(physical_check_pack_c__icontains=search_query) |
             Q(model__icontains=search_query) |
-            Q(depot__icontains=search_query)
+            Q(depot__icontains=search_query) |
+            Q(manufacturer__icontains=search_query) |
+            Q(chemistry__icontains=search_query)
         )
     
     # Apply depot filter
@@ -76,6 +78,7 @@ def battery_master_list(request):
         # (that case has its own in-table message).
         'has_any_records': total_count > 0,
         'is_swappable_project': selected_project in SWAPPABLE_PROJECTS,
+        'status_choices': BatteryMaster._meta.get_field('status').choices,
     }
-    
+
     return render(request, 'battery/admin/battery_master.html', context)

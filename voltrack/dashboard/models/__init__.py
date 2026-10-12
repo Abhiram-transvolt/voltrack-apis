@@ -9,6 +9,8 @@ from .vehicleTypeMaster.vehicleMaster import Vehicle
 from .vehicleTypeMaster.depotMasterList import Depot
 from .apiAuthModels import ApiAuth, ApiUsageLog, ApiUsageSummary
 from .user_action_log import UserActionLog
+from .raw_data_export import RawDataExport, RawDataExportJob
+from .raw_live_data_job import RawLiveDataJob
 from .rbac.projects import Project
 from .rbac.page import Page
 from .rbac.group_access import GroupAccess
@@ -26,6 +28,9 @@ __all__ = [
     "ApiUsageLog",
     "ApiUsageSummary",
     "UserActionLog",
+    "RawDataExport",
+    "RawDataExportJob",
+    "RawLiveDataJob",
     "Project",
     "Page",
     "GroupAccess",

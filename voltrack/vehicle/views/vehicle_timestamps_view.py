@@ -8,6 +8,8 @@ from django.http import HttpResponse
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 
+from dashboard.models import Vehicle
+
 logger = logging.getLogger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -18,7 +20,12 @@ def vehicle_timestamps_view(request):
     fetched from twins.transvolt.org API.
     """
     selected_spv = request.session.get("selected_project", None)
-    
+
+    # Vehicle Type / Length are only meaningful (and only populated in the
+    # Vehicle master) for these projects -- hide the columns entirely rather
+    # than show them full of "-" everywhere else.
+    show_type_length_columns = bool(selected_spv) and selected_spv.upper() in {"MBMT", "UMT", "NAGPUR", "VECV"}
+
     # Map SPV to Vendor
     vendor_spv_map = {
         'eka': ['MBMT', 'UMT', 'NAGPUR'],
@@ -37,6 +44,7 @@ def vehicle_timestamps_view(request):
     # Get filter parameters
     filter_reg_no = request.GET.get("registration_number", "").strip()
     filter_status = request.GET.get("status", "").strip()
+    filter_depot = request.GET.get("depot", "").strip()
     
     selected_vendor = request.GET.get("vendor", "").strip()
     if not selected_vendor:
@@ -71,7 +79,11 @@ def vehicle_timestamps_view(request):
             if selected_spv:
                 api_params['spv'] = selected_spv.lower()
                 
-            base_url = getattr(settings, "TWINS_API_URL", "https://twins.transvolt.org/")
+            # settings.TWINS_API_URL is always *present* (set from an env var
+            # in settings.py) but is None whenever that env var isn't set --
+            # getattr's default only kicks in for a missing attribute, not a
+            # None one, so it alone doesn't catch this. `or` does.
+            base_url = getattr(settings, "TWINS_API_URL", None) or "https://twins.transvolt.org/"
             if not base_url.endswith('/'):
                 base_url += '/'
             
@@ -109,7 +121,22 @@ def vehicle_timestamps_view(request):
                 
     except Exception as e:
         logger.error(f"Error fetching vehicle timestamps: {e}")
-        
+
+    # Depot/type/length come from our own Vehicle master, not the TWINS
+    # API -- one bulk query keyed by registration number instead of a lookup
+    # per row.
+    reg_numbers = {
+        item.get("registration_number", "").strip().upper()
+        for item in api_data
+        if item.get("registration_number")
+    }
+    vehicle_master = {
+        v["registration_number"].strip().upper(): v
+        for v in Vehicle.objects.filter(registration_number__in=reg_numbers).values(
+            "registration_number", "depot", "vehicle_type", "length",
+        )
+    }
+
     for item in api_data:
         spv = item.get("spv", "")
         vendor_name = item.get("vendor", "")
@@ -155,10 +182,19 @@ def vehicle_timestamps_view(request):
             except ValueError:
                 pass
             
+        master = vehicle_master.get(reg_no.strip().upper()) or {}
+        depot = master.get("depot") or "-"
+
+        if filter_depot and filter_depot.lower() != depot.lower():
+            continue
+
         vehicle_data.append({
             "spv": spv,
             "vendor": vendor_name,
             "registration_number": reg_no,
+            "depot": depot,
+            "vehicle_type": master.get("vehicle_type") or "-",
+            "length": master.get("length") or "-",
             "geo_status": geo_status.title(),
             "obd_status": obd_status.title(),
             "last_geo_timestamp": last_geo_ts,
@@ -184,8 +220,34 @@ def vehicle_timestamps_view(request):
         status_set.add(item.get("obd_status", "Unknown").title())
     unique_statuses = sorted(list(status_set))
 
+    # Depot filter options come from the Vehicle master rows actually
+    # matched above, not the full master table.
+    unique_depots = sorted({
+        v["depot"] for v in vehicle_master.values() if v.get("depot")
+    })
+
     show_vendor_column = len(possible_vendors) > 1 and selected_vendor == "both"
-    
+
+    # Which columns actually appear varies with show_vendor_column and
+    # show_type_length_columns, so their table-cell/sort indices shift
+    # depending on the combination. Computed once here instead of nested
+    # {% if %} arithmetic sprinkled through the template.
+    col = {}
+    _next_col = 1  # 0 is always Registration No.
+    if show_vendor_column:
+        col["vendor"] = _next_col
+        _next_col += 1
+    col["depot"] = _next_col
+    _next_col += 1
+    if show_type_length_columns:
+        col["length"] = _next_col
+        col["vehicle_type"] = _next_col + 1
+        _next_col += 2
+    col["geo_status"] = _next_col
+    col["obd_status"] = _next_col + 1
+    col["last_geo_timestamp"] = _next_col + 2
+    col["last_can_timestamp"] = _next_col + 3
+
     export_csv = request.GET.get("export_csv", "")
     if export_csv == "true":
         
@@ -193,28 +255,28 @@ def vehicle_timestamps_view(request):
         response['Content-Disposition'] = f'attachment; filename="vehicle_timestamps_{datetime.now().strftime("%Y%m%d")}.csv"'
         
         writer = csv.writer(response)
+        header = ["Registration No."]
         if show_vendor_column:
-            writer.writerow(["Registration No.", "Vendor", "Geo Status", "OBD Status", "Last Geo Timestamp", "Last CAN Timestamp"])
-            for row in vehicle_data:
-                writer.writerow([
-                    row["registration_number"], 
-                    row["vendor"].title(), 
-                    row["geo_status"], 
-                    row["obd_status"],
-                    row["last_geo_timestamp"], 
-                    row["last_can_timestamp"]
-                ])
-        else:
-            writer.writerow(["Registration No.", "Geo Status", "OBD Status", "Last Geo Timestamp", "Last CAN Timestamp"])
-            for row in vehicle_data:
-                writer.writerow([
-                    row["registration_number"], 
-                    row["geo_status"], 
-                    row["obd_status"],
-                    row["last_geo_timestamp"], 
-                    row["last_can_timestamp"]
-                ])
-                
+            header.append("Vendor")
+        header.append("Depot")
+        if show_type_length_columns:
+            header += ["Length", "Vehicle Type"]
+        header += ["Geo Status", "OBD Status", "Last Geo Timestamp", "Last CAN Timestamp"]
+        writer.writerow(header)
+
+        for row in vehicle_data:
+            line = [row["registration_number"]]
+            if show_vendor_column:
+                line.append(row["vendor"].title())
+            line.append(row["depot"])
+            if show_type_length_columns:
+                line += [row["length"], row["vehicle_type"]]
+            line += [
+                row["geo_status"], row["obd_status"],
+                row["last_geo_timestamp"], row["last_can_timestamp"],
+            ]
+            writer.writerow(line)
+
         return response
     # Apply Pagination
     paginator = Paginator(vehicle_data, 50)
@@ -232,10 +294,15 @@ def vehicle_timestamps_view(request):
         "total_count": len(vehicle_data),
         "selected_reg_no": filter_reg_no,
         "selected_status": filter_status,
+        "selected_depot": filter_depot,
         "statuses": unique_statuses,
+        "depots": unique_depots,
         "possible_vendors": possible_vendors,
         "selected_vendor": selected_vendor,
         "show_vendor_column": show_vendor_column,
+        "show_type_length_columns": show_type_length_columns,
+        "col": col,
+        "total_columns": col["last_can_timestamp"] + 1,
     }
     
     return render(request, "vehicle/vehicle_timestamps.html", context)
