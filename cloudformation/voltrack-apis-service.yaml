@@ -183,6 +183,26 @@ Resources:
                 Resource:
                   - arn:aws:s3:::tmpl-athena-output
                   - arn:aws:s3:::tmpl-athena-output/*
+              - Sid: GlueCatalogReadVoltrackSilver
+                Effect: Allow
+                Action:
+                  - glue:GetDatabase
+                  - glue:GetTable
+                  - glue:GetTables
+                  - glue:GetPartition
+                  - glue:GetPartitions
+                Resource:
+                  - arn:aws:glue:ap-south-1:654654496534:catalog
+                  - arn:aws:glue:ap-south-1:654654496534:database/voltrack_silver
+                  - arn:aws:glue:ap-south-1:654654496534:table/voltrack_silver/*
+              - Sid: S3ReadTransvoltMvpBucket
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource:
+                  - arn:aws:s3:::transvolt-mvp-bucket-ap-south-1
+                  - arn:aws:s3:::transvolt-mvp-bucket-ap-south-1/*
       Tags:
         - Key: team
           Value: bfi
