@@ -6,11 +6,13 @@ from django.conf import settings
 from django.utils import timezone
 from typing import List, Optional, Dict, Any
 from email_service.constants import (
-    BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_CC,
-    BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT,
-    FEEDBACK_TO_RECIPIENTS,
-    FEEDBACK_CC_RECIPIENTS,
+    USE_CASE_BATTERY_INTERVENTION_CLOSED,
+    USE_CASE_BATTERY_INTERVENTION_CREATED,
+    USE_CASE_BATTERY_INTERVENTION_DUE_REMINDER,
+    USE_CASE_FEEDBACK_SUBMITTED,
 )
+from email_service.services.recipient_resolver import resolve_general_recipients, resolve_recipients
+
 logger = logging.getLogger(__name__)
 
 
@@ -144,7 +146,44 @@ class CNSEmailService:
 
         return self._make_request(payload)
 
-    def send_battery_intervention_alert(self, intervention_log, recipients=None) -> Dict[str, Any]:
+    def _resolve_intervention_recipients(self, use_case_code, intervention_log, recipients, cc_list, bcc_list):
+        """Return (recipients, cc, bcc, skipped_result).
+
+        Anything the caller passes explicitly wins; the rest comes from the
+        admin-configured rule for the log's project (and depot). When the
+        rule is switched off, skipped_result is a ready-made response.
+        """
+        if recipients is not None:
+            return recipients, cc_list or [], bcc_list or [], None
+        resolved = resolve_recipients(
+            use_case_code,
+            getattr(intervention_log, 'depot', None),
+            getattr(intervention_log, 'project_depot', None),
+        )
+        if not resolved.enabled:
+            return [], [], [], {"success": True, "skipped": "disabled", "use_case": use_case_code}
+        return (
+            resolved.to,
+            resolved.cc if cc_list is None else cc_list,
+            resolved.bcc if bcc_list is None else bcc_list,
+            None,
+        )
+
+    @staticmethod
+    def _build_payload(recipients, cc_list, bcc_list, subject, content) -> Dict[str, Any]:
+        payload = {
+            "recipients": recipients,
+            "cc_list": cc_list or [],
+            "subject": subject,
+            "content": content,
+        }
+        if bcc_list:
+            payload["bcc"] = bcc_list
+        return payload
+
+    def send_battery_intervention_alert(
+        self, intervention_log, recipients=None, cc_list=None, bcc_list=None
+    ) -> Dict[str, Any]:
         """
         Send email notification when a new battery intervention log is created.
 
@@ -158,12 +197,11 @@ class CNSEmailService:
         if not self.access_key:
             return {"success": False, "error": "CNS access key not configured"}
 
-        if recipients is None:
-            project_key = getattr(intervention_log, 'depot', None) or ''
-            recipients = BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT.get(
-                project_key,
-                BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT.get('test', [])
-            )
+        recipients, cc_list, bcc_list, skipped = self._resolve_intervention_recipients(
+            USE_CASE_BATTERY_INTERVENTION_CREATED, intervention_log, recipients, cc_list, bcc_list
+        )
+        if skipped:
+            return skipped
 
         if not recipients:
             return {"success": False, "error": "No recipients configured for battery intervention alert"}
@@ -226,12 +264,7 @@ class CNSEmailService:
             </div>
         """
 
-        payload = {
-            "recipients": recipients,
-            "cc_list": BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_CC,
-            "subject": subject,
-            "content": content,
-        }
+        payload = self._build_payload(recipients, cc_list, bcc_list, subject, content)
         return self._make_request(payload)
 
     def send_battery_intervention_closed_alert(
@@ -239,6 +272,8 @@ class CNSEmailService:
         intervention_log,
         closed_by=None,
         recipients=None,
+        cc_list=None,
+        bcc_list=None,
     ) -> Dict[str, Any]:
         """
         Send email notification when a battery intervention log is closed.
@@ -254,12 +289,11 @@ class CNSEmailService:
         if not self.access_key:
             return {"success": False, "error": "CNS access key not configured"}
 
-        if recipients is None:
-            project_key = getattr(intervention_log, 'depot', None) or ''
-            recipients = BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT.get(
-                project_key,
-                BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT.get('test', [])
-            )
+        recipients, cc_list, bcc_list, skipped = self._resolve_intervention_recipients(
+            USE_CASE_BATTERY_INTERVENTION_CLOSED, intervention_log, recipients, cc_list, bcc_list
+        )
+        if skipped:
+            return skipped
 
         if not recipients:
             return {"success": False, "error": "No recipients configured for battery intervention closure alert"}
@@ -308,39 +342,66 @@ class CNSEmailService:
             </div>
         """
 
-        payload = {
-            "recipients": recipients,
-            "cc_list": BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_CC,
-            "subject": subject,
-            "content": content,
-        }
+        payload = self._build_payload(recipients, cc_list, bcc_list, subject, content)
         return self._make_request(payload)
 
     def send_battery_intervention_due_date_alert(
         self,
         intervention_logs,
         recipients=None,
+        cc_list=None,
+        bcc_list=None,
     ) -> Dict[str, Any]:
         """
-        Send email notification for battery intervention logs that are due today.
+        Send the due-today reminder, one email per project and depot.
 
-        Args:
-            intervention_logs: Iterable of BatteryInterventionLog instances
-            recipients: List of email addresses to notify. Defaults to configured recipients.
-
-        Returns:
-            Dict with success status and response data
+        Logs are grouped by project (and depot) so each group's own To / CC /
+        BCC list receives only its issues. Passing explicit `recipients` sends
+        a single email containing every log instead.
         """
         if not self.access_key:
             return {"success": False, "error": "CNS access key not configured"}
 
-        if recipients is None:
-            project_key = getattr(intervention_logs[0] if hasattr(intervention_logs, '__getitem__') else next(iter(intervention_logs), None), 'depot', None) or ''
-            recipients = BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT.get(
-                project_key,
-                BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT.get('test', [])
-            )
+        logs = list(intervention_logs)
+        if not logs:
+            return {"success": True, "message": "No intervention logs to send", "results": {}}
 
+        if recipients is not None:
+            return self._send_due_date_alert_for_logs(logs, recipients, cc_list or [], bcc_list or [])
+
+        groups: Dict[tuple, list] = {}
+        for log in logs:
+            key = (
+                (getattr(log, 'depot', None) or '').strip(),
+                (getattr(log, 'project_depot', None) or '').strip(),
+            )
+            groups.setdefault(key, []).append(log)
+
+        results, errors = {}, []
+        for (project_key, depot_name), group_logs in groups.items():
+            label = f"{project_key or 'UNKNOWN'}{' / ' + depot_name if depot_name else ''}"
+            resolved = resolve_recipients(USE_CASE_BATTERY_INTERVENTION_DUE_REMINDER, project_key, depot_name)
+            if not resolved.enabled:
+                results[label] = {"success": True, "skipped": "disabled"}
+                continue
+            result = self._send_due_date_alert_for_logs(
+                group_logs,
+                resolved.to,
+                resolved.cc if cc_list is None else cc_list,
+                resolved.bcc if bcc_list is None else bcc_list,
+            )
+            results[label] = result
+            if not result.get('success'):
+                errors.append(f"{label}: {result.get('error', 'Unknown error')}")
+
+        return {
+            "success": not errors,
+            "results": results,
+            **({"error": "; ".join(errors)} if errors else {}),
+        }
+
+    def _send_due_date_alert_for_logs(self, intervention_logs, recipients, cc_list, bcc_list) -> Dict[str, Any]:
+        """Build and send one due-date reminder email for the given logs."""
         if not recipients:
             return {"success": False, "error": "No recipients configured for battery intervention due date alert"}
 
@@ -401,12 +462,7 @@ class CNSEmailService:
             </div>
         """
 
-        payload = {
-            "recipients": recipients,
-            "cc_list": BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_CC,
-            "subject": subject,
-            "content": content,
-        }
+        payload = self._build_payload(recipients, cc_list, bcc_list, subject, content)
         return self._make_request(payload)
 
     def _queue_email(self, func, *args, **kwargs) -> Dict[str, Any]:
@@ -546,17 +602,13 @@ class CNSEmailService:
             </div>
         """
 
-        # Prepare payload with TO and CC
-        payload = {
-            "recipients": FEEDBACK_TO_RECIPIENTS,
-            "subject": subject,
-            "content": content
-        }
+        resolved = resolve_general_recipients(USE_CASE_FEEDBACK_SUBMITTED)
+        if not resolved.enabled:
+            return {"success": True, "skipped": "disabled", "use_case": USE_CASE_FEEDBACK_SUBMITTED}
+        if not resolved.to:
+            return {"success": False, "error": "No recipients configured for feedback notification"}
 
-        # Add CC if available
-        if FEEDBACK_CC_RECIPIENTS:
-            payload["cc_list"] = FEEDBACK_CC_RECIPIENTS
-
+        payload = self._build_payload(resolved.to, resolved.cc, resolved.bcc, subject, content)
         return self._make_request(payload)
 
 

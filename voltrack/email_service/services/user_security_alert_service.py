@@ -1,5 +1,6 @@
 from .emailservice import CNSEmailService
-from ..constants import USER_SECURITY_ALERT_RECIPIENTS
+from ..constants import USE_CASE_USER_SECURITY_ALERT
+from .recipient_resolver import resolve_general_recipients
 class UserSecurityAlertService:
 
     def __init__(self):
@@ -114,11 +115,11 @@ class UserSecurityAlertService:
 </html>
 """
 
-        payload = {
-            "recipients": USER_SECURITY_ALERT_RECIPIENTS,
-            "subject": subject,
-            "content": message,
-        }
-        print("Sending User Security Alert with payload:", payload)  # Debug log
+        resolved = resolve_general_recipients(USE_CASE_USER_SECURITY_ALERT)
+        if not resolved.enabled:
+            return {"success": True, "skipped": "disabled", "use_case": USE_CASE_USER_SECURITY_ALERT}
+        if not resolved.to:
+            return {"success": False, "error": "No recipients configured for user security alert"}
 
+        payload = self.email_service._build_payload(resolved.to, resolved.cc, resolved.bcc, subject, message)
         return self.email_service._make_request(payload)
