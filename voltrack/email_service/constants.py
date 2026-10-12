@@ -1,29 +1,38 @@
-FEEDBACK_TO_RECIPIENTS = ['parth.d@transvolt.in','anshit.u@transvolt.in']
-FEEDBACK_CC_RECIPIENTS = ['']
-USER_SECURITY_ALERT_RECIPIENTS = ["divyansh.p@transvolt.in", "parth.d@transvolt.in"]
+# ── Email use cases ────────────────────────────────────────────────────────
+# Codes of the EmailUseCase rows. Recipient lists (To / CC / BCC) for each
+# project and depot are NOT kept in code: they are configured from the admin
+# page ("Email Recipients") and stored in the database. To add a new
+# notification, add a code + entry here and a migration/seed for the use case.
+USE_CASE_BATTERY_INTERVENTION_CREATED = 'battery_intervention_created'
+USE_CASE_BATTERY_INTERVENTION_DUE_REMINDER = 'battery_intervention_due_reminder'
+USE_CASE_BATTERY_INTERVENTION_PENDING_REMINDER = 'battery_intervention_pending_reminder'
+USE_CASE_BATTERY_INTERVENTION_CLOSED = 'battery_intervention_closed'
 
-BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT = {
-    'NAGPUR': ['devashish.u@transvolt.in', 'prateek.f@transvolt.in'],
-    'STAR_CEMENT': ['parth.d@transvolt.in'],
-    'VECV': ['parth.d@transvolt.in'],
-    'MBMT': ['krishna.d@transvolt.in'],
-    'UMT': ['parth.d@transvolt.in'],
-    'ULTRATECH': ['himanshu.m@transvolt.in','rohit.c@transvolt.in', 'ranjeet.s@transvolt.in'],
-    'test': ['parth.d@transvolt.in'],
-}
+# General (not project-specific) use cases
+USE_CASE_FEEDBACK_SUBMITTED = 'feedback_submitted'
+USE_CASE_USER_SECURITY_ALERT = 'user_security_alert'
 
-# BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_BY_PROJECT = {
-#     'NAGPUR': ['parth.d@transvolt.in'],
-#     'STAR_CEMENT': ['parth.d@transvolt.in'],
-#     'VECV': ['parth.d@transvolt.in'],
-#     'MBMT': ['krishna.d@transvolt.in'],
-#     'UMT': ['parth.d@transvolt.in'],
-#     'ULTRATECH': ['himanshu.m@transvolt.in','rohit.c@transvolt.in', 'ranjeet.s@transvolt.in'],
-#     'test': ['parth.d@transvolt.in'],
-# }
+# Per-project use cases: (code, name, module, description, sort_order)
+EMAIL_USE_CASES = [
+    (USE_CASE_BATTERY_INTERVENTION_CREATED, 'Battery Intervention - Created', 'battery_intervention',
+     'Sent when a new battery intervention is created.', 10),
+    (USE_CASE_BATTERY_INTERVENTION_DUE_REMINDER, 'Battery Intervention - Due Date Reminder', 'battery_intervention',
+     'Daily reminder for interventions whose reinspection / effectiveness review is due today.', 20),
+    (USE_CASE_BATTERY_INTERVENTION_PENDING_REMINDER, 'Battery Intervention - Pending Reminder', 'battery_intervention',
+     'Reminder for interventions that are still pending.', 30),
+    (USE_CASE_BATTERY_INTERVENTION_CLOSED, 'Battery Intervention - Resolved / Closed', 'battery_intervention',
+     'Sent when a battery intervention is resolved or closed.', 40),
+]
 
-# CC is the same for all projects
-BATTERY_INTERVENTION_LOG_ALERT_RECIPIENTS_CC = ['parth.d@transvolt.in']
+
+# General use cases (one list for the whole system, no project): same tuple shape.
+GENERAL_EMAIL_USE_CASES = [
+    (USE_CASE_FEEDBACK_SUBMITTED, 'Feedback - New Submission', 'feedback',
+     'Sent when a user submits feedback.', 10),
+    (USE_CASE_USER_SECURITY_ALERT, 'Security Alert - Unusual User Activity', 'security',
+     'Sent when unusual login/activity is detected and a user is logged out.', 10),
+]
+
 
 USER_JIRA_ID_MAPPING={
 "Neha Sultan": "712020:a249e93e-45c6-4a79-abe1-22644ea4bd33",
