@@ -15,6 +15,9 @@ from email_service.services.recipient_resolver import resolve_general_recipients
 
 logger = logging.getLogger(__name__)
 
+# Sent in every CNS request body so CNS routes the mail through Microsoft.
+EMAIL_PROVIDER = "microsoft"
+
 
 class CNSEmailService:
     """
@@ -40,6 +43,7 @@ class CNSEmailService:
             Dict containing response from CNS service
         """
         headers = {"Content-Type": "application/json", "X-Access-Key": self.access_key}
+        payload = {**payload, "provider": EMAIL_PROVIDER}
 
         try:
             response = requests.post(
