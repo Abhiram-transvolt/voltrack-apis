@@ -96,6 +96,7 @@ pipeline {
                         set -euo pipefail
                         export AWS_DEFAULT_REGION="$AWS_REGION_NAME"
 
+                        set +x
                         SECRET=$(aws secretsmanager get-secret-value \
                           --secret-id "voltrack-apis-${DEPLOY_ENV}-config" \
                           --query SecretString --output text)
@@ -103,8 +104,11 @@ pipeline {
                         export VOLTRACK_PROD_DB_URL=$(echo "$SECRET" | python3 -c \
                           "import sys,json; print(json.load(sys.stdin)['VOLTRACK_PROD_DB_URL'])")
                         export DJANGO_SECRET_KEY="migrations-only"
+                        unset SECRET
+                        set -x
 
                         python3 -m venv /tmp/voltrack-admin-venv
+                        /tmp/voltrack-admin-venv/bin/pip install -q --upgrade pip
                         /tmp/voltrack-admin-venv/bin/pip install -q -r admin_panel/requirements.txt
 
                         /tmp/voltrack-admin-venv/bin/python admin_panel/manage.py migrate \
