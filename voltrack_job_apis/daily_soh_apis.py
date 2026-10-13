@@ -291,7 +291,7 @@ async def get_daily_soh(
         LIMIT {limit + 1}
         """
 
-        logger.info(f"{client_host} - Executing Athena query with filters: {filters}")
+        logger.debug(f"{client_host} - Executing Athena query with filters: {filters}")
         rows = athena.execute_query(query)
         rows = [convert_row_types(r) for r in rows]
 
@@ -304,7 +304,7 @@ async def get_daily_soh(
             rows = rows[:limit]
 
         duration_api = time.time() - start_time_api
-        logger.info(f"{client_host} - Retrieved {len(rows)} rows in {duration_api:.3f}s")
+        logger.debug(f"{client_host} - Retrieved {len(rows)} rows in {duration_api:.3f}s")
 
         return JSONResponse(
             content={
@@ -371,7 +371,7 @@ async def soh_trend(
         ORDER BY dt
         """
 
-        logger.info(f"{client_host} - Executing Athena query for trend with filters: {filters}")
+        logger.debug(f"{client_host} - Executing Athena query for trend with filters: {filters}")
         results = athena.execute_query(query)
         results = [
             {
@@ -384,7 +384,7 @@ async def soh_trend(
         ]
 
         duration_api = time.time() - start_time_api
-        logger.info(f"{client_host} - Trend query returned {len(results)} rows in {duration_api:.3f}s")
+        logger.debug(f"{client_host} - Trend query returned {len(results)} rows in {duration_api:.3f}s")
 
         return JSONResponse(
             content={"data": results, "metrics": {"execution_time_seconds": round(duration_api, 3)}}
@@ -446,7 +446,7 @@ async def fleet_health(
         GROUP BY health_status, source
         """
 
-        logger.info(f"{client_host} - Executing fleet health query with filters: {filters}")
+        logger.debug(f"{client_host} - Executing fleet health query with filters: {filters}")
         results = athena.execute_query(query)
         results = [
             {"health_status": r["health_status"], "vehicles": int(r["vehicles"]), "source": r.get("source")}
@@ -454,7 +454,7 @@ async def fleet_health(
         ]
 
         duration_api = time.time() - start_time_api
-        logger.info(f"{client_host} - Fleet health returned {len(results)} rows in {duration_api:.3f}s")
+        logger.debug(f"{client_host} - Fleet health returned {len(results)} rows in {duration_api:.3f}s")
 
         return JSONResponse(
             content={"data": results, "metrics": {"execution_time_seconds": round(duration_api, 3)}}
@@ -697,7 +697,7 @@ async def latest_soh_all_vehicles(
 
         vehicle_params["limit_plus_one"] = limit + 1
 
-        logger.info(
+        logger.debug(
             f"{client_host} - Fetching vehicle master data"
         )
 
@@ -942,7 +942,7 @@ async def latest_soh_all_vehicles(
         # FETCH SOH DATA
         # ======================================================
 
-        logger.info(
+        logger.debug(
             f"{client_host} - Fetching SOH data"
         )
 
@@ -1006,7 +1006,7 @@ async def latest_soh_all_vehicles(
             time.time() - start_time_api
         )
 
-        logger.info(
+        logger.debug(
             f"{client_host} - Returned {len(final_data)} vehicles in {duration_api:.3f}s"
         )
 

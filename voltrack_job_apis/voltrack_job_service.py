@@ -182,14 +182,6 @@ def get_driver_assignment(
             ORDER BY assigned_date DESC, id DESC
         """)
 
-        db_name = db.execute(text("SELECT current_database()")).scalar()
-        schema = db.execute(text("SHOW search_path")).scalar()
-
-        print("DB NAME:", db_name)
-        print("SEARCH PATH:", schema)
-
-
-
         result = db.execute(query, params)
         
         # Convert to list of dictionaries

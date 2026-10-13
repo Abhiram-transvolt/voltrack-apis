@@ -187,7 +187,7 @@ async def get_soc_jump_drop(
     limit: int = Query(200, le=2000)
 ):
     start_api = time.time()
-    logger.info(f"Request /soc-jump-drop from {request.client.host}")
+    logger.debug(f"Request /soc-jump-drop from {request.client.host}")
 
     # Validate query parameters
     provided_params = {
@@ -288,7 +288,7 @@ async def vehicle_soc_anomalies(
 ):
     start_api = time.time()
     registration_number = validate_registration(registration_number)
-    logger.info(f"Request /vehicle-history from {request.client.host} for {registration_number}")
+    logger.debug(f"Request /vehicle-history from {request.client.host} for {registration_number}")
 
     filters = [f"registration_number = '{registration_number}'"]
     cursor_filter = ""
@@ -350,7 +350,7 @@ async def vehicle_soc_anomalies(
 @router.get("/soc-jump-drop/fleet-summary")
 async def fleet_soc_anomalies(request: Request):
     start_api = time.time()
-    logger.info(f"Request /fleet-summary from {request.client.host}")
+    logger.debug(f"Request /fleet-summary from {request.client.host}")
 
     query = f"""
     SELECT
@@ -383,7 +383,7 @@ async def extreme_soc_events(
     threshold: int = Query(20, gt=0),
 ):
     start_api = time.time()
-    logger.info(f"Request /extreme-events from {request.client.host} with threshold {threshold}")
+    logger.debug(f"Request /extreme-events from {request.client.host} with threshold {threshold}")
 
     query = f"""
     SELECT

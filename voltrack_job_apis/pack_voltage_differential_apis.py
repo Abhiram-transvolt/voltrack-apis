@@ -217,7 +217,7 @@ async def get_pack_voltage_imbalance(
 ) -> Dict[str, Any]:
 
     start_api = time.time()
-    logger.info(f"Request /pack-voltage-imbalance from {request.client.host}")
+    logger.debug(f"Request /pack-voltage-imbalance from {request.client.host}")
 
     # Validate query parameters
     provided_params = {

@@ -289,7 +289,7 @@ async def get_discharge_sessions(
         LIMIT {limit + 1}
         """
 
-        logger.info(f"{client_host} - Executing low-SOC query with filters: {filters}")
+        logger.debug(f"{client_host} - Executing low-SOC query with filters: {filters}")
 
         rows = athena.execute_query(query)
 
@@ -325,7 +325,7 @@ async def get_discharge_sessions(
 
         duration_api = time.time() - start_time_api
 
-        logger.info(f"{client_host} - Retrieved {len(rows)} rows in {duration_api:.3f}s")
+        logger.debug(f"{client_host} - Retrieved {len(rows)} rows in {duration_api:.3f}s")
 
         return JSONResponse({
             "data": rows,

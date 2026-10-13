@@ -217,7 +217,7 @@ async def get_soc_imbalance(
 ) -> Dict[str, Any]:
 
     start_api = time.time()
-    logger.info(f"Request /soc-differential from {request.client.host}")
+    logger.debug(f"Request /soc-differential from {request.client.host}")
 
     # Validate query parameters
     provided_params = {

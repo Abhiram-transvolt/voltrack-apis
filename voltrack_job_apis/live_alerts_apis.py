@@ -38,7 +38,7 @@ async def get_live_alerts(
     db: Session = Depends(get_telemetry_db)
 ):
     start_api = time.time()
-    logger.info(f"Request /livealerts from {request.client.host}")
+    logger.debug(f"Request /livealerts from {request.client.host}")
 
     validate_date_range(start_date, end_date)
 

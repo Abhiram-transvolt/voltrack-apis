@@ -301,7 +301,7 @@ async def get_battery_voltage_temperature(
         LIMIT {limit + 1}
         """
 
-        logger.info(f"Executing Athena query")
+        logger.debug(f"Executing Athena query")
 
         # NON-BLOCKING EXECUTION
         rows = await run_in_threadpool(athena.execute_query, query)
@@ -325,7 +325,7 @@ async def get_battery_voltage_temperature(
         duration = round(time.time() - start_time, 3)
 
         # PERFORMANCE LOG
-        logger.info({
+        logger.debug({
             "event": "battery_voltage_query",
             "rows_returned": len(rows),
             "has_next": has_next,

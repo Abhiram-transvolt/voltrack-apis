@@ -77,6 +77,7 @@ Configuration is read from environment variables. For local development put them
 | Variable | Default | Purpose |
 |---|---|---|
 | `ENVIRONMENT` | `development` | Label shown on `/` and `/health` |
+| `LOG_LEVEL` | `WARNING` | Terminal log level. The default shows only warnings and errors. Use `INFO` or `DEBUG` to see executed queries, timings and per-request detail. |
 | `BATCH_EXPORT_BUCKET` | bucket of `ATHENA_OUTPUT_S3` | S3 bucket for batch and raw data exports |
 | `VOLTRACK_JOB_DB`, `VOLTRACK_RAW_DB_URL`, `VOLTRACK_JOBS_CLONE_URL`, `TELEMETRY_DB_URL` | none | Postgres URLs used by the analytics and raw DB APIs in `voltrack_job_apis/` |
 | `RATE_LIMIT_ENABLED` | `true` | Kill switch for rate limiting |

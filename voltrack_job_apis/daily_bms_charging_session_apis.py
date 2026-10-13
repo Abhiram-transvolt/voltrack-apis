@@ -53,7 +53,7 @@ async def get_daily_bms_charging_session(
     Fetches daily bms charging session distance records with filtering and pagination.
     """
     start_time = time.time()
-    logger.info("Executing daily BMS charging session query")
+    logger.debug("Executing daily BMS charging session query")
 
     # Validate combinations
     if start_date and end_date and end_date < start_date:

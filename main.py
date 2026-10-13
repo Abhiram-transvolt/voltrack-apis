@@ -45,6 +45,30 @@ from voltrack_raw_data_apis.bms_can_data_api import router as raw_data_bms_route
 
 import logging
 
+# Terminal logging policy: warnings and errors only by default, so real
+# problems are easy to spot. Set LOG_LEVEL=INFO (or DEBUG) to see per-request
+# detail such as executed queries and timings.
+LOG_LEVEL = os.getenv("LOG_LEVEL", "WARNING").upper()
+
+
+def configure_logging() -> None:
+    root = logging.getLogger()
+    root.setLevel(LOG_LEVEL)
+
+    # Many API modules pin their own logger to INFO, which would bypass the
+    # root level. Reset them so LOG_LEVEL controls everything in one place.
+    for lg in list(logging.root.manager.loggerDict.values()):
+        if isinstance(lg, logging.Logger) and lg.level != logging.NOTSET:
+            lg.setLevel(logging.NOTSET)
+
+    # Third-party chatter. uvicorn.access prints every request URL with its
+    # query string; request history is already stored by the usage log.
+    for name in ("uvicorn.access", "botocore", "boto3", "urllib3", "sqlalchemy.engine"):
+        logging.getLogger(name).setLevel(max(logging.WARNING, root.level))
+
+
+configure_logging()
+
 logger = logging.getLogger(__name__)
 
 APP_VERSION = "1.13.27"

@@ -526,7 +526,7 @@ async def get_motor_temperature(
         LIMIT {limit + 1}
         """
 
-        logger.info({
+        logger.debug({
             "event": "motor_temperature_query_started",
             "query": query
         })
@@ -599,7 +599,7 @@ async def get_motor_temperature(
             3
         )
 
-        logger.info({
+        logger.debug({
             "event": "motor_temperature_query_success",
             "rows_returned": len(rows),
             "has_next": has_next,

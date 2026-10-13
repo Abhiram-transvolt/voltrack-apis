@@ -223,7 +223,7 @@ async def get_temperature_differential(
 ) -> Dict[str, Any]:
 
     start_api = time.time()
-    logger.info(f"Request /temperature-differential from {request.client.host}")
+    logger.debug(f"Request /temperature-differential from {request.client.host}")
 
     # Validate query parameters
     provided_params = {

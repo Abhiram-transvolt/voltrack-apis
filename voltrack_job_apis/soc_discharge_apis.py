@@ -209,7 +209,7 @@ async def get_soc_discharge(
     limit: int = Query(200, le=2000),
 ):
     start_api = time.time()
-    logger.info(f"Request /soc-discharge from {request.client.host}")
+    logger.debug(f"Request /soc-discharge from {request.client.host}")
 
     # Validate query parameters
     provided_params = {
@@ -323,7 +323,7 @@ async def efficiency_trend(
     end_date: Optional[str] = None,
 ):
     start_api = time.time()
-    logger.info(f"Request /efficiency-trend from {request.client.host} for {registration_number}")
+    logger.debug(f"Request /efficiency-trend from {request.client.host} for {registration_number}")
 
     filters = [f"registration_number = '{validate_registration_number(registration_number)}'"]
     if start_date:
@@ -374,7 +374,7 @@ async def efficiency_trend(
 @router.get("/soc-discharge/fleet-efficiency")
 async def fleet_efficiency(request: Request):
     start_api = time.time()
-    logger.info(f"Request /fleet-efficiency from {request.client.host}")
+    logger.debug(f"Request /fleet-efficiency from {request.client.host}")
 
     query = f"""
     SELECT
@@ -410,7 +410,7 @@ async def vehicle_summary(
     limit: int = Query(200, le=2000),
 ):
     start_api = time.time()
-    logger.info(f"Request /vehicle-summary from {request.client.host} for {registration_number}")
+    logger.debug(f"Request /vehicle-summary from {request.client.host} for {registration_number}")
 
     filters = [f"registration_number = '{validate_registration_number(registration_number)}'"]
     effective_source = validate_source_regex(source)

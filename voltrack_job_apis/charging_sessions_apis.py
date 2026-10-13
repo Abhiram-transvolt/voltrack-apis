@@ -297,7 +297,7 @@ async def get_charging_sessions(
         LIMIT {limit + 1}
         """
 
-        logger.info(f"{client_host} - Executing Athena query with filters: {filters}")
+        logger.debug(f"{client_host} - Executing Athena query with filters: {filters}")
 
         rows = athena.execute_query(query)
         rows = [convert_row_types(r) for r in rows]
@@ -312,7 +312,7 @@ async def get_charging_sessions(
             rows = rows[:limit]
 
         duration_api = time.time() - start_time_api
-        logger.info(f"{client_host} - Retrieved {len(rows)} rows in {duration_api:.3f}s")
+        logger.debug(f"{client_host} - Retrieved {len(rows)} rows in {duration_api:.3f}s")
 
         return JSONResponse(
             content={

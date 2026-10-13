@@ -245,7 +245,34 @@ async def _flush(rows: List[Dict[str, Any]]) -> None:
         _stats["failed"] += len(rows)
         # Dropped, never retried. A retry queue that grows during an outage
         # would turn a logging problem into a memory problem.
-        logger.error("Failed to write %d usage log row(s): %s", len(rows), e)
+        _log_write_failure(len(rows), e)
+
+
+_WRITE_ERROR_LOG_INTERVAL = 60.0  # seconds between repeated failure lines
+_last_write_error_log = 0.0
+_write_errors_suppressed = 0
+
+
+def _log_write_failure(row_count: int, exc: Exception) -> None:
+    """
+    One short line per failure, at most once a minute. str(exc) on a SQLAlchemy
+    error embeds the full INSERT and every row's parameters, and a persistent
+    cause (e.g. no partition for today) fails on every flush.
+    """
+    global _last_write_error_log, _write_errors_suppressed
+
+    now = time.monotonic()
+    if now - _last_write_error_log < _WRITE_ERROR_LOG_INTERVAL:
+        _write_errors_suppressed += row_count
+        return
+
+    cause = getattr(exc, "orig", None) or exc
+    reason = (str(cause).strip().splitlines() or [type(cause).__name__])[0]
+    extra = f" (+{_write_errors_suppressed} more since last report)" if _write_errors_suppressed else ""
+    logger.error("Failed to write %d usage log row(s)%s: %s", row_count, extra, reason)
+
+    _last_write_error_log = now
+    _write_errors_suppressed = 0
 
 
 def _insert_batch(rows: List[Dict[str, Any]]) -> None:

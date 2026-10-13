@@ -171,7 +171,7 @@ def _execute_raw_parsed_query(
 
     timings["total_time"] = round(time.perf_counter() - t0, 4)
 
-    logger.info(f"[{endpoint_name.upper()}_TIMINGS] {timings}")
+    logger.debug(f"[{endpoint_name.upper()}_TIMINGS] {timings}")
 
     return data, next_cursor, has_more, timings
 
@@ -258,7 +258,7 @@ def get_mcu_raw_parsed(
         response_build_time = round(time.perf_counter() - response_build_start, 4)
         total_api_time = round(time.perf_counter() - api_start, 4)
 
-        logger.info(
+        logger.debug(
             f"[MCU_RAW_PARSED_API_TIMINGS] validation={validation_time}s, "
             f"query_call={query_time}s, response_build={response_build_time}s, total_api={total_api_time}s, "
             f"query_steps={query_timings}"
@@ -339,7 +339,7 @@ def get_bms_raw_parsed(
         response_build_time = round(time.perf_counter() - response_build_start, 4)
         total_api_time = round(time.perf_counter() - api_start, 4)
 
-        logger.info(
+        logger.debug(
             f"[BMS_RAW_PARSED_API_TIMINGS] validation={validation_time}s, "
             f"query_call={query_time}s, response_build={response_build_time}s, total_api={total_api_time}s, "
             f"query_steps={query_timings}"
@@ -421,7 +421,7 @@ def get_vcu_raw_parsed(
         response_build_time = round(time.perf_counter() - response_build_start, 4)
         total_api_time = round(time.perf_counter() - api_start, 4)
 
-        logger.info(
+        logger.debug(
             f"[VCU_RAW_PARSED_API_TIMINGS] validation={validation_time}s, "
             f"query_call={query_time}s, response_build={response_build_time}s, total_api={total_api_time}s, "
             f"query_steps={query_timings}"

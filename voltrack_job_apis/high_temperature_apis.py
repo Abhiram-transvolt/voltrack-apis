@@ -388,7 +388,7 @@ async def vehicle_temperature_trend(
         where_clause = "WHERE " + " AND ".join(filters)
         query = f"SELECT dt, max_temperature, source FROM {TABLE} {where_clause} ORDER BY dt"
 
-        logger.info(f"{client_host} - Executing trend query with filters: {filters}")
+        logger.debug(f"{client_host} - Executing trend query with filters: {filters}")
         results = athena.execute_query(query)
         results = [convert_row_types(r, numeric_fields=["max_temperature"]) for r in results]
 
@@ -464,7 +464,7 @@ async def top_temperature_events(
         LIMIT {limit + 1}
         """
 
-        logger.info(f"{client_host} - Executing severe events query with filters: {filters}")
+        logger.debug(f"{client_host} - Executing severe events query with filters: {filters}")
 
         rows = athena.execute_query(query)
         rows = [convert_row_types(r, numeric_fields=["max_temperature"]) for r in rows]
@@ -567,7 +567,7 @@ async def high_temp_summary_per_spv(
         ORDER BY total_high_temp_events DESC, spv ASC
         """
 
-        logger.info(f"{client_host} - Executing FIXED high temp summary with vendor mapping")
+        logger.debug(f"{client_host} - Executing FIXED high temp summary with vendor mapping")
 
         rows = athena.execute_query(query)
         summary = {row["spv"]: int(row["total_high_temp_events"]) for row in rows}
@@ -667,7 +667,7 @@ async def vehicles_high_temp_count_per_spv(
         if limit:
             query += f" LIMIT {limit + 1}"
 
-        logger.info(f"{client_host} - Executing FIXED vehicle-level high temp query")
+        logger.debug(f"{client_host} - Executing FIXED vehicle-level high temp query")
 
         rows = athena.execute_query(query)
 
