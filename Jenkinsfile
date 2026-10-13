@@ -87,6 +87,35 @@ pipeline {
             }
         }
 
+        stage('DB Migrations') {
+            steps {
+                withCredentials([
+                    [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'service_datateam', accessKeyVariable: 'AWS_ACCESS_KEY_ID', secretKeyVariable: 'AWS_SECRET_ACCESS_KEY']
+                ]) {
+                    sh '''
+                        set -euo pipefail
+                        export AWS_DEFAULT_REGION="$AWS_REGION_NAME"
+
+                        SECRET=$(aws secretsmanager get-secret-value \
+                          --secret-id "voltrack-apis-${DEPLOY_ENV}-config" \
+                          --query SecretString --output text)
+
+                        export VOLTRACK_PROD_DB_URL=$(echo "$SECRET" | python3 -c \
+                          "import sys,json; print(json.load(sys.stdin)['VOLTRACK_PROD_DB_URL'])")
+                        export DJANGO_SECRET_KEY="migrations-only"
+
+                        python3 -m venv /tmp/voltrack-admin-venv
+                        /tmp/voltrack-admin-venv/bin/pip install -q -r admin_panel/requirements.txt
+
+                        /tmp/voltrack-admin-venv/bin/python admin_panel/manage.py migrate \
+                          --database=voltrack --no-input
+
+                        rm -rf /tmp/voltrack-admin-venv
+                    '''
+                }
+            }
+        }
+
         stage('Tester Sign-off') {
             when { anyOf { branch 'uat'; branch 'production' } }
             steps {
