@@ -1,5 +1,7 @@
 # Jenkins CI/CD
 
+> **Outdated.** The current `Jenkinsfile` deploys to AWS ECS Fargate through CloudFormation (ECR image, Secrets Manager config) and no longer uses `release.sh`, Helm or kubeconfig. This page describes the previous Kubernetes pipeline. See the Deployment section of README.md for the current flow.
+
 This repo includes a `Jenkinsfile` that deploys using the existing `release.sh` + Helm chart.
 
 ## Branch → environment mapping

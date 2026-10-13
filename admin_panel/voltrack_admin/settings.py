@@ -140,6 +140,11 @@ DATABASES = {
 
 DATABASE_ROUTERS = ['access_control.routers.VoltrackRouter']
 
+# Where admin sessions live. Defaults to the database; when the admin is
+# embedded in the API (admin_embed.py) it is switched to signed cookies so
+# several workers/tasks, each with its own SQLite file, accept the same login.
+SESSION_ENGINE = os.environ.get("DJANGO_SESSION_ENGINE", "django.contrib.sessions.backends.db")
+
 
 # Password validation
 # https://docs.djangoproject.com/en/5.1/ref/settings/#auth-password-validators

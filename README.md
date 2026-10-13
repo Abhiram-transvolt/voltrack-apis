@@ -8,7 +8,7 @@ REST APIs for Voltrack vehicle data: telemetry (location, BMS, MCU, VCU), batter
 | Admin panel | Django 5 + Gunicorn (separate project in `admin_panel/`) |
 | Data | AWS Athena (S3), PostgreSQL |
 | Cache / throttling | Redis 7+ |
-| Deployment | Docker Compose, or Kubernetes via Helm and Jenkins |
+| Deployment | Jenkins to AWS ECS Fargate (CloudFormation); Docker Compose for local stacks |
 
 ## Contents
 
@@ -52,6 +52,7 @@ Then open:
 | http://localhost:9099/docs | Swagger UI |
 | http://localhost:9099/redoc | ReDoc |
 | http://localhost:9099/health | Health check (Redis, usage log and auth poller status) |
+| http://localhost:9099/admin/ | Django admin panel, served by the same process (see below) |
 
 All endpoints except `/`, `/health`, `/docs`, `/redoc` and `/openapi.json` need an `x-api-key` header. API keys live in the `tmpl_api_auth` table and are created from the admin panel.
 
@@ -115,7 +116,13 @@ uvicorn main:app --reload --port 9099
 
 On startup the app connects to Redis, syncs the endpoint registry into `tmpl_api_endpoint`, and starts the usage log writer and the auth change poller. If Redis is unreachable the API still starts: authentication falls back to Postgres and throttling is skipped.
 
-### Admin panel (local)
+### Admin panel
+
+**Embedded (how production runs it).** The Django admin runs inside the API process: starting the API also serves it at `/admin/`, on the same host and port. `admin_embed.py` hands `/admin` and `/static` to Django and everything else to FastAPI, so admin requests use Django's login instead of an API key. In local development (`ENVIRONMENT` unset or `development`) it works out of the box; the first login is `admin` / `adminuser123`, so change it.
+
+Outside development the admin only turns on when `DJANGO_SECRET_KEY` and `DJANGO_ADMIN_PASSWORD` are set. If they are missing the API still starts and `/admin` stays off, with a warning in the logs. Set `ADMIN_PANEL_ENABLED=false` to turn it off explicitly.
+
+**Standalone (optional).**
 
 The admin panel is a separate Django project with its own dependencies, so use its own virtual environment.
 
@@ -153,6 +160,7 @@ The compose file reads `.env` from the repo root. Once it is up, the API is at `
 ```
 voltrack-apis/
 ├── main.py                      # FastAPI app: routers, middleware, startup/shutdown
+├── admin_embed.py               # Serves the Django admin at /admin inside this process
 ├── apis.py                      # Core endpoints: /telemetry, /location, /bms, /mcu, /vcu
 ├── batch_process_api.py         # Batch (Parquet) exports to S3
 ├── raw_parsed_unified_apis.py   # Raw-parsed unified data endpoints
@@ -182,11 +190,11 @@ voltrack-apis/
 │
 ├── tests/                       # pytest suite (tests/integration needs live infrastructure)
 ├── docs/API_REFERENCE.md        # Detailed endpoint reference
-├── helm/                        # Kubernetes chart and per-environment values
+├── helm/                        # Legacy Kubernetes chart (not used by the Jenkins pipeline)
 ├── nginx/nginx.conf             # Reverse proxy for Docker Compose
-├── cloudformation/              # AWS infrastructure templates
+├── cloudformation/              # ECS service stack (used by the Jenkins pipeline)
 ├── Dockerfile, docker-compose.yml
-├── Jenkinsfile, release.sh      # CI/CD
+├── Jenkinsfile                  # CI/CD: build, push to ECR, deploy via CloudFormation
 └── requirements.txt
 ```
 
@@ -264,21 +272,21 @@ Run the rollup before partition maintenance. A partition is only dropped once it
 
 ## Deployment
 
-| Branch | Environment |
-|---|---|
-| `development` | dev |
-| `uat` | uat |
-| `production` | prod |
+Jenkins deploys on push to these branches:
 
-Jenkins builds and deploys on push to those branches using `release.sh` and the Helm chart in `helm/`. Manual deploy:
+| Branch | Environment | Host |
+|---|---|---|
+| `development` | dev | dev-voltrack-apis.transvolt.org |
+| `uat` | uat | uat-voltrack-apis.transvolt.org |
+| `production` | prod | voltrack-apis.transvolt.org |
 
-```bash
-./release.sh dev  vX.Y.Z
-./release.sh uat  vX.Y.Z
-./release.sh prod vX.Y.Z
-```
+Pipeline (see [Jenkinsfile](Jenkinsfile)): build the Docker image and push it to ECR, run DB migrations, wait for tester sign-off (uat and prod), deploy the ECS service through CloudFormation (`cloudformation/voltrack-apis-service.yaml`), wait for the service to be stable, then health-check the host.
 
-Each environment has its own ignored env file (`.env.dev`, `.env.uat`, `.env.prod`). Details are in [JENKINS.md](JENKINS.md) and [DEPLOYMENT_ENVIRONMENTS.md](DEPLOYMENT_ENVIRONMENTS.md).
+One container serves both the API and the admin panel. After a deploy, `https://<host>/docs` is the API and `https://<host>/admin/` is the admin panel.
+
+**Config.** Settings are injected from AWS Secrets Manager (`voltrack-apis-<env>-config`). Every key the task definition references must exist in that secret, including the admin keys `DJANGO_SECRET_KEY` and `DJANGO_ADMIN_PASSWORD`. Add them before deploying.
+
+`helm/`, `release.sh`, [JENKINS.md](JENKINS.md) and [DEPLOYMENT_ENVIRONMENTS.md](DEPLOYMENT_ENVIRONMENTS.md) describe an older Kubernetes setup that the pipeline no longer uses.
 
 ---
 

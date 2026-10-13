@@ -157,6 +157,13 @@ app.include_router(battery_intervention_log_router, prefix="/api/v1", tags=["Bat
 app.include_router(raw_data_location_router, prefix="/api/v1", tags=["Raw Data Export"])
 app.include_router(raw_data_bms_router, prefix="/api/v1", tags=["Raw Data Export"])
 
+# Serve the Django admin panel at /admin from this same process, so starting
+# the API also starts the admin. Added last so it sits in front of API-key
+# auth (the admin has its own login). See admin_embed.py.
+import admin_embed
+admin_embed.install(app)
+
+
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def health_check():
     html = f"""<!DOCTYPE html>

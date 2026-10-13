@@ -230,7 +230,24 @@ Resources:
           PortMappings:
             - ContainerPort: 8017
               Protocol: tcp
+          # Django admin panel, served by this same container at /admin
+          # (admin_embed.py). Non-secret settings are derived from HostHeader.
+          Environment:
+            - Name: DJANGO_DEBUG
+              Value: 'false'
+            - Name: DJANGO_ALLOWED_HOSTS
+              Value: !Ref HostHeader
+            - Name: DJANGO_CSRF_TRUSTED_ORIGINS
+              Value: !Sub 'https://${HostHeader}'
           Secrets:
+            # REQUIRED in the voltrack-apis-<env>-config secret before this
+            # deploys: ECS refuses to start a task if a referenced key is
+            # missing. Without them the admin stays off (the API is unaffected)
+            # but the key must still exist.
+            - Name: DJANGO_SECRET_KEY
+              ValueFrom: !Sub '${SecretArn}:DJANGO_SECRET_KEY::'
+            - Name: DJANGO_ADMIN_PASSWORD
+              ValueFrom: !Sub '${SecretArn}:DJANGO_ADMIN_PASSWORD::'
             - Name: ATHENA_DATABASE
               ValueFrom: !Sub '${SecretArn}:ATHENA_DATABASE::'
             - Name: ATHENA_OUTPUT_S3
