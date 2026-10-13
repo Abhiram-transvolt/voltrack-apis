@@ -22,6 +22,8 @@ def get_notifications(request):
                 "message": n.message,
                 "type": n.notification_type,
                 "link": n.link or "#",
+                # Report-ready notifications render a Download button instead of a plain link.
+                "action": "download" if "/exports/download/" in (n.link or "") else "",
                 "is_read": n.is_read,
                 "timestamp": timesince(n.created_at) + " ago",
                 "created_at": n.created_at.isoformat(),
@@ -66,5 +68,21 @@ def mark_all_read(request):
             "success": True,
             "message": f"{updated} notification(s) marked as read",
             "count": updated,
+        }
+    )
+
+
+@login_required
+@require_http_methods(["POST"])
+def clear_all_notifications(request):
+    """
+    Delete every notification belonging to the current user
+    """
+    deleted, _ = Notification.objects.filter(user=request.user).delete()
+    return JsonResponse(
+        {
+            "success": True,
+            "message": f"{deleted} notification(s) cleared",
+            "count": deleted,
         }
     )

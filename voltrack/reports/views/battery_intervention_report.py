@@ -8,15 +8,20 @@ from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Avg, Case, Count, F, FloatField, IntegerField, Max, Min, Q, Sum, When
 from django.db.models.functions import TruncMonth, TruncWeek
-from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
+from django.core.files.storage import default_storage
+from django.http import Http404, HttpResponse, HttpResponseForbidden, JsonResponse, StreamingHttpResponse
 from django.shortcuts import render
+from django.urls import reverse
 from django.template.loader import render_to_string
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from reports.models.report_export_job import ReportExportJob
+from reports.report_exports import REPORT_TYPES
+from reports.tasks import enqueue_report_export
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
 from vehicle.models.capa_action import CAPAAction
 from vehicle.models.risk_assesment import RiskAssessment
@@ -24,8 +29,9 @@ from vehicle.models.lesson_learned import LessonsLearned
 
 __all__ = [
     'battery_intervention_report',
-    'battery_intervention_report_download_csv',
-    'battery_intervention_report_download_full_csv',
+    'report_export_start',
+    'report_export_status',
+    'report_export_download',
     'battery_intervention_vehicle_api',
     'battery_intervention_drilldown_api',
     'battery_intervention_bulk_status_update',
@@ -174,13 +180,6 @@ def battery_intervention_logs_partial(request):
 
 @login_required
 def battery_intervention_report(request):
-    # ── Download shortcut ──────────────────────────────────────────────
-    dl = request.GET.get('download', '')
-    if dl == 'csv':
-        return battery_intervention_report_download_csv(request)
-    if dl == 'full_csv':
-        return battery_intervention_report_download_full_csv(request)
-
     spv = request.session.get('selected_project')
 
 
@@ -741,267 +740,95 @@ def _serialize_logs(qs):
 
 
 # ---------------------------------------------------------------------------
-# CSV Download — summary (one row per log, key fields)
+# Downloads — background job + bell notification (all report downloads)
 # ---------------------------------------------------------------------------
 
-@login_required
-def battery_intervention_report_download_csv(request):
-    base_qs = BatteryInterventionLog.objects.select_related('reported_by', 'last_updated_by')
-    qs = _apply_filters(base_qs, request).order_by('-issue_reported_date')
-
-    response = HttpResponse(content_type='text/csv')
-    fname = f"battery_intervention_report_{date.today().strftime('%Y%m%d')}.csv"
-    response['Content-Disposition'] = f'attachment; filename="{fname}"'
-
-    writer = csv.writer(response)
-    writer.writerow([
-        '#', 'Issue ID', 'Reported Date', 'Resolved Date',
-        'Vehicle No.', 'Vehicle Model', 'Depot', 'Project Depot',
-        'Alarm Type', 'Severity', 'Status',
-        'Battery Pack / Serial', 'Asset Tag', 'Affected Qty', 'Fault Code',
-        'RCA Category', 'RCA Methodology',
-        'Issue Description', 'Cause', 'Solution', 'Preventive Measures',
-        'Downtime (hrs)', 'Effectiveness',
-        'Target Closure Date', 'Owner', 'Re-inspection Date',
-        'Reported By', 'Resolved By', 'Last Updated By',
-        'CAPA Count', 'CAPA Open', 'CAPA Overdue',
-        'RPN Score', 'Regulatory Notification',
-        'Avg Detect (hrs)', 'Avg Resolve (hrs)', 'Recurrence',
-        'Remarks',
-    ])
-
-    for idx, log in enumerate(qs, 1):
-        # CAPA
-        capas = log.capa_actions.all()
-        capa_count   = capas.count()
-        capa_open    = capas.filter(status='open').count()
-        capa_overdue = capas.filter(status='overdue').count()
-
-        # Risk
-        try:
-            rpn = log.risk_assessment.rpn_score
-            reg = 'Yes' if log.risk_assessment.regulatory_notification_required else 'No'
-        except RiskAssessment.DoesNotExist:
-            rpn, reg = '', ''
-
-        # Lessons
-        try:
-            ll = log.lessons_learned
-            detect  = ll.time_to_detect_hours or ''
-            resolve = ll.time_to_resolve_hours or ''
-            recur   = ll.recurrence_count
-        except LessonsLearned.DoesNotExist:
-            detect = resolve = recur = ''
-
-        writer.writerow([
-            idx,
-            log.issue_id,
-            log.issue_reported_date.strftime('%Y-%m-%d') if log.issue_reported_date else '',
-            log.issue_resolved_date.strftime('%Y-%m-%d') if log.issue_resolved_date else '',
-            log.vehicle_number,
-            log.vehicle_model or '',
-            log.depot,
-            log.project_depot or '',
-            log.alarm_type or '',
-            log.get_severity_display(),
-            log.get_status_display(),
-            log.battery_pack_id_serial_number or '',
-            log.asset_tag or '',
-            log.affected_quantity if log.affected_quantity is not None else '',
-            log.fault_code or '',
-            log.get_rca_category_display() if log.rca_category else '',
-            log.rca_methodology or '',
-            log.issue or '',
-            log.cause or '',
-            log.solution or '',
-            log.preventive_measures or '',
-            log.downtime_hours if log.downtime_hours is not None else '',
-            log.get_effectiveness_check_display(),
-            log.target_closure_date.strftime('%Y-%m-%d') if log.target_closure_date else '',
-            log.owner or '',
-            log.reinspection_date.strftime('%Y-%m-%d') if log.reinspection_date else '',
-            log.reported_by.get_full_name() if log.reported_by else '',
-            log.resolved_by or '',
-            log.last_updated_by.get_full_name() if log.last_updated_by else '',
-            capa_count,
-            capa_open,
-            capa_overdue,
-            rpn,
-            reg,
-            detect,
-            resolve,
-            recur,
-            log.remarks or '',
-        ])
-
-    return response
+_EXPORT_FILTER_KEYS = ('status', 'severity', 'alarm_type', 'date_from', 'date_to', 'search', 'vehicle')
 
 
-# ---------------------------------------------------------------------------
-# Excel Download — full detail, one sheet per section
-# ---------------------------------------------------------------------------
-
-_XLSX_HEADER_FILL = PatternFill(start_color='1D4ED8', end_color='1D4ED8', fill_type='solid')
-_XLSX_HEADER_FONT = Font(color='FFFFFF', bold=True)
-
-
-def _write_xlsx_sheet(wb, title, headers, rows):
-    """Add a sheet to the workbook with a styled header row, the given data
-    rows, sane column widths, and a frozen header — shared by every section
-    of the full-detail export so they render consistently.
-    """
-    ws = wb.create_sheet(title=title[:31])  # Excel sheet-name limit
-    ws.append(headers)
-    for col_idx in range(1, len(headers) + 1):
-        cell = ws.cell(row=1, column=col_idx)
-        cell.font = _XLSX_HEADER_FONT
-        cell.fill = _XLSX_HEADER_FILL
-        cell.alignment = Alignment(vertical='center')
-    ws.freeze_panes = 'A2'
-
-    for row in rows:
-        ws.append(row)
-
-    widths = [len(str(h)) for h in headers]
-    for row in rows:
-        for i, val in enumerate(row):
-            widths[i] = max(widths[i], len(str(val)) if val is not None else 0)
-    for i, width in enumerate(widths, 1):
-        ws.column_dimensions[get_column_letter(i)].width = min(max(width + 2, 10), 60)
-
-    return ws
+def _export_job_view(job):
+    return {
+        'job_id': job.id,
+        'report_type': job.report_type,
+        'status': job.status,
+        'status_display': job.get_status_display(),
+        'is_active': job.is_active,
+        'ready': job.ready,
+        'error': job.error,
+        'row_count': job.row_count,
+        'file_name': job.file_name,
+        'download_url': f"{reverse('reports:report_export_download')}?job={job.id}" if job.ready else '',
+        'created_at': timezone.localtime(job.created_at).isoformat(),
+    }
 
 
 @login_required
-def battery_intervention_report_download_full_csv(request):
-    base_qs = BatteryInterventionLog.objects.select_related('reported_by').prefetch_related('capa_actions')
-    qs = _apply_filters(base_qs, request).order_by('-issue_reported_date')
+@require_POST
+def report_export_start(request):
+    """Queue a download (``report_type`` + the report's current filters) and return at once."""
+    report_type = request.POST.get('report_type', '').strip()
+    if report_type not in REPORT_TYPES:
+        return JsonResponse({'success': False, 'error': 'Unknown report type.'}, status=400)
 
-    wb = Workbook()
-    wb.remove(wb.active)  # drop the default blank sheet
+    # Every download covers an explicit period -- never "all dates" by default.
+    try:
+        period_from = date.fromisoformat(request.POST.get('date_from', '').strip())
+        period_to = date.fromisoformat(request.POST.get('date_to', '').strip())
+    except ValueError:
+        return JsonResponse({'success': False, 'error': 'Choose a start and end date for the report.'}, status=400)
+    if period_from > period_to:
+        return JsonResponse({'success': False, 'error': 'The start date must be on or before the end date.'}, status=400)
 
-    # Sheet 1 — Intervention Logs
-    log_rows = []
-    for log in qs:
-        try:
-            rpn = log.risk_assessment.rpn_score
-        except RiskAssessment.DoesNotExist:
-            rpn = ''
-        log_rows.append([
-            log.issue_id,
-            log.issue_reported_date.strftime('%Y-%m-%d') if log.issue_reported_date else '',
-            log.vehicle_number,
-            log.depot,
-            log.get_severity_display(),
-            log.get_status_display(),
-            log.alarm_type or '',
-            log.issue or '',
-            log.cause or '',
-            log.solution or '',
-            log.downtime_hours or '',
-            log.reported_by.get_full_name() if log.reported_by else '',
-            log.resolved_by or '',
-            rpn,
-            log.remarks or '',
-        ])
-    _write_xlsx_sheet(wb, 'Intervention Logs', [
-        'Issue ID', 'Reported Date', 'Vehicle', 'Depot', 'Severity', 'Status',
-        'Alarm Type', 'Issue', 'Cause', 'Solution', 'Downtime (hrs)',
-        'Reported By', 'Resolved By', 'RPN Score', 'Remarks',
-    ], log_rows)
+    filters = {k: request.POST.get(k, '').strip() for k in _EXPORT_FILTER_KEYS if request.POST.get(k, '').strip()}
+    filters['date_from'] = period_from.isoformat()
+    filters['date_to'] = period_to.isoformat()
 
-    # Sheet 2 — CAPA Actions
-    all_capas = CAPAAction.objects.filter(intervention__in=qs).select_related('intervention').order_by('intervention__issue_id')
-    capa_rows = [
-        [
-            capa.intervention.issue_id,
-            capa.intervention.vehicle_number,
-            capa.get_action_type_display(),
-            capa.action_description,
-            capa.owner,
-            capa.due_date.strftime('%Y-%m-%d') if capa.due_date else '',
-            capa.completion_date.strftime('%Y-%m-%d') if capa.completion_date else '',
-            capa.get_status_display(),
-            capa.get_verification_30_day_display(),
-            capa.get_verification_60_day_display(),
-            capa.get_verification_90_day_display(),
-            'Yes' if capa.requires_change_control else 'No',
-            capa.verification_notes or '',
-        ]
-        for capa in all_capas
-    ]
-    _write_xlsx_sheet(wb, 'CAPA Actions', [
-        'Issue ID', 'Vehicle', 'Action Type', 'Description', 'Owner',
-        'Due Date', 'Completion Date', 'Status',
-        '30-Day Verification', '60-Day Verification', '90-Day Verification',
-        'Requires Change Control', 'Verification Notes',
-    ], capa_rows)
+    # Same report for the same period already building: reuse it instead of starting a twin.
+    active = ReportExportJob.objects.filter(
+        user=request.user, report_type=report_type, filters=filters,
+        status__in=[ReportExportJob.Status.PENDING, ReportExportJob.Status.RUNNING],
+    ).first()
+    if active:
+        return JsonResponse({'success': True, 'already_running': True, 'job': _export_job_view(active)})
 
-    # Sheet 3 — Risk Assessments
-    all_risks = RiskAssessment.objects.filter(intervention__in=qs).select_related('intervention').order_by('intervention__issue_id')
-    risk_rows = [
-        [
-            risk.intervention.issue_id,
-            risk.intervention.vehicle_number,
-            risk.hazard_type,
-            risk.hazard_scope or '',
-            risk.likelihood,
-            risk.severity,
-            risk.detectability,
-            risk.rpn_score,
-            risk.current_controls or '',
-            risk.detection_gap or '',
-            'Yes' if risk.regulatory_notification_required else 'No',
-            'Yes' if risk.insurance_notification_required else 'No',
-        ]
-        for risk in all_risks
-    ]
-    _write_xlsx_sheet(wb, 'Risk Assessments', [
-        'Issue ID', 'Vehicle', 'Hazard Type', 'Hazard Scope',
-        'Likelihood', 'Severity', 'Detectability', 'RPN Score',
-        'Current Controls', 'Detection Gap',
-        'Regulatory Notification', 'Insurance Notification',
-    ], risk_rows)
+    job = ReportExportJob.objects.create(user=request.user, report_type=report_type, filters=filters)
+    task_id = enqueue_report_export(job.id)
+    if task_id:
+        ReportExportJob.objects.filter(pk=job.pk).update(celery_task_id=task_id)
+    job.refresh_from_db()
+    return JsonResponse({'success': True, 'already_running': False, 'job': _export_job_view(job)})
 
-    # Sheet 4 — Vehicle Summary
-    vehicle_stats = (
-        qs.values('vehicle_number')
-        .annotate(
-            total=Count('id'),
-            critical=Count('id', filter=Q(severity='critical')),
-            high=Count('id', filter=Q(severity='high')),
-            open_count=Count('id', filter=Q(status='open')),
-            avg_dt=Avg('downtime_hours'),
-            sum_dt=Sum('downtime_hours'),
-        )
-        .order_by('-total')
+
+@login_required
+@require_GET
+def report_export_status(request):
+    """JSON snapshot of one job (``?job=<id>``) owned by the caller."""
+    try:
+        job = ReportExportJob.objects.get(pk=request.GET.get('job'), user=request.user)
+    except (ReportExportJob.DoesNotExist, ValueError, TypeError):
+        raise Http404('job not found')
+    return JsonResponse({'success': True, 'job': _export_job_view(job)})
+
+
+@login_required
+@require_GET
+def report_export_download(request):
+    """Stream the finished file for one job (``?job=<id>``); owner only."""
+    try:
+        job = ReportExportJob.objects.get(pk=request.GET.get('job'), user=request.user)
+    except (ReportExportJob.DoesNotExist, ValueError, TypeError):
+        raise Http404('job not found')
+    if not job.ready:
+        raise Http404('file not ready yet')
+    if not default_storage.exists(job.file_path):
+        raise Http404('file is no longer available')
+
+    spec = REPORT_TYPES.get(job.report_type, {})
+    response = StreamingHttpResponse(
+        default_storage.open(job.file_path, 'rb'),
+        content_type=spec.get('content_type', 'application/octet-stream'),
     )
-    vehicle_rows = [
-        [
-            v['vehicle_number'],
-            v['total'],
-            v['critical'],
-            v['high'],
-            v['open_count'],
-            round(v['avg_dt'] or 0, 1),
-            round(v['sum_dt'] or 0, 1),
-        ]
-        for v in vehicle_stats
-    ]
-    _write_xlsx_sheet(wb, 'Vehicle Summary', [
-        'Vehicle No.', 'Total Issues', 'Critical', 'High', 'Open', 'Avg Downtime (hrs)', 'Total Downtime (hrs)',
-    ], vehicle_rows)
-
-    buffer = io.BytesIO()
-    wb.save(buffer)
-    buffer.seek(0)
-
-    fname = f"battery_intervention_full_{date.today().strftime('%Y%m%d')}.xlsx"
-    response = HttpResponse(
-        buffer.getvalue(),
-        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    )
-    response['Content-Disposition'] = f'attachment; filename="{fname}"'
+    response['Content-Disposition'] = f'attachment; filename="{job.file_name or f"report_{job.id}"}"'
     return response
 
 

@@ -233,15 +233,39 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
     </div>
     <!-- Download buttons -->
     <div class="flex flex-wrap items-center gap-2 no-print">
-        <a id="downloadFullBtn"
-           href="?{% if status_filter %}status={{ status_filter }}&{% endif %}{% if severity_filter %}severity={{ severity_filter }}&{% endif %}{% if alarm_filter %}alarm_type={{ alarm_filter }}&{% endif %}{% if date_from %}date_from={{ date_from }}&{% endif %}{% if date_to %}date_to={{ date_to }}&{% endif %}{% if search %}search={{ search }}&{% endif %}{% if vehicle_filter %}vehicle={{ vehicle_filter }}&{% endif %}download=full_csv"
-           class="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-green-600 hover:bg-green-700 text-white transition-colors"
-           title="Download full detail report (Excel)"
-           aria-label="Download full detail report (Excel)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-            </svg>
-        </a>
+        <details id="downloadMenu" class="relative" data-start-url="{% url 'reports:report_export_start' %}">
+            <summary class="list-none cursor-pointer inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-medium transition-colors select-none [&::-webkit-details-marker]:hidden"
+                     aria-label="Download options">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4"/>
+                </svg>
+                Download
+                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+            </summary>
+            <div class="absolute right-0 mt-2 w-80 bg-white border border-gray-200 rounded-lg shadow-lg z-30 py-1">
+                <button type="button" data-report-type="full_detail"
+                        class="report-export-btn w-full text-left flex items-start gap-3 px-4 py-2.5 hover:bg-gray-50 transition-colors">
+                    <span class="text-sm">
+                        <span class="block font-medium text-gray-900">Full detail report</span>
+                        <span class="block text-xs text-gray-500">Logs, CAPA actions, risk assessments, vehicle summary</span>
+                    </span>
+                </button>
+                <button type="button" data-report-type="summary"
+                        class="report-export-btn w-full text-left flex items-start gap-3 px-4 py-2.5 hover:bg-gray-50 transition-colors">
+                    <span class="text-sm">
+                        <span class="block font-medium text-gray-900">Summary report</span>
+                        <span class="block text-xs text-gray-500">Totals by project and depot, plus every intervention in one sheet</span>
+                    </span>
+                </button>
+                <button type="button" data-report-type="incidence_tracker"
+                        class="report-export-btn w-full text-left flex items-start gap-3 px-4 py-2.5 hover:bg-gray-50 transition-colors">
+                    <span class="text-sm">
+                        <span class="block font-medium text-gray-900">Incidence Resolution Tracker</span>
+                        <span class="block text-xs text-gray-500">One sheet per project, with summary and playbook</span>
+                    </span>
+                </button>
+            </div>
+        </details>
       
     </div>
 </div>
@@ -1773,5 +1797,194 @@ document.addEventListener('DOMContentLoaded', () => {
     drawTrend();
     drawVehicles();
 });
+</script>
+
+<!-- Download period picker -->
+<dialog id="exportPeriodDialog" class="rounded-xl p-0 w-[calc(100%-2rem)] max-w-md shadow-2xl backdrop:bg-black/40">
+    <form method="dialog" id="exportPeriodForm" class="p-5">
+        <div class="flex items-start justify-between gap-4">
+            <div>
+                <h2 class="text-base font-semibold text-gray-900">Choose report period</h2>
+                <p id="exportPeriodReport" class="text-sm text-gray-500 mt-0.5"></p>
+            </div>
+            <button type="button" id="exportPeriodClose" class="text-gray-400 hover:text-gray-600" aria-label="Close">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
+
+        <div class="mt-4 flex flex-wrap gap-2" id="exportPeriodPresets" role="group" aria-label="Quick periods">
+            <button type="button" data-preset="7d" class="period-chip">Last 7 days</button>
+            <button type="button" data-preset="30d" class="period-chip">Last 30 days</button>
+            <button type="button" data-preset="this_month" class="period-chip">This month</button>
+            <button type="button" data-preset="last_month" class="period-chip">Last month</button>
+        </div>
+
+        <div class="mt-4 grid grid-cols-2 gap-3">
+            <label class="block text-xs font-medium text-gray-600">From
+                <input type="date" id="exportDateFrom" required
+                       class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </label>
+            <label class="block text-xs font-medium text-gray-600">To
+                <input type="date" id="exportDateTo" required
+                       class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </label>
+        </div>
+        <p id="exportPeriodError" class="hidden mt-2 text-xs text-red-600" role="alert"></p>
+        <p id="exportPeriodFilters" class="hidden mt-3 text-xs text-gray-500"></p>
+
+        <div class="mt-5 flex justify-end gap-2">
+            <button type="button" id="exportPeriodCancel" class="px-4 py-2 text-sm rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50">Cancel</button>
+            <button type="submit" class="px-4 py-2 text-sm rounded-lg bg-green-600 text-white font-medium hover:bg-green-700">Prepare report</button>
+        </div>
+    </form>
+</dialog>
+<style>
+    .period-chip { padding: .35rem .75rem; font-size: .75rem; font-weight: 500; border-radius: 9999px;
+        border: 1px solid #d1d5db; color: #374151; background: #fff; }
+    .period-chip:hover { background: #f3f4f6; }
+    .period-chip.is-active { background: #0f172a; border-color: #0f172a; color: #fff; }
+</style>
+<script>
+(function () {
+    const menu = document.getElementById('downloadMenu');
+    const dialog = document.getElementById('exportPeriodDialog');
+    if (!menu || !dialog) return;
+    const form = document.getElementById('exportPeriodForm');
+    const fromInput = document.getElementById('exportDateFrom');
+    const toInput = document.getElementById('exportDateTo');
+    const errorBox = document.getElementById('exportPeriodError');
+    const filtersNote = document.getElementById('exportPeriodFilters');
+    const chips = document.querySelectorAll('#exportPeriodPresets [data-preset]');
+    const FILTER_KEYS = ['status', 'severity', 'alarm_type', 'search', 'vehicle'];
+    const FILTER_LABELS = {status: 'status', severity: 'severity', alarm_type: 'alarm type', search: 'search', vehicle: 'vehicle'};
+    const REPORT_NAMES = {
+        full_detail: 'Full detail report',
+        summary: 'Summary report',
+        incidence_tracker: 'Incidence Resolution Tracker',
+    };
+    let reportType = null;
+
+    const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+
+    function presetRange(key) {
+        const today = new Date();
+        const startOf = (y, m) => new Date(y, m, 1);
+        if (key === '7d') { const f = new Date(today); f.setDate(f.getDate() - 6); return [f, today]; }
+        if (key === '30d') { const f = new Date(today); f.setDate(f.getDate() - 29); return [f, today]; }
+        if (key === 'this_month') return [startOf(today.getFullYear(), today.getMonth()), today];
+        if (key === 'last_month') {
+            return [startOf(today.getFullYear(), today.getMonth() - 1), new Date(today.getFullYear(), today.getMonth(), 0)];
+        }
+        return null;
+    }
+
+    function markActive() {
+        chips.forEach(chip => {
+            const r = presetRange(chip.dataset.preset);
+            chip.classList.toggle('is-active', !!r && iso(r[0]) === fromInput.value && iso(r[1]) === toInput.value);
+        });
+    }
+
+    function showError(msg) {
+        errorBox.textContent = msg || '';
+        errorBox.classList.toggle('hidden', !msg);
+    }
+
+    function csrfToken() {
+        const el = document.querySelector('[name=csrfmiddlewaretoken]');
+        if (el) return el.value;
+        const m = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+        return m ? decodeURIComponent(m[1]) : '';
+    }
+
+    // Short, self-dismissing message - nothing stays on screen while the report builds.
+    function toast(text, tone) {
+        let box = document.getElementById('reportExportToast');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'reportExportToast';
+            box.setAttribute('role', 'status');
+            box.className = 'fixed top-4 right-4 z-[100] w-[calc(100%-2rem)] max-w-sm rounded-lg shadow-lg px-4 py-3 text-sm text-white text-left';
+            document.body.appendChild(box);
+        }
+        box.style.background = tone === 'error' ? '#b91c1c' : '#0f172a';
+        box.textContent = text;
+        clearTimeout(box._t);
+        box._t = setTimeout(() => box.remove(), 6000);
+    }
+
+    function openPicker(type) {
+        reportType = type;
+        document.getElementById('exportPeriodReport').textContent = REPORT_NAMES[type] || '';
+        const params = new URLSearchParams(window.location.search);
+        // Start from the page's own date filter when it has one, otherwise the last 30 days.
+        if (params.get('date_from') && params.get('date_to')) {
+            fromInput.value = params.get('date_from');
+            toInput.value = params.get('date_to');
+        } else {
+            const [f, t] = presetRange('30d');
+            fromInput.value = iso(f);
+            toInput.value = iso(t);
+        }
+        const active = FILTER_KEYS.filter(k => params.get(k)).map(k => FILTER_LABELS[k]);
+        filtersNote.textContent = active.length ? 'Your current ' + active.join(', ') + ' filter(s) on this page also apply.' : '';
+        filtersNote.classList.toggle('hidden', !active.length);
+        showError('');
+        markActive();
+        menu.removeAttribute('open');
+        dialog.showModal();
+    }
+
+    async function startExport() {
+        const body = new URLSearchParams({report_type: reportType, date_from: fromInput.value, date_to: toInput.value});
+        const params = new URLSearchParams(window.location.search);
+        FILTER_KEYS.forEach(k => { if (params.get(k)) body.set(k, params.get(k)); });
+        try {
+            const r = await fetch(menu.dataset.startUrl, {
+                method: 'POST',
+                headers: {'X-CSRFToken': csrfToken(), 'X-Requested-With': 'XMLHttpRequest'},
+                body,
+            });
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok || !data.success) { showError(data.error || 'Could not start the export. Please try again.'); return false; }
+            toast(data.already_running
+                ? "This report is already being prepared. We'll notify you in the notifications when it's ready."
+                : "Your report is being prepared. We'll notify you in the notifications when it's ready - you can keep using the app.", 'info');
+            return true;
+        } catch (e) {
+            showError('Could not start the export. Please try again.');
+            return false;
+        }
+    }
+
+    menu.querySelectorAll('.report-export-btn').forEach(btn => {
+        btn.addEventListener('click', () => openPicker(btn.dataset.reportType));
+    });
+    chips.forEach(chip => chip.addEventListener('click', () => {
+        const [f, t] = presetRange(chip.dataset.preset);
+        fromInput.value = iso(f);
+        toInput.value = iso(t);
+        showError('');
+        markActive();
+    }));
+    [fromInput, toInput].forEach(el => el.addEventListener('input', () => { showError(''); markActive(); }));
+    ['exportPeriodCancel', 'exportPeriodClose'].forEach(id =>
+        document.getElementById(id).addEventListener('click', () => dialog.close()));
+    dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
+    form.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!fromInput.value || !toInput.value) { showError('Choose a start and end date.'); return; }
+        if (fromInput.value > toInput.value) { showError('The start date must be on or before the end date.'); return; }
+        const submitBtn = form.querySelector('button[type=submit]');
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Starting...';
+        try {
+            if (await startExport()) dialog.close();
+        } finally {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Prepare report';
+        }
+    });
+})();
 </script>
 {% endblock %}

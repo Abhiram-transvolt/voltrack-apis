@@ -346,6 +346,10 @@
             // Also handle special close functions if defined on window
             const closeSpecialModals = ['closeVehicleModal', 'closeBatteryModal'];
             closeSpecialModals.forEach(function(fnName) {
+                // A page-level `function fnName() {}` is a non-configurable global and
+                // cannot be wrapped; skip it instead of throwing and aborting the rest.
+                const existing = Object.getOwnPropertyDescriptor(window, fnName);
+                if (existing && !existing.configurable) return;
                 let localSpecialClose = window[fnName] || null;
                 Object.defineProperty(window, fnName, {
                     get() {
