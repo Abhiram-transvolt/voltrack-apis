@@ -73,7 +73,7 @@ if DEBUG:
     # Local development only -- a bare '*' here disables Django's
     # Host-header validation entirely, even with the real hostnames listed
     # above, so it's never added outside DEBUG.
-    ALLOWED_HOSTS += ["localhost", "127.0.0.1"]
+    ALLOWED_HOSTS += ["localhost", "127.0.0.1", "*"]
 
 CSRF_TRUSTED_ORIGINS = [
     'https://voltrack.transvolt.org',
