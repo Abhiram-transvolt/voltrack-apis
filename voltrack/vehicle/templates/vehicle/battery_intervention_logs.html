@@ -753,6 +753,13 @@
                         </select>
                     </div>
 
+                    <label class="flex items-center gap-2 text-sm text-gray-700 pb-1.5 cursor-pointer select-none">
+                        <input type="checkbox" name="overdue" value="1" {% if overdue_filter %}checked{% endif %}
+                            class="rounded border-gray-300 text-orange-500 focus:ring-orange-500" onchange="this.form.submit()">
+                        Overdue only
+                        {% if overdue_count %}<span class="rounded-full bg-orange-100 text-orange-700 px-2 py-0.5 text-xs font-semibold">{{ overdue_count }}</span>{% endif %}
+                    </label>
+
                     <input type="hidden" name="date_from" id="filterDateFrom" value="{{ date_from }}">
                     <input type="hidden" name="date_to" id="filterDateTo" value="{{ date_to }}">
 
@@ -906,6 +913,13 @@
                             <span
                                 class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">Closed</span>
                             {% endif %}
+                            {% if log.is_overdue %}
+                            <span class="ml-1 inline-flex align-middle text-orange-500" role="img"
+                                title="Overdue by {{ log.days_overdue }} day{{ log.days_overdue|pluralize }} (target closure was {{ log.target_closure_date|date:'d M Y' }})"
+                                aria-label="Overdue by {{ log.days_overdue }} day{{ log.days_overdue|pluralize }}">
+                                <i data-lucide="clock" class="w-4 h-4"></i>
+                            </span>
+                            {% endif %}
                         </td>
                         <td class="px-3 py-2 whitespace-nowrap text-gray-600">
                             {% if log.reported_by %}
@@ -914,6 +928,13 @@
                         </td>
                         <td class="px-3 py-2 whitespace-nowrap">
                             <div class="flex items-center gap-2">
+                                {% if log.status != 'resolved' and log.status != 'closed' %}
+                                <button type="button" title="Mark resolved" class="text-green-600 hover:text-green-800 transition"
+                                    data-log-id="{{ log.id }}" data-issue-id="{{ log.issue_id }}"
+                                    onclick="openResolveDialog(event, this)">
+                                    <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                                </button>
+                                {% endif %}
                                 <button type="button" title="Edit" class="text-blue-600 hover:text-blue-900 transition"
                                     data-edit-url="{% url 'vehicle:battery_intervention_log_update' log.id %}"
                                     onclick="openWizardEdit(event, this)">
@@ -1190,7 +1211,13 @@
                     </div>
                 </div>
 
-                <!-- Section 6: Attachments -->
+                <!-- Section 6: Status history -->
+                <div>
+                    <h3 class="font-semibold text-gray-900 text-sm uppercase tracking-wide mb-3">Status History</h3>
+                    <ol id="modalStatusHistory" class="space-y-1.5 text-sm"></ol>
+                </div>
+
+                <!-- Section 7: Attachments -->
                 <div>
                     <h3 class="font-semibold text-gray-900 text-sm uppercase tracking-wide mb-3">Attachments</h3>
                     <div id="modalAttachments" class="space-y-2">
@@ -1699,6 +1726,51 @@
 </div>
 
 <!-- Delete Confirmation Modal -->
+<!-- Mark resolved -->
+<dialog id="resolveDialog" class="rounded-xl p-0 w-[calc(100%-2rem)] max-w-lg shadow-2xl backdrop:bg-black/40">
+    <form id="resolveForm" method="dialog" class="p-5">
+        <div class="flex items-start justify-between gap-4">
+            <div>
+                <h2 class="text-base font-semibold text-gray-900">Mark issue resolved</h2>
+                <p id="resolveIssueLabel" class="text-sm text-gray-500 mt-0.5"></p>
+            </div>
+            <button type="button" id="resolveClose" class="text-gray-400 hover:text-gray-600" aria-label="Close">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
+
+        <div class="mt-4 flex gap-4 text-sm">
+            <label class="inline-flex items-center gap-2"><input type="radio" name="status" value="resolved" checked> Resolved</label>
+            <label class="inline-flex items-center gap-2"><input type="radio" name="status" value="closed"> Closed</label>
+        </div>
+
+        <div class="mt-4 grid grid-cols-2 gap-3">
+            <label class="block text-xs font-medium text-gray-700">Resolved By <span class="text-red-500">*</span>
+                <select name="resolved_by" id="resolveBy" required
+                    class="mt-1 w-full border border-gray-300 rounded px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500"></select>
+            </label>
+            <label class="block text-xs font-medium text-gray-700">Downtime (hrs) <span class="text-red-500">*</span>
+                <input type="number" name="downtime_hours" id="resolveDowntime" min="0" step="0.1" required
+                    class="mt-1 w-full border border-gray-300 rounded px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500">
+            </label>
+            <label class="block text-xs font-medium text-gray-700 col-span-2">Resolved Date
+                <input type="date" name="issue_resolved_date" id="resolveDate"
+                    class="mt-1 w-full border border-gray-300 rounded px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500">
+            </label>
+            <label class="block text-xs font-medium text-gray-700 col-span-2">Solution <span class="text-red-500">*</span>
+                <textarea name="solution" id="resolveSolution" rows="4" required
+                    class="mt-1 w-full border border-gray-300 rounded px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500"></textarea>
+            </label>
+        </div>
+        <p id="resolveError" class="hidden mt-2 text-xs text-red-600" role="alert"></p>
+
+        <div class="mt-5 flex justify-end gap-2">
+            <button type="button" id="resolveCancel" class="px-4 py-2 text-sm rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50">Cancel</button>
+            <button type="submit" id="resolveSubmit" class="px-4 py-2 text-sm rounded-lg bg-green-600 text-white font-medium hover:bg-green-700">Mark resolved</button>
+        </div>
+    </form>
+</dialog>
+
 <div id="deleteLogModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
     <div class="bg-white rounded-lg shadow-2xl max-w-md w-full overflow-hidden flex flex-col">
         <div class="bg-red-600 px-6 py-4 flex justify-between items-center">
@@ -1927,6 +1999,32 @@
                 // Status badge
                 const statusBadge = getStatusBadge(log.status_value);
                 document.getElementById('modalStatus').innerHTML = statusBadge;
+
+                // Status history (who moved it to which status, and when)
+                const historyEl = document.getElementById('modalStatusHistory');
+                historyEl.textContent = '';
+                const history = log.status_history || [];
+                if (!history.length) {
+                    const empty = document.createElement('li');
+                    empty.className = 'text-gray-500';
+                    empty.textContent = 'No status changes recorded yet';
+                    historyEl.appendChild(empty);
+                }
+                history.forEach((h) => {
+                    const li = document.createElement('li');
+                    li.className = 'flex flex-wrap gap-x-2 text-gray-700';
+                    const move = document.createElement('span');
+                    move.className = 'font-medium';
+                    move.textContent = (h.from ? h.from + ' \u2192 ' : 'Created as ') + h.to;
+                    const by = document.createElement('span');
+                    by.className = 'text-gray-500';
+                    by.textContent = 'by ' + h.by;
+                    const at = document.createElement('span');
+                    at.className = 'text-gray-400';
+                    at.textContent = '\u00b7 ' + h.at;
+                    li.append(move, by, at);
+                    historyEl.appendChild(li);
+                });
 
                 // Fetch and display attachments
                 await fetchAndDisplayAttachments(logId, 'modalAttachments');
@@ -2488,6 +2586,7 @@
                     }
                     markStepComplete(0);
                     if (window.applyAutoDates) window.applyAutoDates(json.auto_dates);
+                    if (window.reportFailedFixes) window.reportFailedFixes(json.failed_fixes);
                     showToast(hadLog ? 'First notice updated.' : 'First notice saved.', 'success');
                     if (hadLog && json.log_id) {
                         updateTableRowFromFirstNotice(json.log_id);
@@ -3168,6 +3267,16 @@
     }, true);
 
     function onStatusChange() {
+        const select = $('id_first_notice-status');
+        const picked = (select || {}).value;
+        const saved = (select && select.dataset.saved) || '';
+        // Resolving needs its details recorded first, so it goes through the Mark resolved dialog.
+        if (select && RESOLUTION_STATUSES.indexOf(picked) !== -1 && RESOLUTION_STATUSES.indexOf(saved) === -1) {
+            select.value = saved || 'open';
+            updateResolutionFields();
+            if (getWizardLogId()) openResolveFromWizard(picked);
+            return;
+        }
         updateResolutionFields();
         const status = ($('id_first_notice-status') || {}).value;
         const resolvedEl = $(RESOLVED_ID);
@@ -3212,6 +3321,8 @@
 
     // After the first notice is saved, show whatever dates the server filled in.
     window.applyAutoDates = function (dates) {
+        const statusSelect = $('id_first_notice-status');
+        if (statusSelect) statusSelect.dataset.saved = statusSelect.value;
         if (!dates) return;
         const map = {
             issue_resolved_date: RESOLVED_ID,
@@ -3278,8 +3389,20 @@
         const parts = [];
         let tone = 'amber';
 
+        if (rep.failed_fixes && rep.failed_fixes.length) {
+            tone = 'red';
+            parts.push(
+                '<p class="font-semibold">The earlier fix did not hold.</p>'
+                + rep.failed_fixes.map((f) =>
+                    '<p class="mt-0.5 text-xs"><span class="font-mono font-semibold">' + esc(f.issue_id) + '</span> was resolved '
+                    + plural(f.days_since, 'day') + ' before this issue and the same problem is back.</p>').join('')
+                + (getWizardLogId() ? '' : '<p class="mt-1 text-xs opacity-80">Saving this issue will mark the earlier fix as ineffective and notify the people who handled it.</p>')
+            );
+        }
+
         if (rep.count_history > 0) {
             if (rep.count_history >= 3) tone = 'red';
+            if (parts.length) parts.push('<div class="mt-3"></div>');
             parts.push(
                 '<p class="font-semibold">Repeat issue: ' + esc(alarm) + ' has been logged for this vehicle '
                 + plural(rep.count_history, 'time') + ' in the last ' + plural(rep.history_months, 'month') + '.</p>'
@@ -3394,6 +3517,140 @@
         } catch (e) { /* optional convenience */ }
     }
 
+    // ── Mark resolved ────────────────────────────────────────────────────────────
+    const RESOLVE_STATUS_NAMES = { resolved: 'Resolved', closed: 'Closed' };
+    let resolveContext = null;
+
+    // A brand-new issue starts as Open: Resolved / Closed can only be chosen when editing one.
+    function lockNewIssueStatuses() {
+        const select = $('id_first_notice-status');
+        if (!select) return;
+        const editing = Boolean(getWizardLogId());
+        Array.prototype.forEach.call(select.options, (opt) => {
+            if (RESOLUTION_STATUSES.indexOf(opt.value) !== -1) opt.disabled = !editing;
+        });
+    }
+
+    function fillResolverOptions(selected) {
+        const target = $('resolveBy');
+        const source = $('id_intervention-resolved_by');
+        target.textContent = '';
+        const blank = document.createElement('option');
+        blank.value = '';
+        blank.textContent = '\u2014 Select Resolver \u2014';
+        target.appendChild(blank);
+        if (source) {
+            Array.prototype.forEach.call(source.options, (opt) => {
+                if (!opt.value || opt.value === '__other__') return;
+                const o = document.createElement('option');
+                o.value = opt.value;
+                o.textContent = opt.textContent;
+                target.appendChild(o);
+            });
+        }
+        if (selected && !Array.prototype.some.call(target.options, (o) => o.value === selected)) {
+            const o = document.createElement('option');
+            o.value = selected;
+            o.textContent = selected;
+            target.appendChild(o);
+        }
+        target.value = selected || '';
+    }
+
+    function openResolve(ctx) {
+        resolveContext = ctx;
+        $('resolveIssueLabel').textContent = ctx.label || '';
+        const radios = document.querySelectorAll('#resolveForm input[name="status"]');
+        radios.forEach((r) => { r.checked = r.value === (ctx.target || 'resolved'); });
+        fillResolverOptions(ctx.resolvedBy || '');
+        $('resolveDowntime').value = ctx.downtime == null ? '' : ctx.downtime;
+        $('resolveDate').value = ctx.resolvedDate || todayIso();
+        $('resolveSolution').value = ctx.solution || '';
+        $('resolveError').classList.add('hidden');
+        $('resolveDialog').showModal();
+    }
+
+    window.openResolveDialog = function (event, button) {
+        if (event) event.stopPropagation();
+        const row = button.closest('tr');
+        const hidden = row ? row.cells[row.cells.length - 1] : null;
+        const data = hidden ? hidden.dataset : {};
+        openResolve({
+            logId: button.dataset.logId,
+            label: 'Issue ' + (button.dataset.issueId || ''),
+            solution: data.solution || '',
+            resolvedBy: data.resolvedBy || '',
+            downtime: data.downtime || '',
+            resolvedDate: data.issueResolvedDate || '',
+            onDone: function () { setTimeout(function () { location.reload(); }, 600); },
+        });
+    };
+
+    function openResolveFromWizard(target) {
+        openResolve({
+            logId: getWizardLogId(),
+            target: target,
+            label: 'Issue ' + (($('wizardIssueId') || {}).textContent || ''),
+            solution: ($('id_rca-solution') || {}).value || '',
+            resolvedBy: ($('id_intervention-resolved_by') || {}).value || '',
+            downtime: ($('id_intervention-downtime_hours') || {}).value || '',
+            resolvedDate: ($(RESOLVED_ID) || {}).value || '',
+            onDone: function (json) {
+                const log = json.log || {};
+                const statusSelect = $('id_first_notice-status');
+                if (statusSelect) { statusSelect.value = log.status; statusSelect.dataset.saved = log.status; }
+                const set = (id, value) => { const el = $(id); if (el && value != null) el.value = value; };
+                set('id_rca-solution', log.solution);
+                set('id_intervention-resolved_by', log.resolved_by);
+                set('id_intervention-downtime_hours', log.downtime_hours);
+                const resolvedEl = $(RESOLVED_ID);
+                if (resolvedEl && log.issue_resolved_date) { resolvedEl.value = log.issue_resolved_date; resolvedEl.dataset.auto = '0'; }
+                updateResolutionFields();
+                window.applyAutoDates(json.auto_dates);
+                if (typeof updateTableRowFromFirstNotice === 'function') updateTableRowFromFirstNotice(getWizardLogId());
+            },
+        });
+    }
+
+    window.reportFailedFixes = function (ids) {
+        if (ids && ids.length) showToast('Marked as ineffective, the fix did not hold: ' + ids.join(', '), 'error');
+    };
+
+    async function submitResolve(e) {
+        e.preventDefault();
+        const form = $('resolveForm');
+        const submit = $('resolveSubmit');
+        const csrf = document.querySelector('[name=csrfmiddlewaretoken]');
+        const body = new FormData(form);
+        submit.disabled = true;
+        submit.textContent = 'Saving...';
+        try {
+            const resp = await fetch('./' + resolveContext.logId + '/resolve/', {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': csrf ? csrf.value : '' },
+                body: body,
+            });
+            const json = await resp.json().catch(() => ({}));
+            if (!resp.ok || !json.success) {
+                const msgs = Object.keys(json.errors || {}).map((k) => (json.errors[k] || []).join(' '));
+                const box = $('resolveError');
+                box.textContent = msgs.join(' ') || 'Could not mark the issue resolved. Please try again.';
+                box.classList.remove('hidden');
+                return;
+            }
+            $('resolveDialog').close();
+            showToast(json.message, 'success');
+            if (resolveContext.onDone) resolveContext.onDone(json);
+        } catch (err) {
+            const box = $('resolveError');
+            box.textContent = 'Could not mark the issue resolved. Please try again.';
+            box.classList.remove('hidden');
+        } finally {
+            submit.disabled = false;
+            submit.textContent = 'Mark resolved';
+        }
+    }
+
     // ── Wiring ──────────────────────────────────────────────────────────────────
     document.addEventListener('DOMContentLoaded', function () {
         ['id_first_notice-vehicle_number', 'id_first_notice-alarm_type_other'].forEach((id) => {
@@ -3431,6 +3688,12 @@
             if (el) el.addEventListener('input', function () { this.dataset.auto = '0'; });
         });
 
+        const resolveForm = $('resolveForm');
+        if (resolveForm) {
+            resolveForm.addEventListener('submit', submitResolve);
+            ['resolveCancel', 'resolveClose'].forEach((id) => $(id).addEventListener('click', () => $('resolveDialog').close()));
+        }
+
         const similar = $('similarIssues');
         if (similar) {
             similar.addEventListener('click', function (e) {
@@ -3446,7 +3709,13 @@
     window.setWizardStep = function (step) {
         origSetStep.apply(this, arguments);
         updateResolutionFields();
-        if (step === 0) { syncTargetFlag(); scheduleRepeatCheck(); }
+        if (step === 0) {
+            const statusSelect = $('id_first_notice-status');
+            if (statusSelect) statusSelect.dataset.saved = statusSelect.value;
+            lockNewIssueStatuses();
+            syncTargetFlag();
+            scheduleRepeatCheck();
+        }
         if (step === 2) loadSimilar();
         if (step === 5) prefillRecurrence();
     };
@@ -3463,7 +3732,8 @@
     window.openWizardNew = function () {
         origOpenNew.apply(this, arguments);
         const status = $('id_first_notice-status');
-        if (status) status.value = 'open';
+        if (status) { status.value = 'open'; status.dataset.saved = 'open'; }
+        lockNewIssueStatuses();
         updateResolutionFields();
     };
 })();

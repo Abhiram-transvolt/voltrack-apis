@@ -12,7 +12,10 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         today = timezone.localdate()
         due_logs = BatteryInterventionLog.objects.filter(
-            Q(reinspection_date=today) | Q(effectiveness_review_date=today)
+            Q(reinspection_date=today)
+            | Q(effectiveness_review_date=today)
+            | Q(review_date_30=today)
+            | Q(review_date_60=today)
         ).order_by('issue_reported_date')
 
         if not due_logs.exists():

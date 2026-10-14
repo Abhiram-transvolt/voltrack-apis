@@ -418,6 +418,10 @@ class CNSEmailService:
                 due_entries.append(f"Reinspection: {log.reinspection_date.strftime('%b %d, %Y')}")
             if log.effectiveness_review_date == timezone.localdate():
                 due_entries.append(f"Effectiveness Review: {log.effectiveness_review_date.strftime('%b %d, %Y')}")
+            if getattr(log, 'review_date_30', None) == timezone.localdate():
+                due_entries.append(f"30-Day Review: {log.review_date_30.strftime('%b %d, %Y')}")
+            if getattr(log, 'review_date_60', None) == timezone.localdate():
+                due_entries.append(f"60-Day Review: {log.review_date_60.strftime('%b %d, %Y')}")
             due_items.append({
                 "issue_id": log.issue_id,
                 "vehicle_number": log.vehicle_number or 'Not specified',
@@ -447,7 +451,7 @@ class CNSEmailService:
         content = f"""
             <div style=\"font-family: Arial, sans-serif; max-width: 760px; margin: 0 auto; padding: 20px;\">
                 <h2 style=\"color:#111827;\">Battery Intervention Due Today</h2>
-                <p>The following battery intervention issues have either a reinspection date or an effectiveness review date scheduled for today.</p>
+                <p>The following battery intervention issues have a reinspection or review date (effectiveness, 30-day or 60-day) scheduled for today.</p>
                 <table style=\"width:100%; border-collapse: collapse; margin-top: 20px; font-size: 14px;\">
                     <thead>
                         <tr>

@@ -44,6 +44,13 @@ class BatteryInterventionLog(models.Model):
     # Statuses that mean the problem has been dealt with.
     RESOLUTION_STATUSES = ('resolved', 'closed')
 
+    # What must be on record before an issue can be marked Resolved or Closed.
+    RESOLUTION_REQUIRED_FIELDS = (
+        ('solution', 'Solution'),
+        ('resolved_by', 'Resolved By'),
+        ('downtime_hours', 'Downtime (hrs)'),
+    )
+
     # Default severity for each alarm type offered on the form (the user can still change it).
     ALARM_DEFAULT_SEVERITY = {
         'thermal_runaway': 'critical',
@@ -318,6 +325,28 @@ class BatteryInterventionLog(models.Model):
     def __str__(self):
         return f"{self.issue_id} - {self.vehicle_number}"
 
+    def missing_resolution_details(self):
+        """Labels of the resolution details still blank (empty list = ready to resolve)."""
+        missing = []
+        for field, label in self.RESOLUTION_REQUIRED_FIELDS:
+            value = getattr(self, field)
+            if value is None or (isinstance(value, str) and not value.strip()):
+                missing.append(label)
+        return missing
+
+    @property
+    def is_overdue(self):
+        """Past the target closure date and not yet resolved or closed."""
+        return bool(
+            self.target_closure_date
+            and self.status not in self.RESOLUTION_STATUSES
+            and self.target_closure_date < timezone.localdate()
+        )
+
+    @property
+    def days_overdue(self):
+        return (timezone.localdate() - self.target_closure_date).days if self.is_overdue else 0
+
     @classmethod
     def default_target_closure_date(cls, reported_date, severity):
         days = cls.TARGET_CLOSURE_DAYS.get(severity)
@@ -396,6 +425,15 @@ class BatteryInterventionLog(models.Model):
 
         super().save(*args, **kwargs)
 
+        # Keep a trail of who moved the issue to which status, and when.
+        if previous is None or previous['status'] != self.status:
+            InterventionStatusChange.objects.create(
+                log=self,
+                from_status=(previous or {}).get('status', ''),
+                to_status=self.status,
+                changed_by=user,
+            )
+
         if is_closing:
             try:
                 cns_email_service.send_battery_intervention_closed_alert_async(self, closed_by=user)
@@ -405,6 +443,38 @@ class BatteryInterventionLog(models.Model):
                     self.issue_id,
                     exc,
                 )
+
+
+# =========================================================
+# STATUS HISTORY
+# =========================================================
+
+class InterventionStatusChange(models.Model):
+    """One row each time a log's status changes (and one for its first status)."""
+
+    log = models.ForeignKey(
+        BatteryInterventionLog,
+        on_delete=models.CASCADE,
+        related_name='status_history',
+    )
+    from_status = models.CharField(max_length=20, blank=True)
+    to_status = models.CharField(max_length=20)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
+    changed_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['-changed_at', '-id']
+        verbose_name = 'Status change'
+        verbose_name_plural = 'Status history'
+
+    def __str__(self):
+        return f"{self.log.issue_id}: {self.from_status or 'new'} -> {self.to_status}"
 
 
 # =========================================================

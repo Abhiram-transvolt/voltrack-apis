@@ -3,13 +3,18 @@ Business rules shared by the battery intervention form, its suggestions API and 
 overdue digest: what counts as the same alarm, how far back to look, and how many
 times an issue has recurred.
 """
-from datetime import date
+import logging
+from datetime import date, timedelta
 
 from dateutil.relativedelta import relativedelta
-from django.db.models import Value
+from django.db.models import Q, Value
 from django.db.models.functions import Lower, Replace, Upper
 
+from django.utils import timezone
+
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
+
+logger = logging.getLogger(__name__)
 
 # How far back a vehicle's earlier issues are shown / counted as a repeat. Anything older
 # is no longer relevant to the issue being logged.
@@ -88,3 +93,76 @@ def overdue_logs(today=None):
     ).exclude(
         status__in=BatteryInterventionLog.RESOLUTION_STATUSES,
     ).order_by('target_closure_date', 'issue_reported_date')
+
+
+# An issue that comes back within this many days of being resolved means the fix did not hold.
+EFFECTIVENESS_WINDOW_DAYS = BatteryInterventionLog.REVIEW_OFFSET_DAYS['effectiveness_review_date']
+
+
+def fix_date(log):
+    """The date an issue was resolved (falls back to when it entered Resolved for older rows)."""
+    if log.issue_resolved_date:
+        return log.issue_resolved_date
+    return timezone.localtime(log.resolved_at).date() if log.resolved_at else None
+
+
+def recent_fixes(vehicle_number, alarm, ref_date, exclude_pk=None):
+    """Resolved logs for the same problem on this vehicle, resolved within the effectiveness window."""
+    group = alarm_group(alarm)
+    if not vehicle_number or not group or not ref_date:
+        return []
+    start = ref_date - timedelta(days=EFFECTIVENESS_WINDOW_DAYS)
+    qs = with_alarm_key(vehicle_logs(vehicle_number)).filter(
+        _alarm_key__in=group,
+        status__in=BatteryInterventionLog.RESOLUTION_STATUSES,
+    ).filter(
+        Q(issue_resolved_date__gte=start, issue_resolved_date__lte=ref_date)
+        | Q(issue_resolved_date__isnull=True, resolved_at__date__gte=start, resolved_at__date__lte=ref_date)
+    )
+    if exclude_pk:
+        qs = qs.exclude(pk=exclude_pk)
+    return list(qs.order_by('-issue_resolved_date', '-id'))
+
+
+def flag_failed_fixes(new_log, actor=None):
+    """
+    A new issue that repeats a problem resolved within the last few days means that fix did not hold:
+    mark the earlier log's effectiveness Ineffective, note why, and tell the people who handled it.
+    Returns the issue ids that were flagged.
+    """
+    from django.urls import reverse
+
+    from dashboard.services.notificationservice import create_notification
+
+    flagged = []
+    for fix in recent_fixes(new_log.vehicle_number, new_log.alarm_type, new_log.issue_reported_date,
+                            exclude_pk=new_log.pk):
+        if fix.effectiveness_check == 'ineffective':
+            continue
+        days = (new_log.issue_reported_date - fix_date(fix)).days
+        note = (
+            f"[{timezone.localdate():%d %b %Y}] Fix did not hold: the same problem came back as "
+            f"{new_log.issue_id} {days} day(s) after this was resolved."
+        )
+        BatteryInterventionLog.objects.filter(pk=fix.pk).update(
+            effectiveness_check='ineffective',
+            remarks=f"{fix.remarks}\n{note}" if fix.remarks else note,
+            updated_at=timezone.now(),
+        )
+        people = {u.pk: u for u in (fix.reported_by, fix.closed_by, fix.last_updated_by) if u}
+        if actor is not None:
+            people.pop(actor.pk, None)
+        for user in people.values():
+            try:
+                create_notification(
+                    user,
+                    f"Fix did not hold: {fix.issue_id}",
+                    f"{new_log.vehicle_number} had the same problem again ({new_log.issue_id}) {days} day(s) after "
+                    f"{fix.issue_id} was resolved. Its effectiveness is now marked Ineffective.",
+                    'warning',
+                    f"{reverse('vehicle:battery_intervention_logs')}?search={new_log.issue_id}",
+                )
+            except Exception:  # a notification problem must never block saving the new issue
+                logger.exception("Could not notify %s about failed fix %s", user, fix.issue_id)
+        flagged.append(fix.issue_id)
+    return flagged

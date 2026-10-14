@@ -396,6 +396,21 @@ class FirstNoticeForm(forms.ModelForm):
             else:
                 cleaned_data['alarm_type'] = alarm_type_other
 
+        # Moving an issue to Resolved / Closed needs the resolution recorded first
+        # (use the Mark resolved dialog, which records it and resolves in one step).
+        status = cleaned_data.get('status')
+        resolution = BatteryInterventionLog.RESOLUTION_STATUSES
+        if status in resolution:
+            if not self.instance.pk:
+                self.add_error('status', 'A new issue starts as Open. Mark it resolved once the work is done.')
+            elif self.instance.status not in resolution:
+                missing = self.instance.missing_resolution_details()
+                if missing:
+                    self.add_error(
+                        'status',
+                        f"Add {', '.join(missing)} first. Use Mark resolved to record them and resolve the issue.",
+                    )
+
         return cleaned_data
 
     class Meta:
@@ -484,6 +499,14 @@ class RCAUpdateForm(forms.ModelForm):
                     + [(instance.rca_methodology, instance.rca_methodology)]
                 )
 
+    def clean(self):
+        cleaned_data = super().clean()
+        instance = self.instance
+        if instance.pk and instance.status in BatteryInterventionLog.RESOLUTION_STATUSES:
+            if not (cleaned_data.get('solution') or '').strip():
+                self.add_error('solution', 'Solution is required once the issue is resolved.')
+        return cleaned_data
+
 
 class InterventionOperationalForm(forms.ModelForm):
     effectiveness_check = forms.ChoiceField(
@@ -554,6 +577,16 @@ class InterventionOperationalForm(forms.ModelForm):
                 "data-resolver-select": "true",
             }),
         )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        instance = self.instance
+        if instance.pk and instance.status in BatteryInterventionLog.RESOLUTION_STATUSES:
+            if cleaned_data.get('resolved_by') in (None, '', '__other__'):
+                self.add_error('resolved_by', 'Resolved By is required once the issue is resolved.')
+            if cleaned_data.get('downtime_hours') is None:
+                self.add_error('downtime_hours', 'Downtime is required once the issue is resolved.')
+        return cleaned_data
 
     def save(self, commit=True):
         instance = super().save(commit=False)

@@ -8,11 +8,11 @@ from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
 from dashboard.models import GroupAccess, Page, Project
-from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
+from vehicle.models.batteryInterventionLogs import BatteryInterventionLog, InterventionStatusChange
 from vehicle.models.capa_action import CAPAAction  # noqa: F401  (registers reverse relations)
 from vehicle.models.lesson_learned import LessonsLearned  # noqa: F401
 from vehicle.models.risk_assesment import RiskAssessment  # noqa: F401
-from vehicle.service.intervention_rules import overdue_logs, recurrence_count
+from vehicle.service.intervention_rules import flag_failed_fixes, overdue_logs, recent_fixes, recurrence_count
 
 
 # The single-session middleware keys on user id in the shared cache, so a test user whose id
@@ -257,7 +257,7 @@ class FirstNoticeAutoDatesTests(TestCase):
         self.assertEqual(resp.json()['auto_dates']['effectiveness_review_date'], '')
 
     def test_resolving_an_existing_log_returns_the_filled_dates(self):
-        log = make_log(depot='ULTRATECH')
+        log = make_log(depot='ULTRATECH', solution='Topped up coolant', resolved_by='Pratik', downtime_hours=2)
         resp = self.post(f'/ultratech/vehicle/battery-intervention-logs/{log.pk}/first-notice/', 'resolved')
         self.assertEqual(resp.status_code, 200, resp.content)
         dates = resp.json()['auto_dates']
@@ -486,3 +486,339 @@ class OverdueDigestTests(TestCase):
         trigger, kwargs = jobs['battery_intervention_overdue_digest']
         self.assertEqual((trigger, kwargs['hour'], kwargs['minute']), ('cron', 8, 0))
         self.assertEqual(kwargs['timezone'], 'Asia/Kolkata')
+
+
+
+class ResolutionRulesModelTests(TestCase):
+    def test_missing_resolution_details_lists_what_is_blank(self):
+        log = make_log()
+        self.assertEqual(log.missing_resolution_details(), ['Solution', 'Resolved By', 'Downtime (hrs)'])
+        log.solution, log.resolved_by, log.downtime_hours = 'Fixed', 'Pratik', 0
+        self.assertEqual(log.missing_resolution_details(), [])        # 0 hours of downtime is a valid answer
+
+    def test_overdue_flags_and_days(self):
+        today = timezone.localdate()
+        late = make_log(target_closure_date=today - timedelta(days=4))
+        self.assertTrue(late.is_overdue)
+        self.assertEqual(late.days_overdue, 4)
+        late.status = 'resolved'
+        self.assertFalse(late.is_overdue)
+        self.assertEqual(late.days_overdue, 0)
+        self.assertFalse(make_log(target_closure_date=today).is_overdue)
+
+    def test_status_history_records_creation_and_every_change(self):
+        user = User.objects.create_user(username='history-user', password='x')
+        log = make_log()
+        log.status = 'in_progress'
+        log.save(user=user)
+        log.status = 'in_progress'
+        log.save(user=user)                                        # unchanged status adds nothing
+        rows = list(log.status_history.order_by('id').values_list('from_status', 'to_status', 'changed_by'))
+        self.assertEqual(rows, [('', 'open', None), ('open', 'in_progress', user.pk)])
+
+
+@ISOLATED_CACHE
+class WizardViewTests(TestCase):
+    """Status rules, the resolve endpoint, overdue ordering and the details popup."""
+
+    BASE = '/ultratech/vehicle/battery-intervention-logs/'
+
+    def setUp(self):
+        project = Project.objects.create(name='ULTRATECH', is_active=True)
+        page = Page.objects.create(code='207', name='Battery Intervention Logs')
+        group = Group.objects.create(name='Wizard Editors')
+        ga = GroupAccess.objects.create(group=group)
+        ga.projects.add(project)
+        ga.pages.add(page)
+        self.user = User.objects.create_user(username='wizard-tester', password='x', first_name='Wiz', last_name='Ard')
+        self.user.profile.group = group
+        self.user.profile.save()
+        self.client = Client()
+        self.client.force_login(self.user)
+        session = self.client.session
+        session['selected_project'] = 'ULTRATECH'
+        session.save()
+        self.today = timezone.localdate()
+
+    def log(self, **kw):
+        kw.setdefault('depot', 'ULTRATECH')
+        return make_log(**kw)
+
+    def first_notice(self, log=None, status='open', **extra):
+        data = {
+            'first_notice-issue_reported_date': self.today.isoformat(),
+            'first_notice-vehicle_number': 'MH12AB1111',
+            'first_notice-alarm_type': 'bms_fault',
+            'first_notice-severity': 'high',
+            'first_notice-status': status,
+            'first_notice-issue': 'Test issue',
+            **extra,
+        }
+        url = f'{self.BASE}{log.pk}/first-notice/' if log else f'{self.BASE}first-notice/'
+        return self.client.post(url, data, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+
+    # -- status rules --------------------------------------------------------------------
+    def test_a_new_issue_cannot_start_resolved(self):
+        for status in ('resolved', 'closed'):
+            resp = self.first_notice(status=status)
+            self.assertEqual(resp.status_code, 400)
+            self.assertIn('status', resp.json()['errors'])
+        self.assertEqual(BatteryInterventionLog.objects.count(), 0)
+
+    def test_resolving_needs_the_details_first(self):
+        log = self.log()
+        resp = self.first_notice(log, 'resolved')
+        self.assertEqual(resp.status_code, 400)
+        message = ' '.join(resp.json()['errors']['status'])
+        for label in ('Solution', 'Resolved By', 'Downtime'):
+            self.assertIn(label, message)
+        log.refresh_from_db()
+        self.assertEqual(log.status, 'open')
+
+    def test_resolving_works_once_the_details_are_on_record(self):
+        log = self.log(solution='Fixed', resolved_by='Pratik', downtime_hours=1.5)
+        self.assertEqual(self.first_notice(log, 'resolved').status_code, 200)
+        log.refresh_from_db()
+        self.assertEqual(log.status, 'resolved')
+
+    def test_a_resolved_issue_can_be_closed_and_reopened_freely(self):
+        log = self.log(solution='Fixed', resolved_by='Pratik', downtime_hours=1)
+        log.status = 'resolved'
+        log.save()
+        self.assertEqual(self.first_notice(log, 'closed').status_code, 200)
+        self.assertEqual(self.first_notice(log, 'in_progress').status_code, 200)
+
+    def test_other_status_changes_are_unrestricted(self):
+        log = self.log()
+        for status in ('in_progress', 'under_review', 'open'):
+            self.assertEqual(self.first_notice(log, status).status_code, 200, status)
+
+    def test_a_resolved_issue_keeps_its_solution_resolver_and_downtime(self):
+        log = self.log(solution='Fixed', resolved_by='Pratik', downtime_hours=1)
+        log.status = 'resolved'
+        log.save()
+        resp = self.client.post(f'{self.BASE}{log.pk}/rca/', {'rca-solution': '', 'rca-cause': 'x'})
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('solution', resp.json()['errors'])
+        resp = self.client.post(f'{self.BASE}{log.pk}/intervention/', {'intervention-effectiveness_check': 'pending'})
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(set(resp.json()['errors']) & {'resolved_by', 'downtime_hours'}, {'resolved_by', 'downtime_hours'})
+
+    # -- the resolve endpoint --------------------------------------------------------------
+    def resolve(self, log, **fields):
+        data = {'status': 'resolved', 'resolved_by': 'Pratik', 'downtime_hours': '2.5', 'solution': 'Replaced fan'}
+        data.update(fields)
+        return self.client.post(f'{self.BASE}{log.pk}/resolve/', data)
+
+    def test_resolve_records_the_details_and_schedules_the_reviews(self):
+        log = self.log()
+        resp = self.resolve(log)
+        self.assertEqual(resp.status_code, 200, resp.content)
+        log.refresh_from_db()
+        self.assertEqual((log.status, log.resolved_by, log.downtime_hours, log.solution),
+                         ('resolved', 'Pratik', 2.5, 'Replaced fan'))
+        self.assertEqual(log.issue_resolved_date, self.today)
+        self.assertEqual(log.effectiveness_review_date, self.today + timedelta(days=7))
+        self.assertEqual(log.review_date_30, self.today + timedelta(days=30))
+        change = log.status_history.first()
+        self.assertEqual((change.from_status, change.to_status, change.changed_by), ('open', 'resolved', self.user))
+        self.assertEqual(resp.json()['auto_dates']['review_date_60'], (self.today + timedelta(days=60)).isoformat())
+
+    def test_resolve_can_close_and_honours_a_chosen_date(self):
+        log = self.log(issue_reported_date=self.today - timedelta(days=5))
+        chosen = (self.today - timedelta(days=2)).isoformat()
+        resp = self.resolve(log, status='closed', issue_resolved_date=chosen)
+        self.assertEqual(resp.status_code, 200, resp.content)
+        log.refresh_from_db()
+        self.assertEqual((log.status, log.issue_resolved_date.isoformat()), ('closed', chosen))
+
+    def test_resolve_requires_every_detail(self):
+        log = self.log()
+        for field in ('solution', 'resolved_by', 'downtime_hours'):
+            resp = self.resolve(log, **{field: ''})
+            self.assertEqual(resp.status_code, 400, field)
+            self.assertIn(field, resp.json()['errors'])
+        log.refresh_from_db()
+        self.assertEqual(log.status, 'open')
+
+    def test_resolve_rejects_bad_values(self):
+        log = self.log(issue_reported_date=self.today - timedelta(days=3))
+        self.assertIn('downtime_hours', self.resolve(log, downtime_hours='-1').json()['errors'])
+        self.assertIn('downtime_hours', self.resolve(log, downtime_hours='lots').json()['errors'])
+        self.assertIn('issue_resolved_date', self.resolve(log, issue_resolved_date='nope').json()['errors'])
+        before = (self.today - timedelta(days=9)).isoformat()
+        self.assertIn('issue_resolved_date', self.resolve(log, issue_resolved_date=before).json()['errors'])
+        self.assertIn('status', self.resolve(log, status='open').json()['errors'])
+
+    def test_zero_downtime_is_accepted(self):
+        log = self.log()
+        self.assertEqual(self.resolve(log, downtime_hours='0').status_code, 200)
+
+    # -- overdue ordering + filter + badge ----------------------------------------------------
+    def page(self, query=''):
+        resp = self.client.get(f'{self.BASE}{query}')
+        self.assertEqual(resp.status_code, 200)
+        return resp
+
+    def test_overdue_issues_come_first_most_overdue_at_the_top(self):
+        newest = self.log(vehicle_number='MH00NEW001', issue_reported_date=self.today)
+        a_bit_late = self.log(vehicle_number='MH00LATE02', issue_reported_date=self.today - timedelta(days=20),
+                              target_closure_date=self.today - timedelta(days=2))
+        very_late = self.log(vehicle_number='MH00LATE01', issue_reported_date=self.today - timedelta(days=40),
+                             target_closure_date=self.today - timedelta(days=15))
+        done = self.log(vehicle_number='MH00DONE01', status='resolved', issue_reported_date=self.today - timedelta(days=60),
+                        target_closure_date=self.today - timedelta(days=30))
+        order = [l.pk for l in self.page().context['logs']]
+        self.assertEqual(order[:2], [very_late.pk, a_bit_late.pk])
+        self.assertLess(order.index(newest.pk), order.index(done.pk))   # then newest reported first
+
+    def test_overdue_only_filter_and_count(self):
+        late = self.log(target_closure_date=self.today - timedelta(days=3), issue_reported_date=self.today - timedelta(days=9))
+        self.log(vehicle_number='MH00FINE01', target_closure_date=self.today + timedelta(days=3))
+        self.log(vehicle_number='MH00DONE02', status='closed', target_closure_date=self.today - timedelta(days=3))
+        resp = self.page('?overdue=1')
+        self.assertEqual([l.pk for l in resp.context['logs']], [late.pk])
+        self.assertEqual(resp.context['overdue_count'], 1)
+        self.assertTrue(resp.context['overdue_filter'])
+
+    def test_the_row_shows_an_orange_overdue_clock_and_a_resolve_button(self):
+        self.log(target_closure_date=self.today - timedelta(days=3), issue_reported_date=self.today - timedelta(days=9))
+        html = self.page().content.decode()
+        self.assertIn('aria-label="Overdue by 3 days"', html)
+        self.assertIn('text-orange-500', html)
+        self.assertIn('data-lucide="clock"', html)
+        self.assertNotIn('Overdue 3d', html)                      # an icon now, not a text pill
+        self.assertIn('Mark resolved', html)
+
+    def test_resolved_rows_have_no_resolve_button_or_badge(self):
+        self.log(status='resolved', target_closure_date=self.today - timedelta(days=3), issue_reported_date=self.today - timedelta(days=9))
+        html = self.page().content.decode()
+        self.assertNotIn('Overdue by 3 days', html)
+        self.assertNotIn('onclick="openResolveDialog', html)
+
+    # -- details popup --------------------------------------------------------------------------
+    def test_details_include_the_status_history(self):
+        log = self.log()
+        self.resolve(log)
+        data = self.client.get(f'{self.BASE}{log.pk}/details/').json()['log']
+        self.assertEqual([h['to'] for h in data['status_history']], ['Resolved', 'Open'])
+        self.assertEqual(data['status_history'][0]['by'], 'Wiz Ard')
+        self.assertEqual(data['status_history'][0]['from'], 'Open')
+
+
+@ISOLATED_CACHE
+class FailedFixTests(TestCase):
+    """An issue that returns within 7 days of being resolved means the fix did not hold."""
+
+    BASE = '/ultratech/vehicle/battery-intervention-logs/'
+
+    def setUp(self):
+        project = Project.objects.create(name='ULTRATECH', is_active=True)
+        page = Page.objects.create(code='207', name='Battery Intervention Logs')
+        group = Group.objects.create(name='Fix Editors')
+        ga = GroupAccess.objects.create(group=group)
+        ga.projects.add(project)
+        ga.pages.add(page)
+        self.actor = User.objects.create_user(username='fix-actor', password='x')
+        self.actor.profile.group = group
+        self.actor.profile.save()
+        self.fixer = User.objects.create_user(username='fix-owner', password='x')
+        self.today = timezone.localdate()
+        self.client = Client()
+        self.client.force_login(self.actor)
+        session = self.client.session
+        session['selected_project'] = 'ULTRATECH'
+        session.save()
+
+    def fixed(self, days_ago, **kw):
+        log = make_log(depot='ULTRATECH', issue_reported_date=self.today - timedelta(days=days_ago + 5), **kw)
+        log.status = 'resolved'
+        log.issue_resolved_date = self.today - timedelta(days=days_ago)
+        log.last_updated_by = self.fixer
+        log.save()
+        BatteryInterventionLog.objects.filter(pk=log.pk).update(last_updated_by=self.fixer)
+        log.refresh_from_db()
+        return log
+
+    def test_only_fixes_inside_the_window_count(self):
+        inside = self.fixed(3)
+        self.fixed(9)                                   # resolved too long ago
+        self.fixed(2, vehicle_number='MH99ZZ0000')      # another vehicle
+        self.fixed(1, alarm_type='bms_fault')           # another problem
+        found = recent_fixes('MH12AB1111', 'temperature_overheating', self.today)
+        self.assertEqual([f.pk for f in found], [inside.pk])
+
+    def test_flagging_marks_it_ineffective_notes_it_and_notifies_the_handlers(self):
+        from dashboard.models import Notification
+        fix = self.fixed(3)
+        again = make_log(depot='ULTRATECH', issue_reported_date=self.today)
+        self.assertEqual(flag_failed_fixes(again, actor=self.actor), [fix.issue_id])
+        fix.refresh_from_db()
+        self.assertEqual(fix.effectiveness_check, 'ineffective')
+        self.assertIn(again.issue_id, fix.remarks)
+        note = Notification.objects.get(user=self.fixer)
+        self.assertIn(fix.issue_id, note.title)
+        self.assertFalse(Notification.objects.filter(user=self.actor).exists())   # the person logging it already knows
+
+    def test_flagging_twice_does_nothing_more(self):
+        from dashboard.models import Notification
+        self.fixed(3)
+        again = make_log(depot='ULTRATECH', issue_reported_date=self.today)
+        flag_failed_fixes(again, actor=self.actor)
+        self.assertEqual(flag_failed_fixes(again, actor=self.actor), [])
+        self.assertEqual(Notification.objects.filter(user=self.fixer).count(), 1)
+
+    def test_suggestions_warn_before_the_new_issue_is_saved(self):
+        fix = self.fixed(3)
+        data = self.client.get(f'{self.BASE}suggestions/', {'vehicle': 'MH12AB1111', 'alarm_type': 'temperature_overheating'}).json()
+        failed = data['repeat']['failed_fixes']
+        self.assertEqual([f['issue_id'] for f in failed], [fix.issue_id])
+        self.assertEqual(failed[0]['days_since'], 3)
+
+    def test_saving_a_new_issue_flags_the_earlier_fix(self):
+        fix = self.fixed(3)
+        resp = self.client.post(f'{self.BASE}first-notice/', {
+            'first_notice-issue_reported_date': self.today.isoformat(),
+            'first_notice-vehicle_number': 'MH12AB1111',
+            'first_notice-alarm_type': 'temperature_overheating',
+            'first_notice-severity': 'high',
+            'first_notice-status': 'open',
+            'first_notice-issue': 'It is back',
+        }, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.json()['failed_fixes'], [fix.issue_id])
+        fix.refresh_from_db()
+        self.assertEqual(fix.effectiveness_check, 'ineffective')
+
+
+class ReviewReminderTests(TestCase):
+    """The daily due-date reminder also covers the 30 and 60-day reviews."""
+
+    def test_email_lists_the_30_and_60_day_reviews(self):
+        from email_service.services.emailservice import CNSEmailService
+        today = timezone.localdate()
+        a = make_log(review_date_30=today)
+        b = make_log(vehicle_number='MH99ZZ0000', review_date_60=today)
+        service = CNSEmailService.__new__(CNSEmailService)
+        service.access_key = 'k'
+        with mock.patch.object(CNSEmailService, '_make_request', return_value={'success': True}) as m:
+            service.send_battery_intervention_due_date_alert([a, b], recipients=['x@x.com'])
+        content = m.call_args.args[0]['content']
+        self.assertIn('30-Day Review', content)
+        self.assertIn('60-Day Review', content)
+
+    def test_command_picks_up_logs_whose_review_is_today(self):
+        today = timezone.localdate()
+        thirty = make_log(review_date_30=today)
+        sixty = make_log(vehicle_number='MH99ZZ0000', review_date_60=today)
+        make_log(vehicle_number='MH88YY0000', review_date_30=today + timedelta(days=1))
+        sent = {}
+
+        def capture(logs, *args, **kwargs):
+            sent['ids'] = {l.pk for l in logs}
+            return {'success': True}
+
+        with mock.patch('email_service.services.emailservice.CNSEmailService.send_battery_intervention_due_date_alert',
+                        side_effect=capture):
+            call_command('send_battery_intervention_due_date_reminder', stdout=StringIO())
+        self.assertEqual(sent['ids'], {thirty.pk, sixty.pk})

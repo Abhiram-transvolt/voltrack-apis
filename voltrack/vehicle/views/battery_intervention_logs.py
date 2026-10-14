@@ -4,7 +4,7 @@ from datetime import date
 
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Count, Q
+from django.db.models import Case, Count, DateField, F, IntegerField, Q, Value, When
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -30,8 +30,11 @@ from vehicle.service.intervention_rules import (
     RECURRENCE_MONTHS,
     alarm_group,
     alarm_key,
+    fix_date,
+    flag_failed_fixes,
     history_start,
     normalise_vehicle,
+    recent_fixes,
     recurrence_count,
     recurrence_start,
     vehicle_logs,
@@ -49,6 +52,7 @@ __all__ = [
     'battery_intervention_logs_download_csv',
     'battery_intervention_log_details_api',
     'battery_intervention_suggestions',
+    'battery_intervention_resolve',
     'battery_intervention_first_notice_create',
     'battery_intervention_first_notice_update',
     'battery_intervention_rca_update',
@@ -242,6 +246,14 @@ def battery_intervention_suggestions(request):
         .count()
     ) if group else 0
 
+    failed_fixes = []
+    for fix in recent_fixes(vehicle, alarm, ref_date, exclude_pk=int(exclude_id) if (exclude_id or '').isdigit() else None):
+        failed_fixes.append({
+            **_brief(fix, group),
+            'resolved_date': fix_date(fix).isoformat() if fix_date(fix) else '',
+            'days_since': (ref_date - fix_date(fix)).days if fix_date(fix) else None,
+        })
+
     repeat = {
         'vehicle': vehicle,
         'alarm_type': alarm,
@@ -254,6 +266,7 @@ def battery_intervention_suggestions(request):
         'recent': [_brief(log, group) for log in recent_same[:5]],
         'open_issues': [_brief(log, group) for log in open_issues],
         'other_alarms_recent': other_alarms_recent,
+        'failed_fixes': failed_fixes,
     }
 
     # --- similar past issues ------------------------------------------------------
@@ -303,6 +316,75 @@ def battery_intervention_suggestions(request):
     return JsonResponse({'success': True, 'repeat': repeat, 'similar': similar})
 
 
+@login_required
+@require_POST
+def battery_intervention_resolve(request, log_id):
+    """
+    Resolve (or close) an issue in one step. The details that make it resolved -- solution,
+    who resolved it and the downtime -- are required, so an issue cannot be marked resolved empty.
+    """
+    log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+    errors = {}
+
+    status = (request.POST.get('status') or 'resolved').strip()
+    if status not in BatteryInterventionLog.RESOLUTION_STATUSES:
+        errors['status'] = ['Choose Resolved or Closed.']
+
+    solution = (request.POST.get('solution') or '').strip()
+    if not solution:
+        errors['solution'] = ['Solution is required.']
+
+    resolved_by = (request.POST.get('resolved_by') or '').strip()
+    if not resolved_by or resolved_by == '__other__':
+        errors['resolved_by'] = ['Resolved By is required.']
+
+    downtime = None
+    try:
+        downtime = float((request.POST.get('downtime_hours') or '').strip())
+        if downtime < 0:
+            raise ValueError
+    except ValueError:
+        errors['downtime_hours'] = ['Enter the downtime in hours (0 or more).']
+
+    resolved_date = None
+    raw_date = (request.POST.get('issue_resolved_date') or '').strip()
+    if raw_date:
+        resolved_date = _parse_date(raw_date, None)
+        if resolved_date is None:
+            errors['issue_resolved_date'] = ['Enter a valid date.']
+        elif log.issue_reported_date and resolved_date < log.issue_reported_date:
+            errors['issue_resolved_date'] = ['The resolved date cannot be before the reported date.']
+
+    if errors:
+        return JsonResponse({'success': False, 'errors': errors}, status=400)
+
+    log.solution = solution
+    log.resolved_by = resolved_by
+    log.downtime_hours = downtime
+    if resolved_date:
+        log.issue_resolved_date = resolved_date
+    log.status = status
+    log.save(user=request.user)
+
+    return JsonResponse({
+        'success': True,
+        'message': f"Issue {log.issue_id} marked {log.get_status_display().lower()}.",
+        'log': {
+            'status': log.status,
+            'status_display': log.get_status_display(),
+            'solution': log.solution,
+            'resolved_by': log.resolved_by,
+            'downtime_hours': log.downtime_hours,
+            'issue_resolved_date': log.issue_resolved_date.isoformat() if log.issue_resolved_date else '',
+        },
+        'auto_dates': {
+            **_auto_dates_payload(log),
+            'review_date_30': log.review_date_30.isoformat() if log.review_date_30 else '',
+            'review_date_60': log.review_date_60.isoformat() if log.review_date_60 else '',
+        },
+    })
+
+
 def _current_user_display(user):
     return user.get_full_name() or user.get_username()
 
@@ -322,7 +404,14 @@ def _get_filtered_logs(request):
     date_from = request.GET.get('date_from', '')
     date_to = request.GET.get('date_to', '')
     search = request.GET.get('search', '').strip()
+    overdue_filter = request.GET.get('overdue') == '1'
 
+    # Past the target closure date and not yet resolved or closed.
+    overdue_q = Q(target_closure_date__lt=timezone.localdate()) & ~Q(
+        status__in=BatteryInterventionLog.RESOLUTION_STATUSES)
+
+    if overdue_filter:
+        qs = qs.filter(overdue_q)
     if status_filter:
         qs = qs.filter(status=status_filter)
     if severity_filter:
@@ -349,7 +438,13 @@ def _get_filtered_logs(request):
     total = qs.count()
     critical_count = qs.filter(severity='critical').count()
 
-    logs = qs.order_by('-issue_reported_date')
+    overdue_count = qs.filter(overdue_q).count()
+
+    # Overdue issues first (the most overdue at the top), then newest reported.
+    logs = qs.annotate(
+        _not_overdue=Case(When(overdue_q, then=Value(0)), default=Value(1), output_field=IntegerField()),
+        _overdue_target=Case(When(overdue_q, then=F('target_closure_date')), output_field=DateField()),
+    ).order_by('_not_overdue', F('_overdue_target').asc(nulls_last=True), '-issue_reported_date')
     paginator = Paginator(logs, 50)
     page_obj = paginator.get_page(request.GET.get('page') or 1)
     params = request.GET.copy()
@@ -368,6 +463,8 @@ def _get_filtered_logs(request):
         'date_from': date_from,
         'date_to': date_to,
         'search': search,
+        'overdue_filter': overdue_filter,
+        'overdue_count': overdue_count,
         'status_choices': BatteryInterventionLog._meta.get_field('status').choices,
         'severity_choices': BatteryInterventionLog._meta.get_field('severity').choices,
         'alarm_choices': (
@@ -454,6 +551,12 @@ def battery_intervention_first_notice_create(request):
                 uploaded_by=request.user
             )
 
+        failed_fixes = []
+        try:
+            failed_fixes = flag_failed_fixes(log, actor=request.user)
+        except Exception as exc:
+            logger.exception("Could not check for failed fixes after creating %s: %s", log.issue_id, exc)
+
         try:
             email_result = cns_email_service.send_battery_intervention_alert(log)
             if not email_result.get('success'):
@@ -481,6 +584,7 @@ def battery_intervention_first_notice_create(request):
                 'issue_id': log.issue_id,
                 'message': 'First notice saved.',
                 'auto_dates': _auto_dates_payload(log),
+                'failed_fixes': failed_fixes,
             })
         return redirect(request.POST.get('next') or 'vehicle:battery_intervention_logs')
 
@@ -810,6 +914,7 @@ def battery_intervention_log_attachments(request, log_id):
 def battery_intervention_log_details_api(request, log_id):
     """Fetch full log details as JSON for modal"""
     log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+    status_names = dict(BatteryInterventionLog.STATUS_CHOICES)
     
     return JsonResponse({
         'success': True,
@@ -846,6 +951,15 @@ def battery_intervention_log_details_api(request, log_id):
             'target_closure_date': log.target_closure_date.strftime('%b %d, %Y') if log.target_closure_date else '—',
             'owner': log.owner or '—',
             'reinspection_date': log.reinspection_date.strftime('%b %d, %Y') if log.reinspection_date else '—',
+            'status_history': [
+                {
+                    'from': status_names.get(change.from_status, change.from_status) if change.from_status else '',
+                    'to': status_names.get(change.to_status, change.to_status),
+                    'by': (change.changed_by.get_full_name() or change.changed_by.username) if change.changed_by else 'System',
+                    'at': timezone.localtime(change.changed_at).strftime('%d %b %Y, %I:%M %p'),
+                }
+                for change in log.status_history.select_related('changed_by')[:20]
+            ],
         }
     })
 

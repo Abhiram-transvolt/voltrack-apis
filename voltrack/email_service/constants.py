@@ -20,7 +20,7 @@ EMAIL_USE_CASES = [
     (USE_CASE_BATTERY_INTERVENTION_CREATED, 'Battery Intervention - Created', 'battery_intervention',
      'Sent when a new battery intervention is created.', 10),
     (USE_CASE_BATTERY_INTERVENTION_DUE_REMINDER, 'Battery Intervention - Due Date Reminder', 'battery_intervention',
-     'Daily reminder for interventions whose reinspection / effectiveness review is due today.', 20),
+     'Daily reminder for interventions whose reinspection, effectiveness, 30-day or 60-day review is due today.', 20),
     (USE_CASE_BATTERY_INTERVENTION_PENDING_REMINDER, 'Battery Intervention - Overdue Digest', 'battery_intervention',
      'Morning list of interventions past their target closure date that are not yet resolved or closed.', 30),
     (USE_CASE_BATTERY_INTERVENTION_CLOSED, 'Battery Intervention - Resolved / Closed', 'battery_intervention',

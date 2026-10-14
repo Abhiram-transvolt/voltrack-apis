@@ -7,6 +7,7 @@ from .models.batteryInterventionLogs import (
     BatteryInterventionAttachment,
     BatteryInterventionLog,
     InterventionAutoCloseRule,
+    InterventionStatusChange,
 )
 from .models.resolver_name import ResolverName
 from .models.fault_models.fault_master import FaultMaster
@@ -43,12 +44,24 @@ class BatteryInterventionAttachmentInline(admin.TabularInline):
 
 
 # -------------------- ADMIN --------------------
+class InterventionStatusChangeInline(admin.TabularInline):
+    """Who moved the log to which status, and when (read only)."""
+    model = InterventionStatusChange
+    extra = 0
+    can_delete = False
+    fields = ('changed_at', 'from_status', 'to_status', 'changed_by')
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(BatteryInterventionLog)
 class BatteryInterventionLogAdmin(ImportExportModelAdmin): 
     """Admin interface for Battery Intervention Logs"""
 
     resource_class = BatteryInterventionLogResource 
-    inlines = (BatteryInterventionAttachmentInline,)
+    inlines = (BatteryInterventionAttachmentInline, InterventionStatusChangeInline)
 
     list_select_related = ('reported_by', 'last_updated_by', 'closed_by')
 
