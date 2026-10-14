@@ -4,11 +4,13 @@ import logging
 from threading import Thread
 from django.conf import settings
 from django.utils import timezone
+from django.utils.html import escape
 from typing import List, Optional, Dict, Any
 from email_service.constants import (
     USE_CASE_BATTERY_INTERVENTION_CLOSED,
     USE_CASE_BATTERY_INTERVENTION_CREATED,
     USE_CASE_BATTERY_INTERVENTION_DUE_REMINDER,
+    USE_CASE_BATTERY_INTERVENTION_OVERDUE_DIGEST,
     USE_CASE_FEEDBACK_SUBMITTED,
 )
 from email_service.services.recipient_resolver import resolve_general_recipients, resolve_recipients
@@ -463,6 +465,116 @@ class CNSEmailService:
                     </tbody>
                 </table>
                 <p style=\"margin-top: 20px; color: #6b7280;\">This is an automated notification from Voltrack.</p>
+            </div>
+        """
+
+        payload = self._build_payload(recipients, cc_list, bcc_list, subject, content)
+        return self._make_request(payload)
+
+    def send_battery_intervention_overdue_digest(self, intervention_logs, today=None) -> Dict[str, Any]:
+        """
+        Morning digest of interventions that are past their target closure date and still not
+        resolved. One cumulative email per project and depot, to that group's own recipients,
+        most overdue first.
+        """
+        if not self.access_key:
+            return {"success": False, "error": "CNS access key not configured"}
+
+        today = today or timezone.localdate()
+        logs = list(intervention_logs)
+        if not logs:
+            return {"success": True, "message": "No overdue intervention logs", "results": {}}
+
+        groups: Dict[tuple, list] = {}
+        for log in logs:
+            key = (
+                (getattr(log, 'depot', None) or '').strip(),
+                (getattr(log, 'project_depot', None) or '').strip(),
+            )
+            groups.setdefault(key, []).append(log)
+
+        results, errors = {}, []
+        for (project_key, depot_name), group_logs in groups.items():
+            label = f"{project_key or 'UNKNOWN'}{' / ' + depot_name if depot_name else ''}"
+            resolved = resolve_recipients(USE_CASE_BATTERY_INTERVENTION_OVERDUE_DIGEST, project_key, depot_name)
+            if not resolved.enabled:
+                results[label] = {"success": True, "skipped": "disabled"}
+                continue
+            result = self._send_overdue_digest_for_logs(
+                group_logs, resolved.to, resolved.cc, resolved.bcc, project_key, depot_name, today,
+            )
+            results[label] = result
+            if not result.get('success'):
+                errors.append(f"{label}: {result.get('error', 'Unknown error')}")
+
+        return {
+            "success": not errors,
+            "results": results,
+            **({"error": "; ".join(errors)} if errors else {}),
+        }
+
+    def _send_overdue_digest_for_logs(self, logs, recipients, cc_list, bcc_list, project, depot, today) -> Dict[str, Any]:
+        if not recipients:
+            return {"success": False, "error": "No recipients configured for the overdue interventions digest"}
+
+        rows = sorted(logs, key=lambda l: (l.target_closure_date, l.issue_reported_date))
+        severity_style = {
+            'critical': ('Critical', '#b91c1c', '#fee2e2'),
+            'high': ('High', '#c2410c', '#ffedd5'),
+            'medium': ('Medium', '#a16207', '#fef9c3'),
+            'low': ('Low', '#15803d', '#dcfce7'),
+        }
+        counts = {k: 0 for k in severity_style}
+        body_rows = ""
+        for log in rows:
+            days_over = (today - log.target_closure_date).days
+            counts[log.severity] = counts.get(log.severity, 0) + 1
+            name, fg, bg = severity_style.get(log.severity, (log.severity, '#374151', '#f3f4f6'))
+            cell = 'padding:8px 10px; border:1px solid #e5e7eb;'
+            body_rows += f"""
+                <tr>
+                    <td style="{cell} font-family:monospace; font-weight:600;">{escape(log.issue_id)}</td>
+                    <td style="{cell}">{escape(log.vehicle_number or '')}</td>
+                    <td style="{cell}">{escape(log.alarm_type or 'Not specified')}</td>
+                    <td style="{cell}"><span style="background:{bg}; color:{fg}; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600;">{escape(name)}</span></td>
+                    <td style="{cell}">{log.issue_reported_date:%d %b %Y}</td>
+                    <td style="{cell}">{log.target_closure_date:%d %b %Y}</td>
+                    <td style="{cell} color:#b91c1c; font-weight:700; text-align:right;">{days_over}</td>
+                    <td style="{cell}">{escape(log.get_status_display())}</td>
+                    <td style="{cell}">{escape(log.owner or 'Unassigned')}</td>
+                </tr>
+            """
+
+        summary = " &middot; ".join(
+            f"<strong>{counts[k]}</strong> {severity_style[k][0].lower()}" for k in severity_style if counts.get(k)
+        )
+        scope = project or 'Unknown project'
+        if depot:
+            scope += f" / {depot}"
+        th = 'padding:8px 10px; border:1px solid #e5e7eb; background:#0f172a; color:#ffffff; text-align:left; font-size:12px;'
+        subject = f"[Voltrack] Overdue Battery Interventions - {len(rows)} issue(s) past target closure ({scope})"
+        content = f"""
+            <div style="font-family: Arial, sans-serif; max-width: 960px; margin: 0 auto; padding: 20px;">
+                <h2 style="color:#111827; margin-bottom:4px;">Overdue Battery Interventions</h2>
+                <p style="color:#6b7280; margin-top:0;">{escape(scope)} &middot; as of {today:%d %b %Y}</p>
+                <p>{len(rows)} intervention(s) have passed their target closure date and are not yet resolved or closed ({summary}).</p>
+                <table style="width:100%; border-collapse:collapse; margin-top:16px; font-size:13px;">
+                    <thead>
+                        <tr>
+                            <th style="{th}">Issue ID</th>
+                            <th style="{th}">Vehicle</th>
+                            <th style="{th}">Alarm</th>
+                            <th style="{th}">Severity</th>
+                            <th style="{th}">Reported</th>
+                            <th style="{th}">Target Closure</th>
+                            <th style="{th} text-align:right;">Days Overdue</th>
+                            <th style="{th}">Status</th>
+                            <th style="{th}">Owner</th>
+                        </tr>
+                    </thead>
+                    <tbody>{body_rows}</tbody>
+                </table>
+                <p style="margin-top:20px; color:#6b7280;">Resolve or close these in Voltrack to remove them from tomorrow's list. This is an automated notification from Voltrack.</p>
             </div>
         """
 

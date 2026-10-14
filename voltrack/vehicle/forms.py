@@ -500,6 +500,8 @@ class InterventionOperationalForm(forms.ModelForm):
             "resolved_by",
             "effectiveness_check",
             "effectiveness_review_date",
+            "review_date_30",
+            "review_date_60",
             "target_closure_date",
             "owner",
             "reinspection_date",
@@ -513,6 +515,12 @@ class InterventionOperationalForm(forms.ModelForm):
                 attrs={"class": BASE_INPUT_CLASS, "step": "0.1"}
             ),
             "effectiveness_review_date": forms.DateInput(
+                attrs={"class": BASE_INPUT_CLASS, "type": "date"}
+            ),
+            "review_date_30": forms.DateInput(
+                attrs={"class": BASE_INPUT_CLASS, "type": "date"}
+            ),
+            "review_date_60": forms.DateInput(
                 attrs={"class": BASE_INPUT_CLASS, "type": "date"}
             ),
             "target_closure_date": forms.DateInput(

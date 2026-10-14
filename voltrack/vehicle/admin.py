@@ -139,7 +139,7 @@ class BatteryInterventionLogAdmin(ImportExportModelAdmin):
             'fields': ('vehicle_model', 'depot',"project_depot")
         }),
         ('Resolution & RCA', {
-            'fields': ('observation', 'preventive_measures', 'effectiveness_check', 'effectiveness_review_date', 'downtime_hours')
+            'fields': ('observation', 'preventive_measures', 'effectiveness_check', 'effectiveness_review_date', 'review_date_30', 'review_date_60', 'downtime_hours')
         }),
         ('Remarks', {
             'fields': ('remarks',)

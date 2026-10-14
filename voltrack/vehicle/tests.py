@@ -1,3 +1,488 @@
-from django.test import TestCase
+from datetime import date, timedelta
+from io import StringIO
+from unittest import mock
 
-# Create your tests here.
+from django.contrib.auth.models import Group, User
+from django.core.management import call_command
+from django.test import Client, TestCase, override_settings
+from django.utils import timezone
+
+from dashboard.models import GroupAccess, Page, Project
+from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
+from vehicle.models.capa_action import CAPAAction  # noqa: F401  (registers reverse relations)
+from vehicle.models.lesson_learned import LessonsLearned  # noqa: F401
+from vehicle.models.risk_assesment import RiskAssessment  # noqa: F401
+from vehicle.service.intervention_rules import overdue_logs, recurrence_count
+
+
+# The single-session middleware keys on user id in the shared cache, so a test user whose id
+# matches a real logged-in user could be logged out mid-test. Use an isolated in-memory cache.
+ISOLATED_CACHE = override_settings(
+    CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}}
+)
+
+
+def make_log(**kwargs):
+    defaults = dict(
+        issue_reported_date=timezone.localdate(), vehicle_number='MH12AB1111',
+        severity='high', depot='MBMT', alarm_type='temperature',
+    )
+    defaults.update(kwargs)
+    return BatteryInterventionLog.objects.create(**defaults)
+
+
+class ResolutionDatesTests(TestCase):
+    """Moving a log to Resolved/Closed fills the resolved date and the 7 / 30 / 60-day reviews."""
+
+    def test_new_log_defaults_to_open_with_no_review_dates(self):
+        log = make_log()
+        self.assertEqual(log.status, 'open')
+        self.assertIsNone(log.issue_resolved_date)
+        self.assertIsNone(log.effectiveness_review_date)
+        self.assertIsNone(log.review_date_30)
+        self.assertIsNone(log.review_date_60)
+
+    def test_resolving_fills_dates_from_today(self):
+        log = make_log()
+        log.status = 'resolved'
+        log.save()
+        today = timezone.localdate()
+        self.assertEqual(log.issue_resolved_date, today)
+        self.assertEqual(log.effectiveness_review_date, today + timedelta(days=7))
+        self.assertEqual(log.review_date_30, today + timedelta(days=30))
+        self.assertEqual(log.review_date_60, today + timedelta(days=60))
+
+    def test_an_existing_resolved_date_is_the_anchor(self):
+        log = make_log(issue_resolved_date=date(2026, 3, 1))
+        log.status = 'resolved'
+        log.save()
+        self.assertEqual(log.issue_resolved_date, date(2026, 3, 1))
+        self.assertEqual(log.effectiveness_review_date, date(2026, 3, 8))
+        self.assertEqual(log.review_date_30, date(2026, 3, 31))
+        self.assertEqual(log.review_date_60, date(2026, 4, 30))
+
+    def test_dates_the_user_already_entered_are_kept(self):
+        log = make_log(effectiveness_review_date=date(2026, 5, 5), review_date_30=date(2026, 6, 6))
+        log.status = 'resolved'
+        log.save()
+        self.assertEqual(log.effectiveness_review_date, date(2026, 5, 5))
+        self.assertEqual(log.review_date_30, date(2026, 6, 6))
+        self.assertEqual(log.review_date_60, timezone.localdate() + timedelta(days=60))
+
+    def test_closing_directly_also_schedules_reviews(self):
+        log = make_log()
+        log.status = 'closed'
+        log.save()
+        self.assertEqual(log.effectiveness_review_date, timezone.localdate() + timedelta(days=7))
+
+    def test_saving_an_already_resolved_log_does_not_move_the_dates(self):
+        log = make_log()
+        log.status = 'resolved'
+        log.save()
+        first = log.effectiveness_review_date
+        log.remarks = 'edited later'
+        log.save()
+        self.assertEqual(log.effectiveness_review_date, first)
+
+    def test_other_status_changes_leave_dates_blank(self):
+        log = make_log()
+        log.status = 'in_progress'
+        log.save()
+        self.assertIsNone(log.review_date_30)
+
+
+@ISOLATED_CACHE
+class SuggestionsApiTests(TestCase):
+    """Repeat check and similar-past-issue suggestions for the intervention form."""
+
+    URL = '/ultratech/vehicle/battery-intervention-logs/suggestions/'
+
+    def setUp(self):
+        project = Project.objects.create(name='ULTRATECH', is_active=True)
+        page = Page.objects.create(code='207', name='Battery Intervention Logs')
+        group = Group.objects.create(name='Intervention Editors')
+        ga = GroupAccess.objects.create(group=group)
+        ga.projects.add(project)
+        ga.pages.add(page)
+        self.user = User.objects.create_user(username='sugg-tester', password='x')
+        self.user.profile.group = group
+        self.user.profile.save()
+        self.client = Client()
+        self.client.force_login(self.user)
+        session = self.client.session
+        session['selected_project'] = 'ULTRATECH'
+        session.save()
+        self.today = timezone.localdate()
+
+    def get(self, **params):
+        resp = self.client.get(self.URL, params)
+        self.assertEqual(resp.status_code, 200, resp.content)
+        return resp.json()
+
+    def days_ago(self, n):
+        return self.today - timedelta(days=n)
+
+    # -- repeat check ----------------------------------------------------------------
+    def test_history_is_the_last_three_months_and_recurrence_the_last_month(self):
+        for n in (5, 40, 70, 120):  # 5 days = in the last month; 40 and 70 days = within 3 months; 120 = too old
+            make_log(issue_reported_date=self.days_ago(n), status='closed')
+        rep = self.get(vehicle='MH12AB1111', alarm_type='temperature')['repeat']
+        self.assertEqual(rep['count_history'], 3)
+        self.assertEqual(rep['count_recurrence'], 1)
+        self.assertEqual(rep['recurrence_count'], 1)
+        self.assertEqual((rep['history_months'], rep['recurrence_months']), (3, 1))
+        self.assertEqual(rep['last']['reported_date'], self.days_ago(5).isoformat())
+        self.assertNotIn(self.days_ago(120).isoformat(), [r['reported_date'] for r in rep['recent']])
+
+    def test_a_different_alarm_is_not_a_repeat(self):
+        make_log(issue_reported_date=self.days_ago(5), alarm_type='soc_jump_drop', status='closed')
+        rep = self.get(vehicle='MH12AB1111', alarm_type='temperature')['repeat']
+        self.assertEqual(rep['count_history'], 0)
+        self.assertEqual(rep['other_alarms_recent'], 1)
+
+    def test_alarm_names_from_the_manual_form_match_auto_generated_ones(self):
+        make_log(issue_reported_date=self.days_ago(4), alarm_type='temperature', status='closed')
+        rep = self.get(vehicle='MH12AB1111', alarm_type='temperature_overheating')['repeat']
+        self.assertEqual(rep['count_history'], 1)
+        self.assertTrue(rep['recent'][0]['same_alarm'])
+        make_log(issue_reported_date=self.days_ago(6), alarm_type='voltage_imbalance', status='closed')
+        rep = self.get(vehicle='MH12AB1111', alarm_type='cell_imbalance')['repeat']
+        self.assertEqual(rep['count_history'], 1)
+
+    def test_vehicle_match_ignores_case_and_spaces(self):
+        make_log(vehicle_number='MH 18 BZ 3032', issue_reported_date=self.days_ago(3), status='closed')
+        rep = self.get(vehicle='mh18bz3032', alarm_type='temperature')['repeat']
+        self.assertEqual(rep['count_history'], 1)
+
+    def test_open_issues_are_listed_and_resolved_ones_are_not(self):
+        open_log = make_log(issue_reported_date=self.days_ago(2), status='open')
+        make_log(issue_reported_date=self.days_ago(9), status='resolved')
+        make_log(issue_reported_date=self.days_ago(10), status='closed')
+        rep = self.get(vehicle='MH12AB1111', alarm_type='temperature')['repeat']
+        self.assertEqual([i['issue_id'] for i in rep['open_issues']], [open_log.issue_id])
+
+    def test_open_issues_older_than_three_months_are_not_shown(self):
+        make_log(issue_reported_date=self.days_ago(130), status='open')
+        rep = self.get(vehicle='MH12AB1111', alarm_type='temperature')['repeat']
+        self.assertEqual(rep['open_issues'], [])
+
+    def test_the_log_being_edited_is_excluded(self):
+        current = make_log(issue_reported_date=self.days_ago(1))
+        rep = self.get(vehicle='MH12AB1111', alarm_type='temperature', exclude=current.pk)['repeat']
+        self.assertEqual(rep['count_history'], 0)
+        self.assertEqual(rep['open_issues'], [])
+
+    def test_other_vehicles_do_not_count(self):
+        make_log(vehicle_number='MH99ZZ0000', issue_reported_date=self.days_ago(1))
+        rep = self.get(vehicle='MH12AB1111', alarm_type='temperature')['repeat']
+        self.assertEqual(rep['count_history'], 0)
+
+    def test_blank_vehicle_returns_nothing(self):
+        data = self.get(vehicle='', alarm_type='temperature')
+        self.assertIsNone(data['repeat'])
+        self.assertEqual(data['similar'], [])
+
+    # -- similar past issues -----------------------------------------------------------
+    def test_similar_only_lists_resolved_logs_with_a_write_up(self):
+        good = make_log(depot='ULTRATECH', vehicle_number='MH00AA0001', status='closed', cause='Coolant low', solution='Topped up')
+        make_log(depot='ULTRATECH', vehicle_number='MH00AA0002', status='open', cause='still open', solution='x')
+        make_log(depot='ULTRATECH', vehicle_number='MH00AA0003', status='closed')  # resolved but nothing written up
+        make_log(depot='ULTRATECH', vehicle_number='MH00AA0004', status='closed', alarm_type='soc_jump_drop', cause='other alarm')
+        similar = self.get(vehicle='MH12AB1111', alarm_type='temperature')['similar']
+        self.assertEqual([s['issue_id'] for s in similar], [good.issue_id])
+        self.assertEqual(similar[0]['solution'], 'Topped up')
+
+    def test_similar_ranks_same_vehicle_first_and_drops_duplicate_text(self):
+        make_log(depot='ULTRATECH', vehicle_number='MH00AA0001', status='closed', cause='Fan fault', solution='Replaced fan',
+                 issue_reported_date=self.days_ago(1))
+        make_log(depot='ULTRATECH', vehicle_number='MH00AA0002', status='closed', cause='Fan fault', solution='Replaced fan',
+                 issue_reported_date=self.days_ago(2))
+        mine = make_log(depot='ULTRATECH', vehicle_number='MH 12 AB 1111', status='closed', cause='Low coolant', solution='Bleeding',
+                        issue_reported_date=self.days_ago(60))
+        similar = self.get(vehicle='MH12AB1111', alarm_type='temperature')['similar']
+        self.assertEqual(similar[0]['issue_id'], mine.issue_id)
+        self.assertTrue(similar[0]['same_vehicle'])
+        self.assertEqual(len(similar), 2)  # the two identical "Fan fault" write-ups collapse into one
+
+    def test_similar_issues_come_only_from_the_current_project(self):
+        mine = make_log(depot='ULTRATECH', vehicle_number='MH00AA0001', status='closed',
+                        cause='Fan fault', solution='Replaced fan')
+        make_log(depot='NAGPUR', vehicle_number='MH00BB0002', status='closed',
+                 cause='Low coolant', solution='Topped up')
+        # even the very same vehicle's history in another project is not suggested
+        make_log(depot='NAGPUR', vehicle_number='MH12AB1111', status='closed',
+                 cause='Relay stuck', solution='Replaced relay')
+        similar = self.get(vehicle='MH12AB1111', alarm_type='temperature')['similar']
+        self.assertEqual([s['issue_id'] for s in similar], [mine.issue_id])
+        self.assertTrue(all(s['project'] == 'ULTRATECH' for s in similar))
+
+    def test_no_alarm_means_no_similar_issues(self):
+        make_log(depot='ULTRATECH', status='closed', cause='x', solution='y', vehicle_number='MH00AA0001')
+        self.assertEqual(self.get(vehicle='MH12AB1111', alarm_type='')['similar'], [])
+
+
+@ISOLATED_CACHE
+class FirstNoticeAutoDatesTests(TestCase):
+    """The first-notice save returns the dates it filled so the open wizard can show them."""
+
+    def setUp(self):
+        project = Project.objects.create(name='ULTRATECH', is_active=True)
+        page = Page.objects.create(code='207', name='Battery Intervention Logs')
+        group = Group.objects.create(name='Intervention Editors 2')
+        ga = GroupAccess.objects.create(group=group)
+        ga.projects.add(project)
+        ga.pages.add(page)
+        self.user = User.objects.create_user(username='first-notice-tester', password='x')
+        self.user.profile.group = group
+        self.user.profile.save()
+        self.client = Client()
+        self.client.force_login(self.user)
+        session = self.client.session
+        session['selected_project'] = 'ULTRATECH'
+        session.save()
+
+    def post(self, url, status):
+        return self.client.post(url, {
+            'first_notice-issue_reported_date': timezone.localdate().isoformat(),
+            'first_notice-vehicle_number': 'MH12AB1111',
+            'first_notice-alarm_type': 'bms_fault',
+            'first_notice-severity': 'high',
+            'first_notice-status': status,
+            'first_notice-issue': 'Test issue',
+        }, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+
+    def test_new_log_saved_as_open_has_no_dates(self):
+        resp = self.post('/ultratech/vehicle/battery-intervention-logs/first-notice/', 'open')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.json()['auto_dates']['effectiveness_review_date'], '')
+
+    def test_resolving_an_existing_log_returns_the_filled_dates(self):
+        log = make_log(depot='ULTRATECH')
+        resp = self.post(f'/ultratech/vehicle/battery-intervention-logs/{log.pk}/first-notice/', 'resolved')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        dates = resp.json()['auto_dates']
+        today = timezone.localdate()
+        self.assertEqual(dates['issue_resolved_date'], today.isoformat())
+        self.assertEqual(dates['effectiveness_review_date'], (today + timedelta(days=7)).isoformat())
+        self.assertEqual(dates['review_date_30'], (today + timedelta(days=30)).isoformat())
+        self.assertEqual(dates['review_date_60'], (today + timedelta(days=60)).isoformat())
+
+
+
+class SeverityAndTargetDateTests(TestCase):
+    """Severity defaults per alarm, and the target closure date by severity."""
+
+    def test_default_severity_per_alarm_matches_the_agreed_table(self):
+        self.assertEqual(BatteryInterventionLog.ALARM_DEFAULT_SEVERITY, {
+            'thermal_runaway': 'critical', 'bms_fault': 'high', 'cell_imbalance': 'medium',
+            'overcharge': 'high', 'over_discharge': 'high', 'capacity_degradation': 'medium',
+            'leakage': 'critical', 'physical_damage': 'high', 'temperature_overheating': 'high',
+            'insulation_failure': 'critical', 'other': 'medium',
+        })
+
+    def test_every_alarm_on_the_form_has_a_default_severity(self):
+        from vehicle.forms import FirstNoticeForm
+        offered = {value for value, _ in FirstNoticeForm.ALARM_TYPE_OPTIONS}
+        self.assertEqual(offered, set(BatteryInterventionLog.ALARM_DEFAULT_SEVERITY))
+
+    def test_closure_days_by_severity(self):
+        self.assertEqual(BatteryInterventionLog.TARGET_CLOSURE_DAYS,
+                         {'critical': 2, 'high': 3, 'medium': 7, 'low': 10})
+
+    def test_target_date_is_set_from_severity_on_creation(self):
+        reported = date(2026, 3, 1)
+        for severity, days in (('critical', 2), ('high', 3), ('medium', 7), ('low', 10)):
+            log = make_log(issue_reported_date=reported, severity=severity)
+            self.assertEqual(log.target_closure_date, reported + timedelta(days=days), severity)
+
+    def test_a_chosen_target_date_is_kept(self):
+        log = make_log(issue_reported_date=date(2026, 3, 1), target_closure_date=date(2026, 3, 30))
+        self.assertEqual(log.target_closure_date, date(2026, 3, 30))
+        log.severity = 'critical'
+        log.save()
+        self.assertEqual(log.target_closure_date, date(2026, 3, 30))
+
+    def test_an_auto_target_follows_a_severity_change(self):
+        log = make_log(issue_reported_date=date(2026, 3, 1), severity='high')
+        self.assertEqual(log.target_closure_date, date(2026, 3, 4))
+        log.severity = 'critical'
+        log.save()
+        self.assertEqual(log.target_closure_date, date(2026, 3, 3))
+
+    def test_an_auto_target_follows_a_reported_date_change(self):
+        log = make_log(issue_reported_date=date(2026, 3, 1), severity='medium')
+        log.issue_reported_date = date(2026, 3, 10)
+        log.save()
+        self.assertEqual(log.target_closure_date, date(2026, 3, 17))
+
+
+class RecurrenceCountTests(TestCase):
+    """Recurrence = earlier occurrences of the same alarm on the vehicle in the last month."""
+
+    def setUp(self):
+        self.today = timezone.localdate()
+
+    def test_counts_only_the_last_month_and_only_before_the_reported_date(self):
+        make_log(issue_reported_date=self.today - timedelta(days=10))
+        make_log(issue_reported_date=self.today - timedelta(days=25))
+        make_log(issue_reported_date=self.today - timedelta(days=45))      # older than a month
+        make_log(issue_reported_date=self.today + timedelta(days=3))       # after the reported date
+        self.assertEqual(recurrence_count('MH12AB1111', 'temperature', self.today), 2)
+
+    def test_same_problem_under_a_different_alarm_name_counts(self):
+        make_log(issue_reported_date=self.today - timedelta(days=5), alarm_type='temperature')
+        self.assertEqual(recurrence_count('MH12AB1111', 'thermal_runaway', self.today), 1)
+
+    def test_a_different_vehicle_or_alarm_does_not_count(self):
+        make_log(vehicle_number='MH99ZZ0000', issue_reported_date=self.today - timedelta(days=5))
+        make_log(alarm_type='bms_fault', issue_reported_date=self.today - timedelta(days=5))
+        self.assertEqual(recurrence_count('MH12AB1111', 'temperature', self.today), 0)
+
+    def test_the_log_itself_is_excluded(self):
+        me = make_log(issue_reported_date=self.today)
+        self.assertEqual(recurrence_count('MH12AB1111', 'temperature', self.today, exclude_pk=me.pk), 0)
+
+
+@ISOLATED_CACHE
+class LessonsRecurrenceDefaultTests(TestCase):
+    """Saving Lessons Learned for the first time fills the recurrence count when it was left at 0."""
+
+    def setUp(self):
+        project = Project.objects.create(name='ULTRATECH', is_active=True)
+        page = Page.objects.create(code='207', name='Battery Intervention Logs')
+        group = Group.objects.create(name='Lessons Editors')
+        ga = GroupAccess.objects.create(group=group)
+        ga.projects.add(project)
+        ga.pages.add(page)
+        self.user = User.objects.create_user(username='lessons-tester', password='x')
+        self.user.profile.group = group
+        self.user.profile.save()
+        self.client = Client()
+        self.client.force_login(self.user)
+        session = self.client.session
+        session['selected_project'] = 'ULTRATECH'
+        session.save()
+        self.today = timezone.localdate()
+
+    def save_lessons(self, log, count='0'):
+        return self.client.post(f'/ultratech/vehicle/battery-intervention-logs/{log.pk}/lessons/', {
+            'lessons-summary': 'Summary', 'lessons-recurrence_count': count,
+        })
+
+    def test_new_record_gets_the_last_month_count(self):
+        make_log(issue_reported_date=self.today - timedelta(days=6), status='closed')
+        make_log(issue_reported_date=self.today - timedelta(days=12), status='closed')
+        log = make_log(issue_reported_date=self.today)
+        self.assertEqual(self.save_lessons(log).status_code, 200)
+        self.assertEqual(LessonsLearned.objects.get(intervention=log).recurrence_count, 2)
+
+    def test_a_count_the_user_entered_is_kept(self):
+        make_log(issue_reported_date=self.today - timedelta(days=6), status='closed')
+        log = make_log(issue_reported_date=self.today)
+        self.save_lessons(log, count='7')
+        self.assertEqual(LessonsLearned.objects.get(intervention=log).recurrence_count, 7)
+
+
+class OverdueDigestTests(TestCase):
+    """Morning digest: unresolved interventions past their target closure date."""
+
+    def setUp(self):
+        from email_service.models import EmailRecipientRule, EmailUseCase
+        from email_service.constants import EMAIL_USE_CASES, USE_CASE_BATTERY_INTERVENTION_OVERDUE_DIGEST
+
+        for code, name, module, description, order in EMAIL_USE_CASES:
+            EmailUseCase.objects.get_or_create(
+                code=code, defaults={'name': name, 'module': module, 'description': description,
+                                     'sort_order': order, 'is_project_scoped': True})
+        self.today = date(2026, 10, 14)
+        self.mbmt = Project.objects.create(name='MBMT', is_active=True)
+        self.umt = Project.objects.create(name='UMT', is_active=True)
+        uc = EmailUseCase.objects.get(code=USE_CASE_BATTERY_INTERVENTION_OVERDUE_DIGEST)
+        EmailRecipientRule.objects.create(project=self.mbmt, use_case=uc, to_list=['mbmt@x.com'], cc_list=['boss@x.com'])
+        EmailRecipientRule.objects.create(project=self.umt, use_case=uc, to_list=['umt@x.com'])
+
+    def overdue(self, **kw):
+        kw.setdefault('status', 'open')
+        kw.setdefault('target_closure_date', self.today - timedelta(days=3))
+        kw.setdefault('issue_reported_date', self.today - timedelta(days=8))
+        return make_log(**kw)
+
+    def test_only_unresolved_logs_past_their_target_date_are_overdue(self):
+        late = self.overdue()
+        in_progress = self.overdue(status='in_progress')
+        self.overdue(status='resolved')
+        self.overdue(status='closed')
+        self.overdue(target_closure_date=self.today)                          # due today is not overdue yet
+        self.overdue(target_closure_date=self.today + timedelta(days=2))
+        self.assertEqual({l.pk for l in overdue_logs(self.today)}, {late.pk, in_progress.pk})
+
+    def send(self, logs):
+        from email_service.services.emailservice import CNSEmailService
+        service = CNSEmailService.__new__(CNSEmailService)
+        service.access_key = 'k'
+        with mock.patch.object(CNSEmailService, '_make_request', return_value={'success': True}) as m:
+            result = service.send_battery_intervention_overdue_digest(logs, today=self.today)
+        return result, m
+
+    def test_one_cumulative_email_per_project_to_that_projects_recipients(self):
+        a = self.overdue(depot='MBMT', project_depot='Pune', vehicle_number='MH01AA0001',
+                         target_closure_date=self.today - timedelta(days=9), severity='critical')
+        b = self.overdue(depot='MBMT', project_depot='Pune', vehicle_number='MH01AA0002')
+        c = self.overdue(depot='UMT', project_depot='Thane', vehicle_number='MH02BB0003')
+        result, m = self.send([a, b, c])
+        self.assertTrue(result['success'])
+        self.assertEqual(m.call_count, 2)
+        payloads = {tuple(call.args[0]['recipients']): call.args[0] for call in m.call_args_list}
+        mbmt = payloads[('mbmt@x.com',)]
+        self.assertEqual(mbmt['cc_list'], ['boss@x.com'])
+        self.assertIn('MH01AA0001', mbmt['content'])
+        self.assertIn('MH01AA0002', mbmt['content'])
+        self.assertNotIn('MH02BB0003', mbmt['content'])                 # another project's issue
+        self.assertIn('2 issue(s)', mbmt['subject'])
+        # most overdue first
+        self.assertLess(mbmt['content'].index('MH01AA0001'), mbmt['content'].index('MH01AA0002'))
+        self.assertIn('>9<', mbmt['content'])                            # days overdue column
+        self.assertIn('MH02BB0003', payloads[('umt@x.com',)]['content'])
+
+    def test_a_project_without_recipients_is_reported_not_silently_dropped(self):
+        log = self.overdue(depot='NOCONFIG')
+        result, m = self.send([log])
+        self.assertFalse(result['success'])
+        self.assertEqual(m.call_count, 0)
+
+    def test_html_in_log_fields_is_escaped(self):
+        log = self.overdue(depot='MBMT', owner='<script>alert(1)</script>')
+        _, m = self.send([log])
+        content = m.call_args.args[0]['content']
+        self.assertNotIn('<script>', content)
+        self.assertIn('&lt;script&gt;', content)
+
+    def test_nothing_overdue_sends_nothing(self):
+        result, m = self.send([])
+        self.assertTrue(result['success'])
+        self.assertEqual(m.call_count, 0)
+
+    def test_command_dry_run_lists_groups_without_sending(self):
+        self.overdue(depot='MBMT', project_depot='Pune')
+        out = StringIO()
+        with mock.patch('email_service.services.emailservice.CNSEmailService._make_request') as m:
+            call_command('send_battery_intervention_overdue_digest', '--dry-run', stdout=out)
+        self.assertEqual(m.call_count, 0)
+        self.assertIn('MBMT / Pune', out.getvalue())
+
+    def test_the_morning_job_is_scheduled_at_eight(self):
+        from dashboard import scheduler
+        jobs = {}
+
+        class FakeScheduler:
+            def add_job(self, func, trigger, **kwargs):
+                jobs[kwargs.get('id')] = (trigger, kwargs)
+
+            def start(self):
+                pass
+
+        with mock.patch.object(scheduler, 'BackgroundScheduler', FakeScheduler):
+            scheduler.start()
+        trigger, kwargs = jobs['battery_intervention_overdue_digest']
+        self.assertEqual((trigger, kwargs['hour'], kwargs['minute']), ('cron', 8, 0))
+        self.assertEqual(kwargs['timezone'], 'Asia/Kolkata')

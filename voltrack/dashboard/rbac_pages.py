@@ -126,6 +126,7 @@ PAGE_CODE_BY_VIEW = {
     ("vehicle", "battery_intervention_first_notice_create"): "207",
     ("vehicle", "battery_intervention_first_notice_update"): "207",
     ("vehicle", "battery_intervention_wizard_data"): "207",
+    ("vehicle", "battery_intervention_suggestions"): "207",
     ("vehicle", "battery_intervention_rca_update"): "207",
     ("vehicle", "battery_intervention_intervention_update"): "207",
     ("vehicle", "battery_intervention_risk_assessment_save"): "207",

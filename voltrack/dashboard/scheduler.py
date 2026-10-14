@@ -1,5 +1,6 @@
 import logging
 from apscheduler.schedulers.background import BackgroundScheduler
+from django.conf import settings
 from django.core.management import call_command
 from django.utils import timezone
 
@@ -37,6 +38,15 @@ def battery_intervention_due_date_reminder_job():
         logger.info(f"[Scheduler] Battery intervention due-date reminder finished at {timezone.now()}")
     except Exception as exc:
         logger.error(f"[Scheduler] Battery intervention due-date reminder failed: {exc}")
+
+
+def battery_intervention_overdue_digest_job():
+    logger.info(f"[Scheduler] Battery intervention overdue digest started at {timezone.now()}")
+    try:
+        call_command("send_battery_intervention_overdue_digest")
+        logger.info(f"[Scheduler] Battery intervention overdue digest finished at {timezone.now()}")
+    except Exception as exc:
+        logger.error(f"[Scheduler] Battery intervention overdue digest failed: {exc}")
 
 
 # # def generate_auto_battery_interventions_job():
@@ -82,6 +92,18 @@ def start():
         misfire_grace_time=300,
         max_instances=1,
         id="battery_intervention_due_date_reminder",
+    )
+
+    # Morning digest of interventions past their target closure date and still unresolved.
+    scheduler.add_job(
+        battery_intervention_overdue_digest_job,
+        "cron",
+        hour=8,
+        minute=0,
+        timezone=settings.TIME_ZONE,
+        misfire_grace_time=600,
+        max_instances=1,
+        id="battery_intervention_overdue_digest",
     )
 
     # Runs after the MIS pipeline jobs (05:00 / 05:30) so yesterday's

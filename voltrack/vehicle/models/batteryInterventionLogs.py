@@ -1,5 +1,6 @@
 import logging
 import uuid
+from datetime import timedelta
 from django.db import models
 from django.conf import settings
 from django.utils import timezone
@@ -39,6 +40,40 @@ class BatteryInterventionLog(models.Model):
         ('effective', 'Effective'),
         ('ineffective', 'Ineffective'),
     ]
+
+    # Statuses that mean the problem has been dealt with.
+    RESOLUTION_STATUSES = ('resolved', 'closed')
+
+    # Default severity for each alarm type offered on the form (the user can still change it).
+    ALARM_DEFAULT_SEVERITY = {
+        'thermal_runaway': 'critical',
+        'bms_fault': 'high',
+        'cell_imbalance': 'medium',
+        'overcharge': 'high',
+        'over_discharge': 'high',
+        'capacity_degradation': 'medium',
+        'leakage': 'critical',
+        'physical_damage': 'high',
+        'temperature_overheating': 'high',
+        'insulation_failure': 'critical',
+        'other': 'medium',
+    }
+
+    # Days allowed to close an issue, counted from the reported date, by severity.
+    TARGET_CLOSURE_DAYS = {
+        'critical': 2,
+        'high': 3,
+        'medium': 7,
+        'low': 10,
+    }
+
+    # Review dates are counted from the resolved date: the effectiveness review,
+    # then the 30-day and 60-day follow-ups.
+    REVIEW_OFFSET_DAYS = {
+        'effectiveness_review_date': 7,
+        'review_date_30': 30,
+        'review_date_60': 60,
+    }
 
     # =========================================================
     # CORE FIELDS
@@ -184,6 +219,20 @@ class BatteryInterventionLog(models.Model):
         blank=True
     )
 
+    review_date_30 = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name='30-day review date',
+        help_text='Filled automatically as resolved date + 30 days.',
+    )
+
+    review_date_60 = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name='60-day review date',
+        help_text='Filled automatically as resolved date + 60 days.',
+    )
+
     # =========================================================
     # RESPONSIBILITY / ACCOUNTABILITY
     # =========================================================
@@ -269,6 +318,35 @@ class BatteryInterventionLog(models.Model):
     def __str__(self):
         return f"{self.issue_id} - {self.vehicle_number}"
 
+    @classmethod
+    def default_target_closure_date(cls, reported_date, severity):
+        days = cls.TARGET_CLOSURE_DAYS.get(severity)
+        if not reported_date or days is None:
+            return None
+        return reported_date + timedelta(days=days)
+
+    def apply_target_closure_default(self, previous=None):
+        """Set the target closure date from severity when blank, and keep an auto-set date in
+        step when severity or the reported date change. A date someone chose is never touched."""
+        new_default = self.default_target_closure_date(self.issue_reported_date, self.severity)
+        if new_default is None:
+            return
+        if not self.target_closure_date:
+            self.target_closure_date = new_default
+        elif previous:
+            old_default = self.default_target_closure_date(
+                previous.get('issue_reported_date'), previous.get('severity'))
+            if self.target_closure_date == old_default:
+                self.target_closure_date = new_default
+
+    def apply_resolution_defaults(self):
+        """Fill the resolved date and the 7 / 30 / 60-day review dates when blank."""
+        if not self.issue_resolved_date:
+            self.issue_resolved_date = timezone.localdate()
+        for field, days in self.REVIEW_OFFSET_DAYS.items():
+            if not getattr(self, field):
+                setattr(self, field, self.issue_resolved_date + timedelta(days=days))
+
     def save(self, *args, **kwargs):
 
         user = kwargs.pop('user', None)
@@ -281,8 +359,13 @@ class BatteryInterventionLog(models.Model):
             )
 
         status_before_save = None
+        previous = None
         if self.pk:
-            status_before_save = BatteryInterventionLog.objects.filter(pk=self.pk).values_list('status', flat=True).first()
+            previous = BatteryInterventionLog.objects.filter(pk=self.pk).values(
+                'status', 'severity', 'issue_reported_date').first()
+            status_before_save = previous['status'] if previous else None
+
+        self.apply_target_closure_default(previous)
 
         if user:
 
@@ -295,6 +378,14 @@ class BatteryInterventionLog(models.Model):
                 self.closed_by = user
 
         is_closing = self.pk and self.status == 'closed' and status_before_save != 'closed'
+
+        # Moving into Resolved/Closed: stamp the resolved date and schedule the
+        # 7 / 30 / 60-day reviews (only fields still blank, never overwriting input).
+        if (
+            self.status in self.RESOLUTION_STATUSES
+            and status_before_save not in self.RESOLUTION_STATUSES
+        ):
+            self.apply_resolution_defaults()
 
         # Stamp the moment this log entered Resolved — the auto-close rule
         # (see InterventionAutoCloseRule) counts its configured day window

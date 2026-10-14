@@ -1,11 +1,14 @@
+import json
 import logging
+from datetime import date
+
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 import csv
 
 from email_service.services.emailservice import cns_email_service
@@ -22,6 +25,18 @@ from vehicle.models.batteryInterventionLogs import BatteryInterventionLog, Batte
 from vehicle.models.risk_assesment import RiskAssessment
 from vehicle.models.capa_action import CAPAAction
 from vehicle.models.lesson_learned import LessonsLearned
+from vehicle.service.intervention_rules import (
+    HISTORY_MONTHS,
+    RECURRENCE_MONTHS,
+    alarm_group,
+    alarm_key,
+    history_start,
+    normalise_vehicle,
+    recurrence_count,
+    recurrence_start,
+    vehicle_logs,
+    with_alarm_key,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +48,7 @@ __all__ = [
     'battery_intervention_log_attachments',
     'battery_intervention_logs_download_csv',
     'battery_intervention_log_details_api',
+    'battery_intervention_suggestions',
     'battery_intervention_first_notice_create',
     'battery_intervention_first_notice_update',
     'battery_intervention_rca_update',
@@ -86,6 +102,8 @@ def battery_intervention_wizard_data(request, log_id):
                 'resolved_by': log.resolved_by or '',
                 'effectiveness_check': log.effectiveness_check or '',
                 'effectiveness_review_date': log.effectiveness_review_date.isoformat() if log.effectiveness_review_date else '',
+                'review_date_30': log.review_date_30.isoformat() if log.review_date_30 else '',
+                'review_date_60': log.review_date_60.isoformat() if log.review_date_60 else '',
                 'target_closure_date': log.target_closure_date.isoformat() if log.target_closure_date else '',
                 'owner': log.owner or '',
                 'reinspection_date': log.reinspection_date.isoformat() if log.reinspection_date else '',
@@ -134,6 +152,155 @@ def battery_intervention_wizard_data(request, log_id):
         })
     except Exception as exc:
         return JsonResponse({'success': False, 'error': str(exc)}, status=500)
+
+
+def _auto_dates_payload(log):
+    """The resolved date and review dates as saved, so the wizard can show what was auto-filled."""
+    def iso(d):
+        return d.isoformat() if d else ''
+    return {
+        'issue_resolved_date': iso(log.issue_resolved_date),
+        'target_closure_date': iso(log.target_closure_date),
+        'effectiveness_review_date': iso(log.effectiveness_review_date),
+        'review_date_30': iso(log.review_date_30),
+        'review_date_60': iso(log.review_date_60),
+    }
+
+
+# -- Repeat check + "similar past issue" suggestions ---------------------------------
+
+SIMILAR_LIMIT = 5
+
+
+def _brief(log, group=None):
+    return {
+        'same_alarm': bool(group) and alarm_key(log.alarm_type) in group,
+        'id': log.id,
+        'issue_id': log.issue_id,
+        'alarm_type': log.alarm_type or '',
+        'status': log.status,
+        'status_display': log.get_status_display(),
+        'severity': log.severity,
+        'severity_display': log.get_severity_display(),
+        'reported_date': log.issue_reported_date.isoformat() if log.issue_reported_date else '',
+    }
+
+
+def _parse_date(value, default):
+    try:
+        return date.fromisoformat((value or '').strip())
+    except ValueError:
+        return default
+
+
+@login_required
+@require_GET
+def battery_intervention_suggestions(request):
+    """
+    Help while filling the form:
+      * ``repeat``  - the vehicle's earlier logs from the last 3 months (same alarm, and anything
+                      still open), so a repeat or a duplicate is flagged before it is saved. It also
+                      carries the recurrence count: earlier occurrences of the same alarm within
+                      the last month;
+      * ``similar`` - resolved logs from the current project with the same alarm, whose cause /
+                      solution can be reused (other projects' logs are never suggested).
+    Query: ``vehicle``, ``alarm_type``, optional ``date`` (reported date), ``exclude`` (log id)
+    and ``vehicle_model``.
+    """
+    vehicle = (request.GET.get('vehicle') or '').strip()
+    alarm = (request.GET.get('alarm_type') or '').strip()
+    if not vehicle:
+        return JsonResponse({'success': True, 'repeat': None, 'similar': []})
+
+    ref_date = _parse_date(request.GET.get('date'), timezone.localdate())
+    exclude_id = request.GET.get('exclude')
+    start_history = history_start(ref_date)
+    start_recurrence = recurrence_start(ref_date)
+
+    own = vehicle_logs(vehicle)
+    if exclude_id and exclude_id.isdigit():
+        own = own.exclude(pk=int(exclude_id))
+    group = alarm_group(alarm)
+    own = with_alarm_key(own)
+
+    # --- repeat check -------------------------------------------------------------
+    same_alarm = own.filter(_alarm_key__in=group) if group else own.none()
+    recent_same = list(
+        same_alarm.filter(issue_reported_date__gte=start_history, issue_reported_date__lte=ref_date)
+        .order_by('-issue_reported_date', '-id')
+    )
+    count_recurrence = sum(1 for log in recent_same if log.issue_reported_date >= start_recurrence)
+
+    open_issues = list(
+        own.filter(issue_reported_date__gte=start_history)
+        .exclude(status__in=BatteryInterventionLog.RESOLUTION_STATUSES)
+        .order_by('-issue_reported_date', '-id')[:5]
+    )
+    other_alarms_recent = (
+        own.exclude(_alarm_key__in=group)
+        .filter(issue_reported_date__gte=start_recurrence, issue_reported_date__lte=ref_date)
+        .count()
+    ) if group else 0
+
+    repeat = {
+        'vehicle': vehicle,
+        'alarm_type': alarm,
+        'history_months': HISTORY_MONTHS,
+        'recurrence_months': RECURRENCE_MONTHS,
+        'count_recurrence': count_recurrence,
+        'count_history': len(recent_same),
+        'recurrence_count': count_recurrence,
+        'last': _brief(recent_same[0], group) if recent_same else None,
+        'recent': [_brief(log, group) for log in recent_same[:5]],
+        'open_issues': [_brief(log, group) for log in open_issues],
+        'other_alarms_recent': other_alarms_recent,
+    }
+
+    # --- similar past issues ------------------------------------------------------
+    similar = []
+    if group:
+        spv = request.session.get('selected_project')
+        pool = with_alarm_key(BatteryInterventionLog.objects).filter(
+            _alarm_key__in=group,
+            status__in=BatteryInterventionLog.RESOLUTION_STATUSES,
+        ).exclude(cause='', solution='')
+        if spv:
+            pool = pool.filter(depot__iexact=spv)  # only this project's own history
+        candidates = list(pool.order_by('-issue_reported_date', '-id')[:80])
+        if exclude_id and exclude_id.isdigit():
+            candidates = [c for c in candidates if c.pk != int(exclude_id)]
+        wanted_vn = normalise_vehicle(vehicle)
+        model = (request.GET.get('vehicle_model') or '').strip().lower()
+
+        def score(log):
+            return (
+                4 * (normalise_vehicle(log.vehicle_number) == wanted_vn)
+                + 2 * (bool(model) and (log.vehicle_model or '').strip().lower() == model)
+            )
+
+        seen = set()
+        for log in sorted(candidates, key=lambda c: (score(c), c.issue_reported_date, c.id), reverse=True):
+            key = ((log.cause or '').strip().lower(), (log.solution or '').strip().lower())
+            if key in seen:
+                continue  # the same write-up repeated across logs adds nothing
+            seen.add(key)
+            similar.append({
+                **_brief(log, group),
+                'vehicle_number': log.vehicle_number,
+                'project': log.depot or '',
+                'depot': log.project_depot or '',
+                'issue': (log.issue or '')[:240],
+                'cause': log.cause or '',
+                'solution': log.solution or '',
+                'preventive_measures': log.preventive_measures or '',
+                'rca_methodology': log.rca_methodology or '',
+                'rca_category': log.rca_category or '',
+                'same_vehicle': normalise_vehicle(log.vehicle_number) == wanted_vn,
+            })
+            if len(similar) >= SIMILAR_LIMIT:
+                break
+
+    return JsonResponse({'success': True, 'repeat': repeat, 'similar': similar})
 
 
 def _current_user_display(user):
@@ -258,6 +425,9 @@ def battery_intervention_logs(request):
         'capa_form': CAPAActionForm(prefix='capa'),
         'lessons_form': LessonsLearnedForm(prefix='lessons'),
         'current_user_display': _current_user_display(request.user),
+        'review_offsets_json': json.dumps(BatteryInterventionLog.REVIEW_OFFSET_DAYS),
+        'alarm_severity_json': json.dumps(BatteryInterventionLog.ALARM_DEFAULT_SEVERITY),
+        'target_days_json': json.dumps(BatteryInterventionLog.TARGET_CLOSURE_DAYS),
     })
     return render(request, 'vehicle/battery_intervention_logs.html', context)
 
@@ -309,7 +479,8 @@ def battery_intervention_first_notice_create(request):
                 'success': True,
                 'log_id': log.id,
                 'issue_id': log.issue_id,
-                'message': 'First notice saved.'
+                'message': 'First notice saved.',
+                'auto_dates': _auto_dates_payload(log),
             })
         return redirect(request.POST.get('next') or 'vehicle:battery_intervention_logs')
 
@@ -362,6 +533,7 @@ def battery_intervention_first_notice_update(request, log_id):
             'message': 'First notice updated.',
             'log_id': updated_log.id,
             'issue_id': updated_log.issue_id,
+            'auto_dates': _auto_dates_payload(updated_log),
         })
 
     errors = {field: list(errs) for field, errs in form.errors.items()}
@@ -454,11 +626,15 @@ def battery_intervention_capa_save(request, log_id):
 @require_POST
 def battery_intervention_lessons_save(request, log_id):
     log = get_object_or_404(BatteryInterventionLog, pk=log_id)
-    instance, _ = LessonsLearned.objects.get_or_create(intervention=log)
+    instance, created = LessonsLearned.objects.get_or_create(intervention=log)
     form = LessonsLearnedForm(request.POST, instance=instance, prefix='lessons')
 
     if form.is_valid():
         lessons = form.save(commit=False)
+        if created and not lessons.recurrence_count:
+            # Earlier occurrences of the same alarm on this vehicle in the last month.
+            lessons.recurrence_count = recurrence_count(
+                log.vehicle_number, log.alarm_type, log.issue_reported_date, exclude_pk=log.pk)
         if not lessons.created_by:
             lessons.created_by = request.user
         lessons.save()
