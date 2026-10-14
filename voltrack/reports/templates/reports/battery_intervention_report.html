@@ -425,6 +425,30 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
 
 
 <!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- Key charts: trend over time + where the work stands -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+{% if total > 0 %}
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+
+    <!-- Monthly Trend -->
+    <div class="section-card p-5 lg:col-span-2">
+        <h2 class="text-base font-semibold text-gray-900 mb-1">Monthly Trend</h2>
+        <p class="text-xs text-gray-500 mb-4">Total vs critical vs resolved logs per month &middot; click a bar or point to drill in</p>
+        <div id="trendChart" style="height:320px;"></div>
+    </div>
+
+    <!-- Status Donut -->
+    <div class="section-card p-5">
+        <h2 class="text-base font-semibold text-gray-900 mb-1">Status Distribution</h2>
+        <p class="text-xs text-gray-500 mb-4">Current status of all filtered logs &middot; click a slice to drill in</p>
+        <div id="statusChart" style="height:320px;"></div>
+    </div>
+
+</div>
+{% endif %}
+
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
 <!-- Pivot Analytics -->
 <!-- ═══════════════════════════════════════════════════════════════════ -->
 <div class="section-card" id="pivotSection">
@@ -502,15 +526,16 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
                     <tr>
                         <th class="pt-rank">#</th>
                         <th class="pt-name pt-sortable" data-col="0" data-type="str">Vehicle</th>
-                        <th class="pt-num  pt-sortable" data-col="1" data-type="num">Total</th>
-                        <th class="pt-num  pt-sortable" data-col="2" data-type="num">Critical</th>
-                        <th class="pt-num  pt-sortable" data-col="3" data-type="num">High</th>
-                        <th class="pt-num  pt-sortable" data-col="4" data-type="num">Medium</th>
-                        <th class="pt-num  pt-sortable" data-col="5" data-type="num">Low</th>
-                        <th class="pt-num  pt-sortable" data-col="6" data-type="num">Open</th>
-                        <th class="pt-num  pt-sortable" data-col="7" data-type="num">Resolved</th>
-                        <th class="pt-num  pt-sortable" data-col="8" data-type="num">Avg DT (h)</th>
-                        <th class="pt-num  pt-sortable" data-col="9" data-type="num">Total DT (h)</th>
+                        <th class="pt-name pt-sortable" data-col="1" data-type="str" style="min-width:110px">Project</th>
+                        <th class="pt-num  pt-sortable" data-col="2" data-type="num">Total</th>
+                        <th class="pt-num  pt-sortable" data-col="3" data-type="num">Critical</th>
+                        <th class="pt-num  pt-sortable" data-col="4" data-type="num">High</th>
+                        <th class="pt-num  pt-sortable" data-col="5" data-type="num">Medium</th>
+                        <th class="pt-num  pt-sortable" data-col="6" data-type="num">Low</th>
+                        <th class="pt-num  pt-sortable" data-col="7" data-type="num">Open</th>
+                        <th class="pt-num  pt-sortable" data-col="8" data-type="num">Resolved</th>
+                        <th class="pt-num  pt-sortable" data-col="9" data-type="num">Avg DT (h)</th>
+                        <th class="pt-num  pt-sortable" data-col="10" data-type="num">Total DT (h)</th>
                         <th class="pt-num">Details</th>
                     </tr>
                 </thead>
@@ -590,41 +615,23 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
 
 
 <!-- ═══════════════════════════════════════════════════════════════════ -->
-<!-- Charts Row -->
+<!-- More charts -->
 <!-- ═══════════════════════════════════════════════════════════════════ -->
 {% if total > 0 %}
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-
-    <!-- Monthly Trend -->
-    <div class="section-card p-5 lg:col-span-2">
-        <h2 class="text-base font-semibold text-gray-900 mb-1">Monthly Trend</h2>
-        <p class="text-xs text-gray-500 mb-4">Total vs critical vs resolved logs per month &middot; click a bar or point to drill in</p>
-        <div id="trendChart" style="height:280px;"></div>
-    </div>
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
 
     <!-- Severity Pie -->
     <div class="section-card p-5">
         <h2 class="text-base font-semibold text-gray-900 mb-1">Severity Breakdown</h2>
         <p class="text-xs text-gray-500 mb-4">Distribution across severity levels &middot; click a slice to drill in</p>
-        <div id="severityChart" style="height:340px;"></div>
+        <div id="severityChart" style="height:320px;"></div>
     </div>
-
-</div>
-
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
 
     <!-- Vehicle Problem Bar Chart -->
     <div class="section-card p-5">
         <h2 class="text-base font-semibold text-gray-900 mb-1">Top Problem Vehicles</h2>
         <p class="text-xs text-gray-500 mb-4">Total issues per vehicle (top 15) &middot; click a bar to drill in</p>
         <div id="vehicleChart" style="height:320px;"></div>
-    </div>
-
-    <!-- Status Donut -->
-    <div class="section-card p-5">
-        <h2 class="text-base font-semibold text-gray-900 mb-1">Status Distribution</h2>
-        <p class="text-xs text-gray-500 mb-4">Current status of all filtered logs &middot; click a slice to drill in</p>
-        <div id="statusChart" style="height:320px;"></div>
     </div>
 
 </div>
@@ -1098,9 +1105,9 @@ function renderReporter(data) {
 function renderResolver(data) {
     const tbody  = document.getElementById('tbody-resolver');
     const empty  = document.getElementById('resolver-empty');
-    const table  = document.getElementById('pt-resolver').parentElement.parentElement;
-    if (!data.length) { empty.classList.remove('hidden'); table.classList.add('hidden'); return; }
-    empty.classList.add('hidden'); table.classList.remove('hidden');
+    const table  = document.getElementById('pt-resolver')?.closest('.overflow-x-auto');
+    if (!data.length) { empty.classList.remove('hidden'); table?.classList.add('hidden'); return; }
+    empty.classList.add('hidden'); table?.classList.remove('hidden');
     tbody.innerHTML = data.map((r, i) => `
         <tr class="cursor-pointer hover:bg-blue-50 transition-colors" data-drill-type="resolver" data-drill-value="${escHtml(r.name)}">
             <td class="text-center">${rankBadge(i + 1)}</td>
@@ -1120,11 +1127,12 @@ function renderResolver(data) {
 // -- render vehicle ----------------------------------------------------
 function renderVehicle(data) {
     const tbody = document.getElementById('tbody-vehicle');
-    if (!data.length) { tbody.innerHTML = '<tr><td colspan="12" class="p-8 text-center text-gray-400 text-sm">No data</td></tr>'; return; }
+    if (!data.length) { tbody.innerHTML = '<tr><td colspan="13" class="p-8 text-center text-gray-400 text-sm">No data</td></tr>'; return; }
     tbody.innerHTML = data.map((r, i) => `
         <tr class="cursor-pointer hover:bg-blue-50 transition-colors" data-vehicle="${r.vehicle}" title="Click to view all interventions for ${r.vehicle}">
             <td class="text-center">${rankBadge(i + 1)}</td>
             <td class="font-semibold font-mono" data-vehicle-number="${r.vehicle}">${r.vehicle}</td>
+            <td class="text-sm text-gray-700">${escHtml(r.project)}</td>
             <td class="text-right font-bold text-gray-900">${r.total}</td>
             <td class="text-right">${numCell(r.critical,'critical')}</td>
             <td class="text-right">${numCell(r.high,'high')}</td>
@@ -1152,7 +1160,7 @@ function renderVehicle(data) {
 function renderMonthly(data) {
     const tbody = document.getElementById('tbody-monthly');
     const empty = document.getElementById('monthly-empty');
-    const table = document.getElementById('pt-monthly')?.parentElement?.parentElement;
+    const table = document.getElementById('pt-monthly')?.closest('.overflow-x-auto');
     if (!data.length) {
         if (empty) empty.classList.remove('hidden');
         if (table) table.classList.add('hidden');
@@ -1184,7 +1192,7 @@ function renderDatePage(data, page) {
     const tbody    = document.getElementById('tbody-date');
     const empty    = document.getElementById('date-empty');
     const pgBar    = document.getElementById('date-pagination');
-    const table    = document.getElementById('pt-date')?.parentElement?.parentElement;
+    const table    = document.getElementById('pt-date')?.closest('.overflow-x-auto');
 
     if (!data.length) {
         if (empty)  empty.classList.remove('hidden');
@@ -1425,8 +1433,14 @@ function drawStatus() {
         values: STATUS_CHART.values,
         marker: { colors: STATUS_CHART.colors },
         textinfo: 'label+value',
+        textfont: { size: 10 },          // small slices get outside labels - keep them compact
+        automargin: true,                // let Plotly make room so outside labels are not clipped
         hovertemplate: '<b>%{label}</b><br>%{value} logs<extra></extra>',
-    }], baseLayout({ margin: { t: 10, b: 10, l: 10, r: 10 }, showlegend: true, legend: { orientation: 'h', y: -0.15 } }), cfg);
+    }], baseLayout({
+        margin: { t: 20, b: 10, l: 40, r: 40 },
+        showlegend: true,
+        legend: { orientation: 'h', y: -0.15, font: { size: 10 } },
+    }), cfg);
     document.getElementById('statusChart').on('plotly_click', function (evt) {
         const label = evt.points && evt.points[0] && evt.points[0].label;
         if (label) openDrilldown('status', label);
@@ -1771,7 +1785,7 @@ document.addEventListener('DOMContentLoaded', () => {
         'name', 'total', 'critical', 'high', 'medium', 'low', 'avg_dt',
     ]);
     setupPivotSort('pt-vehicle', VEHICLE_PIVOT, renderVehicle, [
-        'vehicle', 'total', 'critical', 'high', 'medium', 'low', 'open', 'resolved', 'avg_dt', 'total_dt',
+        'vehicle', 'project', 'total', 'critical', 'high', 'medium', 'low', 'open', 'resolved', 'avg_dt', 'total_dt',
     ]);
     setupPivotSort('pt-monthly', MONTHLY_PIVOT, renderMonthly, [
         'month', 'total', 'critical', 'open', 'resolved',

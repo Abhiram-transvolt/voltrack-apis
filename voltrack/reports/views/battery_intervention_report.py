@@ -422,6 +422,15 @@ def battery_intervention_report(request):
         vp['low']    = sev.get('low', 0)
         vp['medium'] = sev.get('medium', 0)
 
+    # Project (the log's ``depot`` field) each vehicle belongs to; a vehicle logged under
+    # more than one project lists them all.
+    veh_projects = {}
+    for row in filtered_qs.values('vehicle_number', 'depot').distinct():
+        if row['depot']:
+            veh_projects.setdefault(row['vehicle_number'], set()).add(row['depot'])
+    for vp in vehicle_pivot:
+        vp['project'] = ', '.join(sorted(veh_projects.get(vp['vehicle'], ()), key=str.lower)) or '—'
+
     # ── PIVOT: By Month ────────────────────────────────────────────────────
     monthly_pivot = []
     for d in monthly_trend:

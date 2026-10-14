@@ -11,10 +11,9 @@ import io
 
 from django.db.models import Avg, Count, Q, Sum
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from reports.incidence_tracker import build_incidence_tracker_xlsx
+from reports.incidence_tracker import _header_row, build_incidence_tracker_xlsx
 from reports.summary_report import build_summary_xlsx
 from vehicle.models.capa_action import CAPAAction
 from vehicle.models.lesson_learned import LessonsLearned
@@ -27,8 +26,6 @@ XLSX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml
 # Full-detail Excel
 # ---------------------------------------------------------------------------
 
-_XLSX_HEADER_FILL = PatternFill(start_color='1D4ED8', end_color='1D4ED8', fill_type='solid')
-_XLSX_HEADER_FONT = Font(color='FFFFFF', bold=True)
 
 
 def _write_xlsx_sheet(wb, title, headers, rows):
@@ -37,12 +34,8 @@ def _write_xlsx_sheet(wb, title, headers, rows):
     of the full-detail export so they render consistently.
     """
     ws = wb.create_sheet(title=title[:31])  # Excel sheet-name limit
-    ws.append(headers)
-    for col_idx in range(1, len(headers) + 1):
-        cell = ws.cell(row=1, column=col_idx)
-        cell.font = _XLSX_HEADER_FONT
-        cell.fill = _XLSX_HEADER_FILL
-        cell.alignment = Alignment(vertical='center')
+    # Same header look (dark navy fill, white bold text) as the Summary and Tracker workbooks.
+    _header_row(ws, 1, headers, height=30)
     ws.freeze_panes = 'A2'
 
     for row in rows:
