@@ -783,65 +783,71 @@
         </div>
 
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 text-sm" id="dataTable">
+            <table class="min-w-full lg:w-full lg:table-fixed divide-y divide-gray-200 text-sm" id="dataTable">
+                <colgroup class="hidden lg:table-column-group">
+                    <col style="width:3%"><col style="width:8%"><col style="width:8%"><col style="width:12%">
+                    <col class="max-[1535px]:hidden" style="width:7%"><col style="width:9%"><col style="width:11%"><col>
+                    <col class="max-[1365px]:hidden" style="width:4%"><col style="width:9%"><col style="width:120px"><col style="width:8%">
+                    <col style="width:84px">
+                </colgroup>
                 <thead class="bg-gray-50">
                     <tr>
-                                <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-12">
+                                <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-12">
                             No.
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-24 cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-24 cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(1)">
                             <div class="flex items-center gap-1">Issue ID <span class="sort-icon text-gray-400">⇅</span></div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(2)">
                             <div class="flex items-center gap-1">Reported Date <span
                                     class="sort-icon text-gray-400">⇅</span></div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(3)">
                             <div class="flex items-center gap-1">Vehicle <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="max-[1535px]:hidden px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(4)">
                             <div class="flex items-center gap-1">Depot <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(5)">
                             <div class="flex items-center gap-1">Project Depot <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(6)">
                             <div class="flex items-center gap-1">Alarm Type <span
                                     class="sort-icon text-gray-400">⇅</span></div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(7)">
                             <div class="flex items-center gap-1">Issue <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
-                        <th class="px-3 py-2 text-center font-medium text-gray-500 uppercase tracking-wider w-12">
+                        <th class="max-[1365px]:hidden px-2 py-2 text-center font-medium text-gray-500 uppercase tracking-wider w-12">
                             Att.
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(8)">
                             <div class="flex items-center gap-1">Severity <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(9)">
                             <div class="flex items-center gap-1">Status <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(10)">
                             <div class="flex items-center gap-1">Reported By <span
                                     class="sort-icon text-gray-400">⇅</span></div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider">
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider">
                             Actions
                         </th>
                     </tr>
@@ -850,20 +856,20 @@
                     {% for log in logs %}
                     <tr class="hover:bg-blue-50/50 hover:shadow-sm relative transition-all duration-200 cursor-pointer group"
                         onclick="openLogModal(this)">
-                        <td class="px-3 py-2 whitespace-nowrap font-semibold text-gray-800 text-center">{{ page_obj.start_index|add:forloop.counter0 }}</td>
-                        <td class="px-3 py-2 whitespace-nowrap font-medium text-gray-900">{{ log.issue_id }}</td>
-                        <td class="px-3 py-2 whitespace-nowrap text-gray-600"
+                        <td class="px-2 py-2 whitespace-nowrap font-semibold text-gray-800 text-center">{{ page_obj.start_index|add:forloop.counter0 }}</td>
+                        <td class="px-2 py-2 whitespace-nowrap font-medium text-gray-900">{{ log.issue_id }}</td>
+                        <td class="px-2 py-2 text-gray-600 break-words"
                             data-date="{{ log.issue_reported_date|date:'Y-m-d' }}">{{ log.issue_reported_date }}</td>
-                        <td class="px-3 py-2 whitespace-nowrap font-medium text-gray-900" data-vehicle-number="{{ log.vehicle_number }}">{{ log.vehicle_number }}</td>
-                        <td class="px-3 py-2 whitespace-nowrap text-gray-600">{{ log.depot }}</td>
-                        <td class="px-3 py-2 whitespace-nowrap text-gray-600">{{ log.project_depot|default:"—" }}</td>
-                        <td class="px-3 py-2 text-gray-600 whitespace-normal break-words max-w-[160px]" title="{{ log.alarm_type|default:'—' }}" style="max-width: 160px; word-break: break-word;">
+                        <td class="px-2 py-2 font-medium text-gray-900 break-words" data-vehicle-number="{{ log.vehicle_number }}">{{ log.vehicle_number }}</td>
+                        <td class="max-[1535px]:hidden px-2 py-2 text-gray-600 break-words">{{ log.depot }}</td>
+                        <td class="px-2 py-2 text-gray-600 break-words">{{ log.project_depot|default:"—" }}</td>
+                        <td class="px-2 py-2 text-gray-600 whitespace-normal break-words" title="{{ log.alarm_type|default:'—' }}" style="word-break: break-word;">
                             {{ log.alarm_type|default:"—" }}
                         </td>
-                        <td class="px-3 py-2 max-w-xs text-gray-600" title="{{ log.issue }}">
+                        <td class="px-2 py-2 text-gray-600 break-words" title="{{ log.issue }}">
                             <span class="line-clamp-2">{{ log.issue|default:"—" }}</span>
                         </td>
-                        <td class="px-3 py-2 text-center whitespace-nowrap">
+                        <td class="max-[1365px]:hidden px-2 py-2 text-center whitespace-nowrap">
                             {% if log.attachment_count %}
                             <button type="button"
                                 class="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-full bg-blue-100 text-blue-800 text-[11px] font-semibold hover:bg-blue-200 transition"
@@ -877,7 +883,7 @@
                             <span class="text-gray-300" aria-hidden="true">-</span>
                             {% endif %}
                         </td>
-                        <td class="px-3 py-2 whitespace-nowrap">
+                        <td class="px-2 py-2 whitespace-nowrap">
                             {% if log.severity == 'critical' %}
                             <span
                                 class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">Critical</span>
@@ -896,7 +902,9 @@
                                 log.severity }}</span>
                             {% endif %}
                         </td>
-                        <td class="px-3 py-2 whitespace-nowrap">
+                        <td class="px-2 py-2 whitespace-nowrap">
+                            <div class="flex items-center gap-1.5">
+                                <span class="inline-flex shrink-0 w-[5.5rem]">
                             {% if log.status == 'open' %}
                             <span
                                 class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">Open</span>
@@ -913,20 +921,24 @@
                             <span
                                 class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">Closed</span>
                             {% endif %}
-                            {% if log.is_overdue %}
-                            <span class="ml-1 inline-flex align-middle text-orange-500" role="img"
-                                title="Overdue by {{ log.days_overdue }} day{{ log.days_overdue|pluralize }} (target closure was {{ log.target_closure_date|date:'d M Y' }})"
-                                aria-label="Overdue by {{ log.days_overdue }} day{{ log.days_overdue|pluralize }}">
-                                <i data-lucide="clock" class="w-4 h-4"></i>
-                            </span>
-                            {% endif %}
+                                </span>
+                                <span class="inline-flex shrink-0 w-4 justify-center text-orange-500" data-overdue-slot>
+                                    {% if log.is_overdue %}
+                                    <span class="inline-flex" role="img" data-overdue-clock
+                                        title="Overdue by {{ log.days_overdue }} day{{ log.days_overdue|pluralize }} (target closure was {{ log.target_closure_date|date:'d M Y' }})"
+                                        aria-label="Overdue by {{ log.days_overdue }} day{{ log.days_overdue|pluralize }}">
+                                        <i data-lucide="clock" class="w-4 h-4"></i>
+                                    </span>
+                                    {% endif %}
+                                </span>
+                            </div>
                         </td>
-                        <td class="px-3 py-2 whitespace-nowrap text-gray-600">
+                        <td class="px-2 py-2 text-gray-600 break-words">
                             {% if log.reported_by %}
                             {{ log.reported_by.get_full_name|default:log.reported_by.username }}
                             {% else %}—{% endif %}
                         </td>
-                        <td class="px-3 py-2 whitespace-nowrap">
+                        <td class="px-2 py-2 whitespace-nowrap">
                             <div class="flex items-center gap-2">
                                 {% if log.status != 'resolved' and log.status != 'closed' %}
                                 <button type="button" title="Mark resolved" class="text-green-600 hover:text-green-800 transition"
@@ -1019,12 +1031,18 @@
 </div>
 
 <!-- Modal for full details -->
-<div id="logModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+<div id="logModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4">
     <div class="bg-white rounded-lg shadow-2xl max-w-4xl w-full max-h-[95vh] overflow-hidden flex flex-col min-h-0">
         <!-- Modal Header -->
         <div
             class="sticky top-0 bg-gradient-to-r from-blue-600 to-blue-700 px-6 py-4 flex justify-between items-center flex-shrink-0">
-            <h2 class="text-lg font-bold text-white">Intervention Log Details</h2>
+            <div class="flex items-center gap-3">
+                <button type="button" id="logModalBack" class="hidden inline-flex items-center gap-1 rounded-md bg-white/15 px-2.5 py-1 text-xs font-medium text-white hover:bg-white/25">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"/></svg>
+                    <span id="logModalBackLabel">Back</span>
+                </button>
+                <h2 class="text-lg font-bold text-white">Intervention Log Details</h2>
+            </div>
             <button onclick="closeLogModal()" class="text-white hover:bg-blue-800 rounded-full p-1.5 transition">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
@@ -1035,6 +1053,9 @@
         <!-- Modal Content -->
         <div class="overflow-y-auto flex-1 min-h-0">
             <div class="px-6 py-5 space-y-6">
+
+                <!-- Vehicle history: this vehicle's other tickets -->
+                <div id="modalVehicleHistory" class="hidden rounded-lg border px-4 py-3 text-sm"></div>
 
                 <!-- Section 1: Basic Information -->
                 <div class="border-b pb-5">
@@ -1950,6 +1971,15 @@
             alert('Error: Could not find log ID');
             return;
         }
+        detailsBackStack.length = 0;   // a row click starts a fresh trail
+        return loadLogDetails(logId, scrollToAttachments);
+    }
+
+    // Tickets opened one after another from the popup: Back returns to the previous one.
+    const detailsBackStack = [];
+    let currentDetailsLogId = null;
+
+    async function loadLogDetails(logId, scrollToAttachments = false) {
 
         // Fetch full log details from API
         try {
@@ -2000,6 +2030,10 @@
                 const statusBadge = getStatusBadge(log.status_value);
                 document.getElementById('modalStatus').innerHTML = statusBadge;
 
+                currentDetailsLogId = log.id;
+                if (window.renderVehicleHistory) window.renderVehicleHistory(log.vehicle_history);
+                if (window.updateLogModalBack) window.updateLogModalBack();
+
                 // Status history (who moved it to which status, and when)
                 const historyEl = document.getElementById('modalStatusHistory');
                 historyEl.textContent = '';
@@ -2046,6 +2080,8 @@
 
     function closeLogModal() {
         document.getElementById('logModal').classList.add('hidden');
+        detailsBackStack.length = 0;
+        currentDetailsLogId = null;
     }
 
     // ── Wizard state ─────────────────────────────────────────────────────────
@@ -2086,24 +2122,32 @@
         const issue = (document.getElementById('id_first_notice-issue')?.value || '').trim();
 
         const cells = row.querySelectorAll('td');
-        if (cells.length < 10) return;
+        if (cells.length < 13) return;
 
+        // Column positions in the logs table: 0 #, 1 Issue ID, 2 Date, 3 Vehicle, 4 Depot, 5 Project Depot,
+        // 6 Alarm Type, 7 Issue, 8 Attachments, 9 Severity, 10 Status, 11 Reported By, 12 Actions.
         if (reportedDate) {
-            cells[1].textContent = reportedDate;
-            cells[1].dataset.date = reportedDate;
+            cells[2].textContent = reportedDate;
+            cells[2].dataset.date = reportedDate;
         }
 
-        cells[2].textContent = vehicleNumber || '—';
-        cells[4].textContent = projectDepot || '—';
-        cells[5].textContent = alarmType || '—';
+        cells[3].textContent = vehicleNumber || '—';
+        cells[5].textContent = projectDepot || '—';
+        cells[6].textContent = alarmType || '—';
 
-        const issueCell = cells[6];
+        const issueCell = cells[7];
         const issueSpan = issueCell ? issueCell.querySelector('span') : null;
         if (issueSpan) issueSpan.textContent = issue || '—';
         if (issueCell) issueCell.title = issue || '—';
 
-        cells[7].innerHTML = getSeverityBadge(severity || '');
-        cells[8].innerHTML = getStatusBadge(status || '');
+        cells[9].innerHTML = getSeverityBadge(severity || '');
+        // Keep the badge / clock slots so the clock never shifts with the status text.
+        const wasOverdue = cells[10].querySelector('[data-overdue-clock]');
+        const stillOpen = ['resolved', 'closed'].indexOf(status) === -1;
+        cells[10].innerHTML = '<div class="flex items-center gap-1.5">'
+            + '<span class="inline-flex shrink-0 w-[5.5rem]">' + getStatusBadge(status || '') + '</span>'
+            + '<span class="inline-flex shrink-0 w-4 justify-center text-orange-500" data-overdue-slot>'
+            + (wasOverdue && stillOpen ? wasOverdue.outerHTML : '') + '</span></div>';
 
         const hiddenCell = row.cells[row.cells.length - 1];
         if (hiddenCell) {
@@ -3378,9 +3422,11 @@
             if (seq === repeatSeq) renderRepeat(data.repeat);
         } catch (e) { /* the warning is a convenience - never block the form */ }
     }
-    const issueChip = (i) => '<span class="inline-flex items-center gap-1 rounded-full bg-white/70 border border-current/20 px-2 py-0.5 text-xs font-medium">'
+    // A ticket chip: click to read the full ticket without leaving the form.
+    const issueChip = (i) => '<button type="button" data-ticket="' + esc(i.id) + '" title="Open ticket ' + esc(i.issue_id) + '"'
+        + ' class="inline-flex items-center gap-1 rounded-full bg-white/70 border border-current/20 px-2 py-0.5 text-xs font-medium hover:bg-white focus:outline-none focus:ring-2 focus:ring-current">'
         + '<span class="font-mono">' + esc(i.issue_id) + '</span>'
-        + '<span class="opacity-75">' + esc(label(i.alarm_type) || 'No alarm') + ' · ' + esc(fmtDate(i.reported_date)) + ' · ' + esc(i.status_display) + '</span></span>';
+        + '<span class="opacity-75">' + esc(label(i.alarm_type) || 'No alarm') + ' · ' + esc(fmtDate(i.reported_date)) + ' · ' + esc(i.status_display) + '</span></button>';
 
     function renderRepeat(rep) {
         const box = $('repeatWarning');
@@ -3394,7 +3440,7 @@
             parts.push(
                 '<p class="font-semibold">The earlier fix did not hold.</p>'
                 + rep.failed_fixes.map((f) =>
-                    '<p class="mt-0.5 text-xs"><span class="font-mono font-semibold">' + esc(f.issue_id) + '</span> was resolved '
+                    '<p class="mt-0.5 text-xs"><button type="button" data-ticket="' + esc(f.id) + '" class="font-mono font-semibold underline">' + esc(f.issue_id) + '</button> was resolved '
                     + plural(f.days_since, 'day') + ' before this issue and the same problem is back.</p>').join('')
                 + (getWizardLogId() ? '' : '<p class="mt-1 text-xs opacity-80">Saving this issue will mark the earlier fix as ineffective and notify the people who handled it.</p>')
             );
@@ -3417,7 +3463,7 @@
             parts.push(
                 '<p class="' + (parts.length ? 'mt-3 ' : '') + 'font-semibold">Still open on this vehicle:</p>'
                 + '<div class="mt-1.5 flex flex-wrap gap-1.5">' + rep.open_issues.map(issueChip).join('') + '</div>'
-                + '<p class="mt-1 text-xs opacity-80">Check these before logging a new one, in case it is the same fault.</p>'
+                + '<p class="mt-1 text-xs opacity-80">Check these before logging a new one, in case it is the same or related to a previous issue.</p>'
             );
         }
         if (rep.other_alarms_recent > 0 && !parts.length) {
@@ -3432,7 +3478,7 @@
             blue: 'border-blue-200 bg-blue-50 text-blue-900',
         };
         box.className = 'rounded-lg border px-4 py-3 text-sm ' + tones[tone];
-        box.innerHTML = parts.join('');
+        box.innerHTML = parts.join('') + '<p class="mt-2 text-xs opacity-70">Select a ticket to read its full details.</p>';
     }
 
     // ── Similar past issues (RCA step) ───────────────────────────────────────────
@@ -3478,7 +3524,8 @@
                 + '</div>'
                 + '<p class="mt-1.5 line-clamp-2"><span class="font-medium text-gray-900">Cause:</span> ' + snippet(it.cause) + '</p>'
                 + '<p class="mt-0.5 line-clamp-2"><span class="font-medium text-gray-900">Solution:</span> ' + snippet(it.solution) + '</p>'
-                + '<div class="mt-2 flex gap-2">'
+                + '<div class="mt-2 flex flex-wrap gap-2">'
+                + '<button type="button" data-ticket="' + esc(it.id) + '" class="rounded border border-blue-200 px-2.5 py-1 font-medium text-blue-700 hover:bg-blue-50">View ticket</button>'
                 + '<button type="button" data-similar="' + i + '" data-mode="fill" class="rounded bg-blue-600 px-2.5 py-1 font-medium text-white hover:bg-blue-700">Use this</button>'
                 + '<button type="button" data-similar="' + i + '" data-mode="replace" class="rounded border border-gray-300 px-2.5 py-1 font-medium text-gray-700 hover:bg-gray-50">Replace my text</button>'
                 + '</div></div>'
@@ -3651,6 +3698,55 @@
         }
     }
 
+    // ── Opening tickets one by one ─────────────────────────────────────────────────
+    // A small spinner beside the clicked ticket while its details load.
+    function withSpinner(chip, work) {
+        if (!chip) return work();
+        chip.disabled = true;
+        chip.setAttribute('aria-busy', 'true');
+        const spinner = document.createElement('span');
+        spinner.setAttribute('data-ticket-spinner', '');
+        spinner.className = 'ml-1 inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent';
+        chip.appendChild(spinner);
+        return Promise.resolve(work()).finally(function () {
+            spinner.remove();
+            chip.disabled = false;
+            chip.removeAttribute('aria-busy');
+        });
+    }
+
+    window.openTicketDetails = function (ticketId, chip) {
+        if (!ticketId) return;
+        const modalOpen = !$('logModal').classList.contains('hidden');
+        // Stepping from one ticket to another remembers where we came from.
+        if (modalOpen && currentDetailsLogId && String(currentDetailsLogId) !== String(ticketId)) {
+            detailsBackStack.push(currentDetailsLogId);
+        }
+        return withSpinner(chip, function () { return loadLogDetails(ticketId); });
+    };
+    window.updateLogModalBack = function () {
+        const back = $('logModalBack');
+        if (!back) return;
+        back.classList.toggle('hidden', detailsBackStack.length === 0);
+    };
+
+    // This vehicle's other tickets, shown above the ticket being read.
+    window.renderVehicleHistory = function (h) {
+        const box = $('modalVehicleHistory');
+        if (!box) return;
+        if (!h) { box.classList.add('hidden'); return; }
+        const others = h.tickets.filter((x) => !x.is_current);
+        const unresolvedCritical = others.some((x) => x.severity === 'critical') && others.some((x) => RESOLUTION_STATUSES.indexOf(x.status) === -1);
+        const tone = h.total <= 1 ? 'border-gray-200 bg-gray-50 text-gray-700'
+            : unresolvedCritical ? 'border-red-200 bg-red-50 text-red-900' : 'border-amber-200 bg-amber-50 text-amber-900';
+        box.className = 'rounded-lg border px-4 py-3 text-sm ' + tone;
+        box.innerHTML = '<p class="font-semibold">' + esc(h.summary) + '</p>'
+            + (others.length
+                ? '<div class="mt-2 flex flex-wrap gap-1.5">' + others.map(issueChip).join('') + '</div>'
+                    + '<p class="mt-1.5 text-xs opacity-70">Select a ticket to read its full details.</p>'
+                : '');
+    };
+
     // ── Wiring ──────────────────────────────────────────────────────────────────
     document.addEventListener('DOMContentLoaded', function () {
         ['id_first_notice-vehicle_number', 'id_first_notice-alarm_type_other'].forEach((id) => {
@@ -3692,6 +3788,25 @@
         if (resolveForm) {
             resolveForm.addEventListener('submit', submitResolve);
             ['resolveCancel', 'resolveClose'].forEach((id) => $(id).addEventListener('click', () => $('resolveDialog').close()));
+        }
+
+        // Ticket chips (the new-issue banner, similar-issue cards, and the vehicle history in the popup)
+        ['repeatWarning', 'similarIssues', 'modalVehicleHistory'].forEach((id) => {
+            const holder = $(id);
+            if (!holder) return;
+            holder.addEventListener('click', function (e) {
+                const chip = e.target.closest('[data-ticket]');
+                if (!chip) return;
+                e.stopPropagation();
+                window.openTicketDetails(chip.dataset.ticket, chip);
+            });
+        });
+        const back = $('logModalBack');
+        if (back) {
+            back.addEventListener('click', function () {
+                const previous = detailsBackStack.pop();
+                if (previous) loadLogDetails(previous);
+            });
         }
 
         const similar = $('similarIssues');

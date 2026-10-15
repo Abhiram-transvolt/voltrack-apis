@@ -1,6 +1,6 @@
 import json
 import logging
-from datetime import date
+from datetime import date, timedelta
 
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
@@ -187,6 +187,50 @@ def _brief(log, group=None):
         'severity': log.severity,
         'severity_display': log.get_severity_display(),
         'reported_date': log.issue_reported_date.isoformat() if log.issue_reported_date else '',
+    }
+
+
+def _vehicle_history(log):
+    """
+    This vehicle's tickets over the last 3 months (up to this ticket's reported date), with a one-line
+    summary, so a ticket is never read in isolation.
+    """
+    ref = log.issue_reported_date
+    tickets = list(
+        vehicle_logs(log.vehicle_number)
+        .filter(issue_reported_date__gte=history_start(ref), issue_reported_date__lte=ref)
+        .order_by('-issue_reported_date', '-id')
+    )
+    recent_cutoff = recurrence_start(ref)
+    resolution = BatteryInterventionLog.RESOLUTION_STATUSES
+    total = len(tickets)
+    recent = sum(1 for t in tickets if t.issue_reported_date >= recent_cutoff)
+    critical = sum(1 for t in tickets if t.severity == 'critical')
+    resolved = sum(1 for t in tickets if t.status in resolution)
+    still_open = total - resolved
+
+    plural = lambda n, word: f"{n} {word}{'' if n == 1 else 's'}"
+    # For a recent ticket the window reads "the last 3 months"; for an older one, "the 3 months up to <date>".
+    if ref >= timezone.localdate() - timedelta(days=31):
+        span, recent_span = f"the last {HISTORY_MONTHS} months", "the last month"
+    else:
+        span, recent_span = f"the {HISTORY_MONTHS} months up to {ref:%d %b %Y}", "the month before"
+    if total <= 1:
+        summary = f"No other tickets for this vehicle in {span}."
+    else:
+        summary = (
+            f"This vehicle has {plural(total, 'ticket')} in {span} "
+            f"({recent} in {recent_span}): {critical} critical, {resolved} resolved, {still_open} open."
+        )
+    return {
+        'window_months': HISTORY_MONTHS,
+        'total': total,
+        'recent_total': recent,
+        'critical': critical,
+        'resolved': resolved,
+        'open': still_open,
+        'summary': summary,
+        'tickets': [{**_brief(t), 'is_current': t.pk == log.pk} for t in tickets[:12]],
     }
 
 
@@ -951,6 +995,7 @@ def battery_intervention_log_details_api(request, log_id):
             'target_closure_date': log.target_closure_date.strftime('%b %d, %Y') if log.target_closure_date else '—',
             'owner': log.owner or '—',
             'reinspection_date': log.reinspection_date.strftime('%b %d, %Y') if log.reinspection_date else '—',
+            'vehicle_history': _vehicle_history(log),
             'status_history': [
                 {
                     'from': status_names.get(change.from_status, change.from_status) if change.from_status else '',

@@ -690,6 +690,28 @@ class WizardViewTests(TestCase):
         self.assertNotIn('Overdue 3d', html)                      # an icon now, not a text pill
         self.assertIn('Mark resolved', html)
 
+    def table_body(self):
+        html = self.page().content.decode()
+        start = html.index('<tbody')
+        return html[start:html.index('</tbody>', start)]
+
+    def test_every_status_cell_reserves_the_clock_slot_so_it_never_shifts(self):
+        for status in ('open', 'in_progress', 'under_review', 'resolved'):
+            self.log(vehicle_number=f'MH00{status[:3].upper()}01', status=status)
+        self.log(target_closure_date=self.today - timedelta(days=3), issue_reported_date=self.today - timedelta(days=9))
+        body = self.table_body()
+        self.assertEqual(body.count('data-overdue-slot'), 5)            # one slot per row, overdue or not
+        self.assertEqual(body.count('data-overdue-clock'), 1)           # the clock only where overdue
+        self.assertEqual(body.count('w-[5.5rem]'), 5)                   # a fixed-width slot for the status badge
+
+    def test_the_table_uses_fixed_columns_and_hides_low_priority_ones_when_narrow(self):
+        self.log()
+        html = self.page().content.decode()
+        self.assertIn('lg:table-fixed', html)
+        body = self.table_body()
+        self.assertIn('max-[1535px]:hidden', body)                      # the depot column (same as the project filter)
+        self.assertIn('max-[1365px]:hidden', body)                      # the attachments column
+
     def test_resolved_rows_have_no_resolve_button_or_badge(self):
         self.log(status='resolved', target_closure_date=self.today - timedelta(days=3), issue_reported_date=self.today - timedelta(days=9))
         html = self.page().content.decode()
@@ -704,6 +726,64 @@ class WizardViewTests(TestCase):
         self.assertEqual([h['to'] for h in data['status_history']], ['Resolved', 'Open'])
         self.assertEqual(data['status_history'][0]['by'], 'Wiz Ard')
         self.assertEqual(data['status_history'][0]['from'], 'Open')
+
+
+    # -- vehicle history in the details popup ---------------------------------------------------
+    def details(self, log):
+        resp = self.client.get(f'{self.BASE}{log.pk}/details/')
+        self.assertEqual(resp.status_code, 200)
+        return resp.json()['log']['vehicle_history']
+
+    def test_details_summarise_the_vehicles_recent_tickets(self):
+        today = self.today
+        a = self.log(severity='critical', status='resolved', issue_reported_date=today - timedelta(days=20))
+        b = self.log(severity='critical', status='closed', issue_reported_date=today - timedelta(days=10))
+        current = self.log(severity='high', status='open', issue_reported_date=today - timedelta(days=2))
+        self.log(severity='critical', status='open', issue_reported_date=today - timedelta(days=130))   # outside 3 months
+        self.log(vehicle_number='MH99ZZ0000', severity='critical', issue_reported_date=today - timedelta(days=3))
+        h = self.details(current)
+        self.assertEqual((h['total'], h['critical'], h['resolved'], h['open']), (3, 2, 2, 1))
+        self.assertEqual(h['recent_total'], 3)                                   # all within a month of this ticket
+        self.assertIn('3 tickets in the last 3 months', h['summary'])
+        self.assertIn('(3 in the last month)', h['summary'])
+        self.assertIn('2 critical, 2 resolved, 1 open', h['summary'])
+        self.assertEqual({t['issue_id'] for t in h['tickets']}, {a.issue_id, b.issue_id, current.issue_id})
+        self.assertEqual([t['is_current'] for t in h['tickets']].count(True), 1)
+        self.assertEqual([t for t in h['tickets'] if t['is_current']][0]['id'], current.pk)
+
+    def test_a_lone_ticket_says_there_are_no_others(self):
+        only = self.log()
+        h = self.details(only)
+        self.assertEqual(h['total'], 1)
+        self.assertIn('No other tickets for this vehicle', h['summary'])
+
+    def test_history_is_counted_around_the_ticket_being_read(self):
+        old = self.log(issue_reported_date=self.today - timedelta(days=300), status='closed', severity='critical')
+        self.log(issue_reported_date=self.today - timedelta(days=330), status='closed')
+        self.log(issue_reported_date=self.today - timedelta(days=5))               # recent, but after this old ticket
+        h = self.details(old)
+        self.assertEqual(h['total'], 2)                                           # old ticket + the one just before it
+        self.assertIn('the 3 months up to', h['summary'])                         # not "the last 3 months" for an old ticket
+
+    def test_the_vehicle_is_matched_ignoring_spaces_and_case(self):
+        self.log(vehicle_number='MH 12 AB 1111', issue_reported_date=self.today - timedelta(days=9))
+        latest = self.log(vehicle_number='mh12ab1111', issue_reported_date=self.today - timedelta(days=4))
+        self.assertEqual(self.details(latest)['total'], 2)
+
+    def test_chips_cover_at_most_twelve_tickets(self):
+        for n in range(15):
+            self.log(issue_reported_date=self.today - timedelta(days=n))
+        h = self.details(BatteryInterventionLog.objects.first())
+        self.assertEqual(h['total'], 15)
+        self.assertEqual(len(h['tickets']), 12)
+
+    def test_the_page_has_the_history_block_back_button_and_sits_above_the_wizard(self):
+        self.log()
+        html = self.page().content.decode()
+        self.assertIn('id="modalVehicleHistory"', html)
+        self.assertIn('id="logModalBack"', html)
+        modal_tag = html[html.index('<div id="logModal"'):]
+        self.assertIn('z-[60]', modal_tag[:200])                                  # above the wizard (z-50)
 
 
 @ISOLATED_CACHE
