@@ -87,9 +87,10 @@ def start():
     scheduler.add_job(
         battery_intervention_due_date_reminder_job,
         "cron",
-        hour=12,
-        minute=10,
-        misfire_grace_time=300,
+        hour=8,
+        minute=0,
+        timezone=settings.TIME_ZONE,
+        misfire_grace_time=600,
         max_instances=1,
         id="battery_intervention_due_date_reminder",
     )
