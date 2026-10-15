@@ -11,8 +11,11 @@ from dashboard.models import GroupAccess, Page, Project
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog, InterventionStatusChange
 from vehicle.models.capa_action import CAPAAction  # noqa: F401  (registers reverse relations)
 from vehicle.models.lesson_learned import LessonsLearned  # noqa: F401
-from vehicle.models.risk_assesment import RiskAssessment  # noqa: F401
-from vehicle.service.intervention_rules import flag_failed_fixes, overdue_logs, recent_fixes, recurrence_count
+from vehicle.models.resolver_name import ResolverName
+from vehicle.models.risk_assesment import RiskAssessment
+from vehicle.service.intervention_rules import (
+    RISK_DEFAULTS_BY_ALARM, flag_failed_fixes, overdue_logs, recent_fixes, recurrence_count,
+)
 
 
 # The single-session middleware keys on user id in the shared cache, so a test user whose id
@@ -489,6 +492,50 @@ class OverdueDigestTests(TestCase):
 
 
 
+class StatusHistoryAdminTests(TestCase):
+    """The status history has its own read-only admin page."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser('history-root', 'root@example.com', 'pw')
+        self.client.force_login(self.admin)
+
+    def test_the_history_is_listed_with_issue_vehicle_and_who_changed_it(self):
+        log = make_log(vehicle_number='MH77HIST01')
+        log.status = 'in_progress'
+        log.save(user=self.admin)
+        resp = self.client.get('/admin/vehicle/interventionstatuschange/')
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode()
+        self.assertIn(log.issue_id, html)
+        self.assertIn('MH77HIST01', html)
+        self.assertIn('history-root', html)
+        self.assertIn('in_progress', html)
+
+    def test_it_can_be_searched_and_filtered(self):
+        a = make_log(vehicle_number='MH77HIST02')
+        b = make_log(vehicle_number='MH77HIST03')
+        resp = self.client.get('/admin/vehicle/interventionstatuschange/', {'q': a.issue_id})
+        html = resp.content.decode()
+        self.assertIn('MH77HIST02', html)
+        self.assertNotIn('MH77HIST03', html)
+        self.assertEqual(self.client.get('/admin/vehicle/interventionstatuschange/', {'to_status__exact': 'open'}).status_code, 200)
+
+    def test_it_is_read_only(self):
+        log = make_log()
+        change = log.status_history.first()
+        self.assertEqual(self.client.get('/admin/vehicle/interventionstatuschange/add/').status_code, 403)
+        self.assertEqual(self.client.post(f'/admin/vehicle/interventionstatuschange/{change.pk}/delete/').status_code, 403)
+        self.assertEqual(self.client.post(f'/admin/vehicle/interventionstatuschange/{change.pk}/change/', {'to_status': 'closed'}).status_code, 403)
+        change.refresh_from_db()
+        self.assertEqual(change.to_status, 'open')
+
+    def test_the_ticket_page_still_shows_it_inline(self):
+        log = make_log()
+        resp = self.client.get(f'/admin/vehicle/batteryinterventionlog/{log.pk}/change/')
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn('Status history', resp.content.decode())
+
+
 class ResolutionRulesModelTests(TestCase):
     def test_missing_resolution_details_lists_what_is_blank(self):
         log = make_log()
@@ -784,6 +831,166 @@ class WizardViewTests(TestCase):
         self.assertIn('id="logModalBack"', html)
         modal_tag = html[html.index('<div id="logModal"'):]
         self.assertIn('z-[60]', modal_tag[:200])                                  # above the wizard (z-50)
+
+
+@ISOLATED_CACHE
+class FieldSuggestionTests(TestCase):
+    """Wording the team reuses for the same alarm, and owner choices."""
+
+    URL = '/ultratech/vehicle/battery-intervention-logs/field-suggestions/'
+
+    def setUp(self):
+        project = Project.objects.create(name='ULTRATECH', is_active=True)
+        page = Page.objects.create(code='207', name='Battery Intervention Logs')
+        group = Group.objects.create(name='Suggestion Editors')
+        ga = GroupAccess.objects.create(group=group)
+        ga.projects.add(project)
+        ga.pages.add(page)
+        self.user = User.objects.create_user(username='sugg-user', password='x', first_name='Sam', last_name='Suggest')
+        self.user.profile.group = group
+        self.user.profile.save()
+        self.client = Client()
+        self.client.force_login(self.user)
+        session = self.client.session
+        session['selected_project'] = 'ULTRATECH'
+        session.save()
+
+    def log(self, **kw):
+        kw.setdefault('depot', 'ULTRATECH')
+        kw.setdefault('alarm_type', 'temperature_overheating')
+        return make_log(**kw)
+
+    def get(self, fields, alarm='temperature_overheating'):
+        resp = self.client.get(self.URL, {'fields': fields, 'alarm_type': alarm})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        return resp.json()
+
+    def texts(self, payload, field):
+        return [(x['text'], x['count']) for x in payload['suggestions'][field]]
+
+    def test_only_wording_used_more_than_once_is_suggested(self):
+        for _ in range(3):
+            self.log(solution='Topped up coolant and bled the system')
+        for _ in range(2):
+            self.log(solution='Replaced the cooling fan')
+        self.log(solution='A one-off fix nobody repeated')
+        got = self.texts(self.get('solution'), 'solution')
+        self.assertEqual(got, [('Topped up coolant and bled the system', 3), ('Replaced the cooling fan', 2)])
+
+    def test_the_same_wording_with_different_case_and_spacing_counts_together(self):
+        self.log(cause='Low coolant level in the reservoir')
+        self.log(cause='  low COOLANT level in the reservoir ')
+        got = self.texts(self.get('cause'), 'cause')
+        self.assertEqual([c for _t, c in got], [2])
+
+    def test_wording_for_the_same_problem_is_shared_across_alarm_names(self):
+        self.log(alarm_type='temperature', solution='Topped up coolant and bled the system')   # auto-generated name
+        self.log(alarm_type='thermal_runaway', solution='Topped up coolant and bled the system')
+        got = self.texts(self.get('solution', alarm='temperature_overheating'), 'solution')
+        self.assertEqual(got, [('Topped up coolant and bled the system', 2)])
+
+    def test_another_alarm_or_project_is_not_mixed_in(self):
+        self.log(alarm_type='bms_fault', solution='Reset the BMS and re-flashed it')
+        self.log(alarm_type='bms_fault', solution='Reset the BMS and re-flashed it')
+        self.log(depot='NAGPUR', solution='Topped up coolant and bled the system')
+        self.log(depot='NAGPUR', solution='Topped up coolant and bled the system')
+        self.assertEqual(self.get('solution')['suggestions']['solution'], [])
+        self.assertEqual(self.texts(self.get('solution', alarm='bms_fault'), 'solution'),
+                         [('Reset the BMS and re-flashed it', 2)])
+
+    def test_too_short_or_too_long_text_is_never_suggested(self):
+        for _ in range(2):
+            self.log(observation='ok')
+            self.log(observation='x' * 401)
+            self.log(observation='')
+        self.assertEqual(self.get('observation')['suggestions']['observation'], [])
+
+    def test_at_most_five_suggestions_most_used_first(self):
+        for n in range(7):
+            for _ in range(n + 2):
+                self.log(preventive_measures=f'Inspect the clamps every {n + 1} weeks')
+        got = self.texts(self.get('preventive_measures'), 'preventive_measures')
+        self.assertEqual(len(got), 5)
+        self.assertEqual([c for _t, c in got], [8, 7, 6, 5, 4])
+
+    def test_risk_fields_come_from_risk_assessments_of_the_same_alarm_and_project(self):
+        def assess(log, controls):
+            RiskAssessment.objects.create(intervention=log, hazard_type='thermal_overheating', likelihood=3,
+                                          severity=4, detectability=2, current_controls=controls,
+                                          detection_gap='No alert below 40 litres')
+        for _ in range(2):
+            assess(self.log(), 'Weekly coolant level inspection')
+        assess(self.log(depot='NAGPUR'), 'Weekly coolant level inspection')
+        assess(self.log(alarm_type='bms_fault'), 'Weekly coolant level inspection')
+        payload = self.get('current_controls,detection_gap')
+        self.assertEqual(self.texts(payload, 'current_controls'), [('Weekly coolant level inspection', 2)])
+        self.assertEqual(self.texts(payload, 'detection_gap'), [('No alert below 40 litres', 2)])
+
+    def test_unknown_fields_are_ignored(self):
+        payload = self.get('remarks,issue,solution,../etc')
+        self.assertEqual(list(payload['suggestions']), ['solution'])
+        self.assertEqual(self.get('')['suggestions'], {})
+
+    def test_without_an_alarm_it_suggests_project_wide_wording(self):
+        for alarm in ('bms_fault', 'leakage'):
+            self.log(alarm_type=alarm, solution='Replaced the faulty connector')
+        got = self.texts(self.get('solution', alarm=''), 'solution')
+        self.assertEqual(got, [('Replaced the faulty connector', 2)])
+
+    def test_owner_options_recent_then_resolvers_then_me_without_repeats(self):
+        self.log(owner='Pratik', vehicle_number='MH00AA0001')
+        self.log(owner='  pratik ', vehicle_number='MH00AA0002')
+        self.log(owner='Devashish', vehicle_number='MH00AA0003')
+        self.log(depot='NAGPUR', owner='Somebody Elsewhere', vehicle_number='MH00AA0004')
+        ResolverName.objects.create(name='Ukey', project='ULTRATECH', is_active=True)
+        ResolverName.objects.create(name='pratik', project='ULTRATECH', is_active=True)
+        ResolverName.objects.create(name='Inactive Person', project='ULTRATECH', is_active=False)
+        owners = self.get('owner')['owners']
+        self.assertEqual(owners['me'], 'Sam Suggest')
+        options = owners['options']
+        self.assertEqual(len({o.lower().strip() for o in options}), len(options))        # no repeats
+        self.assertIn('Ukey', options)
+        self.assertIn('Sam Suggest', options)
+        self.assertNotIn('Somebody Elsewhere', options)                                   # another project
+        self.assertNotIn('Inactive Person', options)
+        self.assertEqual(options[-1], 'Sam Suggest')                                      # you come last
+        self.assertLess(options.index('Devashish'), options.index('Ukey'))                # recent before the resolver list
+
+    def test_owners_are_only_returned_when_asked_for(self):
+        self.assertNotIn('owners', self.get('solution'))
+
+    def test_login_is_required(self):
+        resp = Client().get(self.URL, {'fields': 'solution'})
+        self.assertEqual(resp.status_code, 302)
+
+    def test_the_page_has_the_template_bar_the_risk_defaults_and_a_per_user_store(self):
+        html = self.client.get('/ultratech/vehicle/battery-intervention-logs/').content.decode()
+        self.assertIn('id="templateBar"', html)
+        self.assertIn("const USER_ID = '%s'" % self.user.pk, html)                # each user's suggestions are kept apart
+        self.assertIn('"thermal_runaway"', html)                                  # the risk defaults are embedded
+        self.assertIn('field-suggestions/', html)
+
+
+class RiskDefaultsTests(TestCase):
+    def test_every_manual_alarm_except_other_has_a_starting_assessment(self):
+        from vehicle.forms import FirstNoticeForm
+        offered = {value for value, _ in FirstNoticeForm.ALARM_TYPE_OPTIONS} - {'other'}
+        self.assertTrue(offered <= set(RISK_DEFAULTS_BY_ALARM), offered - set(RISK_DEFAULTS_BY_ALARM))
+
+    def test_defaults_only_use_values_the_form_accepts(self):
+        from vehicle.forms import RiskAssessmentForm
+        hazards = {v for v, _ in RiskAssessmentForm.HAZARD_TYPE_CHOICES if v}
+        scopes = {v for v, _ in RiskAssessmentForm.HAZARD_SCOPE_CHOICES if v}
+        for alarm, d in RISK_DEFAULTS_BY_ALARM.items():
+            with self.subTest(alarm=alarm):
+                self.assertIn(d['hazard_type'], hazards)
+                self.assertIn(d['hazard_scope'], scopes)
+                for rating in ('likelihood', 'severity', 'detectability'):
+                    self.assertIn(d[rating], range(1, 6))
+
+    def test_auto_generated_alarm_names_have_presets_too(self):
+        for alarm in ('temperature', 'voltage_imbalance', 'soc_imbalance'):
+            self.assertIn(alarm, RISK_DEFAULTS_BY_ALARM)
 
 
 @ISOLATED_CACHE

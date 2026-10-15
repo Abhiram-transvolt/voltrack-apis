@@ -4,7 +4,8 @@ from datetime import date, timedelta
 
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Case, Count, DateField, F, IntegerField, Q, Value, When
+from django.db.models import Case, Count, DateField, F, IntegerField, Max, Q, Value, When
+from django.db.models.functions import Length, Lower, Trim
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -20,6 +21,7 @@ from vehicle.forms import (
     RiskAssessmentForm,
     CAPAActionForm,
     LessonsLearnedForm,
+    _get_resolver_choices,
 )
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog, BatteryInterventionAttachment
 from vehicle.models.risk_assesment import RiskAssessment
@@ -36,6 +38,7 @@ from vehicle.service.intervention_rules import (
     normalise_vehicle,
     recent_fixes,
     recurrence_count,
+    RISK_DEFAULTS_BY_ALARM,
     recurrence_start,
     vehicle_logs,
     with_alarm_key,
@@ -53,6 +56,7 @@ __all__ = [
     'battery_intervention_log_details_api',
     'battery_intervention_suggestions',
     'battery_intervention_resolve',
+    'battery_intervention_field_suggestions',
     'battery_intervention_first_notice_create',
     'battery_intervention_first_notice_update',
     'battery_intervention_rca_update',
@@ -232,6 +236,72 @@ def _vehicle_history(log):
         'summary': summary,
         'tickets': [{**_brief(t), 'is_current': t.pk == log.pk} for t in tickets[:12]],
     }
+
+
+# Fields whose wording people reuse, and where each one lives.
+SUGGESTION_LOG_FIELDS = ('cause', 'solution', 'preventive_measures', 'observation')
+SUGGESTION_RISK_FIELDS = ('current_controls', 'detection_gap')
+SUGGESTION_MIN_LENGTH, SUGGESTION_MAX_LENGTH = 8, 400
+SUGGESTION_MIN_USES, SUGGESTION_LIMIT = 2, 5
+
+
+def _common_values(queryset, field, alarm_field, depot_field, group, project):
+    """The wording used most often for ``field`` on tickets of the same alarm in this project."""
+    qs = with_alarm_key(queryset, alarm_field)
+    if group:
+        qs = qs.filter(_alarm_key__in=group)
+    if project:
+        qs = qs.filter(**{f'{depot_field}__iexact': project})
+    rows = (
+        qs.exclude(**{f'{field}__isnull': True})
+        .annotate(_norm=Lower(Trim(field)), _len=Length(field))
+        .filter(_len__gte=SUGGESTION_MIN_LENGTH, _len__lte=SUGGESTION_MAX_LENGTH)
+        .values('_norm')
+        .annotate(n=Count('id'), text=Max(field))
+        .filter(n__gte=SUGGESTION_MIN_USES)       # one-off wording is not a suggestion
+        .order_by('-n', '-text')[:SUGGESTION_LIMIT]
+    )
+    return [{'text': (row['text'] or '').strip(), 'count': row['n']} for row in rows]
+
+
+@login_required
+@require_GET
+def battery_intervention_field_suggestions(request):
+    """
+    Wording other people in this project reused for the same alarm (cause, solution, preventive
+    measures, observation, current controls, detection gap), and owner choices: recent owners in the
+    project, the resolver list, and the current user. Query: ``fields`` (comma separated), ``alarm_type``.
+    """
+    requested = [f.strip() for f in (request.GET.get('fields') or '').split(',')]
+    fields = [f for f in dict.fromkeys(requested) if f in SUGGESTION_LOG_FIELDS + SUGGESTION_RISK_FIELDS + ('owner',)][:8]
+    group = alarm_group((request.GET.get('alarm_type') or '').strip())
+    project = request.session.get('selected_project')
+
+    suggestions = {}
+    for field in fields:
+        if field in SUGGESTION_LOG_FIELDS:
+            suggestions[field] = _common_values(
+                BatteryInterventionLog.objects, field, 'alarm_type', 'depot', group, project)
+        elif field in SUGGESTION_RISK_FIELDS:
+            suggestions[field] = _common_values(
+                RiskAssessment.objects, field, 'intervention__alarm_type', 'intervention__depot', group, project)
+
+    payload = {'success': True, 'suggestions': suggestions}
+    if 'owner' in fields:
+        logs = BatteryInterventionLog.objects.exclude(owner__isnull=True).exclude(owner='')
+        if project:
+            logs = logs.filter(depot__iexact=project)
+        recent = [r['owner'] for r in logs.values('owner').annotate(last=Max('updated_at')).order_by('-last')[:8]]
+        resolvers = [value for value, _label in _get_resolver_choices(project_name=project) if value and value != '__other__']
+        me = request.user.get_full_name().strip() or request.user.username
+        ordered, seen = [], set()
+        for name in recent + resolvers + [me]:
+            key = (name or '').strip().lower()
+            if key and key not in seen:
+                seen.add(key)
+                ordered.append(name.strip())
+        payload['owners'] = {'recent': recent, 'resolvers': resolvers, 'me': me, 'options': ordered}
+    return JsonResponse(payload)
 
 
 def _parse_date(value, default):
@@ -569,6 +639,7 @@ def battery_intervention_logs(request):
         'review_offsets_json': json.dumps(BatteryInterventionLog.REVIEW_OFFSET_DAYS),
         'alarm_severity_json': json.dumps(BatteryInterventionLog.ALARM_DEFAULT_SEVERITY),
         'target_days_json': json.dumps(BatteryInterventionLog.TARGET_CLOSURE_DAYS),
+        'risk_defaults_json': json.dumps(RISK_DEFAULTS_BY_ALARM),
     })
     return render(request, 'vehicle/battery_intervention_logs.html', context)
 

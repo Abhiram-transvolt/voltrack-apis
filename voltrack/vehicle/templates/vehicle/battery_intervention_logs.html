@@ -1496,6 +1496,23 @@
                     <div class="wizard-panel hidden" data-step="2">
                         <h3 class="text-sm font-bold text-blue-600 mb-4">RCA</h3>
                         <div id="similarIssues" class="hidden mb-5 rounded-lg border border-blue-200 bg-blue-50/60 p-3"></div>
+
+                        <!-- Saved write-ups (cause, solution, preventive measures, observation) kept in this browser -->
+                        <div id="templateBar" class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs">
+                            <span class="font-medium text-gray-600">Templates</span>
+                            <select id="templateSelect" class="max-w-[16rem] rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800 focus:outline-none focus:ring-1 focus:ring-blue-500"></select>
+                            <label class="inline-flex items-center gap-1 text-gray-600"><input type="checkbox" id="templateReplace" class="rounded border-gray-300"> Replace my text</label>
+                            <button type="button" id="templateApply" class="rounded bg-blue-600 px-2.5 py-1 font-medium text-white hover:bg-blue-700">Apply</button>
+                            <button type="button" id="templateDelete" class="hidden rounded border border-gray-300 px-2.5 py-1 text-gray-600 hover:bg-white">Delete</button>
+                            <span class="mx-1 hidden h-4 w-px bg-gray-300 sm:inline-block"></span>
+                            <button type="button" id="templateSaveToggle" class="rounded border border-gray-300 bg-white px-2.5 py-1 font-medium text-gray-700 hover:bg-gray-100">Save current as template</button>
+                            <span id="templateSaveBox" class="hidden inline-flex items-center gap-1">
+                                <input type="text" id="templateName" maxlength="60" placeholder="Template name"
+                                    class="w-44 rounded border border-gray-300 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500">
+                                <button type="button" id="templateSave" class="rounded bg-green-600 px-2.5 py-1 font-medium text-white hover:bg-green-700">Save</button>
+                                <button type="button" id="templateCancel" class="rounded border border-gray-300 px-2.5 py-1 text-gray-600 hover:bg-white">Cancel</button>
+                            </span>
+                        </div>
                         <form id="rcaForm" method="POST" data-action-template="./__ID__/rca/" class="space-y-4">
                             {% csrf_token %}
                             <div>
@@ -3615,6 +3632,7 @@
         $('resolveSolution').value = ctx.solution || '';
         $('resolveError').classList.add('hidden');
         $('resolveDialog').showModal();
+        if (window.suggestForResolve) window.suggestForResolve();
     }
 
     window.openResolveDialog = function (event, button) {
@@ -3686,6 +3704,7 @@
                 return;
             }
             $('resolveDialog').close();
+            if (window.suggestRecord) window.suggestRecord('solution', body.get('solution'));
             showToast(json.message, 'success');
             if (resolveContext.onDone) resolveContext.onDone(json);
         } catch (err) {
@@ -3853,6 +3872,413 @@
     };
 })();
 </script>
+
+<script>
+// Saved suggestions for the risk, RCA and owner fields: what each user typed before (kept in this browser, per user,
+// ranked by how often and how recently it was used), what the team usually writes for the same alarm, saved write-up
+// templates, an owner picker, and a starting risk assessment per alarm.
+(function () {
+    'use strict';
+    const USER_ID = '{{ request.user.id|default:"anon" }}';
+    const SUGGEST_URL = "{% url 'vehicle:battery_intervention_field_suggestions' %}";
+    const RISK_DEFAULTS = {{ risk_defaults_json|default:'{}'|safe }};
+    const PREFIX = 'voltrack:suggest:' + USER_ID + ':';
+
+    const MAX_SAVED = 12;        // snippets kept per field
+    const MAX_TEMPLATES = 20;
+    const MIN_LEN = 8;           // anything shorter is not worth reusing
+    const MAX_LEN = 400;         // longer than this is a one-off write-up, not a snippet
+    const SHOW_MINE = 3;
+    const SHOW_TEAM = 3;
+
+    const FIELD_IDS = {
+        current_controls: 'id_risk-current_controls',
+        detection_gap: 'id_risk-detection_gap',
+        cause: 'id_rca-cause',
+        solution: 'id_rca-solution',
+        preventive_measures: 'id_rca-preventive_measures',
+        observation: 'id_rca-observation',
+        owner: 'id_intervention-owner',
+    };
+    const STEP_FIELDS = {
+        1: ['current_controls', 'detection_gap'],
+        2: ['cause', 'solution', 'preventive_measures', 'observation'],
+        3: ['owner'],
+    };
+    const TEMPLATE_FIELDS = ['cause', 'solution', 'preventive_measures', 'observation'];
+    const FIELD_LABELS = { cause: 'cause', solution: 'solution', preventive_measures: 'preventive measures', observation: 'observation' };
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const clean = (t) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
+    const keyOf = (t) => clean(t).toLowerCase();
+    const short = (t, n) => (t.length > (n || 44) ? t.slice(0, (n || 44) - 1).trimEnd() + '\u2026' : t);
+
+    // ── Local store (per user, per browser) ─────────────────────────────────────
+    const storage = {
+        get(key) { try { return JSON.parse(localStorage.getItem(PREFIX + key) || 'null'); } catch (e) { return null; } },
+        set(key, value) { try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); } catch (e) { /* storage full or blocked */ } },
+    };
+    const byRank = (a, b) => (b.n - a.n) || (b.l - a.l);          // most used first, then most recent
+
+    // What is worth saving from a field's text: one short line as it is; a longer entry as its separate lines.
+    function snippetsFrom(text, single) {
+        const raw = String(text == null ? '' : text);
+        if (single) { const v = clean(raw); return v.length >= 2 && v.length <= 80 ? [v] : []; }
+        const lines = raw.split(/\r?\n/).map(clean).filter(Boolean).slice(0, 6);
+        return lines.filter((l) => l.length >= MIN_LEN && l.length <= MAX_LEN);
+    }
+
+    function load(field) {
+        const list = storage.get(field);
+        return Array.isArray(list) ? list.filter((e) => e && e.t).sort(byRank) : [];
+    }
+
+    function record(field, text, single) {
+        const items = snippetsFrom(text, single);
+        if (!items.length) return 0;
+        const list = load(field);
+        const now = Date.now();
+        const touched = new Set();
+        items.forEach((t, i) => {
+            const k = keyOf(t);
+            const hit = list.find((e) => keyOf(e.t) === k);
+            if (hit) { hit.n += 1; hit.l = now + i; hit.t = t; touched.add(hit); }
+            else { const entry = { t: t, n: 1, l: now + i }; list.push(entry); touched.add(entry); }
+        });
+        // Over the limit: drop the least used (then oldest) entry, never one that was just saved.
+        while (list.length > MAX_SAVED) {
+            const victims = list.filter((e) => !touched.has(e)).sort((a, b) => (a.n - b.n) || (a.l - b.l));
+            if (!victims.length) break;
+            list.splice(list.indexOf(victims[0]), 1);
+        }
+        storage.set(field, list.sort(byRank));
+        return items.length;
+    }
+
+    function removeSaved(field, text) {
+        const k = keyOf(text);
+        storage.set(field, load(field).filter((e) => keyOf(e.t) !== k));
+    }
+
+    // ── What the team usually writes for this alarm (from past tickets) ─────────
+    const team = {};
+    let teamOwners = null;
+    let teamKey = null;
+
+    function alarmKey() {
+        const select = $('id_first_notice-alarm_type');
+        let v = select ? select.value : '';
+        if (v === 'other') v = ($('id_first_notice-alarm_type_other') || {}).value || '';
+        return String(v || '').trim();
+    }
+
+    async function loadTeam(fields) {
+        const alarm = alarmKey();
+        const key = alarm.toLowerCase();
+        if (teamKey !== key) {            // a different alarm means different wording
+            teamKey = key;
+            Object.keys(team).forEach((f) => { delete team[f]; });
+            teamOwners = null;
+        }
+        const missing = fields.filter((f) => (f === 'owner' ? !teamOwners : !(f in team)));
+        if (!missing.length) return;
+        try {
+            const params = new URLSearchParams({ fields: missing.join(','), alarm_type: alarm });
+            const resp = await fetch(SUGGEST_URL + '?' + params, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            missing.forEach((f) => { if (f !== 'owner') team[f] = (data.suggestions || {})[f] || []; });
+            if (data.owners) {
+                teamOwners = data.owners;
+                team.owner = (data.owners.recent || []).slice(0, SHOW_TEAM).map((name) => ({ text: name, count: 0 }));
+            }
+        } catch (e) { /* suggestions are a convenience; the form works without them */ }
+    }
+
+    // ── Chip rows under the fields ─────────────────────────────────────────────
+    function chip(text, kind, count, field) {
+        const mine = kind === 'mine';
+        const tip = text + (count ? ' (used ' + count + ' times)' : '');
+        return '<span class="inline-flex max-w-full items-center rounded-full border '
+            + (mine ? 'border-gray-300 bg-white text-gray-700' : 'border-blue-200 bg-blue-50 text-blue-800') + '">'
+            + '<button type="button" data-sugg-use="' + esc(text) + '" title="' + esc(tip) + '" class="max-w-[17rem] truncate px-2.5 py-0.5 hover:underline">' + esc(short(text)) + '</button>'
+            + (mine ? '<button type="button" data-sugg-del="' + esc(text) + '" aria-label="Remove saved suggestion" class="pl-0.5 pr-2 text-gray-400 hover:text-red-600">\u00d7</button>' : '')
+            + '</span>';
+    }
+
+    function renderRow(field, targetId, rowId) {
+        const targetEl = $(targetId || FIELD_IDS[field]);
+        if (!targetEl) return;
+        const id = rowId || 'sugg-' + field;
+        let row = $(id);
+        if (!row) {
+            row = document.createElement('div');
+            row.id = id;
+            row.dataset.field = field;
+            row.dataset.target = targetId || FIELD_IDS[field];
+            (targetEl.closest && targetEl.closest('label') || targetEl).insertAdjacentElement('afterend', row);
+        }
+        const mine = load(field);
+        const expanded = row.dataset.expanded === '1';
+        const shown = expanded ? mine : mine.slice(0, SHOW_MINE);
+        const hidden = mine.length - shown.length;
+        const mineKeys = new Set(mine.map((e) => keyOf(e.t)));
+        const common = (team[field] || []).filter((x) => !mineKeys.has(keyOf(x.text))).slice(0, SHOW_TEAM);
+        if (!shown.length && !common.length) { row.className = 'hidden'; row.innerHTML = ''; return; }
+
+        const label = (text) => '<span class="text-[11px] font-medium uppercase tracking-wide text-gray-400">' + text + '</span>';
+        let html = '';
+        if (shown.length) html += label('Last used') + shown.map((e) => chip(e.t, 'mine', e.n, field)).join('');
+        if (hidden > 0) html += '<button type="button" data-sugg-more class="text-[11px] font-medium text-blue-600 hover:underline">+' + hidden + ' more</button>';
+        if (expanded && mine.length > SHOW_MINE) html += '<button type="button" data-sugg-more class="text-[11px] font-medium text-blue-600 hover:underline">show less</button>';
+        if (common.length) html += label(field === 'owner' ? 'Recent in project' : 'Common for this alarm') + common.map((x) => chip(x.text, 'team', x.count, field)).join('');
+        row.className = 'mt-1.5 flex flex-wrap items-center gap-1.5 text-xs';
+        row.innerHTML = html;
+    }
+
+    function insertInto(row, text) {
+        const field = row.dataset.field;
+        const el = $(row.dataset.target);
+        if (!el) return;
+        if (field === 'owner') {
+            el.value = text;
+        } else if (!clean(el.value)) {
+            el.value = text;
+        } else if (keyOf(el.value).indexOf(keyOf(text)) === -1) {
+            el.value = String(el.value).replace(/\s+$/, '') + '\n' + text;   // add to what is already there
+        }
+        if (el.dispatchEvent) el.dispatchEvent(new Event('input', { bubbles: true }));
+        if (el.focus) el.focus();
+    }
+
+    // ── Owner: pick from recent owners, the resolver list and yourself ─────────
+    function depotKey() {
+        const select = $('id_first_notice-project_depot');
+        return String((select && select.value) || '').trim().toLowerCase();
+    }
+    function fillOwnerOptions() {
+        const input = $(FIELD_IDS.owner);
+        if (!input) return;
+        let list = $('ownerOptions');
+        if (!list) {
+            list = document.createElement('datalist');
+            list.id = 'ownerOptions';
+            document.body.appendChild(list);
+        }
+        const seen = new Set();
+        const names = load('owner').map((e) => e.t).concat((teamOwners && teamOwners.options) || []);
+        const options = names.filter((n) => { const k = keyOf(n); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+        list.innerHTML = options.map((n) => '<option value="' + esc(n) + '"></option>').join('');
+        input.setAttribute('list', 'ownerOptions');
+        input.setAttribute('autocomplete', 'off');
+    }
+    function prefillOwner() {
+        const input = $(FIELD_IDS.owner);
+        if (!input || clean(input.value)) return;
+        const remembered = (storage.get('ownerByDepot') || {})[depotKey()];
+        if (remembered) input.value = remembered;
+    }
+    function rememberOwner(value) {
+        const v = clean(value);
+        if (!v) return;
+        const map = storage.get('ownerByDepot') || {};
+        map[depotKey()] = v;
+        storage.set('ownerByDepot', map);
+    }
+
+    // ── Risk: a starting assessment for the alarm, only when the step is still blank ─
+    function applyRiskDefaults() {
+        const defaults = RISK_DEFAULTS[alarmKey().toLowerCase().replace(/\s+/g, '_')];
+        if (!defaults) return;
+        const ids = ['id_risk-hazard_type', 'id_risk-hazard_scope', 'id_risk-likelihood', 'id_risk-severity', 'id_risk-detectability'];
+        if (ids.some((id) => { const el = $(id); return el && String(el.value || '').trim() !== ''; })) return;
+        const setSelect = (id, value) => {
+            const el = $(id);
+            if (!el || !value) return;
+            const exists = !el.options || Array.prototype.some.call(el.options, (o) => o.value === value);
+            if (exists) el.value = value;
+        };
+        setSelect('id_risk-hazard_type', defaults.hazard_type);
+        setSelect('id_risk-hazard_scope', defaults.hazard_scope);
+        if (window.syncRatingWidget) {
+            window.syncRatingWidget('id_risk-likelihood', defaults.likelihood);
+            window.syncRatingWidget('id_risk-severity', defaults.severity);
+            window.syncRatingWidget('id_risk-detectability', defaults.detectability);
+        }
+        if (window.updateRpnDisplay) window.updateRpnDisplay();
+    }
+
+    // ── Templates: a whole write-up saved under a name ────────────────────────────
+    const loadTemplates = () => { const l = storage.get('templates'); return Array.isArray(l) ? l.filter((x) => x && x.name) : []; };
+
+    function renderTemplates() {
+        const select = $('templateSelect');
+        if (!select) return;
+        const alarm = alarmKey().toLowerCase();
+        const all = loadTemplates().sort(byRank);
+        const forAlarm = all.filter((x) => alarm && x.alarm === alarm);
+        const others = all.filter((x) => !(alarm && x.alarm === alarm));
+        const opts = (list) => list.map((x) => '<option value="' + esc(x.name) + '">' + esc(short(x.name, 40)) + '</option>').join('');
+        select.innerHTML = '<option value="">' + (all.length ? 'Choose a saved template\u2026' : 'No templates saved yet') + '</option>'
+            + (forAlarm.length ? '<optgroup label="For this alarm">' + opts(forAlarm) + '</optgroup>' : '')
+            + (others.length ? '<optgroup label="' + (forAlarm.length ? 'Other templates' : 'Saved templates') + '">' + opts(others) + '</optgroup>' : '');
+        const del = $('templateDelete');
+        if (del) del.classList.toggle('hidden', true);
+    }
+
+    function currentWriteUp() {
+        const out = {};
+        TEMPLATE_FIELDS.forEach((f) => { const el = $(FIELD_IDS[f]); out[f] = el ? String(el.value || '').trim() : ''; });
+        return out;
+    }
+
+    function saveTemplate(name) {
+        const label = clean(name);
+        const content = currentWriteUp();
+        if (!label) return { ok: false, error: 'Give the template a name.' };
+        if (!TEMPLATE_FIELDS.some((f) => content[f])) return { ok: false, error: 'Fill in at least one of cause, solution, preventive measures or observation first.' };
+        const list = loadTemplates();
+        const k = keyOf(label);
+        const existing = list.find((x) => keyOf(x.name) === k);
+        const entry = Object.assign({ name: label, alarm: alarmKey().toLowerCase(), n: existing ? existing.n : 0, l: Date.now() }, content);
+        if (existing) list.splice(list.indexOf(existing), 1, entry); else list.push(entry);
+        while (list.length > MAX_TEMPLATES) {
+            const victims = list.filter((x) => x !== entry).sort((a, b) => (a.n - b.n) || (a.l - b.l));
+            list.splice(list.indexOf(victims[0]), 1);
+        }
+        storage.set('templates', list);
+        return { ok: true, replaced: Boolean(existing) };
+    }
+
+    function applyTemplate(name, replace) {
+        const list = loadTemplates();
+        const tpl = list.find((x) => keyOf(x.name) === keyOf(name));
+        if (!tpl) return { filled: [], kept: [] };
+        const filled = [];
+        const kept = [];
+        TEMPLATE_FIELDS.forEach((f) => {
+            const el = $(FIELD_IDS[f]);
+            if (!el || !tpl[f]) return;
+            if (replace || !clean(el.value)) { el.value = tpl[f]; filled.push(FIELD_LABELS[f]); } else { kept.push(FIELD_LABELS[f]); }
+            if (el.dispatchEvent) el.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        tpl.n = (tpl.n || 0) + 1;
+        tpl.l = Date.now();
+        storage.set('templates', list);
+        return { filled: filled, kept: kept };
+    }
+
+    function deleteTemplate(name) {
+        storage.set('templates', loadTemplates().filter((x) => keyOf(x.name) !== keyOf(name)));
+    }
+
+    // ── Saving what was just used ─────────────────────────────────────────────
+    function saveFields(fields) {
+        fields.forEach((f) => { const el = $(FIELD_IDS[f]); if (el) record(f, el.value, f === 'owner'); });
+        fields.forEach((f) => renderRow(f));
+    }
+
+    window.suggestRecord = function (field, text) { record(field, text, field === 'owner'); };
+
+    window.suggestForResolve = async function () {
+        renderRow('solution', 'resolveSolution', 'sugg-resolve-solution');
+        await loadTeam(['solution']);
+        renderRow('solution', 'resolveSolution', 'sugg-resolve-solution');
+    };
+
+    async function enterStep(step) {
+        const fields = STEP_FIELDS[step];
+        if (!fields) return;
+        fields.forEach((f) => renderRow(f));
+        if (step === 1) applyRiskDefaults();
+        if (step === 2) renderTemplates();
+        if (step === 3) { prefillOwner(); fillOwnerOptions(); }
+        await loadTeam(fields);
+        fields.forEach((f) => renderRow(f));
+        if (step === 3) fillOwnerOptions();
+    }
+
+    // ── Wiring ───────────────────────────────────────────────────────────────────
+    const origSetStep = window.setWizardStep;
+    window.setWizardStep = function (step) {
+        origSetStep.apply(this, arguments);
+        enterStep(step);
+    };
+    const origMark = window.markStepComplete;
+    window.markStepComplete = function (step) {
+        origMark.apply(this, arguments);
+        try {
+            if (step === 1) saveFields(STEP_FIELDS[1]);
+            if (step === 2) saveFields(STEP_FIELDS[2]);
+            if (step === 3) { saveFields(STEP_FIELDS[3]); rememberOwner(($(FIELD_IDS.owner) || {}).value); }
+        } catch (e) { /* never block the wizard over a suggestion */ }
+    };
+
+    document.addEventListener('click', function (e) {
+        const target = e.target;
+        if (!target || !target.closest) return;
+        const use = target.closest('[data-sugg-use]');
+        const del = target.closest('[data-sugg-del]');
+        const more = target.closest('[data-sugg-more]');
+        if (!use && !del && !more) return;
+        const row = target.closest('[data-field]');
+        if (!row) return;
+        if (use) { insertInto(row, use.dataset.suggUse); return; }
+        if (del) { removeSaved(row.dataset.field, del.dataset.suggDel); renderRow(row.dataset.field, row.dataset.target, row.id); return; }
+        row.dataset.expanded = row.dataset.expanded === '1' ? '0' : '1';
+        renderRow(row.dataset.field, row.dataset.target, row.id);
+    });
+
+    document.addEventListener('DOMContentLoaded', function () {
+        const select = $('templateSelect');
+        if (select) select.addEventListener('change', function () {
+            const del = $('templateDelete');
+            if (del) del.classList.toggle('hidden', !this.value);
+        });
+        const apply = $('templateApply');
+        if (apply) apply.addEventListener('click', function () {
+            const name = ($('templateSelect') || {}).value;
+            if (!name) { showToast('Choose a template first.', 'error'); return; }
+            const res = applyTemplate(name, Boolean(($('templateReplace') || {}).checked));
+            let msg = res.filled.length ? 'Applied ' + name + ': ' + res.filled.join(', ') + '.' : 'Nothing new to fill from ' + name + '.';
+            if (res.kept.length) msg += ' Kept your text for ' + res.kept.join(', ') + '.';
+            showToast(msg, res.filled.length ? 'success' : 'error');
+            renderTemplates();
+        });
+        const del = $('templateDelete');
+        if (del) del.addEventListener('click', function () {
+            const name = ($('templateSelect') || {}).value;
+            if (name) { deleteTemplate(name); renderTemplates(); showToast('Template deleted.', 'success'); }
+        });
+        const toggle = $('templateSaveToggle');
+        const box = $('templateSaveBox');
+        if (toggle && box) {
+            toggle.addEventListener('click', function () { box.classList.toggle('hidden'); if (!box.classList.contains('hidden')) $('templateName').focus(); });
+            $('templateCancel').addEventListener('click', function () { box.classList.add('hidden'); });
+            $('templateSave').addEventListener('click', function () {
+                const res = saveTemplate(($('templateName') || {}).value);
+                if (!res.ok) { showToast(res.error, 'error'); return; }
+                const name = clean($('templateName').value);
+                $('templateName').value = '';
+                box.classList.add('hidden');
+                renderTemplates();
+                showToast(res.replaced ? 'Template updated.' : 'Template saved.', 'success');
+            });
+        }
+    });
+
+    // Exposed so the behaviour can be tested outside the page.
+    window.VoltrackSuggest = {
+        snippetsFrom: snippetsFrom, record: record, load: load, removeSaved: removeSaved, renderRow: renderRow,
+        enterStep: enterStep, saveTemplate: saveTemplate, applyTemplate: applyTemplate, deleteTemplate: deleteTemplate,
+        loadTemplates: loadTemplates, renderTemplates: renderTemplates, applyRiskDefaults: applyRiskDefaults,
+        prefillOwner: prefillOwner, loadTeam: loadTeam, team: team,
+    };
+})();
+</script>
+
 
 
 <!-- ═══════════════════════════════════════════════════════════ -->

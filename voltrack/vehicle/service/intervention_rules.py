@@ -48,9 +48,10 @@ def alarm_group(alarm):
     return frozenset({key}) if key else frozenset()
 
 
-def with_alarm_key(qs):
-    """Annotate ``_alarm_key`` so alarms can be compared ignoring case and spaces."""
-    return qs.annotate(_alarm_key=Lower(Replace('alarm_type', Value(' '), Value('_'))))
+def with_alarm_key(qs, field='alarm_type'):
+    """Annotate ``_alarm_key`` so alarms can be compared ignoring case and spaces.
+    ``field`` is the alarm column, e.g. ``'intervention__alarm_type'`` for a related model."""
+    return qs.annotate(_alarm_key=Lower(Replace(field, Value(' '), Value('_'))))
 
 
 def vehicle_logs(vehicle_number):
@@ -166,3 +167,24 @@ def flag_failed_fixes(new_log, actor=None):
                 logger.exception("Could not notify %s about failed fix %s", user, fix.issue_id)
         flagged.append(fix.issue_id)
     return flagged
+
+
+# Suggested risk assessment for each alarm (hazard type, scope, then likelihood / severity / detectability
+# on the form's 1-5 scales). Only ever offered when the risk step is still blank; the user can change any of it.
+_THERMAL = {'hazard_type': 'thermal_overheating', 'hazard_scope': 'pack'}
+_IMBALANCE = {'hazard_type': 'cell_imbalance', 'hazard_scope': 'pack', 'likelihood': 3, 'severity': 3, 'detectability': 3}
+RISK_DEFAULTS_BY_ALARM = {
+    'thermal_runaway': {**_THERMAL, 'likelihood': 3, 'severity': 5, 'detectability': 3},
+    'temperature_overheating': {**_THERMAL, 'likelihood': 3, 'severity': 4, 'detectability': 2},
+    'temperature': {**_THERMAL, 'likelihood': 3, 'severity': 4, 'detectability': 2},
+    'bms_fault': {'hazard_type': 'bms_failure', 'hazard_scope': 'vehicle', 'likelihood': 3, 'severity': 3, 'detectability': 3},
+    'cell_imbalance': _IMBALANCE,
+    'voltage_imbalance': _IMBALANCE,
+    'soc_imbalance': _IMBALANCE,
+    'overcharge': {'hazard_type': 'overcharge', 'hazard_scope': 'pack', 'likelihood': 2, 'severity': 4, 'detectability': 2},
+    'over_discharge': {'hazard_type': 'over_discharge', 'hazard_scope': 'pack', 'likelihood': 2, 'severity': 3, 'detectability': 2},
+    'capacity_degradation': {'hazard_type': 'capacity_degradation', 'hazard_scope': 'pack', 'likelihood': 4, 'severity': 2, 'detectability': 3},
+    'leakage': {'hazard_type': 'chemical_leakage', 'hazard_scope': 'pack', 'likelihood': 2, 'severity': 5, 'detectability': 3},
+    'physical_damage': {'hazard_type': 'physical_damage', 'hazard_scope': 'module', 'likelihood': 2, 'severity': 4, 'detectability': 1},
+    'insulation_failure': {'hazard_type': 'electrical_fault', 'hazard_scope': 'pack', 'likelihood': 2, 'severity': 5, 'detectability': 3},
+}

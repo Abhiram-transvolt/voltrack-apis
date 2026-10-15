@@ -32,6 +32,7 @@ urlpatterns = [
     path('battery-intervention-logs/<int:log_id>/wizard/', views.battery_intervention_wizard_data, name='battery_intervention_wizard_data'),
     path('battery-intervention-logs/<int:log_id>/resolve/', views.battery_intervention_resolve, name='battery_intervention_resolve'),
     path('battery-intervention-logs/suggestions/', views.battery_intervention_suggestions, name='battery_intervention_suggestions'),
+    path('battery-intervention-logs/field-suggestions/', views.battery_intervention_field_suggestions, name='battery_intervention_field_suggestions'),
     path('battery-intervention-logs/<int:log_id>/rca/', views.battery_intervention_rca_update, name='battery_intervention_rca_update'),
     path('battery-intervention-logs/<int:log_id>/intervention/', views.battery_intervention_intervention_update, name='battery_intervention_intervention_update'),
     path('battery-intervention-logs/<int:log_id>/risk/', views.battery_intervention_risk_assessment_save, name='battery_intervention_risk_assessment_save'),

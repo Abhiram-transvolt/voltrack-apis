@@ -56,6 +56,39 @@ class InterventionStatusChangeInline(admin.TabularInline):
         return False
 
 
+@admin.register(InterventionStatusChange)
+class InterventionStatusChangeAdmin(admin.ModelAdmin):
+    """Audit trail of every status change on a battery intervention. Read only."""
+
+    list_display = ('changed_at', 'issue_id', 'vehicle_number', 'from_status', 'to_status', 'changed_by')
+    list_filter = ('to_status', 'from_status', 'changed_at', 'log__depot')
+    search_fields = ('log__issue_id', 'log__vehicle_number', 'changed_by__username',
+                     'changed_by__first_name', 'changed_by__last_name')
+    date_hierarchy = 'changed_at'
+    list_select_related = ('log', 'changed_by')
+    ordering = ('-changed_at', '-id')
+    list_per_page = 50
+
+    @admin.display(description='Issue ID', ordering='log__issue_id')
+    def issue_id(self, obj):
+        return obj.log.issue_id
+
+    @admin.display(description='Vehicle', ordering='log__vehicle_number')
+    def vehicle_number(self, obj):
+        return obj.log.vehicle_number
+
+    # A history entry is a record of what happened: nobody adds, edits or deletes it by hand
+    # (it is removed only together with its ticket).
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(BatteryInterventionLog)
 class BatteryInterventionLogAdmin(ImportExportModelAdmin): 
     """Admin interface for Battery Intervention Logs"""
