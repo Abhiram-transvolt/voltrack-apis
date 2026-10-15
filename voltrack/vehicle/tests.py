@@ -4,11 +4,15 @@ from unittest import mock
 
 from django.contrib.auth.models import Group, User
 from django.core.management import call_command
+from django.db import connection
 from django.test import Client, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from dashboard.models import GroupAccess, Page, Project
-from vehicle.models.batteryInterventionLogs import BatteryInterventionLog, InterventionStatusChange
+from vehicle.models.batteryInterventionLogs import (
+    BatteryInterventionAttachment, BatteryInterventionLog, InterventionStatusChange,
+)
 from vehicle.models.capa_action import CAPAAction  # noqa: F401  (registers reverse relations)
 from vehicle.models.lesson_learned import LessonsLearned  # noqa: F401
 from vehicle.models.resolver_name import ResolverName
@@ -991,6 +995,169 @@ class RiskDefaultsTests(TestCase):
     def test_auto_generated_alarm_names_have_presets_too(self):
         for alarm in ('temperature', 'voltage_imbalance', 'soc_imbalance'):
             self.assertIn(alarm, RISK_DEFAULTS_BY_ALARM)
+
+
+@ISOLATED_CACHE
+class PagePerformanceTests(TestCase):
+    """The logs page reads each list once, counts in one query, and a new ticket needs no reload."""
+
+    URL = '/ultratech/vehicle/battery-intervention-logs/'
+
+    def setUp(self):
+        project = Project.objects.create(name='ULTRATECH', is_active=True)
+        page = Page.objects.create(code='207', name='Battery Intervention Logs')
+        group = Group.objects.create(name='Perf Editors')
+        ga = GroupAccess.objects.create(group=group)
+        ga.projects.add(project)
+        ga.pages.add(page)
+        self.user = User.objects.create_user(username='perf-user', password='x')
+        self.user.profile.group = group
+        self.user.profile.save()
+        self.client = Client()
+        self.client.force_login(self.user)
+        session = self.client.session
+        session['selected_project'] = 'ULTRATECH'
+        session.save()
+        self.today = timezone.localdate()
+
+    def make(self, n, **kw):
+        return [
+            make_log(depot='ULTRATECH', vehicle_number=f'MH50PF{i:04d}', severity=('critical', 'high', 'medium', 'low')[i % 4],
+                     issue_reported_date=self.today - timedelta(days=i % 30), **kw)
+            for i in range(n)
+        ]
+
+    def load(self, query=''):
+        with CaptureQueriesContext(connection) as ctx:
+            resp = self.client.get(self.URL + query)
+        self.assertEqual(resp.status_code, 200)
+        return resp, [q['sql'] for q in ctx.captured_queries]
+
+    def test_the_query_count_does_not_grow_with_the_number_of_rows(self):
+        self.make(5)
+        self.load()                                       # the first request does one-off lookups (access rules)
+        _, few = self.load()
+        self.make(55)
+        _, many = self.load()
+        self.assertEqual(len(few), len(many))             # no query per row
+        self.assertLessEqual(len(many), 23)               # it was 35 before the shared lists and merged counts
+
+    def test_each_shared_list_is_read_once(self):
+        self.make(3)
+        _, queries = self.load()
+        for table in ('vehicle_resolvername', 'dashboard_vehicletype', 'dashboard_depot'):
+            with self.subTest(table=table):
+                self.assertEqual(sum(1 for q in queries if f'FROM "{table}"' in q), 1)
+
+    def test_counts_come_from_one_query_and_are_right(self):
+        self.make(40)
+        resp, queries = self.load()
+        logs = BatteryInterventionLog.objects.filter(depot='ULTRATECH')
+        self.assertEqual(resp.context['total'], logs.count())
+        self.assertEqual(resp.context['critical_count'], logs.filter(severity='critical').count())
+        self.assertEqual(resp.context['overdue_count'], sum(1 for l in logs if l.is_overdue))
+        self.assertEqual(resp.context['page_obj'].paginator.count, resp.context['total'])
+        self.assertLessEqual(sum(1 for q in queries if 'COUNT(' in q), 3)    # the aggregate + attachment counts + alarm filter
+
+    def test_attachment_counts_are_right_for_the_rows_shown(self):
+        a, b, c = self.make(3)
+        BatteryInterventionAttachment.objects.bulk_create([
+            BatteryInterventionAttachment(intervention=a, file='battery_intervention_attachments/x/1.txt'),
+            BatteryInterventionAttachment(intervention=a, file='battery_intervention_attachments/x/2.txt'),
+            BatteryInterventionAttachment(intervention=b, file='battery_intervention_attachments/x/3.txt'),
+        ])
+        resp, _ = self.load()
+        counts = {l.pk: l.attachment_count for l in resp.context['logs']}
+        self.assertEqual((counts[a.pk], counts[b.pk], counts[c.pk]), (2, 1, 0))
+
+    def test_paging_still_works_with_the_known_count(self):
+        self.make(70)
+        resp, _ = self.load('?page=2')
+        self.assertEqual(len(resp.context['logs']), 20)
+        self.assertEqual(resp.context['page_obj'].number, 2)
+        self.assertEqual(resp.context['total'], 70)
+
+    def test_filters_still_narrow_the_counts(self):
+        self.make(20)
+        resp, _ = self.load('?severity=critical')
+        self.assertEqual(resp.context['total'], 5)
+        self.assertEqual(resp.context['critical_count'], 5)
+
+    # -- a new ticket needs no page reload -----------------------------------------------------
+    def create(self):
+        return self.client.post(self.URL + 'first-notice/', {
+            'first_notice-issue_reported_date': self.today.isoformat(),
+            'first_notice-vehicle_number': 'MH50NEW001',
+            'first_notice-alarm_type': 'bms_fault',
+            'first_notice-severity': 'high',
+            'first_notice-status': 'open',
+            'first_notice-issue': 'Brand new',
+        }, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+
+    def test_creating_a_ticket_returns_its_table_row(self):
+        resp = self.create()
+        self.assertEqual(resp.status_code, 200, resp.content)
+        data = resp.json()
+        row = data['row_html']
+        self.assertTrue(row.lstrip().startswith('<tr'))
+        self.assertIn(data['issue_id'], row)
+        self.assertIn('MH50NEW001', row)
+        self.assertIn('data-overdue-slot', row)                               # the same status slots as every row
+        self.assertIn(f'data-log-id="{data["log_id"]}"', row)                 # so the details popup can open it
+        self.assertIn('Mark resolved', row)                                   # a new ticket can be resolved from the list
+
+    def test_the_new_row_is_the_same_markup_as_the_list_row(self):
+        import re
+        data = self.create().json()
+        resp, _ = self.load()
+        html = resp.content.decode()
+        start = html.index(f'data-log-id="{data["log_id"]}"')
+        tr_start = html.rindex('<tr class="hover:bg-blue-50/50', 0, start)
+        list_row = html[tr_start:html.index('</tr>', start) + 5]
+        norm = lambda x: re.sub(r'<td([^>]*)>\s*[0-9\u2022]+\s*</td>', r'<td\1>#</td>', re.sub(r'\s+', ' ', x), count=1)
+        self.assertEqual(norm(list_row).strip(), norm(data['row_html']).strip())
+
+    def test_a_failed_create_returns_no_row(self):
+        resp = self.client.post(self.URL + 'first-notice/', {'first_notice-vehicle_number': ''},
+                                HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(resp.status_code, 400)
+        self.assertNotIn('row_html', resp.json())
+
+
+class SharedChoicesTests(TestCase):
+    """The dropdown lists the page shares between forms."""
+
+    def test_the_resolver_list_is_one_query_with_the_project_first_then_global(self):
+        from vehicle.forms import _get_resolver_choices
+        ResolverName.objects.create(name='Bravo', project='ULTRATECH', is_active=True)
+        ResolverName.objects.create(name='Alpha', project='', is_active=True)
+        ResolverName.objects.create(name='Charlie', project='NAGPUR', is_active=True)
+        ResolverName.objects.create(name='Delta', project='ULTRATECH', is_active=False)
+        with CaptureQueriesContext(connection) as ctx:
+            choices = _get_resolver_choices(project_name='ultratech')
+        self.assertEqual(len(ctx.captured_queries), 1)
+        self.assertEqual([v for v, _ in choices], ['', 'Bravo', 'Alpha', '__other__'])
+
+    def test_a_stored_resolver_missing_from_the_list_is_added_before_the_add_new_entry(self):
+        from vehicle.forms import with_current_resolver
+        base = [('', '-'), ('Alpha', 'Alpha'), ('__other__', 'Add')]
+        self.assertEqual([v for v, _ in with_current_resolver(base, 'Gone Person')], ['', 'Alpha', 'Gone Person', '__other__'])
+        self.assertEqual(with_current_resolver(base, 'Alpha'), base)
+        self.assertEqual(with_current_resolver(base, ''), base)
+
+    def test_forms_given_prebuilt_lists_make_no_queries(self):
+        from vehicle.forms import FirstNoticeForm, InterventionOperationalForm
+        with self.assertNumQueries(0):
+            FirstNoticeForm(prefix='first_notice', project_name='ULTRATECH',
+                            model_choices=[('', 'Select')], depot_choices=[('', 'Select')])
+            InterventionOperationalForm(prefix='intervention', project_name='ULTRATECH',
+                                        resolver_choices=[('', 'Select'), ('__other__', 'Add')])
+
+    def test_forms_still_build_their_own_lists_when_none_are_given(self):
+        from vehicle.forms import FirstNoticeForm
+        form = FirstNoticeForm(prefix='first_notice', project_name='ULTRATECH')
+        self.assertEqual(form.fields['vehicle_model'].choices[0][0], '')
+        self.assertEqual(form.fields['project_depot'].choices[0][0], '')
 
 
 @ISOLATED_CACHE

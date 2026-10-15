@@ -8,6 +8,7 @@ from django.db.models import Case, Count, DateField, F, IntegerField, Max, Q, Va
 from django.db.models.functions import Length, Lower, Trim
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 import csv
@@ -22,6 +23,8 @@ from vehicle.forms import (
     CAPAActionForm,
     LessonsLearnedForm,
     _get_resolver_choices,
+    depot_choices_for,
+    model_type_choices,
 )
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog, BatteryInterventionAttachment
 from vehicle.models.risk_assesment import RiskAssessment
@@ -160,6 +163,12 @@ def battery_intervention_wizard_data(request, log_id):
         })
     except Exception as exc:
         return JsonResponse({'success': False, 'error': str(exc)}, status=500)
+
+
+def _render_log_row(request, log):
+    """The logs-table row for one ticket, so a new ticket can be added without reloading the page."""
+    log.attachment_count = log.attachments.count()
+    return render_to_string('vehicle/partials/_log_row.html', {'log': log, 'row_number': '\u2022'}, request=request)
 
 
 def _auto_dates_payload(log):
@@ -503,11 +512,21 @@ def _current_user_display(user):
     return user.get_full_name() or user.get_username()
 
 
+def _attach_attachment_counts(logs):
+    """Set ``attachment_count`` on each log of the page with one grouped query for just these rows."""
+    logs = list(logs)
+    counts = dict(
+        BatteryInterventionAttachment.objects.filter(intervention_id__in=[log.pk for log in logs])
+        .values_list('intervention_id').annotate(n=Count('id'))
+    ) if logs else {}
+    for log in logs:
+        log.attachment_count = counts.get(log.pk, 0)
+    return logs
+
+
 def _get_filtered_logs(request):
     spv = request.session.get("selected_project")
-    qs = BatteryInterventionLog.objects.select_related('reported_by').annotate(
-        attachment_count=Count('attachments')
-    ).all()
+    qs = BatteryInterventionLog.objects.select_related('reported_by').all()
 
     if spv:
         qs = qs.filter(depot=spv)
@@ -549,10 +568,13 @@ def _get_filtered_logs(request):
             | Q(reported_by__last_name__icontains=search)
         )
 
-    total = qs.count()
-    critical_count = qs.filter(severity='critical').count()
-
-    overdue_count = qs.filter(overdue_q).count()
+    # Total, critical and overdue in a single query.
+    counts = qs.aggregate(
+        total=Count('id'),
+        critical=Count('id', filter=Q(severity='critical')),
+        overdue=Count('id', filter=overdue_q),
+    )
+    total, critical_count, overdue_count = counts['total'], counts['critical'], counts['overdue']
 
     # Overdue issues first (the most overdue at the top), then newest reported.
     logs = qs.annotate(
@@ -560,7 +582,9 @@ def _get_filtered_logs(request):
         _overdue_target=Case(When(overdue_q, then=F('target_closure_date')), output_field=DateField()),
     ).order_by('_not_overdue', F('_overdue_target').asc(nulls_last=True), '-issue_reported_date')
     paginator = Paginator(logs, 50)
+    paginator.count = total                      # already known; saves a COUNT query
     page_obj = paginator.get_page(request.GET.get('page') or 1)
+    _attach_attachment_counts(page_obj.object_list)
     params = request.GET.copy()
     params.pop('page', None)
     query_string = params.urlencode()
@@ -626,12 +650,18 @@ def battery_intervention_logs(request):
         'issue_reported_date': timezone.localdate(),
         'reported_by': request.user,
     }
+    spv = context.get('spv')
+    # Each dropdown list is read once and shared by the forms that need it.
+    model_choices = model_type_choices()
+    depot_choices = depot_choices_for(spv)
+    resolver_choices = _get_resolver_choices(project_name=spv)
     context.update({
-        'create_form': BatteryInterventionLogForm(prefix='create', initial=initial, project_name=context.get('spv')),
-        'edit_form': BatteryInterventionLogForm(prefix='edit', project_name=context.get('spv')),
-        'first_notice_form': FirstNoticeForm(prefix='first_notice', initial=initial, project_name=context.get('spv')),
+        'first_notice_form': FirstNoticeForm(
+            prefix='first_notice', initial=initial, project_name=spv,
+            model_choices=model_choices, depot_choices=depot_choices),
         'rca_form': RCAUpdateForm(prefix='rca'),
-        'intervention_form': InterventionOperationalForm(prefix='intervention', project_name=context.get('spv')),
+        'intervention_form': InterventionOperationalForm(
+            prefix='intervention', project_name=spv, resolver_choices=resolver_choices),
         'risk_form': RiskAssessmentForm(prefix='risk'),
         'capa_form': CAPAActionForm(prefix='capa'),
         'lessons_form': LessonsLearnedForm(prefix='lessons'),
@@ -700,6 +730,7 @@ def battery_intervention_first_notice_create(request):
                 'message': 'First notice saved.',
                 'auto_dates': _auto_dates_payload(log),
                 'failed_fixes': failed_fixes,
+                'row_html': _render_log_row(request, log),
             })
         return redirect(request.POST.get('next') or 'vehicle:battery_intervention_logs')
 

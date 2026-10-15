@@ -89,7 +89,7 @@ def get_default_project_for_user(user):
 
     try:
         from dashboard.services.rbacService import RBACService
-        names = [p.name for p in RBACService.get_user_projects(user)]
+        names = RBACService.get_user_project_names(user)
     except Exception:
         return default
 

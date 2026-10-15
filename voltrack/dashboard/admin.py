@@ -90,6 +90,22 @@ class ExtendedUserAdmin(BaseUserAdmin):
 
     get_auth_method.short_description = "Auth Method"
 
+    actions = ["force_logout_selected"]
+
+    @admin.action(description="Log out selected users (they sign in again to get updated access)")
+    def force_logout_selected(self, request, queryset):
+        from django.contrib import messages
+        from dashboard.services.session_service import force_logout_users
+
+        ids = list(queryset.values_list("id", flat=True))
+        ended = force_logout_users(ids)
+        self.message_user(
+            request,
+            f"Logged out {len(ids)} user(s); {ended} active session(s) ended. "
+            "Their access is read fresh when they sign in again.",
+            messages.SUCCESS,
+        )
+
 
 @admin.register(UserProfile)
 class UserProfileAdmin(admin.ModelAdmin):

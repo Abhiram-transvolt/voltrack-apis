@@ -854,141 +854,7 @@
                 </thead>
                 <tbody class="bg-white divide-y divide-gray-100">
                     {% for log in logs %}
-                    <tr class="hover:bg-blue-50/50 hover:shadow-sm relative transition-all duration-200 cursor-pointer group"
-                        onclick="openLogModal(this)">
-                        <td class="px-2 py-2 whitespace-nowrap font-semibold text-gray-800 text-center">{{ page_obj.start_index|add:forloop.counter0 }}</td>
-                        <td class="px-2 py-2 whitespace-nowrap font-medium text-gray-900">{{ log.issue_id }}</td>
-                        <td class="px-2 py-2 text-gray-600 break-words"
-                            data-date="{{ log.issue_reported_date|date:'Y-m-d' }}">{{ log.issue_reported_date }}</td>
-                        <td class="px-2 py-2 font-medium text-gray-900 break-words" data-vehicle-number="{{ log.vehicle_number }}">{{ log.vehicle_number }}</td>
-                        <td class="max-[1535px]:hidden px-2 py-2 text-gray-600 break-words">{{ log.depot }}</td>
-                        <td class="px-2 py-2 text-gray-600 break-words">{{ log.project_depot|default:"—" }}</td>
-                        <td class="px-2 py-2 text-gray-600 whitespace-normal break-words" title="{{ log.alarm_type|default:'—' }}" style="word-break: break-word;">
-                            {{ log.alarm_type|default:"—" }}
-                        </td>
-                        <td class="px-2 py-2 text-gray-600 break-words" title="{{ log.issue }}">
-                            <span class="line-clamp-2">{{ log.issue|default:"—" }}</span>
-                        </td>
-                        <td class="max-[1365px]:hidden px-2 py-2 text-center whitespace-nowrap">
-                            {% if log.attachment_count %}
-                            <button type="button"
-                                class="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-full bg-blue-100 text-blue-800 text-[11px] font-semibold hover:bg-blue-200 transition"
-                                title="{{ log.attachment_count }} attachment{{ log.attachment_count|pluralize }}"
-                                onclick="event.stopPropagation(); openLogModal(this.closest('tr'), true);">
-                                <i data-lucide="paperclip" class="w-3 h-3"></i>
-                                <span class="sr-only">Has attachment</span>
-                                {% if log.attachment_count > 1 %}{{ log.attachment_count }}{% endif %}
-                            </button>
-                            {% else %}
-                            <span class="text-gray-300" aria-hidden="true">-</span>
-                            {% endif %}
-                        </td>
-                        <td class="px-2 py-2 whitespace-nowrap">
-                            {% if log.severity == 'critical' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">Critical</span>
-                            {% elif log.severity == 'high' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-800">High</span>
-                            {% elif log.severity == 'medium' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Medium</span>
-                            {% elif log.severity == 'low' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Low</span>
-                            {% else %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">{{
-                                log.severity }}</span>
-                            {% endif %}
-                        </td>
-                        <td class="px-2 py-2 whitespace-nowrap">
-                            <div class="flex items-center gap-1.5">
-                                <span class="inline-flex shrink-0 w-[5.5rem]">
-                            {% if log.status == 'open' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">Open</span>
-                            {% elif log.status == 'in_progress' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">In Progress</span>
-                            {% elif log.status == 'under_review' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Under Review</span>
-                            {% elif log.status == 'resolved' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Resolved</span>
-                            {% elif log.status == 'closed' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">Closed</span>
-                            {% endif %}
-                                </span>
-                                <span class="inline-flex shrink-0 w-4 justify-center text-orange-500" data-overdue-slot>
-                                    {% if log.is_overdue %}
-                                    <span class="inline-flex" role="img" data-overdue-clock
-                                        title="Overdue by {{ log.days_overdue }} day{{ log.days_overdue|pluralize }} (target closure was {{ log.target_closure_date|date:'d M Y' }})"
-                                        aria-label="Overdue by {{ log.days_overdue }} day{{ log.days_overdue|pluralize }}">
-                                        <i data-lucide="clock" class="w-4 h-4"></i>
-                                    </span>
-                                    {% endif %}
-                                </span>
-                            </div>
-                        </td>
-                        <td class="px-2 py-2 text-gray-600 break-words">
-                            {% if log.reported_by %}
-                            {{ log.reported_by.get_full_name|default:log.reported_by.username }}
-                            {% else %}—{% endif %}
-                        </td>
-                        <td class="px-2 py-2 whitespace-nowrap">
-                            <div class="flex items-center gap-2">
-                                {% if log.status != 'resolved' and log.status != 'closed' %}
-                                <button type="button" title="Mark resolved" class="text-green-600 hover:text-green-800 transition"
-                                    data-log-id="{{ log.id }}" data-issue-id="{{ log.issue_id }}"
-                                    onclick="openResolveDialog(event, this)">
-                                    <i data-lucide="check-circle-2" class="w-4 h-4"></i>
-                                </button>
-                                {% endif %}
-                                <button type="button" title="Edit" class="text-blue-600 hover:text-blue-900 transition"
-                                    data-edit-url="{% url 'vehicle:battery_intervention_log_update' log.id %}"
-                                    onclick="openWizardEdit(event, this)">
-                                    <i data-lucide="pencil" class="w-4 h-4"></i>
-                                </button>
-                                {% if request.user.is_staff or request.user.is_superuser %}
-                                <button type="button" title="Delete" class="text-red-600 hover:text-red-900 transition"
-                                    data-delete-url="{% url 'vehicle:battery_intervention_log_delete' log.id %}"
-                                    data-issue-id="{{ log.issue_id }}" onclick="openDeleteModal(event, this)">
-                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
-                                </button>
-                                {% endif %}
-                            </div>
-                        </td>
-                        <!-- Hidden data for modal -->
-                        <td style="display:none;" data-severity="{{ log.severity }}" data-status="{{ log.status }}"
-                            data-depot="{{ log.project_depot|default:'' }}" data-downtime="{{ log.downtime_hours|default:'' }}"
-                            data-alarm-type="{{ log.alarm_type|default:'' }}"
-                            data-alarm-type-value="{{ log.alarm_type|default:'' }}"
-                            data-vehicle-model="{{ log.vehicle_model|default:'' }}"
-                            data-vehicle-model-value="{{ log.vehicle_model|default:'' }}"
-                            data-issue-resolved-date="{{ log.issue_resolved_date|date:'Y-m-d' }}"
-                            data-issue="{{ log.issue|default:''|escape }}" data-cause="{{ log.cause|default:'' }}"
-                            data-solution="{{ log.solution|default:'' }}"
-                            data-observation="{{ log.observation|default:'' }}"
-                            data-preventive="{{ log.preventive_measures|default:'' }}"
-                            data-reported-by-id="{{ log.reported_by_id|default:'' }}"
-                            data-resolved-by="{{ log.resolved_by|default:'' }}"
-                            data-remarks="{{ log.remarks|default:'' }}"
-                            data-rca-category="{{ log.rca_category|default:'' }}"
-                            data-rca-methodology="{{ log.rca_methodology|default:'' }}"
-                            data-battery-pack-id="{{ log.battery_pack_id_serial_number|default:'' }}"
-                            data-asset-tag="{{ log.asset_tag|default:'' }}"
-                            data-affected-quantity="{{ log.affected_quantity|default:'' }}"
-                            data-fault-code="{{ log.fault_code|default:'' }}"
-                            data-target-closure-date="{{ log.target_closure_date|date:'Y-m-d' }}"
-                            data-owner="{{ log.owner|default:'' }}"
-                            data-reinspection-date="{{ log.reinspection_date|date:'Y-m-d' }}"
-                            data-effectiveness-check="{{ log.effectiveness_check|default:'pending' }}"
-                            data-log-id="{{ log.id }}"
-                            data-attachments-url="{% url 'vehicle:battery_intervention_log_attachments' log.id %}"></td>
-                    </tr>
+                    {% include 'vehicle/partials/_log_row.html' with log=log row_number=page_obj.start_index|add:forloop.counter0 %}
                     {% endfor %}
                 </tbody>
             </table>
@@ -2653,6 +2519,11 @@
                         updateTableRowFromFirstNotice(json.log_id);
                     }
                     if (!hadLog) {
+                        // Keep going on the next step and add the row to the table: no page reload.
+                        if (window.addLogRow && window.addLogRow(json.row_html)) {
+                            setWizardStep(1);
+                            return;
+                        }
                         closeWizard();
                         setTimeout(() => {
                             showLoading();
@@ -3647,7 +3518,7 @@
             resolvedBy: data.resolvedBy || '',
             downtime: data.downtime || '',
             resolvedDate: data.issueResolvedDate || '',
-            onDone: function () { setTimeout(function () { location.reload(); }, 600); },
+            onDone: function (json) { window.afterListResolve(button, json); },
         });
     };
 
@@ -3764,6 +3635,87 @@
                 ? '<div class="mt-2 flex flex-wrap gap-1.5">' + others.map(issueChip).join('') + '</div>'
                     + '<p class="mt-1.5 text-xs opacity-70">Select a ticket to read its full details.</p>'
                 : '');
+    };
+
+    // ── Update the logs table in place (no page reload) ───────────────────────────
+    function tableBody() { return document.querySelector('#dataTable tbody'); }
+    function tableRows(tbody) { return Array.prototype.filter.call(tbody.children, (n) => n.tagName === 'TR'); }
+    function renumberRows(tbody, start) {
+        tableRows(tbody).forEach((tr, i) => { if (tr.cells[0]) tr.cells[0].textContent = String(start + i); });
+    }
+    function bumpCounts(delta) {
+        ['visibleRowCount', 'totalRowCount'].forEach((id) => {
+            const el = $(id);
+            if (el) el.textContent = String(Math.max(0, (parseInt(el.textContent, 10) || 0) + delta));
+        });
+    }
+
+    // A new ticket appears at the top of the calm (not overdue) rows. Returns false when it cannot be
+    // added (no table on the page yet), so the caller can fall back to reloading.
+    window.addLogRow = function (html) {
+        const tbody = tableBody();
+        if (!html || !tbody) return false;
+        const holder = document.createElement('template');
+        holder.innerHTML = String(html).trim();
+        const row = holder.content.firstElementChild;
+        if (!row || row.tagName !== 'TR') return false;
+        const rows = tableRows(tbody);
+        const start = rows.length ? (parseInt(rows[0].cells[0].textContent, 10) || 1) : 1;
+        const firstCalm = rows.find((r) => !r.querySelector('[data-overdue-clock]'));
+        tbody.insertBefore(row, firstCalm || null);
+        renumberRows(tbody, start);
+        bumpCounts(1);
+        if (window.lucide) window.lucide.createIcons();
+        row.classList.add('bg-green-50');
+        setTimeout(function () { row.classList.remove('bg-green-50'); }, 2500);
+        return true;
+    };
+
+    // A ticket just resolved from the list: new status badge, no overdue clock, no resolve button.
+    window.markRowResolved = function (logId, log) {
+        const hidden = document.querySelector('td[data-log-id="' + logId + '"]');
+        if (!hidden) return false;
+        const row = hidden.parentElement;
+        const cells = row.querySelectorAll('td');
+        if (cells.length < 13) return false;
+        const status = (log && log.status) || 'resolved';
+        const wasOverdue = Boolean(cells[10].querySelector('[data-overdue-clock]'));
+        cells[10].innerHTML = '<div class="flex items-center gap-1.5">'
+            + '<span class="inline-flex shrink-0 w-[5.5rem]">' + getStatusBadge(status) + '</span>'
+            + '<span class="inline-flex shrink-0 w-4 justify-center text-orange-500" data-overdue-slot></span></div>';
+        const resolveBtn = row.querySelector('button[title="Mark resolved"]');
+        if (resolveBtn) resolveBtn.remove();
+        const d = hidden.dataset;
+        d.status = status;
+        if (log) {
+            d.solution = log.solution || '';
+            d.resolvedBy = log.resolved_by || '';
+            d.downtime = log.downtime_hours == null ? '' : String(log.downtime_hours);
+            d.issueResolvedDate = log.issue_resolved_date || '';
+        }
+        if (wasOverdue) {
+            // keep the "Overdue only" count honest, and drop the row from an overdue-only view
+            const input = document.querySelector('input[name="overdue"]');
+            const chip = input && input.parentElement.querySelector('span.bg-orange-100');
+            if (chip) {
+                const left = (parseInt(chip.textContent, 10) || 1) - 1;
+                if (left > 0) chip.textContent = String(left); else chip.remove();
+            }
+            if (new URLSearchParams(window.location.search).get('overdue') === '1') {
+                const tbody = row.parentElement;
+                const rows = tableRows(tbody);
+                const start = parseInt(rows[0].cells[0].textContent, 10) || 1;
+                row.remove();
+                renumberRows(tbody, start);
+                bumpCounts(-1);
+            }
+        }
+        return true;
+    };
+
+    window.afterListResolve = function (button, json) {
+        const updated = window.markRowResolved(button.dataset.logId, json && json.log);
+        if (!updated) setTimeout(function () { window.location.reload(); }, 600);   // fall back to a refresh
     };
 
     // ── Wiring ──────────────────────────────────────────────────────────────────

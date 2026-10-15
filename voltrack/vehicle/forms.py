@@ -39,25 +39,17 @@ def _get_resolver_choices(project_name=None, current_value=None):
       4. Current value (if editing and missing)
       5. '✚ Add new resolver…' sentinel
     """
-    qs_active = ResolverName.objects.filter(is_active=True)
-
+    # One query: the active resolvers for this project plus the global ones, split here.
+    active = ResolverName.objects.filter(is_active=True)
     if project_name:
-        # Project-specific first
-        project_qs = qs_active.filter(
-            project__iexact=project_name
-        ).order_by('name')
-
-        # Global resolvers
-        global_qs = qs_active.filter(
-            Q(project__isnull=True) | Q(project='')
-        ).order_by('name')
-
-        project_ids = set(project_qs.values_list('id', flat=True))
-        curated_rows = list(project_qs) + [
-            r for r in global_qs if r.id not in project_ids
-        ]
+        rows = list(
+            active.filter(Q(project__iexact=project_name) | Q(project__isnull=True) | Q(project=''))
+            .order_by('name')
+        )
+        in_project = [r for r in rows if (r.project or '').lower() == project_name.lower()]
+        curated_rows = in_project + [r for r in rows if r not in in_project]   # project first, then global
     else:
-        curated_rows = list(qs_active.order_by('name'))
+        curated_rows = list(active.order_by('name'))
 
     choices = [('', '— Select Resolver —')]
 
@@ -85,6 +77,35 @@ def _get_resolver_choices(project_name=None, current_value=None):
     choices.append(('__other__', '✚ Add new resolver…'))
 
     return choices
+
+def model_type_choices():
+    """Vehicle model dropdown choices."""
+    return [('', '— Select Model —')] + [
+        (mt.model_number, str(mt))
+        for mt in ModelType.objects.select_related('vendor').order_by('model_number')
+    ]
+
+
+def depot_choices_for(project_name):
+    """Depot dropdown choices for a project."""
+    choices = [('', '-- Select Depot --')]
+    if project_name:
+        choices += [
+            (d.name, d.name)
+            for d in Depot.objects.filter(project__name=project_name, is_active=True).order_by('name')
+        ]
+    return choices
+
+
+def with_current_resolver(choices, current_value):
+    """Add a stored resolver missing from the list, just before the "add new" entry."""
+    if not current_value or current_value in {value for value, _ in choices}:
+        return list(choices)
+    choices = list(choices)
+    insert_at = len(choices) - 1 if choices and choices[-1][0] == '__other__' else len(choices)
+    choices.insert(insert_at, (current_value, current_value))
+    return choices
+
 
 RCA_METHODOLOGY_CHOICES = [
     ('', '— Select Methodology —'),
@@ -347,20 +368,15 @@ class FirstNoticeForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         project_name = kwargs.pop("project_name", None)
+        # The page builds these lists once and shares them; building them here is the fallback.
+        prebuilt_models = kwargs.pop("model_choices", None)
+        prebuilt_depots = kwargs.pop("depot_choices", None)
         super().__init__(*args, **kwargs)
 
-        model_choices = [('', '— Select Model —')] + [
-            (mt.model_number, str(mt))
-            for mt in ModelType.objects.select_related('vendor').order_by('model_number')
-        ]
-        self.fields['vehicle_model'].choices = model_choices
+        self.fields['vehicle_model'].choices = (
+            list(prebuilt_models) if prebuilt_models is not None else model_type_choices())
 
-        depot_choices = [('', '-- Select Depot --')]
-        if project_name:
-            depot_choices += [
-                (d.name, d.name)
-                for d in Depot.objects.filter(project__name=project_name, is_active=True).order_by('name')
-            ]
+        depot_choices = list(prebuilt_depots) if prebuilt_depots is not None else depot_choices_for(project_name)
 
         instance = kwargs.get('instance')
 
@@ -565,11 +581,16 @@ class InterventionOperationalForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         project_name = kwargs.pop('project_name', None)
+        prebuilt_resolvers = kwargs.pop('resolver_choices', None)
         super().__init__(*args, **kwargs)
         instance = kwargs.get('instance')
         current_val = (instance.resolved_by or '') if instance and instance.pk else ''
+        resolver_choices = (
+            with_current_resolver(prebuilt_resolvers, current_val) if prebuilt_resolvers is not None
+            else _get_resolver_choices(project_name=project_name, current_value=current_val)
+        )
         self.fields['resolved_by'] = forms.ChoiceField(
-            choices=_get_resolver_choices(project_name=project_name, current_value=current_val),
+            choices=resolver_choices,
             required=False,
             label="Resolved By",
             widget=forms.Select(attrs={

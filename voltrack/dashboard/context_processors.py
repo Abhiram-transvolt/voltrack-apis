@@ -64,7 +64,9 @@ def project_spv_context(request):
     if selected_project not in VENDOR_SPV_LIST:
         selected_project = get_default_project_code()
 
-    request.session["selected_project"] = selected_project
+    # Assigning to the session marks it changed and makes the response rewrite it, so only do it on a real change.
+    if request.session.get("selected_project") != selected_project:
+        request.session["selected_project"] = selected_project
 
     # Get SPV list for selected project
     spv_list = VENDOR_SPV_LIST.get(selected_project, [])
@@ -110,12 +112,14 @@ def rbac_context(request):
         }
 
     try:
-        # Get user's profile and group
-        user_profile = request.user.profile
-        user_group = user_profile.group
-        
-        if not user_group:
-            # User not assigned to any group
+        from .services.rbacService import RBACService
+
+        # Read once per user per few minutes (see RBACService.get_context_bundle), not on every request.
+        bundle = RBACService.get_context_bundle(request.user)
+        user_group = bundle["group"]
+
+        if bundle["state"] in ("none", "no_group"):
+            # No profile, or not assigned to any group
             return {
                 "user_group": None,
                 "user_projects": [],
@@ -124,13 +128,8 @@ def rbac_context(request):
                 "user_page_codes": set(),
                 "selected_project_page_codes": set(),
             }
-        
-        # Get group access configuration
-        from .models import GroupAccess
-        
-        group_access = GroupAccess.objects.filter(group=user_group).first()
-        
-        if not group_access:
+
+        if bundle["state"] == "no_access":
             # Group exists but no access configuration
             return {
                 "user_group": user_group,
@@ -140,15 +139,14 @@ def rbac_context(request):
                 "user_page_codes": set(),
                 "selected_project_page_codes": set(),
             }
-        
-        # Get projects and pages from group access
-        user_projects = group_access.projects.all()
-        user_pages = group_access.pages.all()
-        
+
+        user_projects = bundle["projects"]
+        user_pages = bundle["pages"]
+
         # Extract IDs and codes for easy template checks
-        user_project_ids = list(user_projects.values_list('id', flat=True))
-        user_page_codes = set(user_pages.values_list('code', flat=True))
-        
+        user_project_ids = list(bundle["project_ids"])
+        user_page_codes = set(bundle["page_codes"])
+
         # Get currently selected project and its page codes
         selected_project_code = (
             getattr(request, "project_code", None)
@@ -157,7 +155,7 @@ def rbac_context(request):
         )
 
         # Create list of accessible project codes/names for easy template checking
-        user_project_codes = [p.name for p in user_projects]
+        user_project_codes = list(bundle["project_codes"])
 
         # Verify selected project is in user's accessible projects; if not, fall
         # back to one the user actually has (not the global default).
