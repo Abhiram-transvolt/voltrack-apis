@@ -241,22 +241,10 @@ as sibling markup inside the same <form>, right next to this include.
 <div id="wikiOverlay" 
      class="hidden fixed inset-0 bg-black bg-opacity-50 z-40"
      onclick="toggleWikiPanel()"></div>
+{% endif %}
 
 <script>
-function updateEndDateMin() {
-    const startDate = document.getElementById('startDate');
-    const endDate = document.getElementById('endDate');
-    
-    if (startDate && endDate && startDate.value) {
-        endDate.min = startDate.value;
-        
-        // If end date is before start date, reset it
-        if (endDate.value && endDate.value < startDate.value) {
-            endDate.value = startDate.value;
-        }
-    }
-}
-
+{% if show_search %}
 function clearSearch() {
     const input = document.getElementById('searchInput');
     const clearBtn = input.nextElementSibling;
@@ -322,5 +310,6 @@ document.addEventListener('keydown', function(e) {
         }
     }
 });
+{% endif %}
 </script>
 {% endif %}
