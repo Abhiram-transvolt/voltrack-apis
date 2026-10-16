@@ -753,6 +753,13 @@
                         </select>
                     </div>
 
+                    <label class="flex items-center gap-2 text-sm text-gray-700 pb-1.5 cursor-pointer select-none">
+                        <input type="checkbox" name="overdue" value="1" {% if overdue_filter %}checked{% endif %}
+                            class="rounded border-gray-300 text-orange-500 focus:ring-orange-500" onchange="this.form.submit()">
+                        Overdue only
+                        {% if overdue_count %}<span class="rounded-full bg-orange-100 text-orange-700 px-2 py-0.5 text-xs font-semibold">{{ overdue_count }}</span>{% endif %}
+                    </label>
+
                     <input type="hidden" name="date_from" id="filterDateFrom" value="{{ date_from }}">
                     <input type="hidden" name="date_to" id="filterDateTo" value="{{ date_to }}">
 
@@ -776,186 +783,78 @@
         </div>
 
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 text-sm" id="dataTable">
+            <table class="min-w-full lg:w-full lg:table-fixed divide-y divide-gray-200 text-sm" id="dataTable">
+                <colgroup class="hidden lg:table-column-group">
+                    <col style="width:3%"><col style="width:8%"><col style="width:8%"><col style="width:12%">
+                    <col class="max-[1535px]:hidden" style="width:7%"><col style="width:9%"><col style="width:11%"><col>
+                    <col class="max-[1365px]:hidden" style="width:4%"><col style="width:9%"><col style="width:120px"><col style="width:8%">
+                    <col style="width:84px">
+                </colgroup>
                 <thead class="bg-gray-50">
                     <tr>
-                                <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-12">
+                                <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-12">
                             No.
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-24 cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-24 cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(1)">
                             <div class="flex items-center gap-1">Issue ID <span class="sort-icon text-gray-400">⇅</span></div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(2)">
                             <div class="flex items-center gap-1">Reported Date <span
                                     class="sort-icon text-gray-400">⇅</span></div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(3)">
                             <div class="flex items-center gap-1">Vehicle <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="max-[1535px]:hidden px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(4)">
                             <div class="flex items-center gap-1">Depot <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(5)">
                             <div class="flex items-center gap-1">Project Depot <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(6)">
                             <div class="flex items-center gap-1">Alarm Type <span
                                     class="sort-icon text-gray-400">⇅</span></div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(7)">
                             <div class="flex items-center gap-1">Issue <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
-                        <th class="px-3 py-2 text-center font-medium text-gray-500 uppercase tracking-wider w-12">
+                        <th class="max-[1365px]:hidden px-2 py-2 text-center font-medium text-gray-500 uppercase tracking-wider w-12">
                             Att.
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(8)">
                             <div class="flex items-center gap-1">Severity <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(9)">
                             <div class="flex items-center gap-1">Status <span class="sort-icon text-gray-400">⇅</span>
                             </div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                             onclick="sortTable(10)">
                             <div class="flex items-center gap-1">Reported By <span
                                     class="sort-icon text-gray-400">⇅</span></div>
                         </th>
-                        <th class="px-3 py-2 text-left font-medium text-gray-500 uppercase tracking-wider">
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider">
                             Actions
                         </th>
                     </tr>
                 </thead>
                 <tbody class="bg-white divide-y divide-gray-100">
                     {% for log in logs %}
-                    <tr class="hover:bg-blue-50/50 hover:shadow-sm relative transition-all duration-200 cursor-pointer group"
-                        onclick="openLogModal(this)">
-                        <td class="px-3 py-2 whitespace-nowrap font-semibold text-gray-800 text-center">{{ page_obj.start_index|add:forloop.counter0 }}</td>
-                        <td class="px-3 py-2 whitespace-nowrap font-medium text-gray-900">{{ log.issue_id }}</td>
-                        <td class="px-3 py-2 whitespace-nowrap text-gray-600"
-                            data-date="{{ log.issue_reported_date|date:'Y-m-d' }}">{{ log.issue_reported_date }}</td>
-                        <td class="px-3 py-2 whitespace-nowrap font-medium text-gray-900" data-vehicle-number="{{ log.vehicle_number }}">{{ log.vehicle_number }}</td>
-                        <td class="px-3 py-2 whitespace-nowrap text-gray-600">{{ log.depot }}</td>
-                        <td class="px-3 py-2 whitespace-nowrap text-gray-600">{{ log.project_depot|default:"—" }}</td>
-                        <td class="px-3 py-2 text-gray-600 whitespace-normal break-words max-w-[160px]" title="{{ log.alarm_type|default:'—' }}" style="max-width: 160px; word-break: break-word;">
-                            {{ log.alarm_type|default:"—" }}
-                        </td>
-                        <td class="px-3 py-2 max-w-xs text-gray-600" title="{{ log.issue }}">
-                            <span class="line-clamp-2">{{ log.issue|default:"—" }}</span>
-                        </td>
-                        <td class="px-3 py-2 text-center whitespace-nowrap">
-                            {% if log.attachment_count %}
-                            <button type="button"
-                                class="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-full bg-blue-100 text-blue-800 text-[11px] font-semibold hover:bg-blue-200 transition"
-                                title="{{ log.attachment_count }} attachment{{ log.attachment_count|pluralize }}"
-                                onclick="event.stopPropagation(); openLogModal(this.closest('tr'), true);">
-                                <i data-lucide="paperclip" class="w-3 h-3"></i>
-                                <span class="sr-only">Has attachment</span>
-                                {% if log.attachment_count > 1 %}{{ log.attachment_count }}{% endif %}
-                            </button>
-                            {% else %}
-                            <span class="text-gray-300" aria-hidden="true">-</span>
-                            {% endif %}
-                        </td>
-                        <td class="px-3 py-2 whitespace-nowrap">
-                            {% if log.severity == 'critical' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">Critical</span>
-                            {% elif log.severity == 'high' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-800">High</span>
-                            {% elif log.severity == 'medium' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Medium</span>
-                            {% elif log.severity == 'low' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Low</span>
-                            {% else %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">{{
-                                log.severity }}</span>
-                            {% endif %}
-                        </td>
-                        <td class="px-3 py-2 whitespace-nowrap">
-                            {% if log.status == 'open' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">Open</span>
-                            {% elif log.status == 'in_progress' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">In Progress</span>
-                            {% elif log.status == 'under_review' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Under Review</span>
-                            {% elif log.status == 'resolved' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Resolved</span>
-                            {% elif log.status == 'closed' %}
-                            <span
-                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">Closed</span>
-                            {% endif %}
-                        </td>
-                        <td class="px-3 py-2 whitespace-nowrap text-gray-600">
-                            {% if log.reported_by %}
-                            {{ log.reported_by.get_full_name|default:log.reported_by.username }}
-                            {% else %}—{% endif %}
-                        </td>
-                        <td class="px-3 py-2 whitespace-nowrap">
-                            <div class="flex items-center gap-2">
-                                <button type="button" title="Edit" class="text-blue-600 hover:text-blue-900 transition"
-                                    data-edit-url="{% url 'vehicle:battery_intervention_log_update' log.id %}"
-                                    onclick="openWizardEdit(event, this)">
-                                    <i data-lucide="pencil" class="w-4 h-4"></i>
-                                </button>
-                                {% if request.user.is_staff or request.user.is_superuser %}
-                                <button type="button" title="Delete" class="text-red-600 hover:text-red-900 transition"
-                                    data-delete-url="{% url 'vehicle:battery_intervention_log_delete' log.id %}"
-                                    data-issue-id="{{ log.issue_id }}" onclick="openDeleteModal(event, this)">
-                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
-                                </button>
-                                {% endif %}
-                            </div>
-                        </td>
-                        <!-- Hidden data for modal -->
-                        <td style="display:none;" data-severity="{{ log.severity }}" data-status="{{ log.status }}"
-                            data-depot="{{ log.project_depot|default:'' }}" data-downtime="{{ log.downtime_hours|default:'' }}"
-                            data-alarm-type="{{ log.alarm_type|default:'' }}"
-                            data-alarm-type-value="{{ log.alarm_type|default:'' }}"
-                            data-vehicle-model="{{ log.vehicle_model|default:'' }}"
-                            data-vehicle-model-value="{{ log.vehicle_model|default:'' }}"
-                            data-issue-resolved-date="{{ log.issue_resolved_date|date:'Y-m-d' }}"
-                            data-issue="{{ log.issue|default:''|escape }}" data-cause="{{ log.cause|default:'' }}"
-                            data-solution="{{ log.solution|default:'' }}"
-                            data-observation="{{ log.observation|default:'' }}"
-                            data-preventive="{{ log.preventive_measures|default:'' }}"
-                            data-reported-by-id="{{ log.reported_by_id|default:'' }}"
-                            data-resolved-by="{{ log.resolved_by|default:'' }}"
-                            data-remarks="{{ log.remarks|default:'' }}"
-                            data-rca-category="{{ log.rca_category|default:'' }}"
-                            data-rca-methodology="{{ log.rca_methodology|default:'' }}"
-                            data-battery-pack-id="{{ log.battery_pack_id_serial_number|default:'' }}"
-                            data-asset-tag="{{ log.asset_tag|default:'' }}"
-                            data-affected-quantity="{{ log.affected_quantity|default:'' }}"
-                            data-fault-code="{{ log.fault_code|default:'' }}"
-                            data-target-closure-date="{{ log.target_closure_date|date:'Y-m-d' }}"
-                            data-owner="{{ log.owner|default:'' }}"
-                            data-reinspection-date="{{ log.reinspection_date|date:'Y-m-d' }}"
-                            data-effectiveness-check="{{ log.effectiveness_check|default:'pending' }}"
-                            data-log-id="{{ log.id }}"
-                            data-attachments-url="{% url 'vehicle:battery_intervention_log_attachments' log.id %}"></td>
-                    </tr>
+                    {% include 'vehicle/partials/_log_row.html' with log=log row_number=page_obj.start_index|add:forloop.counter0 %}
                     {% endfor %}
                 </tbody>
             </table>
@@ -998,12 +897,18 @@
 </div>
 
 <!-- Modal for full details -->
-<div id="logModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+<div id="logModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4">
     <div class="bg-white rounded-lg shadow-2xl max-w-4xl w-full max-h-[95vh] overflow-hidden flex flex-col min-h-0">
         <!-- Modal Header -->
         <div
             class="sticky top-0 bg-gradient-to-r from-blue-600 to-blue-700 px-6 py-4 flex justify-between items-center flex-shrink-0">
-            <h2 class="text-lg font-bold text-white">Intervention Log Details</h2>
+            <div class="flex items-center gap-3">
+                <button type="button" id="logModalBack" class="hidden inline-flex items-center gap-1 rounded-md bg-white/15 px-2.5 py-1 text-xs font-medium text-white hover:bg-white/25">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"/></svg>
+                    <span id="logModalBackLabel">Back</span>
+                </button>
+                <h2 class="text-lg font-bold text-white">Intervention Log Details</h2>
+            </div>
             <button onclick="closeLogModal()" class="text-white hover:bg-blue-800 rounded-full p-1.5 transition">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
@@ -1014,6 +919,9 @@
         <!-- Modal Content -->
         <div class="overflow-y-auto flex-1 min-h-0">
             <div class="px-6 py-5 space-y-6">
+
+                <!-- Vehicle history: this vehicle's other tickets -->
+                <div id="modalVehicleHistory" class="hidden rounded-lg border px-4 py-3 text-sm"></div>
 
                 <!-- Section 1: Basic Information -->
                 <div class="border-b pb-5">
@@ -1190,7 +1098,13 @@
                     </div>
                 </div>
 
-                <!-- Section 6: Attachments -->
+                <!-- Section 6: Status history -->
+                <div>
+                    <h3 class="font-semibold text-gray-900 text-sm uppercase tracking-wide mb-3">Status History</h3>
+                    <ol id="modalStatusHistory" class="space-y-1.5 text-sm"></ol>
+                </div>
+
+                <!-- Section 7: Attachments -->
                 <div>
                     <h3 class="font-semibold text-gray-900 text-sm uppercase tracking-wide mb-3">Attachments</h3>
                     <div id="modalAttachments" class="space-y-2">
@@ -1329,6 +1243,7 @@
                                     {{ first_notice_form.status }}
                                 </div>
                             </div>
+                            <div id="repeatWarning" class="hidden rounded-lg border px-4 py-3 text-sm" role="status" aria-live="polite"></div>
                             <div>
                                 <label class="block text-xs font-medium text-gray-700 mb-1">Description of Issue{% if first_notice_form.issue.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
                                 {{ first_notice_form.issue }}
@@ -1446,6 +1361,24 @@
 
                     <div class="wizard-panel hidden" data-step="2">
                         <h3 class="text-sm font-bold text-blue-600 mb-4">RCA</h3>
+                        <div id="similarIssues" class="hidden mb-5 rounded-lg border border-blue-200 bg-blue-50/60 p-3"></div>
+
+                        <!-- Saved write-ups (cause, solution, preventive measures, observation) kept in this browser -->
+                        <div id="templateBar" class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs">
+                            <span class="font-medium text-gray-600">Templates</span>
+                            <select id="templateSelect" class="max-w-[16rem] rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800 focus:outline-none focus:ring-1 focus:ring-blue-500"></select>
+                            <label class="inline-flex items-center gap-1 text-gray-600"><input type="checkbox" id="templateReplace" class="rounded border-gray-300"> Replace my text</label>
+                            <button type="button" id="templateApply" class="rounded bg-blue-600 px-2.5 py-1 font-medium text-white hover:bg-blue-700">Apply</button>
+                            <button type="button" id="templateDelete" class="hidden rounded border border-gray-300 px-2.5 py-1 text-gray-600 hover:bg-white">Delete</button>
+                            <span class="mx-1 hidden h-4 w-px bg-gray-300 sm:inline-block"></span>
+                            <button type="button" id="templateSaveToggle" class="rounded border border-gray-300 bg-white px-2.5 py-1 font-medium text-gray-700 hover:bg-gray-100">Save current as template</button>
+                            <span id="templateSaveBox" class="hidden inline-flex items-center gap-1">
+                                <input type="text" id="templateName" maxlength="60" placeholder="Template name"
+                                    class="w-44 rounded border border-gray-300 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500">
+                                <button type="button" id="templateSave" class="rounded bg-green-600 px-2.5 py-1 font-medium text-white hover:bg-green-700">Save</button>
+                                <button type="button" id="templateCancel" class="rounded border border-gray-300 px-2.5 py-1 text-gray-600 hover:bg-white">Cancel</button>
+                            </span>
+                        </div>
                         <form id="rcaForm" method="POST" data-action-template="./__ID__/rca/" class="space-y-4">
                             {% csrf_token %}
                             <div>
@@ -1515,6 +1448,14 @@
                                 <div>
                                     <label class="block text-xs font-medium text-gray-700 mb-1">Effectiveness Review Date{% if intervention_form.effectiveness_review_date.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
                                     {{ intervention_form.effectiveness_review_date }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">30-Day Review Date</label>
+                                    {{ intervention_form.review_date_30 }}
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">60-Day Review Date</label>
+                                    {{ intervention_form.review_date_60 }}
                                 </div>
                                 <div>
                                     <label class="block text-xs font-medium text-gray-700 mb-1">Target Closure Date{% if intervention_form.target_closure_date.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
@@ -1689,6 +1630,51 @@
 </div>
 
 <!-- Delete Confirmation Modal -->
+<!-- Mark resolved -->
+<dialog id="resolveDialog" class="rounded-xl p-0 w-[calc(100%-2rem)] max-w-lg shadow-2xl backdrop:bg-black/40">
+    <form id="resolveForm" method="dialog" class="p-5">
+        <div class="flex items-start justify-between gap-4">
+            <div>
+                <h2 class="text-base font-semibold text-gray-900">Mark issue resolved</h2>
+                <p id="resolveIssueLabel" class="text-sm text-gray-500 mt-0.5"></p>
+            </div>
+            <button type="button" id="resolveClose" class="text-gray-400 hover:text-gray-600" aria-label="Close">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
+
+        <div class="mt-4 flex gap-4 text-sm">
+            <label class="inline-flex items-center gap-2"><input type="radio" name="status" value="resolved" checked> Resolved</label>
+            <label class="inline-flex items-center gap-2"><input type="radio" name="status" value="closed"> Closed</label>
+        </div>
+
+        <div class="mt-4 grid grid-cols-2 gap-3">
+            <label class="block text-xs font-medium text-gray-700">Resolved By <span class="text-red-500">*</span>
+                <select name="resolved_by" id="resolveBy" required
+                    class="mt-1 w-full border border-gray-300 rounded px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500"></select>
+            </label>
+            <label class="block text-xs font-medium text-gray-700">Downtime (hrs) <span class="text-red-500">*</span>
+                <input type="number" name="downtime_hours" id="resolveDowntime" min="0" step="0.1" required
+                    class="mt-1 w-full border border-gray-300 rounded px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500">
+            </label>
+            <label class="block text-xs font-medium text-gray-700 col-span-2">Resolved Date
+                <input type="date" name="issue_resolved_date" id="resolveDate"
+                    class="mt-1 w-full border border-gray-300 rounded px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500">
+            </label>
+            <label class="block text-xs font-medium text-gray-700 col-span-2">Solution <span class="text-red-500">*</span>
+                <textarea name="solution" id="resolveSolution" rows="4" required
+                    class="mt-1 w-full border border-gray-300 rounded px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500"></textarea>
+            </label>
+        </div>
+        <p id="resolveError" class="hidden mt-2 text-xs text-red-600" role="alert"></p>
+
+        <div class="mt-5 flex justify-end gap-2">
+            <button type="button" id="resolveCancel" class="px-4 py-2 text-sm rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50">Cancel</button>
+            <button type="submit" id="resolveSubmit" class="px-4 py-2 text-sm rounded-lg bg-green-600 text-white font-medium hover:bg-green-700">Mark resolved</button>
+        </div>
+    </form>
+</dialog>
+
 <div id="deleteLogModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
     <div class="bg-white rounded-lg shadow-2xl max-w-md w-full overflow-hidden flex flex-col">
         <div class="bg-red-600 px-6 py-4 flex justify-between items-center">
@@ -1868,6 +1854,15 @@
             alert('Error: Could not find log ID');
             return;
         }
+        detailsBackStack.length = 0;   // a row click starts a fresh trail
+        return loadLogDetails(logId, scrollToAttachments);
+    }
+
+    // Tickets opened one after another from the popup: Back returns to the previous one.
+    const detailsBackStack = [];
+    let currentDetailsLogId = null;
+
+    async function loadLogDetails(logId, scrollToAttachments = false) {
 
         // Fetch full log details from API
         try {
@@ -1918,6 +1913,36 @@
                 const statusBadge = getStatusBadge(log.status_value);
                 document.getElementById('modalStatus').innerHTML = statusBadge;
 
+                currentDetailsLogId = log.id;
+                if (window.renderVehicleHistory) window.renderVehicleHistory(log.vehicle_history);
+                if (window.updateLogModalBack) window.updateLogModalBack();
+
+                // Status history (who moved it to which status, and when)
+                const historyEl = document.getElementById('modalStatusHistory');
+                historyEl.textContent = '';
+                const history = log.status_history || [];
+                if (!history.length) {
+                    const empty = document.createElement('li');
+                    empty.className = 'text-gray-500';
+                    empty.textContent = 'No status changes recorded yet';
+                    historyEl.appendChild(empty);
+                }
+                history.forEach((h) => {
+                    const li = document.createElement('li');
+                    li.className = 'flex flex-wrap gap-x-2 text-gray-700';
+                    const move = document.createElement('span');
+                    move.className = 'font-medium';
+                    move.textContent = (h.from ? h.from + ' \u2192 ' : 'Created as ') + h.to;
+                    const by = document.createElement('span');
+                    by.className = 'text-gray-500';
+                    by.textContent = 'by ' + h.by;
+                    const at = document.createElement('span');
+                    at.className = 'text-gray-400';
+                    at.textContent = '\u00b7 ' + h.at;
+                    li.append(move, by, at);
+                    historyEl.appendChild(li);
+                });
+
                 // Fetch and display attachments
                 await fetchAndDisplayAttachments(logId, 'modalAttachments');
 
@@ -1938,6 +1963,8 @@
 
     function closeLogModal() {
         document.getElementById('logModal').classList.add('hidden');
+        detailsBackStack.length = 0;
+        currentDetailsLogId = null;
     }
 
     // ── Wizard state ─────────────────────────────────────────────────────────
@@ -1978,24 +2005,32 @@
         const issue = (document.getElementById('id_first_notice-issue')?.value || '').trim();
 
         const cells = row.querySelectorAll('td');
-        if (cells.length < 10) return;
+        if (cells.length < 13) return;
 
+        // Column positions in the logs table: 0 #, 1 Issue ID, 2 Date, 3 Vehicle, 4 Depot, 5 Project Depot,
+        // 6 Alarm Type, 7 Issue, 8 Attachments, 9 Severity, 10 Status, 11 Reported By, 12 Actions.
         if (reportedDate) {
-            cells[1].textContent = reportedDate;
-            cells[1].dataset.date = reportedDate;
+            cells[2].textContent = reportedDate;
+            cells[2].dataset.date = reportedDate;
         }
 
-        cells[2].textContent = vehicleNumber || '—';
-        cells[4].textContent = projectDepot || '—';
-        cells[5].textContent = alarmType || '—';
+        cells[3].textContent = vehicleNumber || '—';
+        cells[5].textContent = projectDepot || '—';
+        cells[6].textContent = alarmType || '—';
 
-        const issueCell = cells[6];
+        const issueCell = cells[7];
         const issueSpan = issueCell ? issueCell.querySelector('span') : null;
         if (issueSpan) issueSpan.textContent = issue || '—';
         if (issueCell) issueCell.title = issue || '—';
 
-        cells[7].innerHTML = getSeverityBadge(severity || '');
-        cells[8].innerHTML = getStatusBadge(status || '');
+        cells[9].innerHTML = getSeverityBadge(severity || '');
+        // Keep the badge / clock slots so the clock never shifts with the status text.
+        const wasOverdue = cells[10].querySelector('[data-overdue-clock]');
+        const stillOpen = ['resolved', 'closed'].indexOf(status) === -1;
+        cells[10].innerHTML = '<div class="flex items-center gap-1.5">'
+            + '<span class="inline-flex shrink-0 w-[5.5rem]">' + getStatusBadge(status || '') + '</span>'
+            + '<span class="inline-flex shrink-0 w-4 justify-center text-orange-500" data-overdue-slot>'
+            + (wasOverdue && stillOpen ? wasOverdue.outerHTML : '') + '</span></div>';
 
         const hiddenCell = row.cells[row.cells.length - 1];
         if (hiddenCell) {
@@ -2477,11 +2512,18 @@
                         document.getElementById('wizardIssueId').textContent = json.issue_id;
                     }
                     markStepComplete(0);
+                    if (window.applyAutoDates) window.applyAutoDates(json.auto_dates);
+                    if (window.reportFailedFixes) window.reportFailedFixes(json.failed_fixes);
                     showToast(hadLog ? 'First notice updated.' : 'First notice saved.', 'success');
                     if (hadLog && json.log_id) {
                         updateTableRowFromFirstNotice(json.log_id);
                     }
                     if (!hadLog) {
+                        // Keep going on the next step and add the row to the table: no page reload.
+                        if (window.addLogRow && window.addLogRow(json.row_html)) {
+                            setWizardStep(1);
+                            return;
+                        }
                         closeWizard();
                         setTimeout(() => {
                             showLoading();
@@ -3065,6 +3107,1131 @@
     })();
 
 </script>
+
+<script>
+// Repeat check, "similar past issue" suggestions and automatic review dates for the intervention wizard.
+(function () {
+    const SUGGEST_URL = "{% url 'vehicle:battery_intervention_suggestions' %}";
+    const RESOLUTION_STATUSES = ['resolved', 'closed'];
+    const OFFSETS = Object.assign(
+        { effectiveness_review_date: 7, review_date_30: 30, review_date_60: 60 },
+        {{ review_offsets_json|default:'{}'|safe }}
+    );
+    const REVIEW_FIELD_IDS = {
+        effectiveness_review_date: 'id_intervention-effectiveness_review_date',
+        review_date_30: 'id_intervention-review_date_30',
+        review_date_60: 'id_intervention-review_date_60',
+    };
+    const ALARM_SEVERITY = {{ alarm_severity_json|default:'{}'|safe }};
+    const TARGET_DAYS = {{ target_days_json|default:'{}'|safe }};
+    const SEVERITY_ID = 'id_first_notice-severity';
+    const TARGET_ID = 'id_intervention-target_closure_date';
+    const RECURRENCE_ID = 'id_lessons-recurrence_count';
+    // Fields that can only be filled once the issue is Resolved or Closed; disabled until then.
+    const RESOLUTION_ONLY_IDS = [
+        'id_rca-issue_resolved_date',
+        'id_intervention-resolved_by',
+        'id_intervention-downtime_hours',
+        'id_intervention-effectiveness_check',
+        'id_intervention-effectiveness_review_date',
+        'id_intervention-review_date_30',
+        'id_intervention-review_date_60',
+    ];
+    const LOCKED_TITLE = 'Available once the status is Resolved or Closed';
+    const RESOLVED_ID = 'id_rca-issue_resolved_date';
+    const AUTO_IDS = [RESOLVED_ID].concat(Object.values(REVIEW_FIELD_IDS));
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const pad = (n) => String(n).padStart(2, '0');
+    const todayIso = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+    function addDays(iso, n) {
+        const p = iso.split('-').map(Number);
+        return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10);
+    }
+    function fmtDate(iso) {
+        if (!iso) return '';
+        const p = iso.split('-');
+        return Number(p[2]) + ' ' + MONTHS[Number(p[1]) - 1] + ' ' + p[0];
+    }
+    const label = (s) => String(s || '').replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+    const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+
+    // ── Automatic review dates ───────────────────────────────────────────────────
+    // A date the script filled is flagged data-auto="1" so it keeps following the resolved
+    // date until the user types their own value (which clears the flag).
+    function setAuto(el, value) { el.value = value; el.dataset.auto = '1'; }
+    function clearAutoFlags() {
+        AUTO_IDS.concat([SEVERITY_ID, TARGET_ID, RECURRENCE_ID]).forEach((id) => { const el = $(id); if (el) el.dataset.auto = '0'; });
+    }
+    function clearAutoFilled() {
+        AUTO_IDS.forEach((id) => {
+            const el = $(id);
+            if (el && el.dataset.auto === '1') { el.value = ''; el.dataset.auto = '0'; }
+        });
+    }
+    function applyReviewDates(anchor) {
+        Object.keys(REVIEW_FIELD_IDS).forEach((key) => {
+            const el = $(REVIEW_FIELD_IDS[key]);
+            if (el && (!el.value || el.dataset.auto === '1')) setAuto(el, addDays(anchor, OFFSETS[key]));
+        });
+    }
+    function updateResolutionFields() {
+        const status = ($('id_first_notice-status') || {}).value;
+        const unlocked = RESOLUTION_STATUSES.indexOf(status) !== -1;
+        RESOLUTION_ONLY_IDS.forEach((id) => {
+            const el = $(id);
+            if (!el) return;
+            el.disabled = !unlocked;
+            el.title = unlocked ? '' : LOCKED_TITLE;
+            ['opacity-60', 'bg-gray-100', 'cursor-not-allowed'].forEach((c) => el.classList.toggle(c, !unlocked));
+        });
+    }
+    // A disabled field is not sent with its form. Enable them for the instant the form is read so
+    // saving a reopened issue posts the saved values back unchanged instead of blanking them.
+    document.addEventListener('submit', function (e) {
+        const form = e.target;
+        if (!form || (form.id !== 'rcaForm' && form.id !== 'interventionForm')) return;
+        RESOLUTION_ONLY_IDS.forEach((id) => { const el = $(id); if (el) el.disabled = false; });
+        setTimeout(updateResolutionFields, 0);
+    }, true);
+
+    function onStatusChange() {
+        const select = $('id_first_notice-status');
+        const picked = (select || {}).value;
+        const saved = (select && select.dataset.saved) || '';
+        // Resolving needs its details recorded first, so it goes through the Mark resolved dialog.
+        if (select && RESOLUTION_STATUSES.indexOf(picked) !== -1 && RESOLUTION_STATUSES.indexOf(saved) === -1) {
+            select.value = saved || 'open';
+            updateResolutionFields();
+            if (getWizardLogId()) openResolveFromWizard(picked);
+            return;
+        }
+        updateResolutionFields();
+        const status = ($('id_first_notice-status') || {}).value;
+        const resolvedEl = $(RESOLVED_ID);
+        if (RESOLUTION_STATUSES.indexOf(status) !== -1) {
+            if (resolvedEl && !resolvedEl.value) setAuto(resolvedEl, todayIso());
+            if (resolvedEl && resolvedEl.value) applyReviewDates(resolvedEl.value);
+        } else {
+            clearAutoFilled();
+        }
+    }
+    // ── Severity from the alarm, target closure date from the severity ───────────────
+    // Default severity per alarm and days-to-close per severity come from the model, so the
+    // form and the server use the same numbers.
+    function updateTargetDate() {
+        const target = $(TARGET_ID);
+        const severity = ($(SEVERITY_ID) || {}).value;
+        const reported = ($('id_first_notice-issue_reported_date') || {}).value;
+        if (!target || !severity || !reported || TARGET_DAYS[severity] == null) return;
+        if (!target.value || target.dataset.auto === '1') setAuto(target, addDays(reported, TARGET_DAYS[severity]));
+    }
+    function onAlarmChange() {
+        const sev = $(SEVERITY_ID);
+        const alarm = ($('id_first_notice-alarm_type') || {}).value;
+        const wanted = ALARM_SEVERITY[alarm];
+        if (sev && wanted && (!sev.value || sev.dataset.auto === '1')) {
+            sev.value = wanted;
+            sev.dataset.auto = '1';
+        }
+        updateTargetDate();
+    }
+    // A saved target date that still equals the default for its severity is auto-managed, so a
+    // later severity change moves it; one somebody chose stays put.
+    function syncTargetFlag() {
+        const target = $(TARGET_ID);
+        const severity = ($(SEVERITY_ID) || {}).value;
+        const reported = ($('id_first_notice-issue_reported_date') || {}).value;
+        if (!target || !target.value) return;
+        const isDefault = severity && reported && TARGET_DAYS[severity] != null
+            && target.value === addDays(reported, TARGET_DAYS[severity]);
+        target.dataset.auto = isDefault ? '1' : '0';
+    }
+
+    // After the first notice is saved, show whatever dates the server filled in.
+    window.applyAutoDates = function (dates) {
+        const statusSelect = $('id_first_notice-status');
+        if (statusSelect) statusSelect.dataset.saved = statusSelect.value;
+        if (!dates) return;
+        const map = {
+            issue_resolved_date: RESOLVED_ID,
+            target_closure_date: TARGET_ID,
+            effectiveness_review_date: REVIEW_FIELD_IDS.effectiveness_review_date,
+            review_date_30: REVIEW_FIELD_IDS.review_date_30,
+            review_date_60: REVIEW_FIELD_IDS.review_date_60,
+        };
+        Object.keys(map).forEach((key) => {
+            const el = $(map[key]);
+            if (el && dates[key] && !el.value) setAuto(el, dates[key]);
+        });
+    };
+
+    // ── Repeat check (First Notice step) ─────────────────────────────────────────
+    let repeatTimer = null;
+    let repeatSeq = 0;
+    function currentAlarm() {
+        let alarm = ($('id_first_notice-alarm_type') || {}).value || '';
+        if (alarm === 'other') alarm = (($('id_first_notice-alarm_type_other') || {}).value || '').trim();
+        return alarm;
+    }
+    function suggestParams(extra) {
+        const params = new URLSearchParams({
+            vehicle: (($('id_first_notice-vehicle_number') || {}).value || '').trim(),
+            alarm_type: currentAlarm(),
+            date: ($('id_first_notice-issue_reported_date') || {}).value || '',
+            vehicle_model: ($('id_first_notice-vehicle_model') || {}).value || '',
+        });
+        const logId = getWizardLogId();
+        if (logId) params.set('exclude', logId);
+        Object.keys(extra || {}).forEach((k) => params.set(k, extra[k]));
+        return params;
+    }
+    async function fetchSuggestions() {
+        const resp = await fetch(SUGGEST_URL + '?' + suggestParams(), {
+            credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        return resp.json();
+    }
+    function scheduleRepeatCheck() {
+        clearTimeout(repeatTimer);
+        repeatTimer = setTimeout(runRepeatCheck, 500);
+    }
+    async function runRepeatCheck() {
+        const box = $('repeatWarning');
+        if (!box) return;
+        if (!(($('id_first_notice-vehicle_number') || {}).value || '').trim()) { box.classList.add('hidden'); return; }
+        const seq = ++repeatSeq;
+        try {
+            const data = await fetchSuggestions();
+            if (seq === repeatSeq) renderRepeat(data.repeat);
+        } catch (e) { /* the warning is a convenience - never block the form */ }
+    }
+    // A ticket chip: click to read the full ticket without leaving the form.
+    const issueChip = (i) => '<button type="button" data-ticket="' + esc(i.id) + '" title="Open ticket ' + esc(i.issue_id) + '"'
+        + ' class="inline-flex items-center gap-1 rounded-full bg-white/70 border border-current/20 px-2 py-0.5 text-xs font-medium hover:bg-white focus:outline-none focus:ring-2 focus:ring-current">'
+        + '<span class="font-mono">' + esc(i.issue_id) + '</span>'
+        + '<span class="opacity-75">' + esc(label(i.alarm_type) || 'No alarm') + ' · ' + esc(fmtDate(i.reported_date)) + ' · ' + esc(i.status_display) + '</span></button>';
+
+    function renderRepeat(rep) {
+        const box = $('repeatWarning');
+        if (!rep) { box.classList.add('hidden'); return; }
+        const alarm = label(rep.alarm_type);
+        const parts = [];
+        let tone = 'amber';
+
+        if (rep.failed_fixes && rep.failed_fixes.length) {
+            tone = 'red';
+            parts.push(
+                '<p class="font-semibold">The earlier fix did not hold.</p>'
+                + rep.failed_fixes.map((f) =>
+                    '<p class="mt-0.5 text-xs"><button type="button" data-ticket="' + esc(f.id) + '" class="font-mono font-semibold underline">' + esc(f.issue_id) + '</button> was resolved '
+                    + plural(f.days_since, 'day') + ' before this issue and the same problem is back.</p>').join('')
+                + (getWizardLogId() ? '' : '<p class="mt-1 text-xs opacity-80">Saving this issue will mark the earlier fix as ineffective and notify the people who handled it.</p>')
+            );
+        }
+
+        if (rep.count_history > 0) {
+            if (rep.count_history >= 3) tone = 'red';
+            if (parts.length) parts.push('<div class="mt-3"></div>');
+            parts.push(
+                '<p class="font-semibold">Repeat issue: ' + esc(alarm) + ' has been logged for this vehicle '
+                + plural(rep.count_history, 'time') + ' in the last ' + plural(rep.history_months, 'month') + '.</p>'
+                + '<p class="mt-0.5 text-xs opacity-80">' + plural(rep.count_recurrence, 'time') + ' in the last '
+                + (rep.recurrence_months === 1 ? 'month' : plural(rep.recurrence_months, 'month'))
+                + (rep.last ? ' · last on ' + esc(fmtDate(rep.last.reported_date)) : '') + '</p>'
+                + '<div class="mt-2 flex flex-wrap gap-1.5">' + rep.recent.map(issueChip).join('') + '</div>'
+            );
+        }
+        if (rep.open_issues.length) {
+            if (rep.open_issues.some((i) => i.same_alarm)) tone = 'red';
+            parts.push(
+                '<p class="' + (parts.length ? 'mt-3 ' : '') + 'font-semibold">Still open on this vehicle:</p>'
+                + '<div class="mt-1.5 flex flex-wrap gap-1.5">' + rep.open_issues.map(issueChip).join('') + '</div>'
+                + '<p class="mt-1 text-xs opacity-80">Check these before logging a new one, in case it is the same or related to a previous issue.</p>'
+            );
+        }
+        if (rep.other_alarms_recent > 0 && !parts.length) {
+            parts.push('<p>This vehicle also had ' + plural(rep.other_alarms_recent, 'other alarm') + ' in the last month.</p>');
+            tone = 'blue';
+        }
+        if (!parts.length) { box.classList.add('hidden'); return; }
+
+        const tones = {
+            red: 'border-red-200 bg-red-50 text-red-900',
+            amber: 'border-amber-200 bg-amber-50 text-amber-900',
+            blue: 'border-blue-200 bg-blue-50 text-blue-900',
+        };
+        box.className = 'rounded-lg border px-4 py-3 text-sm ' + tones[tone];
+        box.innerHTML = parts.join('') + '<p class="mt-2 text-xs opacity-70">Select a ticket to read its full details.</p>';
+    }
+
+    // ── Similar past issues (RCA step) ───────────────────────────────────────────
+    let similarItems = [];
+    const SIMILAR_FIELDS = [
+        ['cause', 'id_rca-cause', 'cause'],
+        ['rca_methodology', 'id_rca-rca_methodology', 'RCA methodology'],
+        ['rca_category', 'id_rca-rca_category', 'RCA category'],
+        ['solution', 'id_rca-solution', 'solution'],
+        ['preventive_measures', 'id_rca-preventive_measures', 'preventive measures'],
+    ];
+    async function loadSimilar() {
+        const panel = $('similarIssues');
+        if (!panel) return;
+        if (!(($('id_first_notice-vehicle_number') || {}).value || '').trim() || !currentAlarm()) {
+            panel.classList.add('hidden');
+            return;
+        }
+        try {
+            const data = await fetchSuggestions();
+            similarItems = data.similar || [];
+            renderSimilar();
+        } catch (e) { panel.classList.add('hidden'); }
+    }
+    function snippet(text) { return text ? esc(text) : '<span class="italic text-gray-400">not recorded</span>'; }
+    function renderSimilar() {
+        const panel = $('similarIssues');
+        if (!similarItems.length) { panel.classList.add('hidden'); return; }
+        panel.classList.remove('hidden');
+        panel.innerHTML =
+            '<div class="flex items-start justify-between gap-3 px-1">'
+            + '<div><p class="text-sm font-semibold text-blue-900">Similar past issues (' + similarItems.length + ')</p>'
+            + '<p class="text-xs text-blue-800/80">Resolved logs from this project with the same alarm. Use one to fill the cause, solution and preventive measures.</p></div></div>'
+            + '<div class="mt-2 max-h-64 space-y-2 overflow-y-auto pr-1">'
+            + similarItems.map((it, i) =>
+                '<div class="rounded-md border border-blue-100 bg-white p-3 text-xs text-gray-700">'
+                + '<div class="flex flex-wrap items-center gap-x-2 gap-y-1">'
+                + '<span class="font-mono font-semibold text-gray-900">' + esc(it.issue_id) + '</span>'
+                + '<span>' + esc(it.vehicle_number) + '</span><span class="text-gray-400">·</span>'
+                + '<span>' + esc(fmtDate(it.reported_date)) + '</span><span class="text-gray-400">·</span>'
+                + '<span>' + esc(it.status_display) + '</span>'
+                + (it.same_vehicle ? '<span class="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800">Same vehicle</span>' : '')
+                + '</div>'
+                + '<p class="mt-1.5 line-clamp-2"><span class="font-medium text-gray-900">Cause:</span> ' + snippet(it.cause) + '</p>'
+                + '<p class="mt-0.5 line-clamp-2"><span class="font-medium text-gray-900">Solution:</span> ' + snippet(it.solution) + '</p>'
+                + '<div class="mt-2 flex flex-wrap gap-2">'
+                + '<button type="button" data-ticket="' + esc(it.id) + '" class="rounded border border-blue-200 px-2.5 py-1 font-medium text-blue-700 hover:bg-blue-50">View ticket</button>'
+                + '<button type="button" data-similar="' + i + '" data-mode="fill" class="rounded bg-blue-600 px-2.5 py-1 font-medium text-white hover:bg-blue-700">Use this</button>'
+                + '<button type="button" data-similar="' + i + '" data-mode="replace" class="rounded border border-gray-300 px-2.5 py-1 font-medium text-gray-700 hover:bg-gray-50">Replace my text</button>'
+                + '</div></div>'
+            ).join('')
+            + '</div>';
+    }
+    function useSimilar(item, replace) {
+        const filled = [];
+        const kept = [];
+        SIMILAR_FIELDS.forEach((f) => {
+            const el = $(f[1]);
+            const value = item[f[0]];
+            if (!el || !value) return;
+            if (el.tagName === 'SELECT' && !Array.prototype.some.call(el.options, (o) => o.value === value)) return;
+            if (replace || !String(el.value).trim()) { el.value = value; filled.push(f[2]); } else { kept.push(f[2]); }
+        });
+        let msg = filled.length ? 'Filled ' + filled.join(', ') + ' from ' + item.issue_id + '.' : 'Nothing new to fill from ' + item.issue_id + '.';
+        if (kept.length) msg += ' Kept your text for ' + kept.join(', ') + '.';
+        showToast(msg, filled.length ? 'success' : 'error');
+        const cause = $('id_rca-cause');
+        if (cause) cause.focus();
+    }
+
+    // ── Recurrence count (Lessons Learned step) ────────────────────────────────────
+    // Earlier occurrences of this alarm on this vehicle in the last month; a value the user
+    // (or an earlier save) already set is left alone.
+    async function prefillRecurrence() {
+        const el = $(RECURRENCE_ID);
+        if (!el || !(($('id_first_notice-vehicle_number') || {}).value || '').trim() || !currentAlarm()) return;
+        if (el.value && el.value !== '0' && el.dataset.auto !== '1') return;
+        try {
+            const data = await fetchSuggestions();
+            if (data.repeat && (!el.value || el.value === '0' || el.dataset.auto === '1')) {
+                setAuto(el, String(data.repeat.recurrence_count));
+            }
+        } catch (e) { /* optional convenience */ }
+    }
+
+    // ── Mark resolved ────────────────────────────────────────────────────────────
+    const RESOLVE_STATUS_NAMES = { resolved: 'Resolved', closed: 'Closed' };
+    let resolveContext = null;
+
+    // A brand-new issue starts as Open: Resolved / Closed can only be chosen when editing one.
+    function lockNewIssueStatuses() {
+        const select = $('id_first_notice-status');
+        if (!select) return;
+        const editing = Boolean(getWizardLogId());
+        Array.prototype.forEach.call(select.options, (opt) => {
+            if (RESOLUTION_STATUSES.indexOf(opt.value) !== -1) opt.disabled = !editing;
+        });
+    }
+
+    function fillResolverOptions(selected) {
+        const target = $('resolveBy');
+        const source = $('id_intervention-resolved_by');
+        target.textContent = '';
+        const blank = document.createElement('option');
+        blank.value = '';
+        blank.textContent = '\u2014 Select Resolver \u2014';
+        target.appendChild(blank);
+        if (source) {
+            Array.prototype.forEach.call(source.options, (opt) => {
+                if (!opt.value || opt.value === '__other__') return;
+                const o = document.createElement('option');
+                o.value = opt.value;
+                o.textContent = opt.textContent;
+                target.appendChild(o);
+            });
+        }
+        if (selected && !Array.prototype.some.call(target.options, (o) => o.value === selected)) {
+            const o = document.createElement('option');
+            o.value = selected;
+            o.textContent = selected;
+            target.appendChild(o);
+        }
+        target.value = selected || '';
+    }
+
+    function openResolve(ctx) {
+        resolveContext = ctx;
+        $('resolveIssueLabel').textContent = ctx.label || '';
+        const radios = document.querySelectorAll('#resolveForm input[name="status"]');
+        radios.forEach((r) => { r.checked = r.value === (ctx.target || 'resolved'); });
+        fillResolverOptions(ctx.resolvedBy || '');
+        $('resolveDowntime').value = ctx.downtime == null ? '' : ctx.downtime;
+        $('resolveDate').value = ctx.resolvedDate || todayIso();
+        $('resolveSolution').value = ctx.solution || '';
+        $('resolveError').classList.add('hidden');
+        $('resolveDialog').showModal();
+        if (window.suggestForResolve) window.suggestForResolve();
+    }
+
+    window.openResolveDialog = function (event, button) {
+        if (event) event.stopPropagation();
+        const row = button.closest('tr');
+        const hidden = row ? row.cells[row.cells.length - 1] : null;
+        const data = hidden ? hidden.dataset : {};
+        openResolve({
+            logId: button.dataset.logId,
+            label: 'Issue ' + (button.dataset.issueId || ''),
+            solution: data.solution || '',
+            resolvedBy: data.resolvedBy || '',
+            downtime: data.downtime || '',
+            resolvedDate: data.issueResolvedDate || '',
+            onDone: function (json) { window.afterListResolve(button, json); },
+        });
+    };
+
+    function openResolveFromWizard(target) {
+        openResolve({
+            logId: getWizardLogId(),
+            target: target,
+            label: 'Issue ' + (($('wizardIssueId') || {}).textContent || ''),
+            solution: ($('id_rca-solution') || {}).value || '',
+            resolvedBy: ($('id_intervention-resolved_by') || {}).value || '',
+            downtime: ($('id_intervention-downtime_hours') || {}).value || '',
+            resolvedDate: ($(RESOLVED_ID) || {}).value || '',
+            onDone: function (json) {
+                const log = json.log || {};
+                const statusSelect = $('id_first_notice-status');
+                if (statusSelect) { statusSelect.value = log.status; statusSelect.dataset.saved = log.status; }
+                const set = (id, value) => { const el = $(id); if (el && value != null) el.value = value; };
+                set('id_rca-solution', log.solution);
+                set('id_intervention-resolved_by', log.resolved_by);
+                set('id_intervention-downtime_hours', log.downtime_hours);
+                const resolvedEl = $(RESOLVED_ID);
+                if (resolvedEl && log.issue_resolved_date) { resolvedEl.value = log.issue_resolved_date; resolvedEl.dataset.auto = '0'; }
+                updateResolutionFields();
+                window.applyAutoDates(json.auto_dates);
+                if (typeof updateTableRowFromFirstNotice === 'function') updateTableRowFromFirstNotice(getWizardLogId());
+            },
+        });
+    }
+
+    window.reportFailedFixes = function (ids) {
+        if (ids && ids.length) showToast('Marked as ineffective, the fix did not hold: ' + ids.join(', '), 'error');
+    };
+
+    async function submitResolve(e) {
+        e.preventDefault();
+        const form = $('resolveForm');
+        const submit = $('resolveSubmit');
+        const csrf = document.querySelector('[name=csrfmiddlewaretoken]');
+        const body = new FormData(form);
+        submit.disabled = true;
+        submit.textContent = 'Saving...';
+        try {
+            const resp = await fetch('./' + resolveContext.logId + '/resolve/', {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': csrf ? csrf.value : '' },
+                body: body,
+            });
+            const json = await resp.json().catch(() => ({}));
+            if (!resp.ok || !json.success) {
+                const msgs = Object.keys(json.errors || {}).map((k) => (json.errors[k] || []).join(' '));
+                const box = $('resolveError');
+                box.textContent = msgs.join(' ') || 'Could not mark the issue resolved. Please try again.';
+                box.classList.remove('hidden');
+                return;
+            }
+            $('resolveDialog').close();
+            if (window.suggestRecord) window.suggestRecord('solution', body.get('solution'));
+            showToast(json.message, 'success');
+            if (resolveContext.onDone) resolveContext.onDone(json);
+        } catch (err) {
+            const box = $('resolveError');
+            box.textContent = 'Could not mark the issue resolved. Please try again.';
+            box.classList.remove('hidden');
+        } finally {
+            submit.disabled = false;
+            submit.textContent = 'Mark resolved';
+        }
+    }
+
+    // ── Opening tickets one by one ─────────────────────────────────────────────────
+    // A small spinner beside the clicked ticket while its details load.
+    function withSpinner(chip, work) {
+        if (!chip) return work();
+        chip.disabled = true;
+        chip.setAttribute('aria-busy', 'true');
+        const spinner = document.createElement('span');
+        spinner.setAttribute('data-ticket-spinner', '');
+        spinner.className = 'ml-1 inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent';
+        chip.appendChild(spinner);
+        return Promise.resolve(work()).finally(function () {
+            spinner.remove();
+            chip.disabled = false;
+            chip.removeAttribute('aria-busy');
+        });
+    }
+
+    window.openTicketDetails = function (ticketId, chip) {
+        if (!ticketId) return;
+        const modalOpen = !$('logModal').classList.contains('hidden');
+        // Stepping from one ticket to another remembers where we came from.
+        if (modalOpen && currentDetailsLogId && String(currentDetailsLogId) !== String(ticketId)) {
+            detailsBackStack.push(currentDetailsLogId);
+        }
+        return withSpinner(chip, function () { return loadLogDetails(ticketId); });
+    };
+    window.updateLogModalBack = function () {
+        const back = $('logModalBack');
+        if (!back) return;
+        back.classList.toggle('hidden', detailsBackStack.length === 0);
+    };
+
+    // This vehicle's other tickets, shown above the ticket being read.
+    window.renderVehicleHistory = function (h) {
+        const box = $('modalVehicleHistory');
+        if (!box) return;
+        if (!h) { box.classList.add('hidden'); return; }
+        const others = h.tickets.filter((x) => !x.is_current);
+        const unresolvedCritical = others.some((x) => x.severity === 'critical') && others.some((x) => RESOLUTION_STATUSES.indexOf(x.status) === -1);
+        const tone = h.total <= 1 ? 'border-gray-200 bg-gray-50 text-gray-700'
+            : unresolvedCritical ? 'border-red-200 bg-red-50 text-red-900' : 'border-amber-200 bg-amber-50 text-amber-900';
+        box.className = 'rounded-lg border px-4 py-3 text-sm ' + tone;
+        box.innerHTML = '<p class="font-semibold">' + esc(h.summary) + '</p>'
+            + (others.length
+                ? '<div class="mt-2 flex flex-wrap gap-1.5">' + others.map(issueChip).join('') + '</div>'
+                    + '<p class="mt-1.5 text-xs opacity-70">Select a ticket to read its full details.</p>'
+                : '');
+    };
+
+    // ── Update the logs table in place (no page reload) ───────────────────────────
+    function tableBody() { return document.querySelector('#dataTable tbody'); }
+    function tableRows(tbody) { return Array.prototype.filter.call(tbody.children, (n) => n.tagName === 'TR'); }
+    function renumberRows(tbody, start) {
+        tableRows(tbody).forEach((tr, i) => { if (tr.cells[0]) tr.cells[0].textContent = String(start + i); });
+    }
+    function bumpCounts(delta) {
+        ['visibleRowCount', 'totalRowCount'].forEach((id) => {
+            const el = $(id);
+            if (el) el.textContent = String(Math.max(0, (parseInt(el.textContent, 10) || 0) + delta));
+        });
+    }
+
+    // A new ticket appears at the top of the calm (not overdue) rows. Returns false when it cannot be
+    // added (no table on the page yet), so the caller can fall back to reloading.
+    window.addLogRow = function (html) {
+        const tbody = tableBody();
+        if (!html || !tbody) return false;
+        const holder = document.createElement('template');
+        holder.innerHTML = String(html).trim();
+        const row = holder.content.firstElementChild;
+        if (!row || row.tagName !== 'TR') return false;
+        const rows = tableRows(tbody);
+        const start = rows.length ? (parseInt(rows[0].cells[0].textContent, 10) || 1) : 1;
+        const firstCalm = rows.find((r) => !r.querySelector('[data-overdue-clock]'));
+        tbody.insertBefore(row, firstCalm || null);
+        renumberRows(tbody, start);
+        bumpCounts(1);
+        if (window.lucide) window.lucide.createIcons();
+        row.classList.add('bg-green-50');
+        setTimeout(function () { row.classList.remove('bg-green-50'); }, 2500);
+        return true;
+    };
+
+    // A ticket just resolved from the list: new status badge, no overdue clock, no resolve button.
+    window.markRowResolved = function (logId, log) {
+        const hidden = document.querySelector('td[data-log-id="' + logId + '"]');
+        if (!hidden) return false;
+        const row = hidden.parentElement;
+        const cells = row.querySelectorAll('td');
+        if (cells.length < 13) return false;
+        const status = (log && log.status) || 'resolved';
+        const wasOverdue = Boolean(cells[10].querySelector('[data-overdue-clock]'));
+        cells[10].innerHTML = '<div class="flex items-center gap-1.5">'
+            + '<span class="inline-flex shrink-0 w-[5.5rem]">' + getStatusBadge(status) + '</span>'
+            + '<span class="inline-flex shrink-0 w-4 justify-center text-orange-500" data-overdue-slot></span></div>';
+        const resolveBtn = row.querySelector('button[title="Mark resolved"]');
+        if (resolveBtn) resolveBtn.remove();
+        const d = hidden.dataset;
+        d.status = status;
+        if (log) {
+            d.solution = log.solution || '';
+            d.resolvedBy = log.resolved_by || '';
+            d.downtime = log.downtime_hours == null ? '' : String(log.downtime_hours);
+            d.issueResolvedDate = log.issue_resolved_date || '';
+        }
+        if (wasOverdue) {
+            // keep the "Overdue only" count honest, and drop the row from an overdue-only view
+            const input = document.querySelector('input[name="overdue"]');
+            const chip = input && input.parentElement.querySelector('span.bg-orange-100');
+            if (chip) {
+                const left = (parseInt(chip.textContent, 10) || 1) - 1;
+                if (left > 0) chip.textContent = String(left); else chip.remove();
+            }
+            if (new URLSearchParams(window.location.search).get('overdue') === '1') {
+                const tbody = row.parentElement;
+                const rows = tableRows(tbody);
+                const start = parseInt(rows[0].cells[0].textContent, 10) || 1;
+                row.remove();
+                renumberRows(tbody, start);
+                bumpCounts(-1);
+            }
+        }
+        return true;
+    };
+
+    window.afterListResolve = function (button, json) {
+        const updated = window.markRowResolved(button.dataset.logId, json && json.log);
+        if (!updated) setTimeout(function () { window.location.reload(); }, 600);   // fall back to a refresh
+    };
+
+    // ── Wiring ──────────────────────────────────────────────────────────────────
+    document.addEventListener('DOMContentLoaded', function () {
+        ['id_first_notice-vehicle_number', 'id_first_notice-alarm_type_other'].forEach((id) => {
+            const el = $(id);
+            if (el) el.addEventListener('input', scheduleRepeatCheck);
+        });
+        ['id_first_notice-alarm_type', 'id_first_notice-issue_reported_date'].forEach((id) => {
+            const el = $(id);
+            if (el) el.addEventListener('change', scheduleRepeatCheck);
+        });
+        const status = $('id_first_notice-status');
+        if (status) status.addEventListener('change', onStatusChange);
+        updateResolutionFields();
+
+        const alarm = $('id_first_notice-alarm_type');
+        if (alarm) alarm.addEventListener('change', onAlarmChange);
+        const severity = $(SEVERITY_ID);
+        if (severity) severity.addEventListener('change', function () { this.dataset.auto = '0'; updateTargetDate(); });
+        const reportedDate = $('id_first_notice-issue_reported_date');
+        if (reportedDate) reportedDate.addEventListener('change', updateTargetDate);
+        [TARGET_ID, RECURRENCE_ID].forEach((id) => {
+            const el = $(id);
+            if (el) el.addEventListener('input', function () { this.dataset.auto = '0'; });
+        });
+
+        const resolved = $(RESOLVED_ID);
+        if (resolved) {
+            ['input', 'change'].forEach((evt) => resolved.addEventListener(evt, function () {
+                this.dataset.auto = '0';
+                if (this.value) applyReviewDates(this.value);
+            }));
+        }
+        Object.values(REVIEW_FIELD_IDS).forEach((id) => {
+            const el = $(id);
+            if (el) el.addEventListener('input', function () { this.dataset.auto = '0'; });
+        });
+
+        const resolveForm = $('resolveForm');
+        if (resolveForm) {
+            resolveForm.addEventListener('submit', submitResolve);
+            ['resolveCancel', 'resolveClose'].forEach((id) => $(id).addEventListener('click', () => $('resolveDialog').close()));
+        }
+
+        // Ticket chips (the new-issue banner, similar-issue cards, and the vehicle history in the popup)
+        ['repeatWarning', 'similarIssues', 'modalVehicleHistory'].forEach((id) => {
+            const holder = $(id);
+            if (!holder) return;
+            holder.addEventListener('click', function (e) {
+                const chip = e.target.closest('[data-ticket]');
+                if (!chip) return;
+                e.stopPropagation();
+                window.openTicketDetails(chip.dataset.ticket, chip);
+            });
+        });
+        const back = $('logModalBack');
+        if (back) {
+            back.addEventListener('click', function () {
+                const previous = detailsBackStack.pop();
+                if (previous) loadLogDetails(previous);
+            });
+        }
+
+        const similar = $('similarIssues');
+        if (similar) {
+            similar.addEventListener('click', function (e) {
+                const btn = e.target.closest('button[data-similar]');
+                if (!btn) return;
+                useSimilar(similarItems[Number(btn.dataset.similar)], btn.dataset.mode === 'replace');
+            });
+        }
+    });
+
+    // Hook into the existing wizard without editing its internals.
+    const origSetStep = window.setWizardStep;
+    window.setWizardStep = function (step) {
+        origSetStep.apply(this, arguments);
+        updateResolutionFields();
+        if (step === 0) {
+            const statusSelect = $('id_first_notice-status');
+            if (statusSelect) statusSelect.dataset.saved = statusSelect.value;
+            lockNewIssueStatuses();
+            syncTargetFlag();
+            scheduleRepeatCheck();
+        }
+        if (step === 2) loadSimilar();
+        if (step === 5) prefillRecurrence();
+    };
+    const origReset = window.resetWizardForms;
+    window.resetWizardForms = function () {
+        origReset.apply(this, arguments);
+        clearAutoFlags();
+        updateResolutionFields();
+        similarItems = [];
+        ['repeatWarning', 'similarIssues'].forEach((id) => { const el = $(id); if (el) el.classList.add('hidden'); });
+    };
+    // A new log starts as Open.
+    const origOpenNew = window.openWizardNew;
+    window.openWizardNew = function () {
+        origOpenNew.apply(this, arguments);
+        const status = $('id_first_notice-status');
+        if (status) { status.value = 'open'; status.dataset.saved = 'open'; }
+        lockNewIssueStatuses();
+        updateResolutionFields();
+    };
+})();
+</script>
+
+<script>
+// Saved suggestions for the risk, RCA and owner fields: what each user typed before (kept in this browser, per user,
+// ranked by how often and how recently it was used), what the team usually writes for the same alarm, saved write-up
+// templates, an owner picker, and a starting risk assessment per alarm.
+(function () {
+    'use strict';
+    const USER_ID = '{{ request.user.id|default:"anon" }}';
+    const SUGGEST_URL = "{% url 'vehicle:battery_intervention_field_suggestions' %}";
+    const RISK_DEFAULTS = {{ risk_defaults_json|default:'{}'|safe }};
+    const PREFIX = 'voltrack:suggest:' + USER_ID + ':';
+
+    const MAX_SAVED = 12;        // snippets kept per field
+    const MAX_TEMPLATES = 20;
+    const MIN_LEN = 8;           // anything shorter is not worth reusing
+    const MAX_LEN = 400;         // longer than this is a one-off write-up, not a snippet
+    const SHOW_MINE = 3;
+    const SHOW_TEAM = 3;
+
+    const FIELD_IDS = {
+        current_controls: 'id_risk-current_controls',
+        detection_gap: 'id_risk-detection_gap',
+        cause: 'id_rca-cause',
+        solution: 'id_rca-solution',
+        preventive_measures: 'id_rca-preventive_measures',
+        observation: 'id_rca-observation',
+        owner: 'id_intervention-owner',
+    };
+    const STEP_FIELDS = {
+        1: ['current_controls', 'detection_gap'],
+        2: ['cause', 'solution', 'preventive_measures', 'observation'],
+        3: ['owner'],
+    };
+    const TEMPLATE_FIELDS = ['cause', 'solution', 'preventive_measures', 'observation'];
+    const FIELD_LABELS = { cause: 'cause', solution: 'solution', preventive_measures: 'preventive measures', observation: 'observation' };
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const clean = (t) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
+    const keyOf = (t) => clean(t).toLowerCase();
+    const short = (t, n) => (t.length > (n || 44) ? t.slice(0, (n || 44) - 1).trimEnd() + '\u2026' : t);
+
+    // ── Local store (per user, per browser) ─────────────────────────────────────
+    const storage = {
+        get(key) { try { return JSON.parse(localStorage.getItem(PREFIX + key) || 'null'); } catch (e) { return null; } },
+        set(key, value) { try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); } catch (e) { /* storage full or blocked */ } },
+    };
+    const byRank = (a, b) => (b.n - a.n) || (b.l - a.l);          // most used first, then most recent
+
+    // What is worth saving from a field's text: one short line as it is; a longer entry as its separate lines.
+    function snippetsFrom(text, single) {
+        const raw = String(text == null ? '' : text);
+        if (single) { const v = clean(raw); return v.length >= 2 && v.length <= 80 ? [v] : []; }
+        const lines = raw.split(/\r?\n/).map(clean).filter(Boolean).slice(0, 6);
+        return lines.filter((l) => l.length >= MIN_LEN && l.length <= MAX_LEN);
+    }
+
+    function load(field) {
+        const list = storage.get(field);
+        return Array.isArray(list) ? list.filter((e) => e && e.t).sort(byRank) : [];
+    }
+
+    function record(field, text, single) {
+        const items = snippetsFrom(text, single);
+        if (!items.length) return 0;
+        const list = load(field);
+        const now = Date.now();
+        const touched = new Set();
+        items.forEach((t, i) => {
+            const k = keyOf(t);
+            const hit = list.find((e) => keyOf(e.t) === k);
+            if (hit) { hit.n += 1; hit.l = now + i; hit.t = t; touched.add(hit); }
+            else { const entry = { t: t, n: 1, l: now + i }; list.push(entry); touched.add(entry); }
+        });
+        // Over the limit: drop the least used (then oldest) entry, never one that was just saved.
+        while (list.length > MAX_SAVED) {
+            const victims = list.filter((e) => !touched.has(e)).sort((a, b) => (a.n - b.n) || (a.l - b.l));
+            if (!victims.length) break;
+            list.splice(list.indexOf(victims[0]), 1);
+        }
+        storage.set(field, list.sort(byRank));
+        return items.length;
+    }
+
+    function removeSaved(field, text) {
+        const k = keyOf(text);
+        storage.set(field, load(field).filter((e) => keyOf(e.t) !== k));
+    }
+
+    // ── What the team usually writes for this alarm (from past tickets) ─────────
+    const team = {};
+    let teamOwners = null;
+    let teamKey = null;
+
+    function alarmKey() {
+        const select = $('id_first_notice-alarm_type');
+        let v = select ? select.value : '';
+        if (v === 'other') v = ($('id_first_notice-alarm_type_other') || {}).value || '';
+        return String(v || '').trim();
+    }
+
+    async function loadTeam(fields) {
+        const alarm = alarmKey();
+        const key = alarm.toLowerCase();
+        if (teamKey !== key) {            // a different alarm means different wording
+            teamKey = key;
+            Object.keys(team).forEach((f) => { delete team[f]; });
+            teamOwners = null;
+        }
+        const missing = fields.filter((f) => (f === 'owner' ? !teamOwners : !(f in team)));
+        if (!missing.length) return;
+        try {
+            const params = new URLSearchParams({ fields: missing.join(','), alarm_type: alarm });
+            const resp = await fetch(SUGGEST_URL + '?' + params, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            missing.forEach((f) => { if (f !== 'owner') team[f] = (data.suggestions || {})[f] || []; });
+            if (data.owners) {
+                teamOwners = data.owners;
+                team.owner = (data.owners.recent || []).slice(0, SHOW_TEAM).map((name) => ({ text: name, count: 0 }));
+            }
+        } catch (e) { /* suggestions are a convenience; the form works without them */ }
+    }
+
+    // ── Chip rows under the fields ─────────────────────────────────────────────
+    function chip(text, kind, count, field) {
+        const mine = kind === 'mine';
+        const tip = text + (count ? ' (used ' + count + ' times)' : '');
+        return '<span class="inline-flex max-w-full items-center rounded-full border '
+            + (mine ? 'border-gray-300 bg-white text-gray-700' : 'border-blue-200 bg-blue-50 text-blue-800') + '">'
+            + '<button type="button" data-sugg-use="' + esc(text) + '" title="' + esc(tip) + '" class="max-w-[17rem] truncate px-2.5 py-0.5 hover:underline">' + esc(short(text)) + '</button>'
+            + (mine ? '<button type="button" data-sugg-del="' + esc(text) + '" aria-label="Remove saved suggestion" class="pl-0.5 pr-2 text-gray-400 hover:text-red-600">\u00d7</button>' : '')
+            + '</span>';
+    }
+
+    function renderRow(field, targetId, rowId) {
+        const targetEl = $(targetId || FIELD_IDS[field]);
+        if (!targetEl) return;
+        const id = rowId || 'sugg-' + field;
+        let row = $(id);
+        if (!row) {
+            row = document.createElement('div');
+            row.id = id;
+            row.dataset.field = field;
+            row.dataset.target = targetId || FIELD_IDS[field];
+            (targetEl.closest && targetEl.closest('label') || targetEl).insertAdjacentElement('afterend', row);
+        }
+        const mine = load(field);
+        const expanded = row.dataset.expanded === '1';
+        const shown = expanded ? mine : mine.slice(0, SHOW_MINE);
+        const hidden = mine.length - shown.length;
+        const mineKeys = new Set(mine.map((e) => keyOf(e.t)));
+        const common = (team[field] || []).filter((x) => !mineKeys.has(keyOf(x.text))).slice(0, SHOW_TEAM);
+        if (!shown.length && !common.length) { row.className = 'hidden'; row.innerHTML = ''; return; }
+
+        const label = (text) => '<span class="text-[11px] font-medium uppercase tracking-wide text-gray-400">' + text + '</span>';
+        let html = '';
+        if (shown.length) html += label('Last used') + shown.map((e) => chip(e.t, 'mine', e.n, field)).join('');
+        if (hidden > 0) html += '<button type="button" data-sugg-more class="text-[11px] font-medium text-blue-600 hover:underline">+' + hidden + ' more</button>';
+        if (expanded && mine.length > SHOW_MINE) html += '<button type="button" data-sugg-more class="text-[11px] font-medium text-blue-600 hover:underline">show less</button>';
+        if (common.length) html += label(field === 'owner' ? 'Recent in project' : 'Common for this alarm') + common.map((x) => chip(x.text, 'team', x.count, field)).join('');
+        row.className = 'mt-1.5 flex flex-wrap items-center gap-1.5 text-xs';
+        row.innerHTML = html;
+    }
+
+    function insertInto(row, text) {
+        const field = row.dataset.field;
+        const el = $(row.dataset.target);
+        if (!el) return;
+        if (field === 'owner') {
+            el.value = text;
+        } else if (!clean(el.value)) {
+            el.value = text;
+        } else if (keyOf(el.value).indexOf(keyOf(text)) === -1) {
+            el.value = String(el.value).replace(/\s+$/, '') + '\n' + text;   // add to what is already there
+        }
+        if (el.dispatchEvent) el.dispatchEvent(new Event('input', { bubbles: true }));
+        if (el.focus) el.focus();
+    }
+
+    // ── Owner: pick from recent owners, the resolver list and yourself ─────────
+    function depotKey() {
+        const select = $('id_first_notice-project_depot');
+        return String((select && select.value) || '').trim().toLowerCase();
+    }
+    function fillOwnerOptions() {
+        const input = $(FIELD_IDS.owner);
+        if (!input) return;
+        let list = $('ownerOptions');
+        if (!list) {
+            list = document.createElement('datalist');
+            list.id = 'ownerOptions';
+            document.body.appendChild(list);
+        }
+        const seen = new Set();
+        const names = load('owner').map((e) => e.t).concat((teamOwners && teamOwners.options) || []);
+        const options = names.filter((n) => { const k = keyOf(n); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+        list.innerHTML = options.map((n) => '<option value="' + esc(n) + '"></option>').join('');
+        input.setAttribute('list', 'ownerOptions');
+        input.setAttribute('autocomplete', 'off');
+    }
+    function prefillOwner() {
+        const input = $(FIELD_IDS.owner);
+        if (!input || clean(input.value)) return;
+        const remembered = (storage.get('ownerByDepot') || {})[depotKey()];
+        if (remembered) input.value = remembered;
+    }
+    function rememberOwner(value) {
+        const v = clean(value);
+        if (!v) return;
+        const map = storage.get('ownerByDepot') || {};
+        map[depotKey()] = v;
+        storage.set('ownerByDepot', map);
+    }
+
+    // ── Risk: a starting assessment for the alarm, only when the step is still blank ─
+    function applyRiskDefaults() {
+        const defaults = RISK_DEFAULTS[alarmKey().toLowerCase().replace(/\s+/g, '_')];
+        if (!defaults) return;
+        const ids = ['id_risk-hazard_type', 'id_risk-hazard_scope', 'id_risk-likelihood', 'id_risk-severity', 'id_risk-detectability'];
+        if (ids.some((id) => { const el = $(id); return el && String(el.value || '').trim() !== ''; })) return;
+        const setSelect = (id, value) => {
+            const el = $(id);
+            if (!el || !value) return;
+            const exists = !el.options || Array.prototype.some.call(el.options, (o) => o.value === value);
+            if (exists) el.value = value;
+        };
+        setSelect('id_risk-hazard_type', defaults.hazard_type);
+        setSelect('id_risk-hazard_scope', defaults.hazard_scope);
+        if (window.syncRatingWidget) {
+            window.syncRatingWidget('id_risk-likelihood', defaults.likelihood);
+            window.syncRatingWidget('id_risk-severity', defaults.severity);
+            window.syncRatingWidget('id_risk-detectability', defaults.detectability);
+        }
+        if (window.updateRpnDisplay) window.updateRpnDisplay();
+    }
+
+    // ── Templates: a whole write-up saved under a name ────────────────────────────
+    const loadTemplates = () => { const l = storage.get('templates'); return Array.isArray(l) ? l.filter((x) => x && x.name) : []; };
+
+    function renderTemplates() {
+        const select = $('templateSelect');
+        if (!select) return;
+        const alarm = alarmKey().toLowerCase();
+        const all = loadTemplates().sort(byRank);
+        const forAlarm = all.filter((x) => alarm && x.alarm === alarm);
+        const others = all.filter((x) => !(alarm && x.alarm === alarm));
+        const opts = (list) => list.map((x) => '<option value="' + esc(x.name) + '">' + esc(short(x.name, 40)) + '</option>').join('');
+        select.innerHTML = '<option value="">' + (all.length ? 'Choose a saved template\u2026' : 'No templates saved yet') + '</option>'
+            + (forAlarm.length ? '<optgroup label="For this alarm">' + opts(forAlarm) + '</optgroup>' : '')
+            + (others.length ? '<optgroup label="' + (forAlarm.length ? 'Other templates' : 'Saved templates') + '">' + opts(others) + '</optgroup>' : '');
+        const del = $('templateDelete');
+        if (del) del.classList.toggle('hidden', true);
+    }
+
+    function currentWriteUp() {
+        const out = {};
+        TEMPLATE_FIELDS.forEach((f) => { const el = $(FIELD_IDS[f]); out[f] = el ? String(el.value || '').trim() : ''; });
+        return out;
+    }
+
+    function saveTemplate(name) {
+        const label = clean(name);
+        const content = currentWriteUp();
+        if (!label) return { ok: false, error: 'Give the template a name.' };
+        if (!TEMPLATE_FIELDS.some((f) => content[f])) return { ok: false, error: 'Fill in at least one of cause, solution, preventive measures or observation first.' };
+        const list = loadTemplates();
+        const k = keyOf(label);
+        const existing = list.find((x) => keyOf(x.name) === k);
+        const entry = Object.assign({ name: label, alarm: alarmKey().toLowerCase(), n: existing ? existing.n : 0, l: Date.now() }, content);
+        if (existing) list.splice(list.indexOf(existing), 1, entry); else list.push(entry);
+        while (list.length > MAX_TEMPLATES) {
+            const victims = list.filter((x) => x !== entry).sort((a, b) => (a.n - b.n) || (a.l - b.l));
+            list.splice(list.indexOf(victims[0]), 1);
+        }
+        storage.set('templates', list);
+        return { ok: true, replaced: Boolean(existing) };
+    }
+
+    function applyTemplate(name, replace) {
+        const list = loadTemplates();
+        const tpl = list.find((x) => keyOf(x.name) === keyOf(name));
+        if (!tpl) return { filled: [], kept: [] };
+        const filled = [];
+        const kept = [];
+        TEMPLATE_FIELDS.forEach((f) => {
+            const el = $(FIELD_IDS[f]);
+            if (!el || !tpl[f]) return;
+            if (replace || !clean(el.value)) { el.value = tpl[f]; filled.push(FIELD_LABELS[f]); } else { kept.push(FIELD_LABELS[f]); }
+            if (el.dispatchEvent) el.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        tpl.n = (tpl.n || 0) + 1;
+        tpl.l = Date.now();
+        storage.set('templates', list);
+        return { filled: filled, kept: kept };
+    }
+
+    function deleteTemplate(name) {
+        storage.set('templates', loadTemplates().filter((x) => keyOf(x.name) !== keyOf(name)));
+    }
+
+    // ── Saving what was just used ─────────────────────────────────────────────
+    function saveFields(fields) {
+        fields.forEach((f) => { const el = $(FIELD_IDS[f]); if (el) record(f, el.value, f === 'owner'); });
+        fields.forEach((f) => renderRow(f));
+    }
+
+    window.suggestRecord = function (field, text) { record(field, text, field === 'owner'); };
+
+    window.suggestForResolve = async function () {
+        renderRow('solution', 'resolveSolution', 'sugg-resolve-solution');
+        await loadTeam(['solution']);
+        renderRow('solution', 'resolveSolution', 'sugg-resolve-solution');
+    };
+
+    async function enterStep(step) {
+        const fields = STEP_FIELDS[step];
+        if (!fields) return;
+        fields.forEach((f) => renderRow(f));
+        if (step === 1) applyRiskDefaults();
+        if (step === 2) renderTemplates();
+        if (step === 3) { prefillOwner(); fillOwnerOptions(); }
+        await loadTeam(fields);
+        fields.forEach((f) => renderRow(f));
+        if (step === 3) fillOwnerOptions();
+    }
+
+    // ── Wiring ───────────────────────────────────────────────────────────────────
+    const origSetStep = window.setWizardStep;
+    window.setWizardStep = function (step) {
+        origSetStep.apply(this, arguments);
+        enterStep(step);
+    };
+    const origMark = window.markStepComplete;
+    window.markStepComplete = function (step) {
+        origMark.apply(this, arguments);
+        try {
+            if (step === 1) saveFields(STEP_FIELDS[1]);
+            if (step === 2) saveFields(STEP_FIELDS[2]);
+            if (step === 3) { saveFields(STEP_FIELDS[3]); rememberOwner(($(FIELD_IDS.owner) || {}).value); }
+        } catch (e) { /* never block the wizard over a suggestion */ }
+    };
+
+    document.addEventListener('click', function (e) {
+        const target = e.target;
+        if (!target || !target.closest) return;
+        const use = target.closest('[data-sugg-use]');
+        const del = target.closest('[data-sugg-del]');
+        const more = target.closest('[data-sugg-more]');
+        if (!use && !del && !more) return;
+        const row = target.closest('[data-field]');
+        if (!row) return;
+        if (use) { insertInto(row, use.dataset.suggUse); return; }
+        if (del) { removeSaved(row.dataset.field, del.dataset.suggDel); renderRow(row.dataset.field, row.dataset.target, row.id); return; }
+        row.dataset.expanded = row.dataset.expanded === '1' ? '0' : '1';
+        renderRow(row.dataset.field, row.dataset.target, row.id);
+    });
+
+    document.addEventListener('DOMContentLoaded', function () {
+        const select = $('templateSelect');
+        if (select) select.addEventListener('change', function () {
+            const del = $('templateDelete');
+            if (del) del.classList.toggle('hidden', !this.value);
+        });
+        const apply = $('templateApply');
+        if (apply) apply.addEventListener('click', function () {
+            const name = ($('templateSelect') || {}).value;
+            if (!name) { showToast('Choose a template first.', 'error'); return; }
+            const res = applyTemplate(name, Boolean(($('templateReplace') || {}).checked));
+            let msg = res.filled.length ? 'Applied ' + name + ': ' + res.filled.join(', ') + '.' : 'Nothing new to fill from ' + name + '.';
+            if (res.kept.length) msg += ' Kept your text for ' + res.kept.join(', ') + '.';
+            showToast(msg, res.filled.length ? 'success' : 'error');
+            renderTemplates();
+        });
+        const del = $('templateDelete');
+        if (del) del.addEventListener('click', function () {
+            const name = ($('templateSelect') || {}).value;
+            if (name) { deleteTemplate(name); renderTemplates(); showToast('Template deleted.', 'success'); }
+        });
+        const toggle = $('templateSaveToggle');
+        const box = $('templateSaveBox');
+        if (toggle && box) {
+            toggle.addEventListener('click', function () { box.classList.toggle('hidden'); if (!box.classList.contains('hidden')) $('templateName').focus(); });
+            $('templateCancel').addEventListener('click', function () { box.classList.add('hidden'); });
+            $('templateSave').addEventListener('click', function () {
+                const res = saveTemplate(($('templateName') || {}).value);
+                if (!res.ok) { showToast(res.error, 'error'); return; }
+                const name = clean($('templateName').value);
+                $('templateName').value = '';
+                box.classList.add('hidden');
+                renderTemplates();
+                showToast(res.replaced ? 'Template updated.' : 'Template saved.', 'success');
+            });
+        }
+    });
+
+    // Exposed so the behaviour can be tested outside the page.
+    window.VoltrackSuggest = {
+        snippetsFrom: snippetsFrom, record: record, load: load, removeSaved: removeSaved, renderRow: renderRow,
+        enterStep: enterStep, saveTemplate: saveTemplate, applyTemplate: applyTemplate, deleteTemplate: deleteTemplate,
+        loadTemplates: loadTemplates, renderTemplates: renderTemplates, applyRiskDefaults: applyRiskDefaults,
+        prefillOwner: prefillOwner, loadTeam: loadTeam, team: team,
+    };
+})();
+</script>
+
+
 
 <!-- ═══════════════════════════════════════════════════════════ -->
 <!-- Add New Resolver Mini Modal                                 -->

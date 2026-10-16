@@ -4,6 +4,7 @@ from import_export.admin import ImportExportModelAdmin
 from .models.top_and_worst_performer import TopWorstPerformer
 from .models.performance_detailed import PerformanceDetail
 from .models.high_temperature_events import HighTemperatureEvent
+from .models.report_export_job import ReportExportJob
 
 
 class TopWorstPerformerResource(resources.ModelResource):
@@ -217,3 +218,53 @@ class HighTemperatureEventAdmin(ImportExportModelAdmin):
             'classes': ('collapse',)
         }),
     )
+
+
+@admin.register(ReportExportJob)
+class ReportExportJobAdmin(admin.ModelAdmin):
+    """
+    Battery Intervention Report downloads built in the background. Rows are created by
+    the app when a user requests a report, so they are read-only here; deleting a row
+    also removes its stored file.
+    """
+    list_display = (
+        'id',
+        'user',
+        'report_type',
+        'status',
+        'row_count',
+        'file_name',
+        'notified_at',
+        'created_at',
+    )
+    list_filter = ('status', 'report_type', 'created_at')
+    search_fields = ('user__username', 'user__email', 'file_name', 'celery_task_id')
+    date_hierarchy = 'created_at'
+    list_select_related = ('user',)
+    ordering = ('-created_at',)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    @staticmethod
+    def _remove_file(job):
+        from django.core.files.storage import default_storage
+
+        if job.file_path:
+            try:
+                default_storage.delete(job.file_path)
+            except Exception:  # a missing or unreachable file must not block deleting the row
+                pass
+
+    def delete_model(self, request, obj):
+        self._remove_file(obj)
+        super().delete_model(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        for job in queryset:
+            self._remove_file(job)
+        super().delete_queryset(request, queryset)
+

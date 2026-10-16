@@ -28,7 +28,7 @@ TOTAL_VEHICLE_COUNTS = {
     'NAGPUR': 250,
     'VECV': 65,
     'STAR_CEMENT': 5,
-    'JM_BAXI': 18,
+    'JM_BAXI': 36,
     'GTI': 30,
 }
 

@@ -6,6 +6,9 @@
 USE_CASE_BATTERY_INTERVENTION_CREATED = 'battery_intervention_created'
 USE_CASE_BATTERY_INTERVENTION_DUE_REMINDER = 'battery_intervention_due_reminder'
 USE_CASE_BATTERY_INTERVENTION_PENDING_REMINDER = 'battery_intervention_pending_reminder'
+# The morning digest of overdue interventions reuses the (previously unused) pending-reminder
+# use case, so recipients already configured for it keep working.
+USE_CASE_BATTERY_INTERVENTION_OVERDUE_DIGEST = USE_CASE_BATTERY_INTERVENTION_PENDING_REMINDER
 USE_CASE_BATTERY_INTERVENTION_CLOSED = 'battery_intervention_closed'
 
 # General (not project-specific) use cases
@@ -17,9 +20,9 @@ EMAIL_USE_CASES = [
     (USE_CASE_BATTERY_INTERVENTION_CREATED, 'Battery Intervention - Created', 'battery_intervention',
      'Sent when a new battery intervention is created.', 10),
     (USE_CASE_BATTERY_INTERVENTION_DUE_REMINDER, 'Battery Intervention - Due Date Reminder', 'battery_intervention',
-     'Daily reminder for interventions whose reinspection / effectiveness review is due today.', 20),
-    (USE_CASE_BATTERY_INTERVENTION_PENDING_REMINDER, 'Battery Intervention - Pending Reminder', 'battery_intervention',
-     'Reminder for interventions that are still pending.', 30),
+     'Daily reminder for interventions whose reinspection, effectiveness, 30-day or 60-day review is due today.', 20),
+    (USE_CASE_BATTERY_INTERVENTION_PENDING_REMINDER, 'Battery Intervention - Overdue Digest', 'battery_intervention',
+     'Morning list of interventions past their target closure date that are not yet resolved or closed.', 30),
     (USE_CASE_BATTERY_INTERVENTION_CLOSED, 'Battery Intervention - Resolved / Closed', 'battery_intervention',
      'Sent when a battery intervention is resolved or closed.', 40),
 ]

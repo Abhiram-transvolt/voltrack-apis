@@ -1,5 +1,7 @@
 import time
 from urllib import request
+from django.conf import settings
+from dashboard import action_log_writer
 from django.utils.deprecation import MiddlewareMixin
 from dashboard.models.user_action_log import UserActionLog
 from django.http import Http404, HttpResponseRedirect
@@ -113,13 +115,17 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
 
             session_id = request.session.session_key or ''
 
-            last_activity = request.session.get('last_activity_time')
+            # Time since this session's previous request. Kept in the cache: writing it into the session
+            # rewrote the session row (a database UPDATE) on every single page.
+            activity_key = f"last_activity:{session_id}" if session_id else None
+            last_activity = cache.get(activity_key) if activity_key else None
             if last_activity:
                 session_duration = int(time.time() - last_activity)
             else:
                 session_duration = 0
-            
-            request.session['last_activity_time'] = time.time()
+
+            if activity_key:
+                cache.set(activity_key, time.time(), settings.SESSION_COOKIE_AGE)
 
             role = self._get_user_role(request.user)
             ip_address = self._get_client_ip(request) or "0.0.0.0"
@@ -163,8 +169,7 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
             try:
                 full_path_to_log = request.build_absolute_uri()[:500]
                 logger.debug(f"DEBUG LOGGING ACTION: URL is {full_path_to_log}")
-                UserActionLog.objects.create(
-                    user=request.user,
+                log_fields = dict(
                     role=role,
                     ip_address=ip_address,
                     user_agent=request.META.get('HTTP_USER_AGENT', '')[:2000],
@@ -181,6 +186,10 @@ class UserActionLoggerMiddleware(MiddlewareMixin):
                     risk_score=risk_score,
                     location=location,
                 )
+                if getattr(settings, 'ACTION_LOG_ASYNC', False):
+                    action_log_writer.enqueue({**log_fields, 'user_id': request.user.id})
+                else:
+                    UserActionLog.objects.create(user=request.user, **log_fields)
             except Exception as e:
                 print("Logging failed:", e)
 

@@ -130,6 +130,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # Compress responses (a 600 KB page becomes roughly 70 KB). First, so it sees the final response.
+    "django.middleware.gzip.GZipMiddleware",
     "django.middleware.security.SecurityMiddleware",
     # "whitenoise.middleware.WhiteNoiseMiddleware",
     "csp.middleware.CSPMiddleware",
@@ -216,6 +218,8 @@ CNS_BASE_URL = os.getenv("CNS_BASE_URL")
 VOLTRACK_API_BASE_URL = os.getenv("VOLTRACK_API_BASE_URL")
 VOLTRACK_API_TOKEN = os.getenv("VOLTRACK_API_TOKEN")
 SESSION_COOKIE_AGE = 24 * 60 * 60
+# Sessions are read from Redis and written through to the database, so a normal page does not query for the session.
+SESSION_ENGINE = "django.contrib.sessions.backends.cached_db"
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
@@ -377,6 +381,10 @@ if DB_NAME and DB_USER and DB_PASSWORD and DB_HOST:
             "PASSWORD": DB_PASSWORD,
             "HOST": DB_HOST,
             "PORT": DB_PORT,
+            # Keep connections open between requests: opening a new one to the database server costs
+            # more than a typical page's queries. Each connection is checked before reuse.
+            "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", "120")),
+            "CONN_HEALTH_CHECKS": True,
         }
     }
 else:
@@ -500,6 +508,12 @@ CELERY_TASK_ALWAYS_EAGER = False
 
 # Raw data root for telemetry storage
 RAW_DATA_ROOT = os.getenv("RAW_DATA_ROOT", str(BASE_DIR / "data" / "raw"))
+
+# User-action log rows are written in the background (see dashboard/action_log_writer.py). Tests write inline.
+ACTION_LOG_ASYNC = (
+    os.getenv("ACTION_LOG_ASYNC", "").lower() not in ("0", "false", "no")
+    and "test" not in __import__("sys").argv
+)
 
 INTERNAL_IPS = [
     "127.0.0.1",

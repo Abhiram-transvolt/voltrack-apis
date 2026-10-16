@@ -114,6 +114,11 @@ urlpatterns = [
         views.mark_all_read,
         name="api_mark_all_read",
     ),
+    path(
+        "api/notifications/clear-all/",
+        views.clear_all_notifications,
+        name="api_clear_all_notifications",
+    ),
     # Vehicle API
     path("api/vehicle-suggestions/", vehicle_number_suggestions, name="api_vehicle_suggestions"),
     path("api/validate-vehicle-number/", validate_vehicle_number, name="api_validate_vehicle_number"),

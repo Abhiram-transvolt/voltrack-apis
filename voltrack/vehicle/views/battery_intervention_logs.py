@@ -1,11 +1,16 @@
+import json
 import logging
+from datetime import date, timedelta
+
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Count, Q
+from django.db.models import Case, Count, DateField, F, IntegerField, Max, Q, Value, When
+from django.db.models.functions import Length, Lower, Trim
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 import csv
 
 from email_service.services.emailservice import cns_email_service
@@ -17,11 +22,30 @@ from vehicle.forms import (
     RiskAssessmentForm,
     CAPAActionForm,
     LessonsLearnedForm,
+    _get_resolver_choices,
+    depot_choices_for,
+    model_type_choices,
 )
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog, BatteryInterventionAttachment
 from vehicle.models.risk_assesment import RiskAssessment
 from vehicle.models.capa_action import CAPAAction
 from vehicle.models.lesson_learned import LessonsLearned
+from vehicle.service.intervention_rules import (
+    HISTORY_MONTHS,
+    RECURRENCE_MONTHS,
+    alarm_group,
+    alarm_key,
+    fix_date,
+    flag_failed_fixes,
+    history_start,
+    normalise_vehicle,
+    recent_fixes,
+    recurrence_count,
+    RISK_DEFAULTS_BY_ALARM,
+    recurrence_start,
+    vehicle_logs,
+    with_alarm_key,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +57,9 @@ __all__ = [
     'battery_intervention_log_attachments',
     'battery_intervention_logs_download_csv',
     'battery_intervention_log_details_api',
+    'battery_intervention_suggestions',
+    'battery_intervention_resolve',
+    'battery_intervention_field_suggestions',
     'battery_intervention_first_notice_create',
     'battery_intervention_first_notice_update',
     'battery_intervention_rca_update',
@@ -86,6 +113,8 @@ def battery_intervention_wizard_data(request, log_id):
                 'resolved_by': log.resolved_by or '',
                 'effectiveness_check': log.effectiveness_check or '',
                 'effectiveness_review_date': log.effectiveness_review_date.isoformat() if log.effectiveness_review_date else '',
+                'review_date_30': log.review_date_30.isoformat() if log.review_date_30 else '',
+                'review_date_60': log.review_date_60.isoformat() if log.review_date_60 else '',
                 'target_closure_date': log.target_closure_date.isoformat() if log.target_closure_date else '',
                 'owner': log.owner or '',
                 'reinspection_date': log.reinspection_date.isoformat() if log.reinspection_date else '',
@@ -136,15 +165,368 @@ def battery_intervention_wizard_data(request, log_id):
         return JsonResponse({'success': False, 'error': str(exc)}, status=500)
 
 
+def _render_log_row(request, log):
+    """The logs-table row for one ticket, so a new ticket can be added without reloading the page."""
+    log.attachment_count = log.attachments.count()
+    return render_to_string('vehicle/partials/_log_row.html', {'log': log, 'row_number': '\u2022'}, request=request)
+
+
+def _auto_dates_payload(log):
+    """The resolved date and review dates as saved, so the wizard can show what was auto-filled."""
+    def iso(d):
+        return d.isoformat() if d else ''
+    return {
+        'issue_resolved_date': iso(log.issue_resolved_date),
+        'target_closure_date': iso(log.target_closure_date),
+        'effectiveness_review_date': iso(log.effectiveness_review_date),
+        'review_date_30': iso(log.review_date_30),
+        'review_date_60': iso(log.review_date_60),
+    }
+
+
+# -- Repeat check + "similar past issue" suggestions ---------------------------------
+
+SIMILAR_LIMIT = 5
+
+
+def _brief(log, group=None):
+    return {
+        'same_alarm': bool(group) and alarm_key(log.alarm_type) in group,
+        'id': log.id,
+        'issue_id': log.issue_id,
+        'alarm_type': log.alarm_type or '',
+        'status': log.status,
+        'status_display': log.get_status_display(),
+        'severity': log.severity,
+        'severity_display': log.get_severity_display(),
+        'reported_date': log.issue_reported_date.isoformat() if log.issue_reported_date else '',
+    }
+
+
+def _vehicle_history(log):
+    """
+    This vehicle's tickets over the last 3 months (up to this ticket's reported date), with a one-line
+    summary, so a ticket is never read in isolation.
+    """
+    ref = log.issue_reported_date
+    tickets = list(
+        vehicle_logs(log.vehicle_number)
+        .filter(issue_reported_date__gte=history_start(ref), issue_reported_date__lte=ref)
+        .order_by('-issue_reported_date', '-id')
+    )
+    recent_cutoff = recurrence_start(ref)
+    resolution = BatteryInterventionLog.RESOLUTION_STATUSES
+    total = len(tickets)
+    recent = sum(1 for t in tickets if t.issue_reported_date >= recent_cutoff)
+    critical = sum(1 for t in tickets if t.severity == 'critical')
+    resolved = sum(1 for t in tickets if t.status in resolution)
+    still_open = total - resolved
+
+    plural = lambda n, word: f"{n} {word}{'' if n == 1 else 's'}"
+    # For a recent ticket the window reads "the last 3 months"; for an older one, "the 3 months up to <date>".
+    if ref >= timezone.localdate() - timedelta(days=31):
+        span, recent_span = f"the last {HISTORY_MONTHS} months", "the last month"
+    else:
+        span, recent_span = f"the {HISTORY_MONTHS} months up to {ref:%d %b %Y}", "the month before"
+    if total <= 1:
+        summary = f"No other tickets for this vehicle in {span}."
+    else:
+        summary = (
+            f"This vehicle has {plural(total, 'ticket')} in {span} "
+            f"({recent} in {recent_span}): {critical} critical, {resolved} resolved, {still_open} open."
+        )
+    return {
+        'window_months': HISTORY_MONTHS,
+        'total': total,
+        'recent_total': recent,
+        'critical': critical,
+        'resolved': resolved,
+        'open': still_open,
+        'summary': summary,
+        'tickets': [{**_brief(t), 'is_current': t.pk == log.pk} for t in tickets[:12]],
+    }
+
+
+# Fields whose wording people reuse, and where each one lives.
+SUGGESTION_LOG_FIELDS = ('cause', 'solution', 'preventive_measures', 'observation')
+SUGGESTION_RISK_FIELDS = ('current_controls', 'detection_gap')
+SUGGESTION_MIN_LENGTH, SUGGESTION_MAX_LENGTH = 8, 400
+SUGGESTION_MIN_USES, SUGGESTION_LIMIT = 2, 5
+
+
+def _common_values(queryset, field, alarm_field, depot_field, group, project):
+    """The wording used most often for ``field`` on tickets of the same alarm in this project."""
+    qs = with_alarm_key(queryset, alarm_field)
+    if group:
+        qs = qs.filter(_alarm_key__in=group)
+    if project:
+        qs = qs.filter(**{f'{depot_field}__iexact': project})
+    rows = (
+        qs.exclude(**{f'{field}__isnull': True})
+        .annotate(_norm=Lower(Trim(field)), _len=Length(field))
+        .filter(_len__gte=SUGGESTION_MIN_LENGTH, _len__lte=SUGGESTION_MAX_LENGTH)
+        .values('_norm')
+        .annotate(n=Count('id'), text=Max(field))
+        .filter(n__gte=SUGGESTION_MIN_USES)       # one-off wording is not a suggestion
+        .order_by('-n', '-text')[:SUGGESTION_LIMIT]
+    )
+    return [{'text': (row['text'] or '').strip(), 'count': row['n']} for row in rows]
+
+
+@login_required
+@require_GET
+def battery_intervention_field_suggestions(request):
+    """
+    Wording other people in this project reused for the same alarm (cause, solution, preventive
+    measures, observation, current controls, detection gap), and owner choices: recent owners in the
+    project, the resolver list, and the current user. Query: ``fields`` (comma separated), ``alarm_type``.
+    """
+    requested = [f.strip() for f in (request.GET.get('fields') or '').split(',')]
+    fields = [f for f in dict.fromkeys(requested) if f in SUGGESTION_LOG_FIELDS + SUGGESTION_RISK_FIELDS + ('owner',)][:8]
+    group = alarm_group((request.GET.get('alarm_type') or '').strip())
+    project = request.session.get('selected_project')
+
+    suggestions = {}
+    for field in fields:
+        if field in SUGGESTION_LOG_FIELDS:
+            suggestions[field] = _common_values(
+                BatteryInterventionLog.objects, field, 'alarm_type', 'depot', group, project)
+        elif field in SUGGESTION_RISK_FIELDS:
+            suggestions[field] = _common_values(
+                RiskAssessment.objects, field, 'intervention__alarm_type', 'intervention__depot', group, project)
+
+    payload = {'success': True, 'suggestions': suggestions}
+    if 'owner' in fields:
+        logs = BatteryInterventionLog.objects.exclude(owner__isnull=True).exclude(owner='')
+        if project:
+            logs = logs.filter(depot__iexact=project)
+        recent = [r['owner'] for r in logs.values('owner').annotate(last=Max('updated_at')).order_by('-last')[:8]]
+        resolvers = [value for value, _label in _get_resolver_choices(project_name=project) if value and value != '__other__']
+        me = request.user.get_full_name().strip() or request.user.username
+        ordered, seen = [], set()
+        for name in recent + resolvers + [me]:
+            key = (name or '').strip().lower()
+            if key and key not in seen:
+                seen.add(key)
+                ordered.append(name.strip())
+        payload['owners'] = {'recent': recent, 'resolvers': resolvers, 'me': me, 'options': ordered}
+    return JsonResponse(payload)
+
+
+def _parse_date(value, default):
+    try:
+        return date.fromisoformat((value or '').strip())
+    except ValueError:
+        return default
+
+
+@login_required
+@require_GET
+def battery_intervention_suggestions(request):
+    """
+    Help while filling the form:
+      * ``repeat``  - the vehicle's earlier logs from the last 3 months (same alarm, and anything
+                      still open), so a repeat or a duplicate is flagged before it is saved. It also
+                      carries the recurrence count: earlier occurrences of the same alarm within
+                      the last month;
+      * ``similar`` - resolved logs from the current project with the same alarm, whose cause /
+                      solution can be reused (other projects' logs are never suggested).
+    Query: ``vehicle``, ``alarm_type``, optional ``date`` (reported date), ``exclude`` (log id)
+    and ``vehicle_model``.
+    """
+    vehicle = (request.GET.get('vehicle') or '').strip()
+    alarm = (request.GET.get('alarm_type') or '').strip()
+    if not vehicle:
+        return JsonResponse({'success': True, 'repeat': None, 'similar': []})
+
+    ref_date = _parse_date(request.GET.get('date'), timezone.localdate())
+    exclude_id = request.GET.get('exclude')
+    start_history = history_start(ref_date)
+    start_recurrence = recurrence_start(ref_date)
+
+    own = vehicle_logs(vehicle)
+    if exclude_id and exclude_id.isdigit():
+        own = own.exclude(pk=int(exclude_id))
+    group = alarm_group(alarm)
+    own = with_alarm_key(own)
+
+    # --- repeat check -------------------------------------------------------------
+    same_alarm = own.filter(_alarm_key__in=group) if group else own.none()
+    recent_same = list(
+        same_alarm.filter(issue_reported_date__gte=start_history, issue_reported_date__lte=ref_date)
+        .order_by('-issue_reported_date', '-id')
+    )
+    count_recurrence = sum(1 for log in recent_same if log.issue_reported_date >= start_recurrence)
+
+    open_issues = list(
+        own.filter(issue_reported_date__gte=start_history)
+        .exclude(status__in=BatteryInterventionLog.RESOLUTION_STATUSES)
+        .order_by('-issue_reported_date', '-id')[:5]
+    )
+    other_alarms_recent = (
+        own.exclude(_alarm_key__in=group)
+        .filter(issue_reported_date__gte=start_recurrence, issue_reported_date__lte=ref_date)
+        .count()
+    ) if group else 0
+
+    failed_fixes = []
+    for fix in recent_fixes(vehicle, alarm, ref_date, exclude_pk=int(exclude_id) if (exclude_id or '').isdigit() else None):
+        failed_fixes.append({
+            **_brief(fix, group),
+            'resolved_date': fix_date(fix).isoformat() if fix_date(fix) else '',
+            'days_since': (ref_date - fix_date(fix)).days if fix_date(fix) else None,
+        })
+
+    repeat = {
+        'vehicle': vehicle,
+        'alarm_type': alarm,
+        'history_months': HISTORY_MONTHS,
+        'recurrence_months': RECURRENCE_MONTHS,
+        'count_recurrence': count_recurrence,
+        'count_history': len(recent_same),
+        'recurrence_count': count_recurrence,
+        'last': _brief(recent_same[0], group) if recent_same else None,
+        'recent': [_brief(log, group) for log in recent_same[:5]],
+        'open_issues': [_brief(log, group) for log in open_issues],
+        'other_alarms_recent': other_alarms_recent,
+        'failed_fixes': failed_fixes,
+    }
+
+    # --- similar past issues ------------------------------------------------------
+    similar = []
+    if group:
+        spv = request.session.get('selected_project')
+        pool = with_alarm_key(BatteryInterventionLog.objects).filter(
+            _alarm_key__in=group,
+            status__in=BatteryInterventionLog.RESOLUTION_STATUSES,
+        ).exclude(cause='', solution='')
+        if spv:
+            pool = pool.filter(depot__iexact=spv)  # only this project's own history
+        candidates = list(pool.order_by('-issue_reported_date', '-id')[:80])
+        if exclude_id and exclude_id.isdigit():
+            candidates = [c for c in candidates if c.pk != int(exclude_id)]
+        wanted_vn = normalise_vehicle(vehicle)
+        model = (request.GET.get('vehicle_model') or '').strip().lower()
+
+        def score(log):
+            return (
+                4 * (normalise_vehicle(log.vehicle_number) == wanted_vn)
+                + 2 * (bool(model) and (log.vehicle_model or '').strip().lower() == model)
+            )
+
+        seen = set()
+        for log in sorted(candidates, key=lambda c: (score(c), c.issue_reported_date, c.id), reverse=True):
+            key = ((log.cause or '').strip().lower(), (log.solution or '').strip().lower())
+            if key in seen:
+                continue  # the same write-up repeated across logs adds nothing
+            seen.add(key)
+            similar.append({
+                **_brief(log, group),
+                'vehicle_number': log.vehicle_number,
+                'project': log.depot or '',
+                'depot': log.project_depot or '',
+                'issue': (log.issue or '')[:240],
+                'cause': log.cause or '',
+                'solution': log.solution or '',
+                'preventive_measures': log.preventive_measures or '',
+                'rca_methodology': log.rca_methodology or '',
+                'rca_category': log.rca_category or '',
+                'same_vehicle': normalise_vehicle(log.vehicle_number) == wanted_vn,
+            })
+            if len(similar) >= SIMILAR_LIMIT:
+                break
+
+    return JsonResponse({'success': True, 'repeat': repeat, 'similar': similar})
+
+
+@login_required
+@require_POST
+def battery_intervention_resolve(request, log_id):
+    """
+    Resolve (or close) an issue in one step. The details that make it resolved -- solution,
+    who resolved it and the downtime -- are required, so an issue cannot be marked resolved empty.
+    """
+    log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+    errors = {}
+
+    status = (request.POST.get('status') or 'resolved').strip()
+    if status not in BatteryInterventionLog.RESOLUTION_STATUSES:
+        errors['status'] = ['Choose Resolved or Closed.']
+
+    solution = (request.POST.get('solution') or '').strip()
+    if not solution:
+        errors['solution'] = ['Solution is required.']
+
+    resolved_by = (request.POST.get('resolved_by') or '').strip()
+    if not resolved_by or resolved_by == '__other__':
+        errors['resolved_by'] = ['Resolved By is required.']
+
+    downtime = None
+    try:
+        downtime = float((request.POST.get('downtime_hours') or '').strip())
+        if downtime < 0:
+            raise ValueError
+    except ValueError:
+        errors['downtime_hours'] = ['Enter the downtime in hours (0 or more).']
+
+    resolved_date = None
+    raw_date = (request.POST.get('issue_resolved_date') or '').strip()
+    if raw_date:
+        resolved_date = _parse_date(raw_date, None)
+        if resolved_date is None:
+            errors['issue_resolved_date'] = ['Enter a valid date.']
+        elif log.issue_reported_date and resolved_date < log.issue_reported_date:
+            errors['issue_resolved_date'] = ['The resolved date cannot be before the reported date.']
+
+    if errors:
+        return JsonResponse({'success': False, 'errors': errors}, status=400)
+
+    log.solution = solution
+    log.resolved_by = resolved_by
+    log.downtime_hours = downtime
+    if resolved_date:
+        log.issue_resolved_date = resolved_date
+    log.status = status
+    log.save(user=request.user)
+
+    return JsonResponse({
+        'success': True,
+        'message': f"Issue {log.issue_id} marked {log.get_status_display().lower()}.",
+        'log': {
+            'status': log.status,
+            'status_display': log.get_status_display(),
+            'solution': log.solution,
+            'resolved_by': log.resolved_by,
+            'downtime_hours': log.downtime_hours,
+            'issue_resolved_date': log.issue_resolved_date.isoformat() if log.issue_resolved_date else '',
+        },
+        'auto_dates': {
+            **_auto_dates_payload(log),
+            'review_date_30': log.review_date_30.isoformat() if log.review_date_30 else '',
+            'review_date_60': log.review_date_60.isoformat() if log.review_date_60 else '',
+        },
+    })
+
+
 def _current_user_display(user):
     return user.get_full_name() or user.get_username()
 
 
+def _attach_attachment_counts(logs):
+    """Set ``attachment_count`` on each log of the page with one grouped query for just these rows."""
+    logs = list(logs)
+    counts = dict(
+        BatteryInterventionAttachment.objects.filter(intervention_id__in=[log.pk for log in logs])
+        .values_list('intervention_id').annotate(n=Count('id'))
+    ) if logs else {}
+    for log in logs:
+        log.attachment_count = counts.get(log.pk, 0)
+    return logs
+
+
 def _get_filtered_logs(request):
     spv = request.session.get("selected_project")
-    qs = BatteryInterventionLog.objects.select_related('reported_by').annotate(
-        attachment_count=Count('attachments')
-    ).all()
+    qs = BatteryInterventionLog.objects.select_related('reported_by').all()
 
     if spv:
         qs = qs.filter(depot=spv)
@@ -155,7 +537,14 @@ def _get_filtered_logs(request):
     date_from = request.GET.get('date_from', '')
     date_to = request.GET.get('date_to', '')
     search = request.GET.get('search', '').strip()
+    overdue_filter = request.GET.get('overdue') == '1'
 
+    # Past the target closure date and not yet resolved or closed.
+    overdue_q = Q(target_closure_date__lt=timezone.localdate()) & ~Q(
+        status__in=BatteryInterventionLog.RESOLUTION_STATUSES)
+
+    if overdue_filter:
+        qs = qs.filter(overdue_q)
     if status_filter:
         qs = qs.filter(status=status_filter)
     if severity_filter:
@@ -179,12 +568,23 @@ def _get_filtered_logs(request):
             | Q(reported_by__last_name__icontains=search)
         )
 
-    total = qs.count()
-    critical_count = qs.filter(severity='critical').count()
+    # Total, critical and overdue in a single query.
+    counts = qs.aggregate(
+        total=Count('id'),
+        critical=Count('id', filter=Q(severity='critical')),
+        overdue=Count('id', filter=overdue_q),
+    )
+    total, critical_count, overdue_count = counts['total'], counts['critical'], counts['overdue']
 
-    logs = qs.order_by('-issue_reported_date')
+    # Overdue issues first (the most overdue at the top), then newest reported.
+    logs = qs.annotate(
+        _not_overdue=Case(When(overdue_q, then=Value(0)), default=Value(1), output_field=IntegerField()),
+        _overdue_target=Case(When(overdue_q, then=F('target_closure_date')), output_field=DateField()),
+    ).order_by('_not_overdue', F('_overdue_target').asc(nulls_last=True), '-issue_reported_date')
     paginator = Paginator(logs, 50)
+    paginator.count = total                      # already known; saves a COUNT query
     page_obj = paginator.get_page(request.GET.get('page') or 1)
+    _attach_attachment_counts(page_obj.object_list)
     params = request.GET.copy()
     params.pop('page', None)
     query_string = params.urlencode()
@@ -201,6 +601,8 @@ def _get_filtered_logs(request):
         'date_from': date_from,
         'date_to': date_to,
         'search': search,
+        'overdue_filter': overdue_filter,
+        'overdue_count': overdue_count,
         'status_choices': BatteryInterventionLog._meta.get_field('status').choices,
         'severity_choices': BatteryInterventionLog._meta.get_field('severity').choices,
         'alarm_choices': (
@@ -248,16 +650,26 @@ def battery_intervention_logs(request):
         'issue_reported_date': timezone.localdate(),
         'reported_by': request.user,
     }
+    spv = context.get('spv')
+    # Each dropdown list is read once and shared by the forms that need it.
+    model_choices = model_type_choices()
+    depot_choices = depot_choices_for(spv)
+    resolver_choices = _get_resolver_choices(project_name=spv)
     context.update({
-        'create_form': BatteryInterventionLogForm(prefix='create', initial=initial, project_name=context.get('spv')),
-        'edit_form': BatteryInterventionLogForm(prefix='edit', project_name=context.get('spv')),
-        'first_notice_form': FirstNoticeForm(prefix='first_notice', initial=initial, project_name=context.get('spv')),
+        'first_notice_form': FirstNoticeForm(
+            prefix='first_notice', initial=initial, project_name=spv,
+            model_choices=model_choices, depot_choices=depot_choices),
         'rca_form': RCAUpdateForm(prefix='rca'),
-        'intervention_form': InterventionOperationalForm(prefix='intervention', project_name=context.get('spv')),
+        'intervention_form': InterventionOperationalForm(
+            prefix='intervention', project_name=spv, resolver_choices=resolver_choices),
         'risk_form': RiskAssessmentForm(prefix='risk'),
         'capa_form': CAPAActionForm(prefix='capa'),
         'lessons_form': LessonsLearnedForm(prefix='lessons'),
         'current_user_display': _current_user_display(request.user),
+        'review_offsets_json': json.dumps(BatteryInterventionLog.REVIEW_OFFSET_DAYS),
+        'alarm_severity_json': json.dumps(BatteryInterventionLog.ALARM_DEFAULT_SEVERITY),
+        'target_days_json': json.dumps(BatteryInterventionLog.TARGET_CLOSURE_DAYS),
+        'risk_defaults_json': json.dumps(RISK_DEFAULTS_BY_ALARM),
     })
     return render(request, 'vehicle/battery_intervention_logs.html', context)
 
@@ -284,6 +696,12 @@ def battery_intervention_first_notice_create(request):
                 uploaded_by=request.user
             )
 
+        failed_fixes = []
+        try:
+            failed_fixes = flag_failed_fixes(log, actor=request.user)
+        except Exception as exc:
+            logger.exception("Could not check for failed fixes after creating %s: %s", log.issue_id, exc)
+
         try:
             email_result = cns_email_service.send_battery_intervention_alert(log)
             if not email_result.get('success'):
@@ -309,7 +727,10 @@ def battery_intervention_first_notice_create(request):
                 'success': True,
                 'log_id': log.id,
                 'issue_id': log.issue_id,
-                'message': 'First notice saved.'
+                'message': 'First notice saved.',
+                'auto_dates': _auto_dates_payload(log),
+                'failed_fixes': failed_fixes,
+                'row_html': _render_log_row(request, log),
             })
         return redirect(request.POST.get('next') or 'vehicle:battery_intervention_logs')
 
@@ -362,6 +783,7 @@ def battery_intervention_first_notice_update(request, log_id):
             'message': 'First notice updated.',
             'log_id': updated_log.id,
             'issue_id': updated_log.issue_id,
+            'auto_dates': _auto_dates_payload(updated_log),
         })
 
     errors = {field: list(errs) for field, errs in form.errors.items()}
@@ -454,11 +876,15 @@ def battery_intervention_capa_save(request, log_id):
 @require_POST
 def battery_intervention_lessons_save(request, log_id):
     log = get_object_or_404(BatteryInterventionLog, pk=log_id)
-    instance, _ = LessonsLearned.objects.get_or_create(intervention=log)
+    instance, created = LessonsLearned.objects.get_or_create(intervention=log)
     form = LessonsLearnedForm(request.POST, instance=instance, prefix='lessons')
 
     if form.is_valid():
         lessons = form.save(commit=False)
+        if created and not lessons.recurrence_count:
+            # Earlier occurrences of the same alarm on this vehicle in the last month.
+            lessons.recurrence_count = recurrence_count(
+                log.vehicle_number, log.alarm_type, log.issue_reported_date, exclude_pk=log.pk)
         if not lessons.created_by:
             lessons.created_by = request.user
         lessons.save()
@@ -634,6 +1060,7 @@ def battery_intervention_log_attachments(request, log_id):
 def battery_intervention_log_details_api(request, log_id):
     """Fetch full log details as JSON for modal"""
     log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+    status_names = dict(BatteryInterventionLog.STATUS_CHOICES)
     
     return JsonResponse({
         'success': True,
@@ -670,6 +1097,16 @@ def battery_intervention_log_details_api(request, log_id):
             'target_closure_date': log.target_closure_date.strftime('%b %d, %Y') if log.target_closure_date else '—',
             'owner': log.owner or '—',
             'reinspection_date': log.reinspection_date.strftime('%b %d, %Y') if log.reinspection_date else '—',
+            'vehicle_history': _vehicle_history(log),
+            'status_history': [
+                {
+                    'from': status_names.get(change.from_status, change.from_status) if change.from_status else '',
+                    'to': status_names.get(change.to_status, change.to_status),
+                    'by': (change.changed_by.get_full_name() or change.changed_by.username) if change.changed_by else 'System',
+                    'at': timezone.localtime(change.changed_at).strftime('%d %b %Y, %I:%M %p'),
+                }
+                for change in log.status_history.select_related('changed_by')[:20]
+            ],
         }
     })
 

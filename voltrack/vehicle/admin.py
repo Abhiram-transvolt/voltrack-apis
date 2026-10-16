@@ -7,6 +7,7 @@ from .models.batteryInterventionLogs import (
     BatteryInterventionAttachment,
     BatteryInterventionLog,
     InterventionAutoCloseRule,
+    InterventionStatusChange,
 )
 from .models.resolver_name import ResolverName
 from .models.fault_models.fault_master import FaultMaster
@@ -43,12 +44,57 @@ class BatteryInterventionAttachmentInline(admin.TabularInline):
 
 
 # -------------------- ADMIN --------------------
+class InterventionStatusChangeInline(admin.TabularInline):
+    """Who moved the log to which status, and when (read only)."""
+    model = InterventionStatusChange
+    extra = 0
+    can_delete = False
+    fields = ('changed_at', 'from_status', 'to_status', 'changed_by')
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(InterventionStatusChange)
+class InterventionStatusChangeAdmin(admin.ModelAdmin):
+    """Audit trail of every status change on a battery intervention. Read only."""
+
+    list_display = ('changed_at', 'issue_id', 'vehicle_number', 'from_status', 'to_status', 'changed_by')
+    list_filter = ('to_status', 'from_status', 'changed_at', 'log__depot')
+    search_fields = ('log__issue_id', 'log__vehicle_number', 'changed_by__username',
+                     'changed_by__first_name', 'changed_by__last_name')
+    date_hierarchy = 'changed_at'
+    list_select_related = ('log', 'changed_by')
+    ordering = ('-changed_at', '-id')
+    list_per_page = 50
+
+    @admin.display(description='Issue ID', ordering='log__issue_id')
+    def issue_id(self, obj):
+        return obj.log.issue_id
+
+    @admin.display(description='Vehicle', ordering='log__vehicle_number')
+    def vehicle_number(self, obj):
+        return obj.log.vehicle_number
+
+    # A history entry is a record of what happened: nobody adds, edits or deletes it by hand
+    # (it is removed only together with its ticket).
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(BatteryInterventionLog)
 class BatteryInterventionLogAdmin(ImportExportModelAdmin): 
     """Admin interface for Battery Intervention Logs"""
 
     resource_class = BatteryInterventionLogResource 
-    inlines = (BatteryInterventionAttachmentInline,)
+    inlines = (BatteryInterventionAttachmentInline, InterventionStatusChangeInline)
 
     list_select_related = ('reported_by', 'last_updated_by', 'closed_by')
 
@@ -139,7 +185,7 @@ class BatteryInterventionLogAdmin(ImportExportModelAdmin):
             'fields': ('vehicle_model', 'depot',"project_depot")
         }),
         ('Resolution & RCA', {
-            'fields': ('observation', 'preventive_measures', 'effectiveness_check', 'effectiveness_review_date', 'downtime_hours')
+            'fields': ('observation', 'preventive_measures', 'effectiveness_check', 'effectiveness_review_date', 'review_date_30', 'review_date_60', 'downtime_hours')
         }),
         ('Remarks', {
             'fields': ('remarks',)

@@ -29,8 +29,8 @@
                 <button id="notifications-toggle" aria-expanded="false" aria-controls="notifications-drawer"
                     class="p-2 rounded-md hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 relative">
                     <i data-lucide="bell" class="w-5 h-5 text-gray-600"></i>
-                    <span id="notifications-badge"
-                        class="hidden absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
+                    <span id="notifications-badge" aria-live="polite"
+                        class="hidden absolute top-0 right-0 translate-x-1/4 -translate-y-1/4 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-600 text-white text-[10px] font-semibold leading-none tabular-nums ring-2 ring-white pointer-events-none"></span>
                 </button>
 
                 <!-- Notification Drawer -->
@@ -38,9 +38,15 @@
                     class="hidden origin-top-right transform transition-all duration-150 ease-out absolute right-0 mt-2 w-80 sm:w-96 max-h-96 overflow-auto bg-white rounded-md shadow-lg border border-gray-200 z-50">
                     <div class="flex items-center justify-between px-4 py-3 border-b border-gray-200">
                         <h4 class="text-sm font-medium text-gray-900">Notifications</h4>
-                        <button id="notifications-close" class="text-gray-500 hover:text-gray-700 focus:outline-none">
-                            <i data-lucide="x" class="w-4 h-4"></i>
-                        </button>
+                        <div class="flex items-center gap-3">
+                            <button id="notifications-clear" type="button"
+                                class="hidden text-xs font-medium text-blue-600 hover:text-blue-800 focus:outline-none focus:underline">
+                                Clear all
+                            </button>
+                            <button id="notifications-close" class="text-gray-500 hover:text-gray-700 focus:outline-none" aria-label="Close notifications">
+                                <i data-lucide="x" class="w-4 h-4"></i>
+                            </button>
+                        </div>
                     </div>
 
                     <ul id="notifications-list" class="divide-y divide-gray-200">
@@ -190,6 +196,18 @@
         background-color: #1f2937 !important;
     }
 </style>
+<style>
+    @keyframes bell-ring {
+        0%, 100% { transform: rotate(0); }
+        15% { transform: rotate(14deg); }
+        30% { transform: rotate(-12deg); }
+        45% { transform: rotate(9deg); }
+        60% { transform: rotate(-6deg); }
+        75% { transform: rotate(3deg); }
+    }
+    .bell-ring { transform-origin: 50% 10%; animation: bell-ring 0.9s ease-in-out; }
+    @media (prefers-reduced-motion: reduce) { .bell-ring { animation: none; } }
+</style>
 <script>
     ; (function () {
         const themeToggle = document.getElementById('theme-toggle');
@@ -305,6 +323,7 @@
         const toggle = document.getElementById('notifications-toggle');
         const drawer = document.getElementById('notifications-drawer');
         const closeBtn = document.getElementById('notifications-close');
+        const clearBtn = document.getElementById('notifications-clear');
         const notificationsList = document.getElementById('notifications-list');
         const badge = document.getElementById('notifications-badge');
 
@@ -340,6 +359,8 @@
                     notificationsLoaded = true;
                     renderNotifications(data.notifications);
                     updateBadge(data.unread_count);
+                    lastRenderedSig = signature(data.notifications);
+                    rememberNewest(data.notifications);
                 })
                 .catch(error => {
                     console.error('Error loading notifications:', error);
@@ -347,54 +368,201 @@
                 });
         }
 
+        function esc(value) {
+            const d = document.createElement('div');
+            d.textContent = value == null ? '' : String(value);
+            return d.innerHTML;
+        }
+
         function renderNotifications(notifications) {
+            if (clearBtn) clearBtn.classList.toggle('hidden', notifications.length === 0);
             if (notifications.length === 0) {
                 notificationsList.innerHTML = '<li class="px-4 py-6 text-center text-sm text-gray-500">No notifications</li>';
                 return;
             }
 
-            notificationsList.innerHTML = notifications.map(n => {
-                const typeColors = {
-                    'info': 'bg-blue-100 text-blue-700',
-                    'success': 'bg-green-100 text-green-700',
-                    'warning': 'bg-yellow-100 text-yellow-700',
-                    'error': 'bg-red-100 text-red-700'
-                };
-                const colorClass = typeColors[n.type] || 'bg-blue-100 text-blue-700';
-                const readClass = n.is_read ? 'opacity-60' : '';
+            const typeStyles = {
+                'info': { cls: 'bg-blue-100 text-blue-700', icon: 'info' },
+                'success': { cls: 'bg-green-100 text-green-700', icon: 'check-circle-2' },
+                'warning': { cls: 'bg-yellow-100 text-yellow-700', icon: 'alert-triangle' },
+                'error': { cls: 'bg-red-100 text-red-700', icon: 'x-circle' }
+            };
 
-                return `
-                <li class="px-4 py-3 hover:bg-gray-50 ${readClass}" data-notification-id="${n.id}">
-                    <a href="${n.link}" class="flex items-start space-x-3">
-                        <div class="flex-shrink-0 mt-0.5">
-                            <span class="inline-flex items-center justify-center h-8 w-8 rounded-full ${colorClass} text-xs font-semibold">
-                                ${n.title.charAt(0).toUpperCase()}
-                            </span>
-                        </div>
-                        <div class="min-w-0 flex-1">
-                            <p class="text-sm font-medium text-gray-900">${n.title}</p>
-                            <p class="text-xs text-gray-600">${n.message}</p>
-                            <p class="text-xs text-gray-400 mt-1">${n.timestamp}</p>
-                        </div>
-                        ${!n.is_read ? '<span class="flex-shrink-0 w-2 h-2 bg-blue-500 rounded-full mt-2"></span>' : ''}
-                    </a>
-                </li>
-            `;
+            notificationsList.innerHTML = notifications.map(n => {
+                const style = typeStyles[n.type] || typeStyles.info;
+                const readClass = n.is_read ? 'opacity-60' : '';
+                const isDownload = n.action === 'download';
+                const avatar = `
+                    <div class="flex-shrink-0 mt-0.5">
+                        <span class="inline-flex items-center justify-center h-8 w-8 rounded-full ${style.cls}">
+                            <i data-lucide="${isDownload ? 'file-spreadsheet' : style.icon}" class="w-4 h-4"></i>
+                        </span>
+                    </div>`;
+                const body = `
+                    <div class="min-w-0 flex-1">
+                        <p class="text-sm font-medium text-gray-900">${esc(n.title)}</p>
+                        <p class="text-xs text-gray-600">${esc(n.message)}</p>
+                        <p class="text-xs text-gray-400 mt-1">${esc(n.timestamp)}</p>
+                        ${isDownload ? `<a href="${esc(n.link)}" download
+                            class="mt-2 inline-flex items-center gap-1.5 rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-1">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i> Download
+                        </a>` : ''}
+                    </div>
+                    ${!n.is_read ? '<span class="flex-shrink-0 w-2 h-2 bg-blue-500 rounded-full mt-2"></span>' : ''}`;
+
+                // A download notification is not a page link: only its button downloads.
+                return isDownload
+                    ? `<li class="px-4 py-3 hover:bg-gray-50 ${readClass}" data-notification-id="${n.id}">
+                            <div class="flex items-start space-x-3">${avatar}${body}</div>
+                       </li>`
+                    : `<li class="px-4 py-3 hover:bg-gray-50 ${readClass}" data-notification-id="${n.id}">
+                            <a href="${esc(n.link)}" class="flex items-start space-x-3">${avatar}${body}</a>
+                       </li>`;
             }).join('');
+            if (window.lucide) lucide.createIcons();
         }
 
         function updateBadge(count) {
             if (count > 0) {
                 badge.classList.remove('hidden');
-                badge.textContent = count > 9 ? '9+' : count;
+                badge.textContent = count > 99 ? '99+' : count;
+                badge.setAttribute('aria-label', count + ' unread notification' + (count === 1 ? '' : 's'));
             } else {
                 badge.classList.add('hidden');
             }
         }
 
+        // ── Live updates: poll for new notifications and "ting" when one arrives ──
+        const POLL_MS = 15000;
+        const LAST_ID_KEY = 'voltrack:lastNotificationId';
+        let audioCtx = null;
+        let lastRenderedSig = '';
+
+        function signature(list) {
+            return list.map(n => n.id + ':' + (n.is_read ? 1 : 0)).join(',');
+        }
+
+        function getLastSeen() {
+            try {
+                const v = localStorage.getItem(LAST_ID_KEY);
+                return v === null ? null : parseInt(v, 10);
+            } catch (e) { return null; }
+        }
+
+        function setLastSeen(id) {
+            try { localStorage.setItem(LAST_ID_KEY, String(id)); } catch (e) { /* storage unavailable */ }
+        }
+
+        function rememberNewest(list) {
+            const maxId = list.reduce((m, n) => Math.max(m, n.id), 0);
+            const last = getLastSeen();
+            if (last === null || maxId > last) setLastSeen(maxId);
+        }
+
+        // Browsers only allow sound after a user gesture, so unlock on the first interaction.
+        function unlockAudio() {
+            try {
+                if (!audioCtx) {
+                    const Ctx = window.AudioContext || window.webkitAudioContext;
+                    if (Ctx) audioCtx = new Ctx();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+            } catch (e) { /* audio unsupported */ }
+        }
+        ['click', 'keydown', 'touchstart'].forEach(function (evt) {
+            document.addEventListener(evt, unlockAudio, { passive: true });
+        });
+
+        // Soft two-note bell: E6 + B6 sine partials with a fast attack and a ~1s decay.
+        function playTing() {
+            if (!audioCtx || audioCtx.state !== 'running') return;
+            const now = audioCtx.currentTime;
+            [[1318.5, 0.16], [1975.5, 0.09]].forEach(function (note) {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.value = note[0];
+                gain.gain.setValueAtTime(0.0001, now);
+                gain.gain.exponentialRampToValueAtTime(note[1], now + 0.008);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.0);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 1.05);
+            });
+        }
+
+        function ringBell() {
+            const icon = toggle.querySelector('svg, i');
+            if (!icon) return;
+            icon.classList.remove('bell-ring');
+            void icon.getBoundingClientRect();  // restart the animation
+            icon.classList.add('bell-ring');
+            setTimeout(function () { icon.classList.remove('bell-ring'); }, 1200);
+        }
+
+        async function pollNotifications() {
+            if (document.hidden) return;
+            try {
+                const resp = await fetch('{% url "dashboard:api_notifications" %}', {
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                });
+                if (!resp.ok) return;
+                const data = await resp.json();
+                const list = data.notifications || [];
+                updateBadge(data.unread_count);
+
+                const maxId = list.reduce((m, n) => Math.max(m, n.id), 0);
+                const last = getLastSeen();
+                if (last === null) {
+                    setLastSeen(maxId);  // first visit: nothing is "new"
+                } else if (maxId > last) {
+                    setLastSeen(maxId);
+                    if (list.some(n => n.id > last && !n.is_read)) {
+                        playTing();
+                        ringBell();
+                    }
+                }
+
+                // Keep an open drawer in step; a closed one reloads when opened.
+                const sig = signature(list);
+                if (sig !== lastRenderedSig) {
+                    lastRenderedSig = sig;
+                    notificationsLoaded = true;
+                    if (!drawer.classList.contains('hidden')) renderNotifications(list);
+                    else notificationsLoaded = false;
+                }
+            } catch (e) { /* offline or logged out - try again next tick */ }
+        }
+
+        pollNotifications();
+        setInterval(pollNotifications, POLL_MS);
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden) pollNotifications();
+        });
+
         toggle.addEventListener('click', function (e) {
             e.stopPropagation();
             if (drawer.classList.contains('hidden')) openDrawer(); else closeDrawer();
+        });
+
+        if (clearBtn) clearBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            clearBtn.disabled = true;
+            fetch('{% url "dashboard:api_clear_all_notifications" %}', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'X-CSRFToken': getCookie('csrftoken') }
+            }).then(r => r.json()).then(function (data) {
+                if (!data.success) return;
+                lastRenderedSig = '';
+                renderNotifications([]);
+                updateBadge(0);
+            }).catch(function (error) {
+                console.error('Error clearing notifications:', error);
+            }).finally(function () { clearBtn.disabled = false; });
         });
 
         if (closeBtn) closeBtn.addEventListener('click', function (e) {
