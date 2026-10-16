@@ -1977,14 +1977,24 @@
             });
         }
 
+        let liveVehicles = null;
+        let liveResizeTimer = null;
+        window.addEventListener('resize', () => {
+            clearTimeout(liveResizeTimer);
+            liveResizeTimer = setTimeout(() => { if (liveVehicles && liveLoaded) renderChart(liveVehicles); }, 150);
+        });
+
         function renderChart(vehicles) {
+            liveVehicles = vehicles;
             const labels = vehicles.map(v => v.registration_number);
             const values = vehicles.map(v => v.value);
             const colors = values.map(tempColor);
             const c = document.getElementById('liveTempChart');
             if (!c) return;
             if (liveChart) { try { liveChart.destroy(); } catch (e) { } liveChart = null; }
-            const w = Math.max(400, labels.length * 44);
+            // Fill the card, growing past it only when there are enough vehicles to scroll.
+            const available = c.parentElement.parentElement.clientWidth;
+            const w = Math.max(available ? available - 1 : 400, labels.length * 44);
             c.width = w; c.style.width = w + 'px'; c.height = 300; c.style.height = '300px';
             const theme = getChartTheme();
             liveChart = new Chart(c.getContext('2d'), {
