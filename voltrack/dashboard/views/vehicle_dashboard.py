@@ -118,6 +118,11 @@ def _parse_live_point(point):
 
     temp_highs = [p["temp_high"] for p in packs if p["temp_high"] is not None]
     temp_lows = [p["temp_low"] for p in packs if p["temp_low"] is not None]
+    # gti / jm_baxi / eim report a single vehicle-level cell temperature, not per-pack.
+    if not temp_highs:
+        temp_highs = [t for t in (_f(point.get("cell_temperature_highest")),) if t is not None]
+    if not temp_lows:
+        temp_lows = [t for t in (_f(point.get("cell_temperature_lowest")),) if t is not None]
     pack_socs = [p["soc"] for p in packs if p["soc"] is not None]
     cell_mins = [p["cell_volt_min"] for p in packs if p["cell_volt_min"] is not None]
     cell_maxes = [p["cell_volt_max"] for p in packs if p["cell_volt_max"] is not None]

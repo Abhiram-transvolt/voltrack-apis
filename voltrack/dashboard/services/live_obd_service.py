@@ -54,6 +54,7 @@ _NOISE_MAX_JUMP = {
 # eka exposes only per-pack cell temperatures). We take the max of whatever exists.
 _TEMP_FIELDS = (
     "temperature_highest",
+    "cell_temperature_highest",  # gti / jm_baxi / eim
     "max_temperature",
     "a_cell_temperature_highest",
     "b_cell_temperature_highest",
