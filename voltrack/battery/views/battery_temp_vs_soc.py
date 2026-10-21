@@ -55,6 +55,7 @@ _COMMON_TIME_COLS = [
 _BMS_RAW_INTANGLES_COLS = _COMMON_TIME_COLS + [
     "soc", "soh",
     "temperature_highest", "temperature_lowest",
+    "cell_temperature_highest", "cell_temperature_lowest",
     "voltage", "current",
     # Pack-level temps — fetch all so max_val can pick the true hottest
     "a_cell_temperature_highest", "b_cell_temperature_highest", "c_cell_temperature_highest",
@@ -73,6 +74,7 @@ _BMS_RAW_EKA_COLS = _COMMON_TIME_COLS + [
 
 _BMS_INTANGLES_COLS = _COMMON_TIME_COLS + [
     "soc",
+    "cell_temperature_highest", "cell_temperature_lowest",
     "a_battery_pack_soc",     "b_battery_pack_soc",
     "a_cell_temperature_highest", "a_cell_temperature_lowest",
     "b_cell_temperature_highest", "b_cell_temperature_lowest",
@@ -105,6 +107,7 @@ VENDOR_FIELD_MAP = {
     "intangles": {
         "temp_highest": [
             "temperature_highest",
+            "cell_temperature_highest",     # gti / jm_baxi / eim
             "hves1_highest_cell_temperature",
             "a_cell_temperature_highest",
             "b_cell_temperature_highest",
@@ -112,6 +115,7 @@ VENDOR_FIELD_MAP = {
         ],
         "temp_lowest": [
             "temperature_lowest",
+            "cell_temperature_lowest",      # gti / jm_baxi / eim
             "a_cell_temperature_lowest",
             "b_cell_temperature_lowest",
             "c_cell_temperature_lowest",   

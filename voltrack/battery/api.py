@@ -235,7 +235,10 @@ def assign_pack_to_vehicle(request, payload: AssignPackIn):
         battery.model = payload.model
     if payload.chassis_no:
         battery.chassis_no = payload.chassis_no
-    if payload.depot:
+    # Only stamp the depot on a new row or one that has none - mapping a pack
+    # onto an existing vehicle must not silently move it to the caller's
+    # project.
+    if payload.depot and (created or not battery.depot):
         battery.depot = payload.depot
 
     try:
