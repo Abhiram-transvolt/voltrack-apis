@@ -328,7 +328,7 @@
                         <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(1, 'number')">
                             <div class="flex items-center justify-end">
                                 <span>Max Temp (°C)</span>
-                                <span class="sort-indicator text-gray-400 ml-2">⇅</span>
+                                <span class="sort-indicator text-blue-600 ml-2">↓</span>
                             </div>
                         </th>
                         <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(2, 'number')">
@@ -373,10 +373,10 @@
                                 <span class="sort-indicator text-gray-400 ml-2">⇅</span>
                             </div>
                         </th>
-                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(9, 'string')">
-                            <div class="flex items-center justify-between">
-                                <span>High Temp Duration</span>
-                                <span class="sort-indicator text-gray-400">⇅</span>
+                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(9, 'number')">
+                            <div class="flex items-center justify-end">
+                                <span>High Temp Duration (min)</span>
+                                <span class="sort-indicator text-gray-400 ml-2">⇅</span>
                             </div>
                         </th>
                         <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(10, 'string')">
@@ -403,7 +403,7 @@
                             </span>
                         </td>
                         <td class="px-4 py-3 text-right font-semibold {% if record.high_temp_readings_count|add:"0" > 0 %}text-red-600{% else %}text-gray-700{% endif %}">{{ record.high_temp_readings_count }}</td>
-                        <td class="px-4 py-3 text-sm text-gray-700">{{ record.high_temp_duration }}</td>
+                        <td class="px-4 py-3 text-right text-sm text-gray-700">{% if record.high_temp_duration_min is not None %}{{ record.high_temp_duration_min }}{% else %}-{% endif %}</td>
                         <td class="px-4 py-3 text-sm text-gray-500">{{ record.dt }}</td>
                     </tr>
                     {% endfor %}
@@ -875,7 +875,8 @@ function setupTableSearch() {
     });
 }
 
-let currentSort = { column: null, direction: 'none' };
+// The server sends the rows highest Max Temp first, so show that as the current sort
+let currentSort = { column: 1, direction: 'desc' };
 
 function sortTable(columnIndex, type) {
     const tbody = document.getElementById('tableBody');
@@ -908,14 +909,16 @@ function sortTable(columnIndex, type) {
             const aVal = a.cells[columnIndex].textContent.trim();
             const bVal = b.cells[columnIndex].textContent.trim();
             
-            let comparison = 0;
+            const dir = currentSort.direction === 'asc' ? 1 : -1;
             if (type === 'number') {
-                comparison = parseFloat(aVal) - parseFloat(bVal);
-            } else {
-                comparison = aVal.localeCompare(bVal);
+                // Cells with no value ("-") always go to the bottom, whichever way we sort
+                const aNum = parseFloat(aVal.replace(/,/g, ''));
+                const bNum = parseFloat(bVal.replace(/,/g, ''));
+                const aBlank = Number.isNaN(aNum), bBlank = Number.isNaN(bNum);
+                if (aBlank || bBlank) return aBlank === bBlank ? 0 : (aBlank ? 1 : -1);
+                return (aNum - bNum) * dir;
             }
-            
-            return currentSort.direction === 'asc' ? comparison : -comparison;
+            return aVal.localeCompare(bVal, undefined, { numeric: true }) * dir;
         });
     }
     
