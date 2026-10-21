@@ -403,7 +403,7 @@ def _fetch_odometer_data(project: str, start_date: date, end_date: date, reg_num
         'end_date': end_str,
         'spv': project,
         'vendor': vendor,
-        'limit': 2000,
+        'limit': 1000,  # API max is 1000 (422 above that); pagination below fetches the rest
     }
 
     response = requests.get(url, params=params, headers=headers, timeout=30)

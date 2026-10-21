@@ -49,13 +49,13 @@ def battery_intervention_overdue_digest_job():
         logger.error(f"[Scheduler] Battery intervention overdue digest failed: {exc}")
 
 
-# # def generate_auto_battery_interventions_job():
-# #     logger.info(f"[Scheduler] Auto battery intervention scan started at {timezone.now()}")
-# #     try:
-# #         call_command("generate_auto_battery_interventions")
-# #         logger.info(f"[Scheduler] Auto battery intervention scan finished at {timezone.now()}")
-# #     except Exception as exc:
-# #         logger.error(f"[Scheduler] Auto battery intervention scan failed: {exc}")
+def generate_auto_battery_interventions_job():
+    logger.info(f"[Scheduler] Auto battery intervention scan started at {timezone.now()}")
+    try:
+        call_command("generate_auto_battery_interventions")
+        logger.info(f"[Scheduler] Auto battery intervention scan finished at {timezone.now()}")
+    except Exception as exc:
+        logger.error(f"[Scheduler] Auto battery intervention scan failed: {exc}")
 
 
 def close_stale_resolved_interventions_job():
@@ -109,15 +109,16 @@ def start():
 
     # Runs after the MIS pipeline jobs (05:00 / 05:30) so yesterday's
     # telemetry has settled through the analytics pipeline first.
-    # scheduler.add_job(
-    #     generate_auto_battery_interventions_job,
-    #     "cron",
-    #     hour=6,
-    #     minute=0,
-    #     misfire_grace_time=300,
-    #     max_instances=1,
-    #     id="generate_auto_battery_interventions",
-    # )
+    scheduler.add_job(
+        generate_auto_battery_interventions_job,
+        "cron",
+        hour=6,
+        minute=0,
+        timezone=settings.TIME_ZONE,
+        misfire_grace_time=300,
+        max_instances=1,
+        id="generate_auto_battery_interventions",
+    )
 
     # Runs shortly after the auto-generation job above, once a day.
     scheduler.add_job(
