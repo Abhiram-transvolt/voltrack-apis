@@ -22,6 +22,23 @@ def _max_temp(record):
         return float('-inf')
 
 
+def _duration_minutes(value):
+    """High-temperature duration in minutes (1 decimal), or None. Accepts "HH:MM:SS" or a number of minutes."""
+    if value in (None, ''):
+        return None
+    text = str(value).strip()
+    try:
+        if ':' in text:
+            parts = [float(p) for p in text.split(':')]
+            while len(parts) < 3:
+                parts.insert(0, 0.0)
+            hours, minutes, seconds = parts[-3:]
+            return round(hours * 60 + minutes + seconds / 60, 1)
+        return round(float(text), 1)
+    except ValueError:
+        return None
+
+
 @login_required
 def high_temperature_events_report(request):
     """
@@ -154,6 +171,9 @@ def high_temperature_events_report(request):
             if min_temp_value is not None:
                 all_records = [r for r in all_records if _max_temp(r) >= min_temp_value]
 
+            # Highest max temperature first (records with no temperature go last)
+            all_records = sorted(all_records, key=_max_temp, reverse=True)
+
             extra = {k: v for k, v in (
                 ('temp_filter', temp_filter), ('table_vehicle', table_vehicle),
                 ('table_status', table_status), ('table_min_temp', table_min_temp)) if v}
@@ -178,7 +198,10 @@ def high_temperature_events_report(request):
             # Get paginated records
             start_idx = (page - 1) * items_per_page
             end_idx = start_idx + items_per_page
-            paginated_records = all_records[start_idx:end_idx]
+            paginated_records = [
+                {**r, 'high_temp_duration_min': _duration_minutes(r.get('high_temp_duration'))}
+                for r in all_records[start_idx:end_idx]
+            ]
             context['records'] = paginated_records
             
             context['summary'] = {

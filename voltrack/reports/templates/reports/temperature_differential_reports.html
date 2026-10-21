@@ -199,6 +199,9 @@
             <div class="flex items-center gap-2">
                 <input type="text" id="tableSearch" placeholder="Search..."
                        class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-56 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <input type="number" id="minDiffFilter" min="0" step="0.5" placeholder="Min diff °C"
+                       title="Show only rows whose highest pack differential is at least this many °C"
+                       class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-32 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <button id="downloadCsvBtn" class="p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center" title="Download CSV">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
@@ -217,7 +220,7 @@
                             <div class="flex items-center gap-1">Date <span class="sort-indicator text-gray-400">⇅</span></div>
                         </th>
                         <th rowspan="2" class="px-4 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider border-r border-gray-200 cursor-pointer hover:bg-gray-100" onclick="sortTable(2)">
-                            <div class="flex items-center justify-center gap-1">Max Pack <span class="sort-indicator text-gray-400">⇅</span></div>
+                            <div class="flex items-center justify-center gap-1">Max Diff (°C) <span class="sort-indicator text-gray-400">⇅</span></div>
                         </th>
                         <th colspan="4" class="px-4 py-2 text-center text-xs font-semibold text-blue-700 uppercase tracking-wider border-r border-gray-200 bg-blue-50">Pack A (°C)</th>
                         <th colspan="4" class="px-4 py-2 text-center text-xs font-semibold text-emerald-700 uppercase tracking-wider border-r border-gray-200 bg-emerald-50">Pack B (°C)</th>
@@ -1138,8 +1141,9 @@ function renderTableRow(r, ridx) {
     return `<tr class="hover:bg-gray-50 transition-colors cursor-pointer tbl-row" data-ridx="${ridx}">
         <td class="px-4 py-3 font-medium text-gray-900 border-r border-gray-100 whitespace-nowrap tbl-reg" data-vehicle-number="${r.reg}">${r.reg}</td>
         <td class="px-4 py-3 text-sm text-gray-500 border-r border-gray-100 whitespace-nowrap">${r.dt}</td>
-        <td class="px-4 py-3 text-center border-r border-gray-100">
-            <span class="inline-flex items-center justify-center w-7 h-7 rounded-full text-xs font-bold ${badge}">${mp||'-'}</span>
+        <td class="px-4 py-3 text-center border-r border-gray-100 whitespace-nowrap">
+            <span class="${dcls(r.maxdiff)}">${ft(r.maxdiff)}</span>
+            <span class="ml-1 inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-bold align-middle ${badge}" title="Pack with the highest differential">${mp||'-'}</span>
         </td>
         <td class="px-2 py-3 text-right text-gray-700 bg-blue-50">${ft(r.amax)}</td>
         <td class="px-2 py-3 text-right text-gray-700 bg-blue-50">${ft(r.amin)}</td>
@@ -1201,18 +1205,19 @@ function clientGoPage(p) { clientPage = p; renderClientTable(); }
 
 function clientApplyFilter(term) {
     const t = term.trim().toLowerCase();
-    if (!t) {
-        clientFiltered    = ALL_TABLE_RECORDS.slice();
-        clientFilteredIdx = ALL_TABLE_RECORDS.map((_,i) => i);
-    } else {
-        clientFiltered    = [];
-        clientFilteredIdx = [];
-        ALL_TABLE_RECORDS.forEach((r, i) => {
-            if ((r.reg||'').toLowerCase().includes(t) || (r.dt||'').includes(t) || (r.pack||'').toLowerCase() === t) {
-                clientFiltered.push(r); clientFilteredIdx.push(i);
-            }
-        });
-    }
+    const minEl = document.getElementById('minDiffFilter');
+    const minDiff = minEl && minEl.value !== '' ? parseFloat(minEl.value) : null;
+    const pairs = [];
+    ALL_TABLE_RECORDS.forEach((r, i) => {
+        const textOk = !t || (r.reg||'').toLowerCase().includes(t) || (r.dt||'').includes(t) || (r.pack||'').toLowerCase() === t;
+        const diffOk = minDiff === null || isNaN(minDiff) || parseFloat(r.maxdiff || 0) >= minDiff;
+        if (textOk && diffOk) pairs.push([r, i]);
+    });
+    // Without a chosen column sort, the highest differentials come first.
+    pairs.sort((a, b) => parseFloat(b[0].maxdiff || 0) - parseFloat(a[0].maxdiff || 0));
+    clientFiltered    = pairs.map(p => p[0]);
+    clientFilteredIdx = pairs.map(p => p[1]);
+    if (currentSort.direction !== 'none' && currentSort.column !== null) { applyCurrentSort(); return; }
     clientPage = 1; renderClientTable();
 }
 
@@ -1237,13 +1242,16 @@ function setupTableSearch() {
     if (!searchInput) return;
     if (ALL_TABLE_RECORDS.length > 0) renderClientTable();
     searchInput.addEventListener('input', function() { clientApplyFilter(this.value); });
+    const minInput = document.getElementById('minDiffFilter');
+    if (minInput) minInput.addEventListener('input', function() { clientApplyFilter(searchInput.value); });
+    if (ALL_TABLE_RECORDS.length > 0) clientApplyFilter(searchInput.value);
 }
 
 let currentSort = { column: null, direction: 'none' };
 const SORT_FIELD_MAP = {
     0:  { field: 'reg',     type: 'string' },
     1:  { field: 'dt',      type: 'string' },
-    2:  { field: 'pack',    type: 'string' },
+    2:  { field: 'maxdiff', type: 'number' },
     3:  { field: 'amax',    type: 'number' },
     4:  { field: 'amin',    type: 'number' },
     5:  { field: 'adiff',   type: 'number' },
@@ -1272,9 +1280,13 @@ function sortTable(columnIndex) {
         const th = document.querySelectorAll('th[onclick]')[columnIndex];
         if (th) { const ind = th.querySelector('.sort-indicator'); if (ind) { ind.textContent = currentSort.direction==='asc'?'↑':'↓'; ind.classList.add('text-blue-600'); } }
     }
-    const mapping = SORT_FIELD_MAP[columnIndex];
-    if (!mapping) return;
     if (currentSort.direction === 'none') { const si = document.getElementById('tableSearch'); clientApplyFilter(si?si.value:''); return; }
+    applyCurrentSort();
+}
+
+function applyCurrentSort() {
+    const mapping = SORT_FIELD_MAP[currentSort.column];
+    if (!mapping) return;
     const pairs = clientFiltered.map((r,i) => [r, clientFilteredIdx[i]]);
     pairs.sort((a,b) => {
         const av = a[0][mapping.field] ?? '', bv = b[0][mapping.field] ?? '';
