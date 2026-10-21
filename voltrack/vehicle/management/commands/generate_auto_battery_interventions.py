@@ -338,6 +338,11 @@ class Command(BaseCommand):
             "--skip-email", action="store_true",
             help="Don't send the creation alert email — use this for historical backfills.",
         )
+        parser.add_argument(
+            "--include-open", action="store_true",
+            help="Create logs even if the vehicle already has an open log for the alarm "
+                 "(only skips an existing log for the same vehicle, alarm and date).",
+        )
 
     def handle(self, *args, **options):
         vehicle_lookup = {
@@ -359,11 +364,12 @@ class Command(BaseCommand):
             range_start = range_end = yesterday
 
         skip_email = options.get("skip_email", False)
+        include_open = options.get("include_open", False)
 
         total_created = total_skipped = total_beyond_top_n = 0
         day = range_start
         while day <= range_end:
-            created, skipped, beyond_top_n = self._process_day(day, vehicle_lookup, skip_email)
+            created, skipped, beyond_top_n = self._process_day(day, vehicle_lookup, skip_email, include_open)
             total_created += created
             total_skipped += skipped
             total_beyond_top_n += beyond_top_n
@@ -381,7 +387,7 @@ class Command(BaseCommand):
             )
         )
 
-    def _process_day(self, target_date, vehicle_lookup, skip_email):
+    def _process_day(self, target_date, vehicle_lookup, skip_email, include_open=False):
         start_date = target_date - timedelta(days=WINDOW_DAYS - 1)
 
         created_count = 0
@@ -417,10 +423,14 @@ class Command(BaseCommand):
 
                 for vehicle_number, detail in top_vehicles:
                     depot = detail["depot"]
-                    already_open = BatteryInterventionLog.objects.filter(
+                    existing = BatteryInterventionLog.objects.filter(
                         vehicle_number=vehicle_number,
                         alarm_type=alarm_type,
-                    ).exclude(status__in=OPEN_STATUSES_EXCLUDED).exists()
+                    )
+                    if include_open:
+                        already_open = existing.filter(issue_reported_date=target_date).exists()
+                    else:
+                        already_open = existing.exclude(status__in=OPEN_STATUSES_EXCLUDED).exists()
 
                     if already_open:
                         skipped_count += 1
