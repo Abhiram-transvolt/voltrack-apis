@@ -179,6 +179,8 @@ class ReportExportJobTests(TestCase):
         from reports.report_exports import REPORT_TYPES
 
         for report_type, spec in REPORT_TYPES.items():
+            if 'build_job' in spec:      # not a Battery Intervention download (see vehicle.test_dtc_alerts_export)
+                continue
             with self.subTest(report_type=report_type):
                 resp = self._start(report_type, date_from="2026-01-01", date_to="2026-01-31")
                 self.assertEqual(resp.status_code, 200, resp.content)

@@ -1,8 +1,8 @@
 """
 Report download — background job tracking.
 
-One row per download click on the Battery Intervention Report (Incidence
-Resolution Tracker, full detail report, summary report). The file is built by a
+One row per background download: the Battery Intervention Report (Incidence
+Resolution Tracker, full detail report, summary report) and the DTC Alerts day-wise report. The file is built by a
 background task (see ``reports.tasks``), saved to default storage, and the user
 gets a bell notification when it is ready — so they never have to wait on the
 page. The row is the source of truth: a page refresh or a restart mid-build
@@ -28,6 +28,8 @@ class ReportExportJob(models.Model):
         INCIDENCE_TRACKER = "incidence_tracker", "Incidence Resolution Tracker"
         FULL_DETAIL = "full_detail", "Full detail report"
         SUMMARY = "summary", "Summary report"
+        DTC_DAYWISE = "dtc_daywise", "DTC alerts day-wise detailed report"
+        DTC_DAYWISE_SUMMARY = "dtc_daywise_summary", "DTC alerts day-wise summarised report"
 
     report_type = models.CharField(
         max_length=30, choices=ReportType.choices, default=ReportType.INCIDENCE_TRACKER

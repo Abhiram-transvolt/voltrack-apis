@@ -776,7 +776,7 @@ def _export_job_view(job):
 def report_export_start(request):
     """Queue a download (``report_type`` + the report's current filters) and return at once."""
     report_type = request.POST.get('report_type', '').strip()
-    if report_type not in REPORT_TYPES:
+    if report_type not in REPORT_TYPES or 'build_job' in REPORT_TYPES[report_type]:   # job-built types have their own start view
         return JsonResponse({'success': False, 'error': 'Unknown report type.'}, status=400)
 
     # Every download covers an explicit period -- never "all dates" by default.

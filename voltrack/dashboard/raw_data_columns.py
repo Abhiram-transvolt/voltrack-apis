@@ -8,7 +8,8 @@ MANDATORY_RAW_DATA_COLUMNS = [
 def resolve_spv_columns(mapping: dict, spv: str) -> list[str] | None:
     """
     Look up an SPV-keyed column mapping (``BMS_CAN_RAW_DATA_COLUMNS``,
-    ``LIVE_24_HRS_*_DATA_COLUMNS``). A key may bundle several SPVs that share a
+    ``LIVE_24_HRS_*_DATA_COLUMNS``) and return its columns with the
+    ``MANDATORY_RAW_DATA_COLUMNS`` in front (list them once, there -- not per SPV). A key may bundle several SPVs that share a
     column set (e.g. ``"MBMT,UMT"``, ``"GTI,JM_BAXI"``) — this splits on comma
     and matches case-insensitively. Returns None if the SPV has no entry.
     """
@@ -17,14 +18,12 @@ def resolve_spv_columns(mapping: dict, spv: str) -> list[str] | None:
         return None
     for key, cols in mapping.items():
         if want in {k.strip().upper() for k in key.split(",")}:
-            return list(cols)
+            # The mandatory columns lead every SPV's list, so the mappings below don't repeat them.
+            return list(dict.fromkeys([*MANDATORY_RAW_DATA_COLUMNS, *cols]))
     return None
 
 BMS_CAN_RAW_DATA_COLUMNS = {
     "NAGPUR": [
-        "registration_number",
-        "gps_time",
-        "spv",
         "a_battery_pack_current",
         "a_battery_pack_voltage",
         "a_battery_pack_soc",
@@ -66,9 +65,6 @@ BMS_CAN_RAW_DATA_COLUMNS = {
     ],
 
     "ULTRATECH": [
-        "registration_number",
-        "gps_time",
-        "spv",
         "voltage",
         "current",
         "soc",
@@ -95,9 +91,6 @@ BMS_CAN_RAW_DATA_COLUMNS = {
         "charging_state",
     ],
 "MBMT,UMT":[
-    "registration_number",
-    "gps_time",
-    "spv",
     "a_battery_pack_current",
     "a_battery_pack_soc",
     "a_battery_pack_voltage",
@@ -135,9 +128,6 @@ BMS_CAN_RAW_DATA_COLUMNS = {
     "soh_b_battery"
 ],
 "VECV":[
-    "gps_time",
-    "spv",
-    "registration_number",
     "charging_status",
     "charging_time",
     "demand_charging_current",
@@ -152,9 +142,6 @@ BMS_CAN_RAW_DATA_COLUMNS = {
 ],
 
 "STAR_CEMENT":[
-    "registration_number",
-    "gps_time",
-    "spv",
     "bms_status",
     "cell_charge_temperature",
     "cell_charge_voltage",
@@ -175,9 +162,6 @@ BMS_CAN_RAW_DATA_COLUMNS = {
     "voltage"
 ],
 "GTI,JM_BAXI":[
-    "registration_number",
-    "gps_time",
-    "spv",
     "avg_cell_volt",
     "battery_id",
     "cell_temperature_highest",
@@ -206,10 +190,7 @@ GEOLOACTION_RAW_DATA_COLUMNS = [
 LIVE_24_HRS_BMS_DATA_COLUMNS = {
     "ULTRATECH":[
     "temperature_lowest_subsystem_number",
-    "registration_number",
     "battery_operating_state",
-    "gps_time",
-    "spv",
     "temperature_highest_probe_number",
     "soh",
     "temperature_lowest",
@@ -225,23 +206,19 @@ LIVE_24_HRS_BMS_DATA_COLUMNS = {
     "a_cell_temperature_lowest",
     "charger_gun_detected_2",
     "a_charging_done",
-    "gps_time",
     "b_cell_temperature_highest",
     "b_battery_pack_current",
-    "registration_number",
     "a_pack_ready",
     "b_cell_temperature_lowest",
     "b_battery_pack_voltage",
     "a_battery_pack_current",
     "a_cell_temperature_highest",
     "a_battery_pack_voltage",
-    "spv",
     "b_charging_done"
 ],
 "NAGPUR":[
     "a_max_cell_volt",
     "b_min_cell_volt",
-    "registration_number",
     "c_max_cell_volt",
     "b_battery_pack_soc",
     "c_cell_temperature_lowest",
@@ -254,7 +231,6 @@ LIVE_24_HRS_BMS_DATA_COLUMNS = {
     "b_battery_pack_voltage",
     "a_cell_temperature_highest",
     "b_max_cell_volt",
-    "gps_time",
     "b_cell_temperature_lowest",
     "a_min_cell_volt",
     "soh_b_battery",
@@ -263,7 +239,6 @@ LIVE_24_HRS_BMS_DATA_COLUMNS = {
     "c_battery_pack_current",
     "c_battery_pack_soc",
     "c_min_cell_volt",
-    "spv",
     "c_cell_temperature_highest",
     "b_battery_pack_current",
     "a_battery_pack_soc",
@@ -272,27 +247,21 @@ LIVE_24_HRS_BMS_DATA_COLUMNS = {
     "a_battery_pack_current"
 ],
 "VECV":[
-    "gps_time",
     "max_cell_voltage",
     "min_cell_voltage",
-    "spv",
     "hves1_highest_cell_temperature",
-    "registration_number",
     "hves1_voltage_level"
 ],
 "STAR_CEMENT": [
     "motor_temperature",
     "min_cell_volt",
     "current",
-    "spv",
-    "registration_number",
     "cell_temperature_lowest",
     "vcu_mode",
     "mcu_temperature",
     "cell_discharge_voltage",
     "charger_gun_detected",
     "motor_speed",
-    "gps_time",
     "charging_status",
     "dc_dc_output_voltage",
     "cell_temperature_highest",
@@ -306,15 +275,12 @@ LIVE_24_HRS_BMS_DATA_COLUMNS = {
 ],
 "JM_BAXI,GTI":[
     "voltage",
-    "registration_number",
     "motor_temperature",
     "motor_speed",
     "motor_torque",
     "current",
     "cell_temperature_highest",
     "cell_temperature_lowest",
-    "spv",
-    "gps_time",
     "soc",
     "vehicle_speed"
 ],}
@@ -322,11 +288,8 @@ LIVE_24_HRS_BMS_DATA_COLUMNS = {
 
 LIVE_24_HRS_GEOLOCATION_DATA_COLUMNS = {
     "ULTRATECH": [
-    "registration_number",
     "speed",
     "latitude",
-    "gps_time",
-    "spv",
     "head",
     "accuracy_level",
     "satellites",
@@ -341,31 +304,22 @@ LIVE_24_HRS_GEOLOCATION_DATA_COLUMNS = {
     "speed",
     "latitude",
     "heading",
-    "gps_time",
     "longitude",
     "odometer",
-    "spv",
-    "registration_number"
 ],
 "STAR_CEMENT":[
-    "spv",
     "odometer",
     "latitude",
     "longitude",
-    "registration_number",
     "trip_kms",
     "ignition_status",
     "speed",
-    "gps_time"
 ],
 "VECV":[
     "accuracy_level",
-    "registration_number",
     "satellites",
     "longitude",
-    "spv",
     "altitude",
-    "gps_time",
     "speed",
     "head",
     "latitude"
@@ -375,24 +329,18 @@ LIVE_24_HRS_GEOLOCATION_DATA_COLUMNS = {
     "latitude",
     "ignition_status",
     "odometer",
-    "gps_time",
     "longitude",
     "head",
-    "spv",
-    "registration_number",
     "gps_signal",
     "speed"
 ],
 "MBMT,UMT":[
     "satellites",
-    "gps_time",
     "speed",
     "altitude",
-    "registration_number",
     "accuracy_level",
     "latitude",
     "longitude",
-    "spv",
     "head",
     "b_battery_pack_soc",
     "soc",

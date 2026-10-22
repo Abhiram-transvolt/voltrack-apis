@@ -35,8 +35,12 @@ def _label(job: ReportExportJob) -> str:
     return REPORT_TYPES.get(job.report_type, {}).get("label", "Report")
 
 
+def _spec(job: ReportExportJob) -> dict:
+    return REPORT_TYPES.get(job.report_type, {})
+
+
 def _download_link(job: ReportExportJob) -> str:
-    return f"{reverse('reports:report_export_download')}?job={job.id}"
+    return f"{reverse(_spec(job).get('download_url', 'reports:report_export_download'))}?job={job.id}"
 
 
 def _notify(job: ReportExportJob) -> None:
@@ -44,19 +48,24 @@ def _notify(job: ReportExportJob) -> None:
         return
     label = _label(job)
     if job.status == ReportExportJob.Status.SUCCEEDED:
-        create_notification(
-            job.user,
-            f"Your {label} is ready",
+        spec = _spec(job)
+        message = (
+            spec["ready_text"].format(label=label, rows=job.row_count)
+            if "ready_text" in spec else
             f"The {label.lower()} for {job.row_count} battery intervention log(s) is ready. "
-            "Click here to download.",
-            "success", _download_link(job),
+            "Click here to download."
         )
+        create_notification(job.user, f"Your {label} is ready", message, "success", _download_link(job))
     else:
+        spec = _spec(job)
+        message = (
+            spec["failed_text"].format(label=label)
+            if "failed_text" in spec else
+            f"The {label.lower()} could not be generated. Open the Battery Intervention Report to try again."
+        )
         create_notification(
-            job.user,
-            f"Your {label} failed",
-            f"The {label.lower()} could not be generated. Open the Battery Intervention Report to try again.",
-            "error", reverse("reports:battery_intervention_report"),
+            job.user, f"Your {label} failed", message, "error",
+            reverse(spec.get("failed_url", "reports:battery_intervention_report")),
         )
     job.notified_at = timezone.now()
     job.save(update_fields=["notified_at", "updated_at"])
@@ -79,15 +88,19 @@ def run_report_export(self, job_id: int) -> dict:
 
     try:
         spec = REPORT_TYPES[job.report_type]
-        qs = _apply_filters(BatteryInterventionLog.objects.all(), SimpleNamespace(GET=job.filters))
-        content = spec["build"](qs, job.filters)
+        if "build_job" in spec:       # builds from its own source (e.g. the DTC events API), not intervention logs
+            content, row_count = spec["build_job"](job)
+        else:
+            qs = _apply_filters(BatteryInterventionLog.objects.all(), SimpleNamespace(GET=job.filters))
+            content = spec["build"](qs, job.filters)
+            row_count = qs.count()
 
         stamp = timezone.localtime().strftime("%Y%m%d_%H%M%S")
-        job.file_name = f"{spec['filename']}_{stamp}.{spec['ext']}"
+        job.file_name = spec["file_name"](job) if "file_name" in spec else f"{spec['filename']}_{stamp}.{spec['ext']}"
         job.file_path = default_storage.save(
             f"report_exports/{job.user_id}/{job.id}.{spec['ext']}", ContentFile(content)
         )
-        job.row_count = qs.count()
+        job.row_count = row_count
         job.status = ReportExportJob.Status.SUCCEEDED
         job.error = ""
         job.save(update_fields=["file_path", "file_name", "row_count", "status", "error", "updated_at"])

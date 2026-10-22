@@ -212,4 +212,42 @@ REPORT_TYPES = {
         'content_type': XLSX_CONTENT_TYPE,
         'filename': 'battery_intervention_summary',
     },
+    # Not Battery Intervention downloads: built from the DTC events API (see vehicle.dtc_alerts_export).
+    # 'build_job' takes the whole job and returns (bytes, row_count); 'file_name' names the download after
+    # the project and period; 'download_url' / 'failed_url' keep the bell notification inside the DTC
+    # Alerts page (and that page's access).
+    'dtc_daywise': {
+        'label': 'DTC alerts day-wise detailed report',
+        'build_job': lambda job: _build_dtc('build_dtc_daywise', job),
+        'file_name': lambda job: _dtc_file_name(job, 'detailed'),
+        'ext': 'xlsx',
+        'content_type': XLSX_CONTENT_TYPE,
+        'filename': 'dtc_alerts_daywise_detailed',
+        'download_url': 'vehicle:vehicle_alerts_export_download',
+        'failed_url': 'vehicle:vehicle_alerts',
+        'ready_text': 'The {label} covering {rows} alert event(s) is ready. Click here to download.',
+        'failed_text': 'The {label} could not be generated. Open DTC Alerts to try again.',
+    },
+    'dtc_daywise_summary': {
+        'label': 'DTC alerts day-wise summarised report',
+        'build_job': lambda job: _build_dtc('build_dtc_summarised', job),
+        'file_name': lambda job: _dtc_file_name(job, 'summarised'),
+        'ext': 'xlsx',
+        'content_type': XLSX_CONTENT_TYPE,
+        'filename': 'dtc_alerts_daywise_summary',
+        'download_url': 'vehicle:vehicle_alerts_export_download',
+        'failed_url': 'vehicle:vehicle_alerts',
+        'ready_text': 'The {label} covering {rows} alert event(s) is ready. Click here to download.',
+        'failed_text': 'The {label} could not be generated. Open DTC Alerts to try again.',
+    },
 }
+
+
+def _build_dtc(builder, job):
+    from vehicle import dtc_alerts_export
+    return getattr(dtc_alerts_export, builder)(job)
+
+
+def _dtc_file_name(job, mode):
+    from vehicle.dtc_alerts_export import file_name
+    return file_name(job, mode)
