@@ -459,7 +459,9 @@ def raw_live_data_start(request):
     if scope != "vehicle":
         reg = ""
     elif reg:
-        entries = [r.strip() for r in reg.split(",") if r.strip()]
+        # Each plate once, upper-case, no stray spaces: this exact text is what TWINS is asked for.
+        entries = list(dict.fromkeys(r.strip().upper() for r in reg.split(",") if r.strip()))
+        reg = ",".join(entries)
         if len(entries) > LIVE_MAX_VEHICLES_PER_REQUEST:
             return JsonResponse(
                 {
@@ -551,6 +553,9 @@ def raw_live_data_start(request):
     with transaction.atomic():
         UserProfile.objects.select_for_update().get_or_create(user=request.user)
 
+        cooldown_response = _cooldown_response(request.user, "live")     # see the export start
+        if cooldown_response is not None:
+            return cooldown_response
         limit_response = _limit_response(request.user, "live", scope)
         if limit_response is not None:
             return limit_response
@@ -721,6 +726,11 @@ def raw_data_export_start(request):
     with transaction.atomic():
         UserProfile.objects.select_for_update().get_or_create(user=request.user)
 
+        # Checked again now that this user's requests are serialized: two submits that arrive
+        # together both pass the early check above, and only this one sees the other's new row.
+        cooldown_response = _cooldown_response(request.user, "export")
+        if cooldown_response is not None:
+            return cooldown_response
         limit_response = _limit_response(request.user, "export", scope)
         if limit_response is not None:
             return limit_response

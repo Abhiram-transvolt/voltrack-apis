@@ -46,4 +46,5 @@ class MultiSheetWorkbookFormattingTests(TestCase):
         wb = load_workbook(BytesIO(
             rls.build_multi_sheet_workbook([("Empty", [], ["registration_number"])])
         ))
-        self.assertEqual(wb["Empty"].auto_filter.ref, "A1:A1")
+        # A one-cell range: XlsxWriter writes it as "A1", which Excel treats the same as "A1:A1".
+        self.assertIn(wb["Empty"].auto_filter.ref, ("A1", "A1:A1"))

@@ -31,9 +31,6 @@ from zoneinfo import ZoneInfo
 
 import requests
 from django.conf import settings
-from openpyxl.cell import WriteOnlyCell
-from openpyxl.styles import Font, PatternFill
-from openpyxl.utils import get_column_letter
 
 from dashboard.raw_data_columns import (
     LIVE_24_HRS_BMS_DATA_COLUMNS,
@@ -220,13 +217,15 @@ def _twins_headers() -> dict:
     return {"Authorization": f"Bearer {token}"} if token else {}
 
 
-def _get_page_with_retries(url: str, params: dict, headers: dict, dataset: str, *, sleep=time.sleep) -> dict:
+def _get_page_with_retries(
+    url: str, params: dict, headers: dict, dataset: str, *, sleep=time.sleep, get=None,
+) -> dict:
     """One TWINS page fetch, retried a couple of times on a transient
     network/response failure before raising RawLiveDataError for good."""
     last_exc: Exception | None = None
     for attempt in range(1, _PAGE_RETRY_ATTEMPTS + 1):
         try:
-            resp = requests.get(url, params=params, headers=headers, timeout=_HTTP_TIMEOUT)
+            resp = (get or requests.get)(url, params=params, headers=headers, timeout=_HTTP_TIMEOUT)
             resp.raise_for_status()
             return resp.json()
         except requests.exceptions.RequestException as exc:
@@ -290,12 +289,16 @@ def fetch_live_points(
     pages = 0
     total_vehicles = 0
     truncated = False
+    started = time.perf_counter()
 
+    # One session for every page of this pull: the connection (and its TLS handshake) is reused
+    # instead of being set up again for each of the pages.
+    session = requests.Session()
     while True:
         params = dict(base_params)
         if cursor:
             params["cursor"] = cursor
-        payload = _get_page_with_retries(url, params, headers, dataset, sleep=sleep)
+        payload = _get_page_with_retries(url, params, headers, dataset, sleep=sleep, get=session.get)
 
         vehicles = payload.get("vehicles") or {}
         for reg, points in vehicles.items():
@@ -322,7 +325,10 @@ def fetch_live_points(
             )
             break
 
+    session.close()
+
     meta = {
+        "fetch_seconds": round(time.perf_counter() - started, 1),
         "dataset": dataset,
         "vendor": vendor,
         "spv": spv,
@@ -372,8 +378,8 @@ def build_live_workbook(rows: list[dict], columns: list[str], *, sheet_name: str
     return build_multi_sheet_workbook([(sheet_name, rows, columns)])
 
 
-_HEADER_FONT = Font(color="FFFFFF", bold=True)
-_HEADER_FILL = PatternFill(start_color="1F2937", end_color="1F2937", fill_type="solid")
+_HEADER_BG = "#1F2937"
+_HEADER_FG = "#FFFFFF"
 
 
 def build_multi_sheet_workbook(sheets: list[tuple[str, list[dict], list[str]]]) -> bytes:
@@ -385,25 +391,38 @@ def build_multi_sheet_workbook(sheets: list[tuple[str, list[dict], list[str]]]) 
     the data, and an Excel autofilter is turned on over the whole sheet by
     default so a reader can filter/sort immediately without having to select
     the range and enable it themselves.
-    """
-    from openpyxl import Workbook
 
-    wb = Workbook(write_only=True)
-    for name, rows, columns in sheets:
-        ws = wb.create_sheet(title=(name or "Sheet")[:31])
-        header_cells = []
-        for col in columns:
-            cell = WriteOnlyCell(ws, value=col)
-            cell.font = _HEADER_FONT
-            cell.fill = _HEADER_FILL
-            header_cells.append(cell)
-        ws.append(header_cells)
-        for row in rows:
-            ws.append([_cell(row.get(col)) for col in columns])
-        last_col = get_column_letter(max(len(columns), 1))
-        ws.auto_filter.ref = f"A1:{last_col}{len(rows) + 1}"
+    Written with XlsxWriter in constant-memory mode: a 24 h fleet pull is
+    hundreds of thousands of rows, and this is several times faster than
+    openpyxl's write-only mode while using no more memory. Text is always
+    stored as text (a value like ``=A1`` or ``0123`` is never turned into a
+    formula or a number), and NaN / infinity become Excel errors instead of
+    failing the build.
+    """
+    import xlsxwriter
+
     buf = BytesIO()
-    wb.save(buf)
+    wb = xlsxwriter.Workbook(buf, {
+        "constant_memory": True,
+        "strings_to_numbers": False,
+        "strings_to_formulas": False,
+        "strings_to_urls": False,
+        "nan_inf_to_errors": True,
+    })
+    header_fmt = wb.add_format({"bold": True, "font_color": _HEADER_FG, "bg_color": _HEADER_BG})
+    flat = (dict, list, tuple)
+    for name, rows, columns in sheets:
+        ws = wb.add_worksheet((name or "Sheet")[:31])
+        ws.write_row(0, 0, columns, header_fmt)
+        for r, row in enumerate(rows, start=1):
+            get = row.get
+            values = [get(col) for col in columns]
+            for k, v in enumerate(values):      # nested values are stored as JSON text
+                if type(v) in flat:
+                    values[k] = _cell(v)
+            ws.write_row(r, 0, values)
+        ws.autofilter(0, 0, len(rows), max(len(columns), 1) - 1)
+    wb.close()
     return buf.getvalue()
 
 
