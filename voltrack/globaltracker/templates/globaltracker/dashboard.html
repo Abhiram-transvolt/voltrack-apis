@@ -372,13 +372,6 @@
                   <span id="countLowSoc" class="text-[14px] font-semibold text-orange-700">(0)</span>
               </button>
 
-              <!-- Refresh -->
-              <button id="refreshBtn"
-                class="flex items-center justify-center gap-1.5 p-2 rounded-lg text-slate-700 
-                      transition-all duration-200"
-                title="Refresh" onclick="loadVehicles()">
-                  <i data-lucide="refresh-cw" class="w-5 h-5"></i>
-              </button>
             </div>
         </div>
 
@@ -945,6 +938,16 @@ async function fetchAllVehicles(showLoading = true) {
                             vehicle_status: p.vehicle_status || (p.charging_status ? 'charging' : (parseFloat(p.speed || 0) > 0 ? 'moving' : 'stopped'))
                         }))
                     };
+
+                    const latestPoint = vehicles[reg].points[0];
+                    // Points are sparse: the latest one often has no SOC, so use the
+                    // most recent SOC from any of the fetched points.
+                    if (latestPoint.soc == null) {
+                        const withSoc = vehicles[reg].points.find(p => p.soc != null);
+                        if (withSoc) latestPoint.soc = withSoc.soc;
+                    }
+                    // Single source of truth for status (counts, badge, filter, marker).
+                    latestPoint.vehicle_status = getVehicleStatus(vehicles[reg]);
                 }
             }
         }
@@ -1013,16 +1016,15 @@ function getVehicleStatus(vehicle) {
         }
     }
     
-    // Check first 3 points for movement
+    // Moving if any of the first 3 points is above 5 km/h. Anything slower
+    // (incl. 1-5 km/h GPS jitter while parked) counts as stopped, so
+    // moving + stopped + charging always adds up to the total.
     for (const point of vehicle.points.slice(0, 3)) {
-        const speed = parseFloat(point.speed || 0);
-        if (speed > 5) {
+        if (parseFloat(point.speed || 0) > 5) {
             return 'moving';
-        } else if (speed > 0) {
-            return 'idle';
         }
     }
-    
+
     return 'stopped';
 }
 
@@ -1071,13 +1073,8 @@ function getStateMetrics(state, speed, soc) {
 }
 
 // Helper: Get vehicle state with class and icon
-function getVehicleState(latest) {
-    const speed = latest.speed ?? latest.gps_speed ?? 0;
-    // charging_status is normalised from 'charging status 2' in the mapping above (truthy = charging)
-    const isCharging = !!latest.charging_status || 
-                       (latest.vehicle_status && latest.vehicle_status.toLowerCase() === 'charging');
-
-    if (isCharging) {
+function getVehicleState(status) {
+    if (status === 'charging') {
         return {
             state: 'Charging', 
             class: 'bg-green-100 text-green-700 border-green-300',
@@ -1085,9 +1082,9 @@ function getVehicleState(latest) {
         };
     }
 
-    if (speed > 1) {
+    if (status === 'moving') {
         return {
-            state: 'Moving', 
+            state: 'Moving',
             class: 'bg-blue-100 text-blue-700 border-blue-300',
             icon: 'truck'
         };
@@ -1315,7 +1312,6 @@ function updateVehicleList(vehicles) {
     let chargingCount = 0;
     let stoppedCount = 0;
     let lowSocCount = 0;
-    let idleCount = 0;
     let offlineCount = 0;
     
     const vehicleEntries = Object.entries(vehicles);
@@ -1331,27 +1327,16 @@ function updateVehicleList(vehicles) {
         const latestPoint = vehicle.points[0];
         
         const speed = latestPoint?.speed || latestPoint?.gps_speed || 0;
-        let soc = latestPoint?.soc;
-        if (!soc || soc === 0) {
-            // Check all 3 points for SOC data
-            for (const point of vehicle.points.slice(0, 3)) {
-                const pointSoc = point.a_battery_pack_soc || point.b_battery_pack_soc || point.c_battery_pack_soc;
-                if (pointSoc && pointSoc > 0) {
-                    soc = pointSoc;
-                    break;
-                }
-            }
-        }
+        // Already resolved from all fetched points (and pack average for EKA) in loadVehicles
+        const soc = latestPoint?.soc;
         const status = getVehicleStatus(vehicle);
-        const { state, class: stateClass, icon: stateIcon } = getVehicleState(latestPoint);
+        const { state, class: stateClass, icon: stateIcon } = getVehicleState(status);
         const { primary, secondary } = getStateMetrics(status, speed, soc);
         
         if (status === 'charging') {
             chargingCount++;
         } else if (status === 'moving') {
             movingCount++;
-        } else if (status === 'idle') {
-            idleCount++;
         } else if (status === 'stopped') {
             stoppedCount++;
         } else if (status === 'offline') {

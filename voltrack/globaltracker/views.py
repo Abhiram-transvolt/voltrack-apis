@@ -213,12 +213,24 @@ def twins_api_proxy(request):
                         else:
                             _gps_time_iso = _raw_gps_time  # already ISO string or None
                         _last_connected = _gps_time_iso or p.get('event_datetime')
-                        
+
+                        # SOC: use 'soc' when present; EKA only sends per-pack SOC
+                        # (a/b/c_battery_pack_soc), so fall back to the pack average.
+                        _soc = p.get('soc')
+                        if _soc is None:
+                            _pack_socs = [
+                                p[k] for k in ('a_battery_pack_soc', 'b_battery_pack_soc', 'c_battery_pack_soc')
+                                if isinstance(p.get(k), (int, float))
+                            ]
+                            if _pack_socs:
+                                _soc = round(sum(_pack_socs) / len(_pack_socs))
+
                         # Filter to only essential fields for map display
                         filtered_point = {
                             'latitude': p.get('latitude'),
                             'longitude': p.get('longitude'),
-                            'soc': p.get('soc'),
+                            'soc': _soc,
+                            'charging_status': p.get('charging_status'),
                             'timestamp': p.get('timestamp'),
                             'speed': p.get('speed'),
                             'ignition': p.get('ignition'),
