@@ -353,7 +353,8 @@ if env_common_vendors:
 TWINS_API_URL = os.getenv("TWINS_API_URL")
 TWINS_API_TOKEN = os.getenv("TWINS_API_TOKEN", "")
 TWINS_VENDOR = os.getenv("TWINS_VENDOR", "intangles")
-TWINS_SPV = os.getenv("TWINS_SPV", "UMT")
+# Primary (IPLT Live Tracker) project: ULTRATECH. Every TWINS_SPV reader expects this.
+TWINS_SPV = os.getenv("TWINS_SPV", "ultratech")
 TWINS_LIMIT = int(os.getenv("TWINS_LIMIT", 5))
 
 # Per-project TWINS vendor/spv overrides (must match what the TWINS API accepts)
