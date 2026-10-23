@@ -1163,6 +1163,189 @@ def get_multi_day_data(vehicle_numbers, days_back=1):
     
     return multi_day_data
 
+# ---------------------------------------------------------------------------
+# TIME BOX snapshot
+# Building the timebox needs ~24h of GPS points for every vehicle (~400k points,
+# several minutes against TWINS) — far longer than the gunicorn request timeout.
+# So it is built in the background (dashboard/scheduler.py, every 5 min) and
+# cached; timeline_table_view only reads the cached snapshot.
+# ---------------------------------------------------------------------------
+TIMEBOX_SNAPSHOT_CACHE_KEY = 'timebox:snapshot:v1'
+TIMEBOX_SNAPSHOT_TTL = 60 * 60          # keep the last good snapshot for up to 1h
+TIMEBOX_BUILD_LOCK_KEY = 'timebox:snapshot:build_lock'
+TIMEBOX_BUILD_LOCK_TTL = 15 * 60        # longer than a build; frees itself if a build dies
+
+
+def compute_timebox_timeline_data() -> dict:
+    """Fetch the last 24h of GPS data and build timebox timelines for all vehicles (slow)."""
+    timeline_data = {}
+
+    # Step 1: Fetch vehicle data from fetch_geo API with proper pagination
+    logger.info("🔄 Fetching vehicle data from fetch_geo API with pagination")
+    
+    # Get last 24 hours of FRESH data for complete timeline
+    # Fetches from 24h ago to NOW (ensures fresh batches, not stale history)
+    # Live indicator only shows on latest detected phase (within 2-3 hours)
+    timebox_vehicles_data = fetch_timebox_data_from_fetch_geo(
+        hours_back=24,
+        batch_window_hours=1
+    )
+    
+    if not timebox_vehicles_data:
+        logger.warning("❌ fetch_geo API returned no data")
+        timeline_data = {}
+    else:
+        logger.info(f"✅ fetch_geo API: {len(timebox_vehicles_data)} vehicles, {sum(len(p) for p in timebox_vehicles_data.values())} total points")
+        
+        # Step 2: Auto-sync vehicles from fetch_geo data to database
+        api_vehicles = set(timebox_vehicles_data.keys())
+        existing_vehicles = set(Vehicle.objects.values_list('registration_number', flat=True))
+        new_vehicles = api_vehicles - existing_vehicles
+        
+        synced_vehicles = 0
+        if new_vehicles:
+            try:
+                from dashboard.models import ModelType
+                default_model_type = ModelType.objects.first()
+                if default_model_type:
+                    vehicles_to_create = [
+                        Vehicle(registration_number=v, model=default_model_type)
+                        for v in new_vehicles
+                    ]
+                    created = Vehicle.objects.bulk_create(vehicles_to_create, ignore_conflicts=True)
+                    synced_vehicles = len(created)
+                    logger.info(f"✅ Auto-synced {synced_vehicles} new vehicles from fetch_geo API")
+            except Exception as e:
+                logger.warning(f"⚠️ Could not auto-sync vehicles: {e}")
+        
+        # Step 3: Get updated vehicle list from database
+        vehicle_numbers = list(api_vehicles)  # Use vehicles we actually got data for
+        
+        if not vehicle_numbers:
+            logger.warning("No vehicles to process")
+            timeline_data = {}
+        else:
+            logger.info(f"🚀 Processing timeline data for {len(vehicle_numbers)} vehicles (including {synced_vehicles} newly synced)")
+            
+            # Step 4: Convert fetch_geo data to timeline format and process with timebox
+            # Fetch dense 24hr data for all vehicles in ONE batch fetch_combined call
+            # (no registration_number = returns all vehicles, same as fetch_geo but denser)
+            twins_url = settings.TWINS_API_URL
+            twins_token = settings.TWINS_API_TOKEN
+            timebox_input = {}
+
+            def _normalize_pt(pt, vehicle_no):
+                lat = float(pt.get('latitude', 0)) if pt.get('latitude') else 0
+                lon = float(pt.get('longitude', 0)) if pt.get('longitude') else 0
+                speed = float(pt.get('speed', 0)) if pt.get('speed') is not None else 0
+                raw_status = pt.get('vehicle_status', '')
+                vehicle_status = raw_status if raw_status else ('traveling' if speed > 1 else 'yard')
+                raw_gps_time = pt.get('gps_time')
+                if isinstance(raw_gps_time, int):
+                    from datetime import timezone as _tz
+                    gps_time_str = datetime.fromtimestamp(raw_gps_time, tz=_tz.utc).isoformat()
+                elif isinstance(raw_gps_time, datetime):
+                    gps_time_str = raw_gps_time.isoformat()
+                else:
+                    gps_time_str = raw_gps_time
+                return {
+                    'latitude': lat,
+                    'longitude': lon,
+                    'vehicle_status': vehicle_status,
+                    'gps_time': gps_time_str,
+                    'event_datetime': pt.get('event_datetime'),
+                    'speed': speed,
+                    'odometer': float(pt.get('odometer', 0)) if pt.get('odometer') else 0,
+                    'registration_number': vehicle_no,
+                    'last_connected': gps_time_str,
+                    'gps_location': f"{lat},{lon}",
+                    'soc': int(pt.get('soc', 0)) if pt.get('soc') else 0,
+                }
+
+            _FC_CACHE_KEY = 'timebox_fc_batch'
+            _FC_CACHE_TTL = 300  # 5 minutes
+
+            all_vehicles_raw = cache.get(_FC_CACHE_KEY)
+            if all_vehicles_raw is not None:
+                logger.info(f"✅ fetch_combined cache hit: {len(all_vehicles_raw)} vehicles")
+            else:
+                # This runs inside the background snapshot build, so fetch synchronously.
+                try:
+                    _vendor = getattr(settings, 'TWINS_VENDOR', 'intangles')
+                    _spv = getattr(settings, 'TWINS_SPV', 'ultratech')
+                    resp = requests.get(
+                        f"{twins_url}fetch_points?spv={_spv}&vendor={_vendor}&page_size=5000",
+                        headers={'Authorization': f'Bearer {twins_token}'},
+                        timeout=90,
+                    )
+                    resp.raise_for_status()
+                    all_vehicles_raw = resp.json().get('vehicles', {})
+                    cache.set(_FC_CACHE_KEY, all_vehicles_raw, _FC_CACHE_TTL)
+                    logger.info(f"✅ fetch_combined fetched: {len(all_vehicles_raw)} vehicles")
+                except Exception as exc:
+                    logger.warning(f"⚠️ fetch_combined fetch failed, using fetch_geo data: {exc}")
+                    all_vehicles_raw = {}
+
+            for vno in vehicle_numbers:
+                vdata = all_vehicles_raw.get(vno, [])
+                if vdata:
+                    timebox_input[vno] = [_normalize_pt(pt, vno) for pt in vdata]
+                else:
+                    timebox_input[vno] = timebox_vehicles_data.get(vno, [])
+
+            # Process with timebox engine
+            timeline_data = {}
+            for vehicle_no, records in timebox_input.items():
+                try:
+                    from .timebox import build_timebox_for_vehicle
+                    result = build_timebox_for_vehicle(records)
+                    timeline_data[vehicle_no] = {
+                        'direction': result.get('direction'),
+                        'timeline': result.get('timeline', []),
+                        'latest_trip_duration_seconds': result.get('latest_trip_duration_seconds'),
+                        'current_trip_duration_seconds': result.get('current_trip_duration_seconds'),
+                        'current_segment_start_ts': result.get('current_segment_start_ts'),
+                        'data_source': 'fetch_combined (real-time GPS)'
+                    }
+                except Exception as e:
+                    logger.warning(f"⚠️ Timebox processing failed for {vehicle_no}: {e}")
+                    timeline_data[vehicle_no] = {'timeline': [], 'direction': None, 'data_source': 'fetch_geo (error)'}
+            
+            logger.info(f"✅ Successfully processed timeline data for {len(timeline_data)} vehicles")
+
+    return timeline_data
+
+
+def refresh_timebox_snapshot() -> bool:
+    """Rebuild and cache the timebox snapshot. Only one build runs at a time across processes."""
+    if not cache.add(TIMEBOX_BUILD_LOCK_KEY, 1, TIMEBOX_BUILD_LOCK_TTL):
+        logger.info("Timebox snapshot build already in progress — skipping")
+        return False
+    try:
+        started = time.time()
+        timeline_data = compute_timebox_timeline_data()
+        if not timeline_data:
+            logger.warning("Timebox snapshot build returned no data — keeping previous snapshot")
+            return False
+        cache.set(
+            TIMEBOX_SNAPSHOT_CACHE_KEY,
+            {'built_at': timezone.now(), 'timeline_data': timeline_data},
+            TIMEBOX_SNAPSHOT_TTL,
+        )
+        logger.info(f"✅ Timebox snapshot built: {len(timeline_data)} vehicles in {time.time() - started:.0f}s")
+        return True
+    except Exception as e:
+        logger.exception(f"Timebox snapshot build failed: {e}")
+        return False
+    finally:
+        cache.delete(TIMEBOX_BUILD_LOCK_KEY)
+
+
+def refresh_timebox_snapshot_async() -> None:
+    import threading
+    threading.Thread(target=refresh_timebox_snapshot, daemon=True).start()
+
+
 @login_required
 def timeline_table_view(request):
     """
@@ -1177,219 +1360,28 @@ def timeline_table_view(request):
     - Dhar to Dhule: Yard → Charging → Loading → Jhulwania Charging → Maharashtra Border → Yard → Charging → Unloading
     - Dhule to Dhar: Yard → Charging → Loading → Maharashtra Border → Jhulwania Charging → Yard → Charging → Unloading
     
-    Data source: Real-time multi-day API data with automatic vehicle sync
+    Data source: cached snapshot built in the background by refresh_timebox_snapshot()
     """
-    
-    import json
-    import os
-    
+
     # Check if specific vehicle is requested
     requested_vehicle = request.GET.get('vehicleNumber') or request.GET.get('vehicle')
-    
-    # Always use real-time API data with multi-day fetching
-    timeline_data = {}
-    
-    try:
-        # Step 1: Fetch vehicle data from fetch_geo API with proper pagination
-        logger.info("🔄 Fetching vehicle data from fetch_geo API with pagination")
-        
-        # Get last 24 hours of FRESH data for complete timeline
-        # Fetches from 24h ago to NOW (ensures fresh batches, not stale history)
-        # Live indicator only shows on latest detected phase (within 2-3 hours)
-        timebox_vehicles_data = fetch_timebox_data_from_fetch_geo(
-            hours_back=24,
-            batch_window_hours=1
-        )
-        
-        if not timebox_vehicles_data:
-            logger.warning("❌ fetch_geo API returned no data")
-            timeline_data = {}
-        else:
-            logger.info(f"✅ fetch_geo API: {len(timebox_vehicles_data)} vehicles, {sum(len(p) for p in timebox_vehicles_data.values())} total points")
-            
-            # Step 2: Auto-sync vehicles from fetch_geo data to database
-            api_vehicles = set(timebox_vehicles_data.keys())
-            existing_vehicles = set(Vehicle.objects.values_list('registration_number', flat=True))
-            new_vehicles = api_vehicles - existing_vehicles
-            
-            synced_vehicles = 0
-            if new_vehicles:
-                try:
-                    from dashboard.models import ModelType
-                    default_model_type = ModelType.objects.first()
-                    if default_model_type:
-                        vehicles_to_create = [
-                            Vehicle(registration_number=v, model=default_model_type)
-                            for v in new_vehicles
-                        ]
-                        created = Vehicle.objects.bulk_create(vehicles_to_create, ignore_conflicts=True)
-                        synced_vehicles = len(created)
-                        logger.info(f"✅ Auto-synced {synced_vehicles} new vehicles from fetch_geo API")
-                except Exception as e:
-                    logger.warning(f"⚠️ Could not auto-sync vehicles: {e}")
-            
-            # Step 3: Get updated vehicle list from database
-            vehicle_numbers = list(api_vehicles)  # Use vehicles we actually got data for
-            
-            # Filter to specific vehicle if requested
-            if requested_vehicle:
-                if requested_vehicle in vehicle_numbers:
-                    vehicle_numbers = [requested_vehicle]
-                    logger.info(f"Filtering timeline data for specific vehicle: {requested_vehicle}")
-                else:
-                    logger.warning(f"Requested vehicle {requested_vehicle} not found in fetch_geo data")
-                    vehicle_numbers = []
-            
-            if not vehicle_numbers:
-                logger.warning("No vehicles to process")
-                timeline_data = {}
-            else:
-                logger.info(f"🚀 Processing timeline data for {len(vehicle_numbers)} vehicles (including {synced_vehicles} newly synced)")
-                
-                # Step 4: Convert fetch_geo data to timeline format and process with timebox
-                # Feature flag: choose engine via query param; default to timebox
-                engine = request.GET.get('engine') or 'timebox'
-                logger.info(f"Timeline engine selected: {engine}")
-                
-                # Fetch dense 24hr data for all vehicles in ONE batch fetch_combined call
-                # (no registration_number = returns all vehicles, same as fetch_geo but denser)
-                twins_url = settings.TWINS_API_URL
-                twins_token = settings.TWINS_API_TOKEN
-                timebox_input = {}
 
-                def _normalize_pt(pt, vehicle_no):
-                    lat = float(pt.get('latitude', 0)) if pt.get('latitude') else 0
-                    lon = float(pt.get('longitude', 0)) if pt.get('longitude') else 0
-                    speed = float(pt.get('speed', 0)) if pt.get('speed') is not None else 0
-                    raw_status = pt.get('vehicle_status', '')
-                    vehicle_status = raw_status if raw_status else ('traveling' if speed > 1 else 'yard')
-                    raw_gps_time = pt.get('gps_time')
-                    if isinstance(raw_gps_time, int):
-                        from datetime import timezone as _tz
-                        gps_time_str = datetime.fromtimestamp(raw_gps_time, tz=_tz.utc).isoformat()
-                    elif isinstance(raw_gps_time, datetime):
-                        gps_time_str = raw_gps_time.isoformat()
-                    else:
-                        gps_time_str = raw_gps_time
-                    return {
-                        'latitude': lat,
-                        'longitude': lon,
-                        'vehicle_status': vehicle_status,
-                        'gps_time': gps_time_str,
-                        'event_datetime': pt.get('event_datetime'),
-                        'speed': speed,
-                        'odometer': float(pt.get('odometer', 0)) if pt.get('odometer') else 0,
-                        'registration_number': vehicle_no,
-                        'last_connected': gps_time_str,
-                        'gps_location': f"{lat},{lon}",
-                        'soc': int(pt.get('soc', 0)) if pt.get('soc') else 0,
-                    }
-
-                _FC_CACHE_KEY = 'timebox_fc_batch'
-                _FC_CACHE_TTL = 300  # 5 minutes
-
-                all_vehicles_raw = cache.get(_FC_CACHE_KEY)
-                if all_vehicles_raw is not None:
-                    logger.info(f"✅ fetch_combined cache hit: {len(all_vehicles_raw)} vehicles")
-                    for vno in vehicle_numbers:
-                        vdata = all_vehicles_raw.get(vno, [])
-                        if vdata:
-                            timebox_input[vno] = [_normalize_pt(pt, vno) for pt in vdata]
-                        else:
-                            timebox_input[vno] = timebox_vehicles_data.get(vno, [])
-                else:
-                    # Cache miss — render immediately with fetch_geo data, warm cache in background
-                    logger.info("⏩ fetch_combined cache miss — using fetch_geo data now, warming cache in background")
-                    for vno in vehicle_numbers:
-                        timebox_input[vno] = timebox_vehicles_data.get(vno, [])
-
-                    import threading
-                    _tw_url = twins_url
-                    _tw_tok = twins_token
-
-                    def _warm_fc_cache():
-                        try:
-                            _vendor = getattr(settings, 'TWINS_VENDOR', 'intangles')
-                            _spv = getattr(settings, 'TWINS_SPV', 'ultratech')
-                            resp = requests.get(
-                                f"{_tw_url}fetch_points?spv={_spv}&vendor={_vendor}&page_size=5000",
-                                headers={'Authorization': f'Bearer {_tw_tok}'},
-                                timeout=90,
-                            )
-                            resp.raise_for_status()
-                            raw = resp.json().get('vehicles', {})
-                            cache.set(_FC_CACHE_KEY, raw, _FC_CACHE_TTL)
-                            logger.info(f"✅ Background fetch_combined cache warmed: {len(raw)} vehicles")
-                        except Exception as exc:
-                            logger.warning(f"⚠️ Background fetch_combined cache warm failed: {exc}")
-
-                    try:
-                        threading.Thread(target=_warm_fc_cache, daemon=True).start()
-                    except RuntimeError:
-                        pass  # Interpreter shutting down (dev server reload) — skip background warm
-
-                # Process with timebox engine
-                timeline_data = {}
-                for vehicle_no, records in timebox_input.items():
-                    try:
-                        from .timebox import build_timebox_for_vehicle
-                        result = build_timebox_for_vehicle(records)
-                        timeline_data[vehicle_no] = {
-                            'direction': result.get('direction'),
-                            'timeline': result.get('timeline', []),
-                            'latest_trip_duration_seconds': result.get('latest_trip_duration_seconds'),
-                            'current_trip_duration_seconds': result.get('current_trip_duration_seconds'),
-                            'current_segment_start_ts': result.get('current_segment_start_ts'),
-                            'data_source': 'fetch_combined (real-time GPS)'
-                        }
-                    except Exception as e:
-                        logger.warning(f"⚠️ Timebox processing failed for {vehicle_no}: {e}")
-                        timeline_data[vehicle_no] = {'timeline': [], 'direction': None, 'data_source': 'fetch_geo (error)'}
-                
-                logger.info(f"✅ Successfully processed timeline data for {len(timeline_data)} vehicles")
-        
-    except Exception as e:
-        logger.error(f"Error fetching real-time data: {e}")
-        # Fallback to empty timeline data if API fails
+    # Timelines are prebuilt in the background (see refresh_timebox_snapshot).
+    snapshot = cache.get(TIMEBOX_SNAPSHOT_CACHE_KEY)
+    if snapshot is None:
+        # Nothing built yet (e.g. right after a deploy) — start a build, show "building".
+        refresh_timebox_snapshot_async()
         timeline_data = {}
-        
-        # Try to get existing vehicles as backup
-        try:
-            vehicles = Vehicle.objects.all().values_list('registration_number', flat=True)
-            vehicle_numbers = list(vehicles)
-            logger.info(f"API failed, showing empty timeline for {len(vehicle_numbers)} existing vehicles")
-            # Create empty timeline entries for existing vehicles
-            for vehicle_no in vehicle_numbers:
-                timeline_data[vehicle_no] = {
-                    'checkpoints': [],
-                    'total_delay': 0,
-                    'status': 'No Data Available'
-                }
-        except Exception as fallback_error:
-            logger.error(f"Fallback also failed: {fallback_error}")
-            # Final fallback to mock data
-            timeline_path = os.path.join(os.path.dirname(__file__), 'test_data', 'route_timeline.json')
-            try:
-                if os.path.exists(timeline_path):
-                    with open(timeline_path) as f:
-                        timeline_data = json.load(f)
-                    logger.info(f"Final fallback to mock data with {len(timeline_data)} vehicles")
-                    
-                    # Debug: Check for historical flags
-                    historical_count = 0
-                    for vehicle_key, vehicle_data in timeline_data.items():
-                        timeline = vehicle_data.get('timeline', [])
-                        for phase in timeline:
-                            if phase.get('historical', False):
-                                historical_count += 1
-                    # print(f"VIEWS DEBUG: Found {historical_count} historical phases in JSON data")
-                    logger.info(f"DEBUG: Found {historical_count} historical phases in JSON data")
-                else:
-                    timeline_data = {}
-                    logger.warning("No mock data available, showing empty timeline")
-            except Exception as mock_error:
-                logger.error(f"Error loading fallback mock data: {mock_error}")
-                timeline_data = {}
+        snapshot_built_at = None
+    else:
+        timeline_data = snapshot.get('timeline_data', {})
+        snapshot_built_at = snapshot.get('built_at')
+
+    if requested_vehicle:
+        timeline_data = {k: v for k, v in timeline_data.items() if k == requested_vehicle}
+        if not timeline_data:
+            logger.warning(f"Requested vehicle {requested_vehicle} not found in timebox snapshot")
+
 
     def map_timeline_to_truck(vehicle_number, entry):
         # Map the timeline JSON entry to the format expected by the template
@@ -2231,11 +2223,15 @@ def timeline_table_view(request):
             'trucks': trucks,
             'on_time_count': on_time_count,
             'delayed_count': delayed_count,
-            'total_trucks': len(trucks)
+            'total_trucks': len(trucks),
+            'snapshot_built_at': snapshot_built_at.isoformat() if snapshot_built_at else None,
+            'snapshot_building': snapshot is None,
         })
     
     return render(request, 'livetracker/timelineTable.html', {
         'trucks': trucks,
+        'snapshot_built_at': snapshot_built_at,
+        'snapshot_building': snapshot is None,
         'on_time_count': on_time_count,
         'delayed_count': delayed_count,
         'total_trucks': len(trucks),

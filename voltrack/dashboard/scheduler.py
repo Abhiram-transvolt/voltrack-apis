@@ -1,4 +1,6 @@
 import logging
+from datetime import timedelta
+
 from apscheduler.schedulers.background import BackgroundScheduler
 from django.conf import settings
 from django.core.management import call_command
@@ -56,6 +58,15 @@ def generate_auto_battery_interventions_job():
         logger.info(f"[Scheduler] Auto battery intervention scan finished at {timezone.now()}")
     except Exception as exc:
         logger.error(f"[Scheduler] Auto battery intervention scan failed: {exc}")
+
+
+def refresh_timebox_snapshot_job():
+    # Builds the Route Timebox page data in the background (takes several minutes).
+    from livetracker.views import refresh_timebox_snapshot
+    try:
+        refresh_timebox_snapshot()
+    except Exception as exc:
+        logger.error(f"[Scheduler] Timebox snapshot refresh failed: {exc}")
 
 
 def close_stale_resolved_interventions_job():
@@ -129,6 +140,20 @@ def start():
         misfire_grace_time=300,
         max_instances=1,
         id="close_stale_resolved_interventions",
+    )
+
+    # Route Timebox snapshot every 5 minutes. A Redis lock in refresh_timebox_snapshot
+    # keeps it to one build at a time across all processes running this scheduler.
+    # First run 60s after start so short-lived manage.py commands exit first.
+    scheduler.add_job(
+        refresh_timebox_snapshot_job,
+        "interval",
+        minutes=5,
+        next_run_time=timezone.now() + timedelta(seconds=60),
+        coalesce=True,
+        misfire_grace_time=300,
+        max_instances=1,
+        id="refresh_timebox_snapshot",
     )
 
     logger.info("[Scheduler] Started APScheduler")
