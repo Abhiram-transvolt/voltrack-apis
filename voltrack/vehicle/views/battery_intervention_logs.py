@@ -182,11 +182,24 @@ def _get_filtered_logs(request):
     total = qs.count()
     critical_count = qs.filter(severity='critical').count()
 
-    logs = qs.order_by('-issue_reported_date')
+    logs = qs.order_by('-issue_reported_date', '-id')
     paginator = Paginator(logs, 50)
-    page_obj = paginator.get_page(request.GET.get('page') or 1)
+    page_number = request.GET.get('page') or 1
+    # Right after a ticket is logged the page opens on the page that holds it (``focus`` = its issue id),
+    # so a ticket dated days back is not left behind on a later page.
+    focus = (request.GET.get('focus') or '').strip()
+    if focus and not request.GET.get('page'):
+        target = qs.filter(issue_id=focus).first()
+        if target:
+            ahead = qs.filter(
+                Q(issue_reported_date__gt=target.issue_reported_date)
+                | Q(issue_reported_date=target.issue_reported_date, id__gt=target.id)
+            ).count()
+            page_number = ahead // paginator.per_page + 1
+    page_obj = paginator.get_page(page_number)
     params = request.GET.copy()
     params.pop('page', None)
+    params.pop('focus', None)
     query_string = params.urlencode()
 
     return {
