@@ -584,12 +584,33 @@
             if (ev.key === 'Escape') closeDrawer();
         });
 
+        // A file notification has done its job once the file is downloaded: take it off the list.
+        notificationsList.addEventListener('click', function (e) {
+            const link = e.target.closest('a[download]');
+            const li = link && link.closest('li[data-notification-id]');
+            if (!li) return;
+            e.stopPropagation();                       // the download itself must not be interrupted
+            const notifId = li.dataset.notificationId;
+            setTimeout(function () {                   // let the browser start the download first
+                fetch("{% url 'dashboard:api_dismiss_notification' 0 %}".replace('/0/', '/' + notifId + '/'), {
+                    method: 'POST',
+                    headers: { 'X-CSRFToken': getCookie('csrftoken') }
+                }).then(function () {
+                    li.remove();
+                    if (!notificationsList.querySelector('li[data-notification-id]')) renderNotifications([]);
+                    notificationsLoaded = false;
+                    pollNotifications();               // refresh the unread badge
+                }).catch(function (err) { console.error('Error removing notification:', err); });
+            }, 1000);
+        }, true);
+
         // Mark notification as read on click
         notificationsList.addEventListener('click', function (e) {
+            if (e.target.closest('a[download]')) return;   // handled above
             const li = e.target.closest('li[data-notification-id]');
             if (li) {
                 const notifId = li.dataset.notificationId;
-                fetch(`/dashboard/api/notifications/${notifId}/read/`, {
+                fetch("{% url 'dashboard:api_mark_notification_read' 0 %}".replace('/0/', '/' + notifId + '/'), {
                     method: 'POST',
                     headers: {
                         'X-CSRFToken': getCookie('csrftoken')

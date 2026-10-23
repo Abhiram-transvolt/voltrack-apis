@@ -373,6 +373,11 @@ class FirstNoticeForm(forms.ModelForm):
         prebuilt_depots = kwargs.pop("depot_choices", None)
         super().__init__(*args, **kwargs)
 
+        # The model allows a blank issue (older and auto-generated tickets), but a ticket raised
+        # by hand has to say what happened.
+        self.fields['issue'].required = True
+        self.fields['issue'].error_messages['required'] = 'Describe the issue.'
+
         self.fields['vehicle_model'].choices = (
             list(prebuilt_models) if prebuilt_models is not None else model_type_choices())
 

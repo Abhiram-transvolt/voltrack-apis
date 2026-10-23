@@ -1393,15 +1393,13 @@
                                 <label class="block text-xs font-medium text-gray-700 mb-1">RCA Methodology{% if rca_form.rca_methodology.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
                                 {{ rca_form.rca_methodology }}
                             </div>
-                            <div class="grid grid-cols-2 gap-5">
-                                <div>
-                                    <label class="block text-xs font-medium text-gray-700 mb-1">RCA Category{% if rca_form.rca_category.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
-                                    {{ rca_form.rca_category }}
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-gray-700 mb-1">Remarks{% if rca_form.remarks.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
-                                    {{ rca_form.remarks }}
-                                </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">RCA Category{% if rca_form.rca_category.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ rca_form.rca_category }}
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Remarks{% if rca_form.remarks.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
+                                {{ rca_form.remarks }}
                             </div>
                             <div>
                                 <label class="block text-xs font-medium text-gray-700 mb-1">Solution{% if rca_form.solution.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>

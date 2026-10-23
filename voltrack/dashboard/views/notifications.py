@@ -56,6 +56,16 @@ def mark_notification_read(request, notification_id):
 
 @login_required
 @require_http_methods(["POST"])
+def dismiss_notification(request, notification_id):
+    """
+    Remove one of the current user's notifications (used once its file has been downloaded)
+    """
+    deleted, _ = Notification.objects.filter(id=notification_id, user=request.user).delete()
+    return JsonResponse({"success": True, "deleted": deleted})
+
+
+@login_required
+@require_http_methods(["POST"])
 def mark_all_read(request):
     """
     Mark all user notifications as read

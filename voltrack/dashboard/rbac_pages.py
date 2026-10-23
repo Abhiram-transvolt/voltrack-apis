@@ -194,6 +194,7 @@ PAGE_RBAC_ALLOWLIST = {
     ("dashboard", "set_theme"),
     ("dashboard", "api_notifications"),
     ("dashboard", "api_mark_notification_read"),
+    ("dashboard", "api_dismiss_notification"),
     ("dashboard", "api_mark_all_read"),
     ("dashboard", "api_clear_all_notifications"),
     ("dashboard", "api_mark_all_read"),
