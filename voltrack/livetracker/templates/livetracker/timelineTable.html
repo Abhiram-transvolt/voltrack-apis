@@ -30,8 +30,13 @@
                 <h1 class="text-2xl font-bold text-slate-800 flex items-center gap-2">
                     <i data-lucide="route" class="w-7 h-7 text-blue-600"></i>
                     Route Timebox
+                    {% if snapshot_building %}
+                    <span class="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5">Building timebox data — refresh in a few minutes</span>
+                    {% elif snapshot_built_at %}
+                    <span class="text-xs font-medium text-slate-500" title="Timebox data is rebuilt every 5 minutes">Updated {{ snapshot_built_at|timesince }} ago</span>
+                    {% endif %}
                 </h1>
-                
+
                 <!-- Help Button (Right) -->
                 <button id="wikiToggle" 
                         class="flex items-center justify-center w-7 h-7 bg-purple-600 hover:bg-purple-700 text-white rounded-md transition-all shadow-sm"
