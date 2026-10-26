@@ -638,6 +638,7 @@ class RiskAssessmentForm(forms.ModelForm):
         ('capacity_degradation', 'Capacity Degradation'),
         ('overcharge', 'Overcharge'),
         ('over_discharge', 'Over-discharge'),
+        ('pdu', 'PDU (Power Distribution Unit)'),
         ('external_factor', 'External Factor'),
     ]
 
