@@ -18,18 +18,23 @@ The job's ``filters`` carry what the page had selected: ``spv``, ``start_date``,
 optionally ``vehicle_number``, ``dtc_code``, ``severities`` (list) and ``system``.
 """
 import io
+import logging
+import time
 from collections import defaultdict
 from datetime import datetime
 
 from openpyxl import Workbook
-from openpyxl.utils import get_column_letter
 
-from reports.incidence_tracker import _header_row
+from reports.report_exports import _write_xlsx_sheet
 from vehicle.service.webhook_Service import fetch_alerts_page
 from vehicle.views.vehicle_alerts import IST, _norm_severity, _vendor_for
 
+logger = logging.getLogger(__name__)
+
 PAGE_SIZE = 5000
 MAX_PAGES = 400          # 2 million events -- a guard against a runaway cursor, far above real use
+PAGE_ATTEMPTS = 3        # tries per page of the events API before the report fails
+PAGE_RETRY_SECONDS = 2
 HIDE_DTC_COL_PROJECTS = {'MBMT', 'UMT'}   # the page hides the DTC column for these
 SEVERITY_ORDER = {'Critical': 0, 'High': 1, 'Medium': 2, 'Low': 3}
 DETAILED, SUMMARISED = 'detailed', 'summarised'
@@ -45,25 +50,40 @@ def _event_time(raw):
         return None
 
 
-def fetch_events(filters):
-    """Every event for the filters, page by page. Raises RuntimeError if the events API fails."""
+def _fetch_page(filters, vendor, cursor):
+    """One page of events, retried a couple of times so a single hiccup does not lose a long pull."""
     spv = filters.get('spv')
-    vendor = _vendor_for(spv)
-    events, cursor = [], None
-    for _ in range(MAX_PAGES):
+    for attempt in range(1, PAGE_ATTEMPTS + 1):
         page = fetch_alerts_page(
             vendor=vendor, spv=spv,
             vehicle_number=filters.get('vehicle_number') or None,
             start_date=filters.get('start_date') or None, end_date=filters.get('end_date') or None,
             page_size=PAGE_SIZE, cursor=cursor, dtc_code=filters.get('dtc_code') or None,
         )
-        if not page.get('success'):
+        if page.get('success'):
+            return page
+        if attempt == PAGE_ATTEMPTS:
             raise RuntimeError(f"events API failed: {page.get('error')}")
-        events.extend(page.get('results', []))
+        logger.warning("DTC events API page failed (attempt %d/%d): %s", attempt, PAGE_ATTEMPTS, page.get('error'))
+        time.sleep(PAGE_RETRY_SECONDS * attempt)
+
+
+def iter_events(filters):
+    """Yield every event for the filters, one page at a time (so callers never hold them all).
+    Raises RuntimeError if the events API keeps failing."""
+    vendor = _vendor_for(filters.get('spv'))
+    cursor = None
+    for _ in range(MAX_PAGES):
+        page = _fetch_page(filters, vendor, cursor)
+        yield from page.get('results', [])
         if not page.get('has_next') or not page.get('next_cursor'):
-            break
+            return
         cursor = page['next_cursor']
-    return events, vendor
+
+
+def fetch_events(filters):
+    """Every event for the filters as a list, plus the vendor. Prefer ``iter_events`` for big pulls."""
+    return list(iter_events(filters)), _vendor_for(filters.get('spv'))
 
 
 def _wanted(severity, system, filters):
@@ -74,20 +94,48 @@ def _wanted(severity, system, filters):
     return not wanted_system or wanted_system == 'all' or system == wanted_system
 
 
-def aggregate(events, vendor, filters):
-    """-> (groups, days): per vehicle x DTC, and per vehicle x DTC x day. Events are never double counted."""
-    groups, days = {}, {}
-    total = 0
-    for ev in events:
-        severity = _norm_severity(ev.get('severity'), vendor)
-        system = ev.get('system') or ''
-        if not _wanted(severity, system, filters):
-            continue
-        when = _event_time(ev.get('event_timestamp'))
-        vehicle, code = ev.get('vehicle_number') or '?', ev.get('dtc_code') or '?'
-        total += 1
+def _widen(entry, when):
+    if when:
+        entry['first'] = when if entry['first'] is None or when < entry['first'] else entry['first']
+        entry['last'] = when if entry['last'] is None or when > entry['last'] else entry['last']
 
-        g = groups.setdefault((vehicle, code), {
+
+class Aggregator:
+    """Counts events as they stream past: per vehicle x DTC x severity (``groups``) and per day
+    within that (``days``). Only the counts are kept, never the events, so memory follows the
+    number of distinct vehicle/code/day combinations rather than the number of events.
+
+    Severity is part of the key, so a code whose severity differs between events is counted under
+    each severity instead of all under the first one seen. An event that carries an id is counted
+    once even if the API repeats it across pages.
+    """
+
+    def __init__(self, vendor, filters):
+        self.vendor, self.filters = vendor, filters
+        self.groups, self.days = {}, {}
+        self.total = 0
+        self.untimed = 0           # events whose timestamp could not be read
+        self._seen = set()
+
+    def add(self, ev):
+        severity = _norm_severity(ev.get('severity'), self.vendor)
+        severity = 'Medium' if severity == 'Med' else severity
+        system = ev.get('system') or ''
+        if not _wanted(severity, system, self.filters):
+            return
+        event_id = ev.get('id') or ev.get('event_id')
+        if event_id is not None:
+            if event_id in self._seen:
+                return
+            self._seen.add(event_id)
+
+        when = _event_time(ev.get('event_timestamp'))
+        if when is None:
+            self.untimed += 1
+        vehicle, code = ev.get('vehicle_number') or '?', ev.get('dtc_code') or '?'
+        self.total += 1
+
+        g = self.groups.setdefault((vehicle, code, severity), {
             'vehicle': vehicle, 'dtc_code': code, 'description': ev.get('description') or '',
             'severity': severity, 'system': system, 'subsystem': ev.get('subsystem') or '',
             'symptoms': ev.get('symptoms') if isinstance(ev.get('symptoms'), list) else [],
@@ -95,18 +143,29 @@ def aggregate(events, vendor, filters):
             'count': 0, 'first': None, 'last': None, 'days': set(),
         })
         g['count'] += 1
+        _widen(g, when)
         if when:
-            g['first'] = when if g['first'] is None or when < g['first'] else g['first']
-            g['last'] = when if g['last'] is None or when > g['last'] else g['last']
             g['days'].add(when.date())
 
         day = when.date() if when else None
-        d = days.setdefault((vehicle, code, day), {'group': g, 'day': day, 'count': 0, 'first': None, 'last': None})
+        d = self.days.setdefault((vehicle, code, severity, day),
+                                 {'group': g, 'day': day, 'count': 0, 'first': None, 'last': None})
         d['count'] += 1
-        if when:
-            d['first'] = when if d['first'] is None or when < d['first'] else d['first']
-            d['last'] = when if d['last'] is None or when > d['last'] else d['last']
-    return groups, days, total
+        _widen(d, when)
+
+    def result(self):
+        if self.untimed:
+            logger.warning("DTC export: %d event(s) had no readable timestamp and are listed under 'No time'",
+                           self.untimed)
+        return self.groups, self.days, self.total
+
+
+def aggregate(events, vendor, filters):
+    """-> (groups, days, total) for a list of events (see ``Aggregator``)."""
+    agg = Aggregator(vendor, filters)
+    for ev in events:
+        agg.add(ev)
+    return agg.result()
 
 
 def _fmt_dt(when):
@@ -117,21 +176,8 @@ def _fmt_time(when):
     return when.strftime('%H:%M:%S') if when else ''
 
 
-def _write_sheet(wb, title, headers, rows, widths_from_data=True):
-    ws = wb.create_sheet(title=title[:31])
-    _header_row(ws, 1, headers, height=30)       # same header look as the other downloads
-    ws.freeze_panes = 'A2'
-    for row in rows:
-        ws.append(row)
-    sizes = [len(str(h)) for h in headers]
-    for row in rows:
-        for i, val in enumerate(row):
-            sizes[i] = max(sizes[i], len(str(val)) if val is not None else 0)
-    for i, size in enumerate(sizes, 1):
-        ws.column_dimensions[get_column_letter(i)].width = min(max(size + 2, 10), 60)
-    if rows:
-        ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{len(rows) + 1}"
-    return ws
+def _write_sheet(wb, title, headers, rows):
+    return _write_xlsx_sheet(wb, title, headers, rows, autofilter=True)
 
 
 SEVERITIES = ('Critical', 'High', 'Medium', 'Low')
@@ -146,8 +192,8 @@ def _write_summarised_sheets(wb, groups, days):
     per_vehicle = {}
     per_vehicle_day = {}
     per_day = {}
-    for (vehicle, code, day), d in days.items():
-        sev = 'Medium' if d['group']['severity'] == 'Med' else d['group']['severity']
+    for (vehicle, code, _severity, day), d in days.items():
+        sev = d['group']['severity']
         for bucket, key in ((per_vehicle, vehicle), (per_vehicle_day, (vehicle, day)), (per_day, day)):
             b = bucket.setdefault(key, {'count': 0, 'codes': set(), 'vehicles': set(), 'days': set(),
                                         'sev': defaultdict(int), 'first': None, 'last': None})
@@ -195,8 +241,12 @@ def _write_summarised_sheets(wb, groups, days):
 
 def build_workbook(events, vendor, filters, mode=DETAILED):
     """-> (xlsx bytes, number of events in the file)."""
+    return build_workbook_from_counts(*aggregate(events, vendor, filters), filters, mode)
+
+
+def build_workbook_from_counts(groups, days, total, filters, mode=DETAILED):
+    """-> (xlsx bytes, number of events in the file), from the counts an ``Aggregator`` produced."""
     spv = (filters.get('spv') or '').upper()
-    groups, days, total = aggregate(events, vendor, filters)
 
     is_nagpur = spv == 'NAGPUR'
     code_header = 'Subsystem' if is_nagpur else 'DTC Code'
@@ -225,7 +275,7 @@ def build_workbook(events, vendor, filters, mode=DETAILED):
                        'Symptoms', 'Causes']
 
     day_rows = []
-    for key in sorted(days, key=lambda k: (order(days[k]['group']), k[2] or datetime.min.date())):
+    for key in sorted(days, key=lambda k: (order(days[k]['group']), k[3] or datetime.min.date())):
         d = days[key]
         g = d['group']
         day_rows.append([
@@ -238,7 +288,7 @@ def build_workbook(events, vendor, filters, mode=DETAILED):
                    'Date', 'Occurrences', 'First Time (IST)', 'Last Time (IST)']
 
     per_day = defaultdict(lambda: {'count': 0, 'vehicles': set(), 'codes': set()})
-    for (vehicle, code, day), d in days.items():
+    for (vehicle, code, _severity, day), d in days.items():
         t = per_day[day]
         t['count'] += d['count']
         t['vehicles'].add(vehicle)
@@ -263,8 +313,10 @@ def build_workbook(events, vendor, filters, mode=DETAILED):
 
 
 def _build_job(job, mode):
-    events, vendor = fetch_events(job.filters)
-    return build_workbook(events, vendor, job.filters, mode)
+    agg = Aggregator(_vendor_for(job.filters.get('spv')), job.filters)
+    for ev in iter_events(job.filters):       # counted as they arrive; the raw events are never all held
+        agg.add(ev)
+    return build_workbook_from_counts(*agg.result(), job.filters, mode)
 
 
 def build_dtc_daywise(job):

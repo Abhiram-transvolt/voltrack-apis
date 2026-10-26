@@ -568,24 +568,34 @@ def _get_filtered_logs(request):
             | Q(reported_by__last_name__icontains=search)
         )
 
-    total = qs.count()
-    critical_count = qs.filter(severity='critical').count()
+    # Total, critical and overdue in a single query.
+    counts = qs.aggregate(
+        total=Count('id'),
+        critical=Count('id', filter=Q(severity='critical')),
+        overdue=Count('id', filter=overdue_q),
+    )
+    total, critical_count, overdue_count = counts['total'], counts['critical'], counts['overdue']
 
-    logs = qs.order_by('-issue_reported_date', '-id')
+    # Overdue issues first (the most overdue at the top), then newest reported; id breaks ties so the
+    # order (and therefore the paging) is stable.
+    logs = qs.annotate(
+        _not_overdue=Case(When(overdue_q, then=Value(0)), default=Value(1), output_field=IntegerField()),
+        _overdue_target=Case(When(overdue_q, then=F('target_closure_date')), output_field=DateField()),
+    ).order_by('_not_overdue', F('_overdue_target').asc(nulls_last=True), '-issue_reported_date', '-id')
     paginator = Paginator(logs, 50)
+    paginator.count = total                      # already known; saves a COUNT query
     page_number = request.GET.get('page') or 1
     # Right after a ticket is logged the page opens on the page that holds it (``focus`` = its issue id),
-    # so a ticket dated days back is not left behind on a later page.
+    # so a ticket dated days back is not left behind on a later page. The position is read from the
+    # list in its own ordering, so it stays right whatever that ordering is.
     focus = (request.GET.get('focus') or '').strip()
     if focus and not request.GET.get('page'):
-        target = qs.filter(issue_id=focus).first()
-        if target:
-            ahead = qs.filter(
-                Q(issue_reported_date__gt=target.issue_reported_date)
-                | Q(issue_reported_date=target.issue_reported_date, id__gt=target.id)
-            ).count()
-            page_number = ahead // paginator.per_page + 1
+        position = next(
+            (i for i, issue_id in enumerate(logs.values_list('issue_id', flat=True)) if issue_id == focus), None)
+        if position is not None:
+            page_number = position // paginator.per_page + 1
     page_obj = paginator.get_page(page_number)
+    _attach_attachment_counts(page_obj.object_list)
     params = request.GET.copy()
     params.pop('page', None)
     params.pop('focus', None)

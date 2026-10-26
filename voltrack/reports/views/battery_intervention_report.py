@@ -20,7 +20,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from reports.models.report_export_job import ReportExportJob
-from reports.report_exports import REPORT_TYPES
+from reports.report_exports import JOB_BUILT_TYPES, REPORT_TYPES
 from reports.tasks import enqueue_report_export
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
 from vehicle.models.capa_action import CAPAAction
@@ -776,7 +776,7 @@ def _export_job_view(job):
 def report_export_start(request):
     """Queue a download (``report_type`` + the report's current filters) and return at once."""
     report_type = request.POST.get('report_type', '').strip()
-    if report_type not in REPORT_TYPES or 'build_job' in REPORT_TYPES[report_type]:   # job-built types have their own start view
+    if report_type not in REPORT_TYPES or report_type in JOB_BUILT_TYPES:   # job-built types have their own start view
         return JsonResponse({'success': False, 'error': 'Unknown report type.'}, status=400)
 
     # Every download covers an explicit period -- never "all dates" by default.
@@ -792,6 +792,7 @@ def report_export_start(request):
     filters['date_from'] = period_from.isoformat()
     filters['date_to'] = period_to.isoformat()
 
+    ReportExportJob.expire_stale(user=request.user)       # a job whose worker died must not block a new request
     # Same report for the same period already building: reuse it instead of starting a twin.
     active = ReportExportJob.objects.filter(
         user=request.user, report_type=report_type, filters=filters,
@@ -813,7 +814,7 @@ def report_export_start(request):
 def report_export_status(request):
     """JSON snapshot of one job (``?job=<id>``) owned by the caller."""
     try:
-        job = ReportExportJob.objects.get(pk=request.GET.get('job'), user=request.user)
+        job = ReportExportJob.objects.exclude(report_type__in=JOB_BUILT_TYPES).get(pk=request.GET.get('job'), user=request.user)
     except (ReportExportJob.DoesNotExist, ValueError, TypeError):
         raise Http404('job not found')
     return JsonResponse({'success': True, 'job': _export_job_view(job)})
@@ -824,7 +825,7 @@ def report_export_status(request):
 def report_export_download(request):
     """Stream the finished file for one job (``?job=<id>``); owner only."""
     try:
-        job = ReportExportJob.objects.get(pk=request.GET.get('job'), user=request.user)
+        job = ReportExportJob.objects.exclude(report_type__in=JOB_BUILT_TYPES).get(pk=request.GET.get('job'), user=request.user)
     except (ReportExportJob.DoesNotExist, ValueError, TypeError):
         raise Http404('job not found')
     if not job.ready:

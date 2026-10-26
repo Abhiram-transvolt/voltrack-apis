@@ -14,6 +14,7 @@ from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
 
 from reports.incidence_tracker import _header_row, build_incidence_tracker_xlsx
+from reports.xlsx_safe import append_row
 from reports.summary_report import build_summary_xlsx
 from vehicle.models.capa_action import CAPAAction
 from vehicle.models.lesson_learned import LessonsLearned
@@ -28,7 +29,7 @@ XLSX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml
 
 
 
-def _write_xlsx_sheet(wb, title, headers, rows):
+def _write_xlsx_sheet(wb, title, headers, rows, autofilter=False):
     """Add a sheet to the workbook with a styled header row, the given data
     rows, sane column widths, and a frozen header — shared by every section
     of the full-detail export so they render consistently.
@@ -39,7 +40,7 @@ def _write_xlsx_sheet(wb, title, headers, rows):
     ws.freeze_panes = 'A2'
 
     for row in rows:
-        ws.append(row)
+        append_row(ws, row)
 
     widths = [len(str(h)) for h in headers]
     for row in rows:
@@ -47,6 +48,8 @@ def _write_xlsx_sheet(wb, title, headers, rows):
             widths[i] = max(widths[i], len(str(val)) if val is not None else 0)
     for i, width in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = min(max(width + 2, 10), 60)
+    if autofilter and rows:
+        ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{len(rows) + 1}"
 
     return ws
 
@@ -251,3 +254,7 @@ def _build_dtc(builder, job):
 def _dtc_file_name(job, mode):
     from vehicle.dtc_alerts_export import file_name
     return file_name(job, mode)
+
+
+# Report types built by their own job (and listed under their own page), not from intervention logs.
+JOB_BUILT_TYPES = frozenset(key for key, spec in REPORT_TYPES.items() if 'build_job' in spec)

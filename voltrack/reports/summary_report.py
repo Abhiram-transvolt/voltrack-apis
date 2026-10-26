@@ -20,6 +20,7 @@ from vehicle.models.capa_action import CAPAAction  # noqa: F401
 from vehicle.models.lesson_learned import LessonsLearned  # noqa: F401
 from vehicle.models.risk_assesment import RiskAssessment  # noqa: F401
 
+from reports.xlsx_safe import append_row
 from reports.incidence_tracker import (
     CATEGORY_ROWS,
     _BODY_FONT,
@@ -311,7 +312,7 @@ def _build_interventions(wb, name, logs):
     ws.sheet_properties.tabColor = '2563EB'
     _header_row(ws, 1, INTERVENTION_HEADERS, height=36)
     for idx, log in enumerate(logs, 1):
-        ws.append(_intervention_row(idx, log))
+        append_row(ws, _intervention_row(idx, log))
     for r in range(2, ws.max_row + 1):
         for c, heading in enumerate(INTERVENTION_HEADERS, 1):
             cell = ws.cell(row=r, column=c)

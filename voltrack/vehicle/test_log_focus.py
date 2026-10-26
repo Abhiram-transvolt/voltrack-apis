@@ -35,15 +35,17 @@ class LogFocusTests(TestCase):
         session.save()
         self.today = timezone.localdate()
 
-    def log(self, days_ago, n=0):
+    def log(self, days_ago, n=0, **extra):
         return BatteryInterventionLog.objects.create(
             issue_reported_date=self.today - timedelta(days=days_ago), vehicle_number=f'MH50FC{n:04d}',
-            severity='high', depot='ULTRATECH', alarm_type='bms_fault', issue='x')
+            severity='high', depot='ULTRATECH', alarm_type='bms_fault', issue='x', **extra)
 
     def crowded_list(self):
         for n in range(60):                    # more than one page of newer tickets
             self.log(0, n)
-        return self.log(12)                    # the one logged for an earlier day
+        # The one logged for an earlier day. Its target is in the future so it is not overdue (overdue
+        # tickets are listed first and would never be left behind on a later page).
+        return self.log(12, target_closure_date=self.today + timedelta(days=30))
 
     def load(self, query=''):
         resp = self.client.get(self.URL + query)
@@ -84,3 +86,19 @@ class LogFocusTests(TestCase):
         first, second = self.log(0, 1), self.log(0, 2)
         ids = [l.pk for l in self.load().context['logs']]
         self.assertLess(ids.index(second.pk), ids.index(first.pk))      # newest id first within a day
+
+    def test_overdue_tickets_are_listed_first(self):
+        fresh = self.log(0, 1)
+        overdue = self.log(12, 2, target_closure_date=self.today - timedelta(days=3))
+        resp = self.load()
+        ids = [l.pk for l in resp.context['logs']]
+        self.assertLess(ids.index(overdue.pk), ids.index(fresh.pk))
+        self.assertEqual(resp.context['overdue_count'], 1)
+
+    def test_focus_finds_a_ticket_on_a_later_page_of_the_overdue_first_list(self):
+        for n in range(60):
+            self.log(5, n, target_closure_date=self.today - timedelta(days=1))   # 60 overdue tickets
+        quiet = self.log(0, 99, target_closure_date=self.today + timedelta(days=30))
+        resp = self.load(f'?focus={quiet.issue_id}')
+        self.assertEqual(resp.context['page_obj'].number, 2)
+        self.assertIn(quiet.pk, [l.pk for l in resp.context['logs']])

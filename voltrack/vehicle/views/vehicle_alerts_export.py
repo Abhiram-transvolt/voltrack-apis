@@ -18,6 +18,7 @@ REPORT_TYPE_BY_KIND = {
     'summarised': ReportExportJob.ReportType.DTC_DAYWISE_SUMMARY,
 }
 MAX_PERIOD_DAYS = 366
+MAX_ACTIVE_JOBS = 2      # downloads one user can have building at once; each one pulls the whole period
 SEVERITIES = {'Critical', 'High', 'Medium', 'Low'}
 
 
@@ -51,7 +52,9 @@ def vehicle_alerts_export_start(request):
     report_type = REPORT_TYPE_BY_KIND.get(request.POST.get('report', 'detailed').strip().lower())
     if not report_type:
         return JsonResponse({'success': False, 'error': 'Choose the detailed or the summarised report.'}, status=400)
-    spv = request.session.get('selected_project', 'ULTRATECH')
+    spv = request.session.get('selected_project')
+    if not spv:
+        return JsonResponse({'success': False, 'error': 'Select a project first.'}, status=400)
     if spv in NO_DATA_PROJECTS:
         return JsonResponse({'success': False, 'error': 'There are no DTC alerts for this project.'}, status=400)
 
@@ -74,13 +77,21 @@ def vehicle_alerts_export_start(request):
     if severities:
         filters['severities'] = severities
 
-    # The same report already building: reuse it instead of starting a twin.
-    active = ReportExportJob.objects.filter(
-        user=request.user, report_type=report_type, filters=filters,
+    ReportExportJob.expire_stale(user=request.user)       # a job whose worker died must not block a new request
+
+    active_jobs = ReportExportJob.objects.filter(
+        user=request.user, report_type__in=REPORT_TYPE_BY_KIND.values(),
         status__in=[ReportExportJob.Status.PENDING, ReportExportJob.Status.RUNNING],
-    ).first()
+    )
+    # The same report already building: reuse it instead of starting a twin.
+    active = active_jobs.filter(report_type=report_type, filters=filters).first()
     if active:
         return JsonResponse({'success': True, 'already_running': True, 'job': _job_view(active)})
+    if active_jobs.count() >= MAX_ACTIVE_JOBS:
+        return JsonResponse({
+            'success': False, 'limit_reached': True,
+            'error': 'You already have downloads being prepared. Wait for one to finish, then try again.',
+        }, status=429)
 
     job = ReportExportJob.objects.create(user=request.user, report_type=report_type, filters=filters)
     task_id = enqueue_report_export(job.id)

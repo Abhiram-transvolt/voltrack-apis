@@ -15,6 +15,8 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from reports.xlsx_safe import append_row
+
 CAT_HIGH_TEMP = 'High Temperature'
 CAT_ALL_BATTERY = 'All Battery Faults'
 CAT_HV = 'HV Faults'
@@ -294,7 +296,7 @@ def _build_tracker_sheet(wb, name, rows):
     ws.sheet_properties.tabColor = '2563EB'
     _header_row(ws, 1, TRACKER_HEADERS, height=48)
     for row in rows:
-        ws.append(row)
+        append_row(ws, row)
     for r in range(2, ws.max_row + 1):
         ws.cell(row=r, column=1).number_format = 'DD-MMM-YYYY'
         for c in range(1, len(TRACKER_HEADERS) + 1):

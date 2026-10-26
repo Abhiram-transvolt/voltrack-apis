@@ -374,8 +374,10 @@ class FirstNoticeForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
 
         # The model allows a blank issue (older and auto-generated tickets), but a ticket raised
-        # by hand has to say what happened.
-        self.fields['issue'].required = True
+        # by hand has to say what happened. Editing an existing ticket that has no issue text yet is
+        # not blocked, so those tickets can still be updated without having to invent one.
+        is_blank_legacy_ticket = bool(self.instance and self.instance.pk and not (self.instance.issue or '').strip())
+        self.fields['issue'].required = not is_blank_legacy_ticket
         self.fields['issue'].error_messages['required'] = 'Describe the issue.'
 
         self.fields['vehicle_model'].choices = (

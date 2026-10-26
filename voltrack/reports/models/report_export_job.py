@@ -9,8 +9,16 @@ page. The row is the source of truth: a page refresh or a restart mid-build
 never loses it.
 """
 
+from datetime import timedelta
+
 from django.contrib.auth.models import User
 from django.db import models
+from django.utils import timezone
+
+# A job still pending/running after this long lost its worker (killed, restarted, out of memory):
+# nothing will ever finish it, so it must not block the user from asking again.
+STALE_AFTER = timedelta(minutes=60)
+STALE_ERROR = "This download did not finish. Please start it again."
 
 
 class ReportExportJob(models.Model):
@@ -64,6 +72,16 @@ class ReportExportJob(models.Model):
 
     def __str__(self):
         return f"{self.user} · {self.report_type} · {self.status}"
+
+    @classmethod
+    def expire_stale(cls, user=None) -> int:
+        """Mark jobs whose worker is gone as failed (one user's, or everyone's). Returns how many."""
+        now = timezone.now()
+        stale = cls.objects.filter(
+            status__in=[cls.Status.PENDING, cls.Status.RUNNING], updated_at__lt=now - STALE_AFTER)
+        if user is not None:
+            stale = stale.filter(user=user)
+        return stale.update(status=cls.Status.FAILED, error=STALE_ERROR, updated_at=now)
 
     @property
     def is_active(self) -> bool:

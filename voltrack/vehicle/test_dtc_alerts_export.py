@@ -1,16 +1,19 @@
 import io
 import tempfile
+from datetime import timedelta
 from unittest import mock
 
 import openpyxl
 from django.contrib.auth.models import Group, User
 from django.core.files.storage import default_storage
-from django.test import Client, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
+from django.utils import timezone
 
 from dashboard.models import GroupAccess, Notification, Page, Project
 from reports import tasks
 from reports.models.report_export_job import ReportExportJob
 from vehicle import dtc_alerts_export as export
+from vehicle.views import vehicle_alerts_export as views_export
 
 ISOLATED_CACHE = override_settings(
     CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'dtc-export-tests'}}
@@ -98,6 +101,32 @@ class BuildWorkbookTests(TestCase):
         self.assertEqual(total, 2)
         self.assertEqual(self.rows(wb['Day-wise'])[0][-4:-3], ['No time'])
 
+    def test_a_code_with_two_severities_is_counted_under_each(self):
+        events = [
+            event('MH05', 'P9', '2026-10-10T08:00:00+00:00', severity='High'),
+            event('MH05', 'P9', '2026-10-10T09:00:00+00:00', severity='High'),
+            event('MH05', 'P9', '2026-10-10T10:00:00+00:00', severity='Critical'),
+        ]
+        wb, total = self.build(events=events)
+        self.assertEqual(total, 3)
+        summary = [r for r in self.rows(wb['Summary']) if r[0] == 'MH05']
+        by_severity = {r[2]: r[7] for r in summary}              # Severity -> Total Occurrences
+        self.assertEqual(by_severity, {'High': 2, 'Critical': 1})
+
+    def test_the_same_event_id_is_counted_once(self):
+        events = [event('MH06', 'P1', '2026-10-10T08:00:00+00:00', id='e1'),
+                  event('MH06', 'P1', '2026-10-10T08:00:00+00:00', id='e1'),
+                  event('MH06', 'P1', '2026-10-10T09:00:00+00:00', id='e2')]
+        _wb, total = self.build(events=events)
+        self.assertEqual(total, 2)
+
+    def test_text_from_the_events_api_never_becomes_a_formula(self):
+        events = [event('MH07', 'P1', '2026-10-10T08:00:00+00:00', description='=HYPERLINK("http://x","click")')]
+        wb, _total = self.build(events=events)
+        cell = wb['Summary']['B2']
+        self.assertEqual(cell.value, '=HYPERLINK("http://x","click")')
+        self.assertNotEqual(cell.data_type, 'f')
+
     def test_projects_that_hide_the_dtc_column_do_not_get_it(self):
         wb, _ = self.build({'spv': 'MBMT'})
         self.assertNotIn('DTC Code', [c.value for c in wb['Summary'][1]])
@@ -124,6 +153,11 @@ class FileNameTests(TestCase):
 
 
 class FetchEventsTests(TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(export, 'PAGE_RETRY_SECONDS', 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_follows_the_cursor_and_passes_the_filters(self):
         pages = [
             {'success': True, 'results': [{'a': 1}], 'has_next': True, 'next_cursor': 'c2', 'error': None},
@@ -141,13 +175,33 @@ class FetchEventsTests(TestCase):
         self.assertEqual(second.kwargs['cursor'], 'c2')
 
     def test_a_failed_page_fails_the_report_instead_of_giving_a_partial_file(self):
+        bad = {'success': False, 'results': [], 'has_next': False, 'next_cursor': None, 'error': 'boom'}
         pages = [
             {'success': True, 'results': [{'a': 1}], 'has_next': True, 'next_cursor': 'c2', 'error': None},
-            {'success': False, 'results': [], 'has_next': False, 'next_cursor': None, 'error': 'boom'},
+            *([bad] * export.PAGE_ATTEMPTS),
         ]
         with mock.patch.object(export, 'fetch_alerts_page', side_effect=pages):
             with self.assertRaises(RuntimeError):
                 export.fetch_events({'spv': 'ULTRATECH'})
+
+    def test_a_page_that_fails_once_is_retried(self):
+        bad = {'success': False, 'results': [], 'has_next': False, 'next_cursor': None, 'error': 'blip'}
+        good = {'success': True, 'results': [{'a': 1}], 'has_next': False, 'next_cursor': None, 'error': None}
+        with mock.patch.object(export, 'fetch_alerts_page', side_effect=[bad, good]) as fetch:
+            events, _vendor = export.fetch_events({'spv': 'ULTRATECH'})
+        self.assertEqual(events, [{'a': 1}])
+        self.assertEqual(fetch.call_count, 2)
+
+    def test_events_are_yielded_page_by_page_not_collected(self):
+        pages = [
+            {'success': True, 'results': [{'a': 1}], 'has_next': True, 'next_cursor': 'c2', 'error': None},
+            {'success': True, 'results': [{'a': 2}], 'has_next': False, 'next_cursor': None, 'error': None},
+        ]
+        with mock.patch.object(export, 'fetch_alerts_page', side_effect=pages) as fetch:
+            stream = export.iter_events({'spv': 'ULTRATECH'})
+            self.assertEqual(next(stream), {'a': 1})
+            self.assertEqual(fetch.call_count, 1)          # the second page is not fetched until it is needed
+            self.assertEqual(list(stream), [{'a': 2}])
 
 
 @ISOLATED_CACHE
@@ -155,6 +209,9 @@ class DtcExportJobTests(TestCase):
     BASE = '/ultratech/vehicle/alerts/api/export/'
 
     def setUp(self):
+        retry = mock.patch.object(export, 'PAGE_RETRY_SECONDS', 0)
+        retry.start()
+        self.addCleanup(retry.stop)
         self._media = tempfile.TemporaryDirectory()
         override = override_settings(
             MEDIA_ROOT=self._media.name,
@@ -273,6 +330,56 @@ class DtcExportJobTests(TestCase):
         self.assertEqual(note.notification_type, 'error')
         self.assertIn('Open DTC Alerts', note.message)
         self.assertEqual(note.link, '/vehicle/alerts/')
+
+    def test_a_project_has_to_be_selected(self):
+        request = RequestFactory().post('/', {'start_date': '2026-10-10', 'end_date': '2026-10-11'})
+        request.user = self.user
+        request.session = {}                                   # no selected_project
+        resp = views_export.vehicle_alerts_export_start(request)
+        self.assertEqual(resp.status_code, 400)
+        self.assertFalse(ReportExportJob.objects.exists())
+
+    def test_a_user_cannot_have_more_than_the_allowed_downloads_building(self):
+        for n in range(views_export.MAX_ACTIVE_JOBS):
+            self._start(run=False, start_date=f'2026-10-0{n + 1}', end_date='2026-10-09')
+        self.assertEqual(ReportExportJob.objects.count(), views_export.MAX_ACTIVE_JOBS)
+        resp = self._start(run=False, start_date='2026-09-01', end_date='2026-09-02')
+        self.assertEqual(resp.status_code, 429)
+        self.assertTrue(resp.json()['limit_reached'])
+        self.assertEqual(ReportExportJob.objects.count(), views_export.MAX_ACTIVE_JOBS)
+
+    def test_the_cap_is_per_user(self):
+        for n in range(views_export.MAX_ACTIVE_JOBS):
+            self._start(run=False, start_date=f'2026-10-0{n + 1}', end_date='2026-10-09')
+        ReportExportJob.objects.create(user=self.other, report_type='dtc_daywise', status='running')
+        resp = self._start(run=False, start_date='2026-09-01', end_date='2026-09-02')
+        self.assertEqual(resp.status_code, 429)             # own jobs count, the other user's do not
+        self.assertEqual(ReportExportJob.objects.filter(user=self.other).count(), 1)
+
+    def test_a_job_whose_worker_died_does_not_block_a_new_request(self):
+        self._start(run=False)
+        stuck = ReportExportJob.objects.get()
+        ReportExportJob.objects.filter(pk=stuck.pk).update(
+            status='running', updated_at=timezone.now() - timedelta(hours=2))
+        resp = self._start(run=False)
+        self.assertFalse(resp.json()['already_running'])
+        stuck.refresh_from_db()
+        self.assertEqual(stuck.status, 'failed')
+        self.assertEqual(ReportExportJob.objects.filter(status='pending').count(), 1)
+
+    def test_a_recent_running_job_is_still_reused(self):
+        self._start(run=False)
+        ReportExportJob.objects.update(status='running')
+        self.assertTrue(self._start(run=False).json()['already_running'])
+
+    def test_the_battery_intervention_report_urls_do_not_serve_dtc_files(self):
+        self._start()
+        job = ReportExportJob.objects.get()
+        self.assertTrue(job.ready)
+        for name in ('status', 'download'):
+            with self.subTest(view=name):
+                resp = self.client.get(f'/ultratech/reports/battery-intervention/exports/{name}/?job={job.id}')
+                self.assertEqual(resp.status_code, 404)
 
     def test_only_the_owner_can_check_or_download(self):
         self._start()
