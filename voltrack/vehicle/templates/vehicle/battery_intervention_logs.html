@@ -2479,6 +2479,20 @@
         filterFormEl.addEventListener('submit', showLoading);
     }
 
+    // A ticket can be logged for an earlier day than the list is showing (the page opens on the last 7
+    // days). Reload so that the new ticket is on screen: widen the date range to include its date
+    // and open the page of the list that holds it.
+    function reloadShowingTicket(issueId, reportedDate) {
+        const url = new URL(window.location.href);
+        const from = url.searchParams.get('date_from');
+        const to = url.searchParams.get('date_to');
+        if (reportedDate && from && reportedDate < from) url.searchParams.set('date_from', reportedDate);
+        if (reportedDate && to && reportedDate > to) url.searchParams.set('date_to', reportedDate);
+        url.searchParams.delete('page');
+        if (issueId) url.searchParams.set('focus', issueId);
+        window.location.href = url.toString();
+    }
+
     // ── Wizard form submissions ─────────────────────────────────────────────
     const firstNoticeFormEl = document.getElementById('firstNoticeForm');
     if (firstNoticeFormEl) {
@@ -2523,9 +2537,10 @@
                             return;
                         }
                         closeWizard();
+                        const reported = (document.getElementById('id_first_notice-issue_reported_date')?.value || '').trim();
                         setTimeout(() => {
                             showLoading();
-                            location.reload();
+                            reloadShowingTicket(json.issue_id, reported);
                         }, 500);
                         return;
                     }
