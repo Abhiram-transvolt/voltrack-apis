@@ -47,6 +47,29 @@ class DismissNotificationTests(TestCase):
         self.assertEqual(self.client.get(self.url(self.mine), follow=True).status_code, 405)
         self.assertTrue(Notification.objects.filter(pk=self.mine.pk).exists())
 
+    def test_report_file_notifications_are_offered_as_downloads(self):
+        links = {
+            "/reports/battery-intervention/exports/download/?job=1": "download",
+            "/vehicle/alerts/api/export/download/?job=2": "download",       # the DTC Alerts day-wise report
+            "/raw-data-dump/?export=3": "",
+            "/vehicle/alerts/": "",
+        }
+        Notification.objects.filter(user=self.user).delete()
+        for link in links:
+            Notification.objects.create(user=self.user, title=link, message="m", link=link)
+        resp = self.client.get("/api/notifications/", follow=True)
+        actions = {n["title"]: n["action"] for n in resp.json()["notifications"]}
+        self.assertEqual(actions, links)
+
+    def test_the_bell_only_removes_a_notification_once_the_file_has_downloaded(self):
+        from django.template.loader import get_template
+
+        source = get_template("dashboard/base/navbar.html").template.source
+        fetch_at = source.index("fetch(link.href")
+        dismiss_at = source.index("api_dismiss_notification", fetch_at)
+        self.assertLess(fetch_at, dismiss_at)                 # the file is fetched first, then dismissed
+        self.assertIn("if (!resp.ok) throw", source)          # a failed download leaves the notification
+
     def test_the_bell_script_removes_a_notification_after_its_file_is_downloaded(self):
         from django.template.loader import get_template
 

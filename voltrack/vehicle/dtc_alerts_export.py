@@ -5,8 +5,9 @@ Built by a background job (see ``reports.tasks``): every DTC event in the chosen
 fetched from the events API and written to one workbook. Two flavours:
 
 **Detailed** (per DTC code)
-* Summary        one row per vehicle x DTC code (the page's table, plus the total occurrences)
-* Day-wise       one row per vehicle x DTC code x day, with that day's occurrence count
+* Summary        one row per vehicle x DTC code x severity (the page's table, plus the total occurrences;
+                 a code only gets two rows if its events carry two different severities)
+* Day-wise       one row per vehicle x DTC code x severity x day, with that day's occurrence count
 * Daily Totals   one row per day across everything in the file
 
 **Summarised** (no DTC code level)
@@ -20,11 +21,13 @@ optionally ``vehicle_number``, ``dtc_code``, ``severities`` (list) and ``system`
 import io
 import logging
 import time
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from datetime import datetime
 
+from django.utils import timezone
 from openpyxl import Workbook
 
+from reports.models.report_export_job import ReportExportJob
 from reports.report_exports import _write_xlsx_sheet
 from vehicle.service.webhook_Service import fetch_alerts_page
 from vehicle.views.vehicle_alerts import IST, _norm_severity, _vendor_for
@@ -33,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 PAGE_SIZE = 5000
 MAX_PAGES = 400          # 2 million events -- a guard against a runaway cursor, far above real use
+DEDUPE_WINDOW = 20000    # how many recent event ids are remembered to catch a repeat across page borders
 PAGE_ATTEMPTS = 3        # tries per page of the events API before the report fails
 PAGE_RETRY_SECONDS = 2
 HIDE_DTC_COL_PROJECTS = {'MBMT', 'UMT'}   # the page hides the DTC column for these
@@ -68,17 +72,22 @@ def _fetch_page(filters, vendor, cursor):
         time.sleep(PAGE_RETRY_SECONDS * attempt)
 
 
-def iter_events(filters):
+def iter_events(filters, on_page=None):
     """Yield every event for the filters, one page at a time (so callers never hold them all).
-    Raises RuntimeError if the events API keeps failing."""
+    ``on_page`` is called after each page is fetched. Raises RuntimeError if the events API keeps
+    failing, or if there are more than ``MAX_PAGES`` pages (a partial file must not look complete)."""
     vendor = _vendor_for(filters.get('spv'))
     cursor = None
     for _ in range(MAX_PAGES):
         page = _fetch_page(filters, vendor, cursor)
+        if on_page:
+            on_page()
         yield from page.get('results', [])
         if not page.get('has_next') or not page.get('next_cursor'):
             return
         cursor = page['next_cursor']
+    raise RuntimeError(
+        f"more than {MAX_PAGES * PAGE_SIZE} events in this period; choose a shorter period or add a filter")
 
 
 def fetch_events(filters):
@@ -115,7 +124,7 @@ class Aggregator:
         self.groups, self.days = {}, {}
         self.total = 0
         self.untimed = 0           # events whose timestamp could not be read
-        self._seen = set()
+        self._seen = OrderedDict()     # recent event ids only, so memory does not grow with the event count
 
     def add(self, ev):
         severity = _norm_severity(ev.get('severity'), self.vendor)
@@ -127,7 +136,9 @@ class Aggregator:
         if event_id is not None:
             if event_id in self._seen:
                 return
-            self._seen.add(event_id)
+            self._seen[event_id] = None
+            if len(self._seen) > DEDUPE_WINDOW:
+                self._seen.popitem(last=False)
 
         when = _event_time(ev.get('event_timestamp'))
         if when is None:
@@ -314,7 +325,9 @@ def build_workbook_from_counts(groups, days, total, filters, mode=DETAILED):
 
 def _build_job(job, mode):
     agg = Aggregator(_vendor_for(job.filters.get('spv')), job.filters)
-    for ev in iter_events(job.filters):       # counted as they arrive; the raw events are never all held
+    # Touching the job after every page shows it is still alive, so a long pull is not mistaken for a dead one.
+    heartbeat = lambda: ReportExportJob.objects.filter(pk=job.pk).update(updated_at=timezone.now())
+    for ev in iter_events(job.filters, on_page=heartbeat):    # counted as they arrive; never all held
         agg.add(ev)
     return build_workbook_from_counts(*agg.result(), job.filters, mode)
 

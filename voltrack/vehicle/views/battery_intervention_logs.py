@@ -591,7 +591,8 @@ def _get_filtered_logs(request):
     focus = (request.GET.get('focus') or '').strip()
     if focus and not request.GET.get('page'):
         position = next(
-            (i for i, issue_id in enumerate(logs.values_list('issue_id', flat=True)) if issue_id == focus), None)
+            (i for i, issue_id in enumerate(logs.values_list('issue_id', flat=True).iterator()) if issue_id == focus),
+            None)
         if position is not None:
             page_number = position // paginator.per_page + 1
     page_obj = paginator.get_page(page_number)

@@ -113,6 +113,14 @@ class BuildWorkbookTests(TestCase):
         by_severity = {r[2]: r[7] for r in summary}              # Severity -> Total Occurrences
         self.assertEqual(by_severity, {'High': 2, 'Critical': 1})
 
+    def test_only_recent_event_ids_are_remembered(self):
+        agg = export.Aggregator('iplt', {'spv': 'ULTRATECH'})
+        with mock.patch.object(export, 'DEDUPE_WINDOW', 3):
+            for n in range(10):
+                agg.add(event('MH08', 'P1', '2026-10-10T08:00:00+00:00', id=f'e{n}'))
+        self.assertEqual(len(agg._seen), 3)               # memory does not follow the event count
+        self.assertEqual(agg.total, 10)
+
     def test_the_same_event_id_is_counted_once(self):
         events = [event('MH06', 'P1', '2026-10-10T08:00:00+00:00', id='e1'),
                   event('MH06', 'P1', '2026-10-10T08:00:00+00:00', id='e1'),
@@ -183,6 +191,24 @@ class FetchEventsTests(TestCase):
         with mock.patch.object(export, 'fetch_alerts_page', side_effect=pages):
             with self.assertRaises(RuntimeError):
                 export.fetch_events({'spv': 'ULTRATECH'})
+
+    def test_a_period_with_too_many_pages_fails_instead_of_giving_a_partial_file(self):
+        page = {'success': True, 'results': [{'a': 1}], 'has_next': True, 'next_cursor': 'more', 'error': None}
+        with mock.patch.object(export, 'MAX_PAGES', 3),                 mock.patch.object(export, 'fetch_alerts_page', return_value=page) as fetch:
+            with self.assertRaises(RuntimeError) as ctx:
+                list(export.iter_events({'spv': 'ULTRATECH'}))
+        self.assertEqual(fetch.call_count, 3)
+        self.assertIn('shorter period', str(ctx.exception))
+
+    def test_on_page_is_called_once_per_page(self):
+        pages = [
+            {'success': True, 'results': [{'a': 1}], 'has_next': True, 'next_cursor': 'c2', 'error': None},
+            {'success': True, 'results': [{'a': 2}], 'has_next': False, 'next_cursor': None, 'error': None},
+        ]
+        seen = []
+        with mock.patch.object(export, 'fetch_alerts_page', side_effect=pages):
+            list(export.iter_events({'spv': 'ULTRATECH'}, on_page=lambda: seen.append(1)))
+        self.assertEqual(len(seen), 2)
 
     def test_a_page_that_fails_once_is_retried(self):
         bad = {'success': False, 'results': [], 'has_next': False, 'next_cursor': None, 'error': 'blip'}
@@ -366,6 +392,17 @@ class DtcExportJobTests(TestCase):
         stuck.refresh_from_db()
         self.assertEqual(stuck.status, 'failed')
         self.assertEqual(ReportExportJob.objects.filter(status='pending').count(), 1)
+
+    def test_a_long_job_that_keeps_reporting_in_is_not_treated_as_dead(self):
+        job = ReportExportJob.objects.create(
+            user=self.user, report_type='dtc_daywise', filters={'spv': 'ULTRATECH'}, status='running')
+        ReportExportJob.objects.filter(pk=job.pk).update(updated_at=timezone.now() - timedelta(hours=2))
+        pages = [{'success': True, 'results': EVENTS, 'has_next': False, 'next_cursor': None, 'error': None}]
+        with mock.patch.object(export, 'fetch_alerts_page', side_effect=pages):
+            export.build_dtc_daywise(job)                  # the heartbeat after the page refreshes the job
+        self.assertEqual(ReportExportJob.expire_stale(user=self.user), 0)
+        job.refresh_from_db()
+        self.assertEqual(job.status, 'running')
 
     def test_a_recent_running_job_is_still_reused(self):
         self._start(run=False)

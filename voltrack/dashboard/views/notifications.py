@@ -1,8 +1,14 @@
+import re
+
 from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_http_methods
 from django.utils.timesince import timesince
 from ..models import Notification
+
+# Report-ready notifications link straight at the file: the Battery Intervention report
+# (.../exports/download/) and the DTC Alerts day-wise report (.../export/download/).
+_DOWNLOAD_LINK = re.compile(r"/exports?/download/")
 
 
 @login_required
@@ -23,7 +29,7 @@ def get_notifications(request):
                 "type": n.notification_type,
                 "link": n.link or "#",
                 # Report-ready notifications render a Download button instead of a plain link.
-                "action": "download" if "/exports/download/" in (n.link or "") else "",
+                "action": "download" if _DOWNLOAD_LINK.search(n.link or "") else "",
                 "is_read": n.is_read,
                 "timestamp": timesince(n.created_at) + " ago",
                 "created_at": n.created_at.isoformat(),

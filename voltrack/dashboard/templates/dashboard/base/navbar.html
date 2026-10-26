@@ -585,23 +585,47 @@
         });
 
         // A file notification has done its job once the file is downloaded: take it off the list.
+        // The file is fetched here (not left to the browser) so the notification is only removed after
+        // the download worked; if it fails (file gone, server error) the notification stays, with its link.
         notificationsList.addEventListener('click', function (e) {
             const link = e.target.closest('a[download]');
             const li = link && link.closest('li[data-notification-id]');
             if (!li) return;
-            e.stopPropagation();                       // the download itself must not be interrupted
+            e.preventDefault();
+            e.stopPropagation();
+            if (link.dataset.busy) return;             // a second click while the first is still downloading
+            link.dataset.busy = '1';
             const notifId = li.dataset.notificationId;
-            setTimeout(function () {                   // let the browser start the download first
-                fetch("{% url 'dashboard:api_dismiss_notification' 0 %}".replace('/0/', '/' + notifId + '/'), {
+            const label = link.innerHTML;
+            fetch(link.href, { credentials: 'same-origin' }).then(function (resp) {
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(resp.headers.get('Content-Disposition') || '');
+                const name = match ? decodeURIComponent(match[1]) : (link.getAttribute('download') || 'download');
+                return resp.blob().then(function (blob) { return { blob: blob, name: name }; });
+            }).then(function (file) {
+                const url = URL.createObjectURL(file.blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = file.name;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+                return fetch("{% url 'dashboard:api_dismiss_notification' 0 %}".replace('/0/', '/' + notifId + '/'), {
                     method: 'POST',
                     headers: { 'X-CSRFToken': getCookie('csrftoken') }
-                }).then(function () {
-                    li.remove();
-                    if (!notificationsList.querySelector('li[data-notification-id]')) renderNotifications([]);
-                    notificationsLoaded = false;
-                    pollNotifications();               // refresh the unread badge
-                }).catch(function (err) { console.error('Error removing notification:', err); });
-            }, 1000);
+                });
+            }).then(function () {
+                li.remove();
+                if (!notificationsList.querySelector('li[data-notification-id]')) renderNotifications([]);
+                notificationsLoaded = false;
+                pollNotifications();                   // refresh the unread badge
+            }).catch(function (err) {
+                console.error('Download failed:', err);
+                delete link.dataset.busy;
+                link.textContent = 'Download failed - try again';
+                setTimeout(function () { link.innerHTML = label; }, 4000);
+            });
         }, true);
 
         // Mark notification as read on click

@@ -3,6 +3,7 @@ from datetime import date
 
 from django.contrib.auth.decorators import login_required
 from django.core.files.storage import default_storage
+from django.db import transaction
 from django.http import Http404, JsonResponse, StreamingHttpResponse
 from django.urls import reverse
 from django.utils import timezone
@@ -10,6 +11,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from reports.models.report_export_job import ReportExportJob
 from reports.report_exports import REPORT_TYPES
+from dashboard.models import UserProfile
 from reports.tasks import enqueue_report_export
 from vehicle.views.vehicle_alerts import NO_DATA_PROJECTS
 
@@ -79,21 +81,25 @@ def vehicle_alerts_export_start(request):
 
     ReportExportJob.expire_stale(user=request.user)       # a job whose worker died must not block a new request
 
-    active_jobs = ReportExportJob.objects.filter(
-        user=request.user, report_type__in=REPORT_TYPE_BY_KIND.values(),
-        status__in=[ReportExportJob.Status.PENDING, ReportExportJob.Status.RUNNING],
-    )
-    # The same report already building: reuse it instead of starting a twin.
-    active = active_jobs.filter(report_type=report_type, filters=filters).first()
-    if active:
-        return JsonResponse({'success': True, 'already_running': True, 'job': _job_view(active)})
-    if active_jobs.count() >= MAX_ACTIVE_JOBS:
-        return JsonResponse({
-            'success': False, 'limit_reached': True,
-            'error': 'You already have downloads being prepared. Wait for one to finish, then try again.',
-        }, status=429)
+    # Serialised per user (the same lock the raw-data pages use), so two requests arriving together
+    # cannot both pass the "already building" and "too many" checks.
+    with transaction.atomic():
+        UserProfile.objects.select_for_update().get_or_create(user=request.user)
+        active_jobs = ReportExportJob.objects.filter(
+            user=request.user, report_type__in=REPORT_TYPE_BY_KIND.values(),
+            status__in=[ReportExportJob.Status.PENDING, ReportExportJob.Status.RUNNING],
+        )
+        # The same report already building: reuse it instead of starting a twin.
+        active = active_jobs.filter(report_type=report_type, filters=filters).first()
+        if active:
+            return JsonResponse({'success': True, 'already_running': True, 'job': _job_view(active)})
+        if active_jobs.count() >= MAX_ACTIVE_JOBS:
+            return JsonResponse({
+                'success': False, 'limit_reached': True,
+                'error': 'You already have downloads being prepared. Wait for one to finish, then try again.',
+            }, status=429)
+        job = ReportExportJob.objects.create(user=request.user, report_type=report_type, filters=filters)
 
-    job = ReportExportJob.objects.create(user=request.user, report_type=report_type, filters=filters)
     task_id = enqueue_report_export(job.id)
     if task_id:
         ReportExportJob.objects.filter(pk=job.pk).update(celery_task_id=task_id)
