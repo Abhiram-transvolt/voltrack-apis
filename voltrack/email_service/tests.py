@@ -366,3 +366,52 @@ class GeneralListTests(TestCase):
         self.assertIsNone(rule.project)
         self.assertEqual(rule.to_list, ["f@x.com"])
         self.assertEqual(EmailRecipientRuleHistory.objects.get().project_name, "General")
+
+
+class RuleUniqueIndexTests(TestCase):
+    """The one-list-per-scope rules are partial indexes, so each project can have its own list for a use case."""
+
+    def definitions(self):
+        from django.db import connection
+
+        with connection.cursor() as cur:
+            cur.execute("select indexname, indexdef from pg_indexes where tablename = 'email_service_emailrecipientrule'")
+            indexes = dict(cur.fetchall())
+            cur.execute("select conname from pg_constraint where conrelid = 'email_service_emailrecipientrule'::regclass and contype = 'u'")
+            constraints = [r[0] for r in cur.fetchall()]
+        return indexes, constraints
+
+    def test_the_general_rule_index_is_partial_and_not_a_plain_constraint(self):
+        indexes, constraints = self.definitions()
+        self.assertIn("WHERE (project_id IS NULL)", indexes["uniq_email_rule_general_usecase"])
+        self.assertNotIn("uniq_email_rule_general_usecase", constraints)
+
+    def test_the_project_rule_index_is_partial(self):
+        indexes, _ = self.definitions()
+        self.assertIn("WHERE (project_id IS NOT NULL)", indexes["uniq_email_rule_project_depot_usecase"])
+
+    def test_two_projects_can_each_have_a_list_for_the_same_use_case(self):
+        from dashboard.models import Project
+        from email_service.models import EmailRecipientRule, EmailUseCase
+
+        use_case = EmailUseCase.objects.filter(is_project_scoped=True).first()
+        a, b = Project.objects.create(name="RULEA", is_active=True), Project.objects.create(name="RULEB", is_active=True)
+        for project in (a, b):
+            EmailRecipientRule.objects.create(project=project, use_case=use_case, to_list=["x@transvolt.in"])
+        self.assertEqual(EmailRecipientRule.objects.filter(use_case=use_case, project__in=[a, b]).count(), 2)
+
+    def test_repair_sql_restores_the_declared_indexes_from_the_old_deferrable_constraint(self):
+        from django.db import connection
+        from email_service.migrations import __path__ as migration_path  # noqa: F401
+        import importlib
+
+        repair = importlib.import_module("email_service.migrations.0005_repair_rule_unique_indexes").REPAIR
+        with connection.cursor() as cur:
+            cur.execute("DROP INDEX uniq_email_rule_general_usecase")
+            cur.execute("ALTER TABLE email_service_emailrecipientrule ADD CONSTRAINT uniq_email_rule_general_usecase "
+                        "UNIQUE (use_case_id) DEFERRABLE INITIALLY DEFERRED")
+            self.assertIn("uniq_email_rule_general_usecase", self.definitions()[1])      # the broken shape
+            cur.execute(repair)
+        indexes, constraints = self.definitions()
+        self.assertIn("WHERE (project_id IS NULL)", indexes["uniq_email_rule_general_usecase"])
+        self.assertNotIn("uniq_email_rule_general_usecase", constraints)
