@@ -484,7 +484,7 @@
                 </div>
                 <div class="px-5 py-4">
                     <div class="flex items-center justify-between border-b border-dashed border-gray-200 py-1.5 text-[13px]">
-                        <span class="text-gray-500">Scope</span><span class="font-semibold text-gray-900" id="live-sum-scope">Entire fleet</span>
+                        <span class="text-gray-500">Scope</span><span class="font-semibold text-gray-900" id="live-sum-scope">{% if can_fleet_live %}Entire fleet{% else %}Vehicle(s){% endif %}</span>
                     </div>
                     <div class="flex items-center justify-between border-b border-dashed border-gray-200 py-1.5 text-[13px]">
                         <span class="text-gray-500">Window</span><span class="font-semibold text-gray-900" id="live-sum-window">Last 24 hours</span>
@@ -507,7 +507,7 @@
                         <span class="text-gray-500">This week</span>
                         <span class="font-semibold text-gray-900" id="rdd-live-quota-line"
                               title="Total requests / scope-specific requests, this calendar week">
-                            {{ live_quota.total.used }}/{{ live_quota.total.limit }} total · {{ live_quota.fleet.used }}/{{ live_quota.fleet.limit }} fleet
+                            {{ live_quota.total.used }}/{{ live_quota.total.limit }} total · {% if can_fleet_live %}{{ live_quota.fleet.used }}/{{ live_quota.fleet.limit }} fleet{% else %}{{ live_quota.vehicle.used }}/{{ live_quota.vehicle.limit }} vehicle{% endif %}
                         </span>
                     </div>
 

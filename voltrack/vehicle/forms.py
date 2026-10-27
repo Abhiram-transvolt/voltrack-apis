@@ -373,6 +373,13 @@ class FirstNoticeForm(forms.ModelForm):
         prebuilt_depots = kwargs.pop("depot_choices", None)
         super().__init__(*args, **kwargs)
 
+        # The model allows a blank issue (older and auto-generated tickets), but a ticket raised
+        # by hand has to say what happened. Editing an existing ticket that has no issue text yet is
+        # not blocked, so those tickets can still be updated without having to invent one.
+        is_blank_legacy_ticket = bool(self.instance and self.instance.pk and not (self.instance.issue or '').strip())
+        self.fields['issue'].required = not is_blank_legacy_ticket
+        self.fields['issue'].error_messages['required'] = 'Describe the issue.'
+
         self.fields['vehicle_model'].choices = (
             list(prebuilt_models) if prebuilt_models is not None else model_type_choices())
 
@@ -633,6 +640,7 @@ class RiskAssessmentForm(forms.ModelForm):
         ('capacity_degradation', 'Capacity Degradation'),
         ('overcharge', 'Overcharge'),
         ('over_discharge', 'Over-discharge'),
+        ('pdu', 'PDU (Power Distribution Unit)'),
         ('external_factor', 'External Factor'),
     ]
 

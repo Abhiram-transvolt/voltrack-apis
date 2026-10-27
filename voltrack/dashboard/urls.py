@@ -110,6 +110,11 @@ urlpatterns = [
         name="api_mark_notification_read",
     ),
     path(
+        "api/notifications/<int:notification_id>/dismiss/",
+        views.dismiss_notification,
+        name="api_dismiss_notification",
+    ),
+    path(
         "api/notifications/mark-all-read/",
         views.mark_all_read,
         name="api_mark_all_read",

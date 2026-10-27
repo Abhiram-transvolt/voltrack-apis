@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from celery import shared_task
@@ -354,6 +355,7 @@ def run_raw_live_export(self, job_id: int) -> dict:
         # time for a two-dataset request and, since each call is a fresh
         # `requests.get` with its own params, running them in parallel
         # threads is safe (no shared mutable state between them).
+        job_started = time.perf_counter()
         results: dict[str, tuple[list[dict], dict]] = {}
         errors: dict[str, rls.RawLiveDataError] = {}
         with ThreadPoolExecutor(max_workers=len(job.datasets) or 1) as pool:
@@ -399,7 +401,9 @@ def run_raw_live_export(self, job_id: int) -> dict:
                 "all requested datasets failed: " + ", ".join(failed_datasets)
             )
 
+        fetched_at = time.perf_counter()
         xlsx = rls.build_multi_sheet_workbook(specs)
+        built_at = time.perf_counter()
 
         from django.core.files.base import ContentFile
         from django.core.files.storage import default_storage
@@ -435,8 +439,13 @@ def run_raw_live_export(self, job_id: int) -> dict:
             "file_path", "file_name", "row_count", "truncated", "status", "error", "updated_at",
         ])
         logger.info(
-            "run_raw_live_export %s %s: %d rows, %d/%d dataset(s) OK, truncated=%s",
+            "run_raw_live_export %s %s: %d rows, %d/%d dataset(s) OK, truncated=%s "
+            "[fetch %.1fs (%s), build %.1fs, save %.1fs, total %.1fs, file %.1f MB]",
             job_id, job.status, total_rows, len(specs), len(specs) + len(failed_datasets), truncated,
+            fetched_at - job_started,
+            ", ".join(f"{d} {m.get('fetch_seconds')}s/{m.get('pages')}p" for d, (_, m) in results.items()),
+            built_at - fetched_at, time.perf_counter() - built_at, time.perf_counter() - job_started,
+            len(xlsx) / 1e6,
         )
     except rls.RawLiveDataError as exc:
         logger.warning("run_raw_live_export %s failed: %s", job_id, exc)
