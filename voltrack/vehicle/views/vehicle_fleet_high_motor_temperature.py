@@ -183,13 +183,13 @@ def vehicle_fleet_high_motor_temperature(request):
         # A Response is falsy for 4xx/5xx, so test `is not None`, not truthiness.
         status_code = e.response.status_code if e.response is not None else None
         logger.warning("vehicle_fleet_high_motor_temperature: upstream HTTP %s", status_code, exc_info=True)
-        if status_code is not None and 400 <= status_code < 500:
+        if status_code == 404:
             context["error"] = "No data found for the selected filters. Try a different date."
         else:
             context["error"] = "The data service is temporarily unavailable. Please try again in a few minutes."
     except (ValueError, KeyError):
-        logger.warning("vehicle_fleet_high_motor_temperature: unexpected response format", exc_info=True)
-        context["error"] = "No data found."
+        logger.error("vehicle_fleet_high_motor_temperature: unexpected response format", exc_info=True)
+        context["error"] = "The data service returned an unexpected response. Please try again in a few minutes."
     except Exception:
         logger.exception("vehicle_fleet_high_motor_temperature: unexpected error")
         context["error"] = "Something went wrong while loading this page. Please try again."

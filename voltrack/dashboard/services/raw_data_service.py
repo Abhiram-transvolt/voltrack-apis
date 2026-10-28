@@ -57,7 +57,8 @@ TERMINAL_BAD = frozenset({"FAILED", "CANCELLED"})
 
 # Client-side cap, tighter than the backend's own <= 7 day limit (kept
 # conservative here; the backend would still accept up to 7 if this changes).
-MAX_SPAN_DAYS = 2  # calendar days, inclusive of both start and end date
+# Counted as calendar days inclusive of both start and end date (2 = e.g. the 10th and 11th).
+MAX_SPAN_DAYS = 2
 MAX_LOOKBACK_DAYS = 90  # start_date must be >= today - 90 days (last 3 months)
 DATE_FMT = "%Y-%m-%d"
 

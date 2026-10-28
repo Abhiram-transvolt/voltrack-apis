@@ -76,7 +76,7 @@ class TwinsAPIAdapter:
             if limit:
                 params['limit'] = limit
 
-            # logger.info(f"Fetching TWINS API data: {self.api_url} with params {params}")
+            logger.debug(f"Fetching TWINS API data: {self.api_url} with params {params}")
             
             # Use Session with retries
             session = requests.Session()
@@ -110,7 +110,7 @@ class TwinsAPIAdapter:
             except Exception as e:
                 logger.error(f"Failed to read/parse TWINS API response: {e}")
                 return {}
-            # logger.info(f"Received TWINS API response (type: {type(raw_data).__name__})")
+            logger.debug(f"Received TWINS API response (type: {type(raw_data).__name__})")
             
             # Handle both list and dict responses
             if isinstance(raw_data, dict):
@@ -132,7 +132,7 @@ class TwinsAPIAdapter:
             transformed_data = self._transform_batch(raw_data)
             grouped_data = self._group_by_vehicle(transformed_data)
             
-            # logger.info(f"Successfully transformed {len(grouped_data)} vehicles")
+            logger.debug(f"Successfully transformed {len(grouped_data)} vehicles")
             return grouped_data
 
         except requests.exceptions.Timeout:
@@ -202,7 +202,7 @@ class TwinsAPIAdapter:
         valid_reg_nos = {r.get('registration_number') for r in transformed}
         truly_skipped = null_gps_vehicles - valid_reg_nos
 
-        # logger.info(f"Unique vehicles with valid GPS: {len(valid_reg_nos)}")
+        logger.debug(f"Unique vehicles with valid GPS: {len(valid_reg_nos)}")
         if truly_skipped:
             logger.warning(
                 f"{len(truly_skipped)} vehicle(s) with no valid GPS in any point: "

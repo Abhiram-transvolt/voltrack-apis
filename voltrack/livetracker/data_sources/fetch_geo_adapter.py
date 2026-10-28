@@ -95,10 +95,10 @@ class FetchGeoAdapter:
             batch_num += 1
             batch_end = min(current_start + timedelta(hours=batch_window_hours), end_time)
 
-            # logger.info(
-            #     f"Fetching batch {batch_num}: {current_start} to {batch_end} "
-            #     f"({(batch_end - current_start).total_seconds() / 3600:.1f} hours)"
-            # )
+            logger.debug(
+                f"Fetching batch {batch_num}: {current_start} to {batch_end} "
+                f"({(batch_end - current_start).total_seconds() / 3600:.1f} hours)"
+            )
 
             try:
                 batch_vehicles = self._fetch_batch(
@@ -113,10 +113,10 @@ class FetchGeoAdapter:
                     for reg_no, points in batch_vehicles.items():
                         all_vehicles[reg_no].extend(points)
 
-                # logger.info(
-                #     f"Batch {batch_num}: {len(batch_vehicles)} vehicles, "
-                #     f"{sum(len(p) for p in batch_vehicles.values())} points"
-                # )
+                logger.debug(
+                    f"Batch {batch_num}: {len(batch_vehicles)} vehicles, "
+                    f"{sum(len(p) for p in batch_vehicles.values())} points"
+                )
 
                 total_vehicles = len(all_vehicles)
 

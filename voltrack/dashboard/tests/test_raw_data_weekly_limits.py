@@ -76,7 +76,7 @@ class LimitResponseTests(TestCase):
     def _make_export(self, *, scope, seconds_ago=0):
         export = RawDataExport.objects.create(
             user=self.user, scope=scope, vendor="dummy", spv="dummy",
-            start_date=timezone.now().date(), end_date=timezone.now().date(),
+            start_date=timezone.localdate(), end_date=timezone.localdate(),
             datasets=["location"],
         )
         if seconds_ago:
@@ -156,7 +156,7 @@ class ViewIntegrationTests(TestCase):
         request = self.factory.post(
             "/dashboard/raw-data-dump/export/start/",
             data={
-                "scope": "fleet", "start_date": "2026-09-10", "end_date": "2026-09-10",
+                "scope": "fleet", "start_date": (timezone.localdate() - timedelta(days=1)).isoformat(), "end_date": (timezone.localdate() - timedelta(days=1)).isoformat(),
                 "location_columns": ["latitude"],
             },
         )
@@ -234,12 +234,12 @@ class QuotaSnapshotTests(TestCase):
     def test_reflects_existing_requests_this_week(self):
         RawDataExport.objects.create(
             user=self.user, scope=RawDataExport.Scope.FLEET, vendor="dummy", spv="dummy",
-            start_date=timezone.now().date(), end_date=timezone.now().date(),
+            start_date=timezone.localdate(), end_date=timezone.localdate(),
             datasets=["location"],
         )
         RawDataExport.objects.create(
             user=self.user, scope=RawDataExport.Scope.VEHICLE, vendor="dummy", spv="dummy",
-            start_date=timezone.now().date(), end_date=timezone.now().date(),
+            start_date=timezone.localdate(), end_date=timezone.localdate(),
             datasets=["location"],
         )
         snapshot = _quota_snapshot(self.user, "export")
@@ -265,7 +265,7 @@ class RawDataQuotaEndpointTests(TestCase):
 
         RawDataExport.objects.create(
             user=self.user, scope=RawDataExport.Scope.FLEET, vendor="dummy", spv="dummy",
-            start_date=timezone.now().date(), end_date=timezone.now().date(),
+            start_date=timezone.localdate(), end_date=timezone.localdate(),
             datasets=["location"],
         )
         request = self.factory.get("/dashboard/raw-data-dump/quota/")
@@ -285,7 +285,7 @@ class RawDataQuotaEndpointTests(TestCase):
         other = User.objects.create_user(username="other-quota-user", password="x")
         RawDataExport.objects.create(
             user=other, scope=RawDataExport.Scope.FLEET, vendor="dummy", spv="dummy",
-            start_date=timezone.now().date(), end_date=timezone.now().date(),
+            start_date=timezone.localdate(), end_date=timezone.localdate(),
             datasets=["location"],
         )
         request = self.factory.get("/dashboard/raw-data-dump/quota/")
@@ -313,7 +313,7 @@ class QuotaPageContextTests(TestCase):
 
         RawDataExport.objects.create(
             user=self.user, scope=RawDataExport.Scope.FLEET, vendor="dummy", spv="dummy",
-            start_date=timezone.now().date(), end_date=timezone.now().date(),
+            start_date=timezone.localdate(), end_date=timezone.localdate(),
             datasets=["location"],
         )
 
