@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -9,6 +10,8 @@ from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
 
 from vehicle.vendor_spv_list import SPV_VENDOR_MAP
+
+logger = logging.getLogger(__name__)
 
 MOTOR_TEMP_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/motor-temperature"
 
@@ -171,15 +174,24 @@ def vehicle_fleet_high_motor_temperature(request):
         })
 
     except requests.exceptions.ConnectionError:
-        context["error"] = "Could not connect to the API backend."
+        logger.warning("vehicle_fleet_high_motor_temperature: connection error", exc_info=True)
+        context["error"] = "The data service is temporarily unavailable. Please try again in a few minutes."
     except requests.exceptions.Timeout:
-        context["error"] = "API request timed out. Please try again."
+        logger.warning("vehicle_fleet_high_motor_temperature: timeout", exc_info=True)
+        context["error"] = "The data service took too long to respond. Please try again."
     except requests.exceptions.HTTPError as e:
-        status_code = e.response.status_code if e.response else "unknown"
-        context["error"] = f"API returned HTTP {status_code}. Please check your filters."
-    except (ValueError, KeyError) as e:
-        context["error"] = f"Unexpected response format from API: {str(e)}"
-    except Exception as e:
-        context["error"] = f"An unexpected error occurred: {str(e)}"
+        # A Response is falsy for 4xx/5xx, so test `is not None`, not truthiness.
+        status_code = e.response.status_code if e.response is not None else None
+        logger.warning("vehicle_fleet_high_motor_temperature: upstream HTTP %s", status_code, exc_info=True)
+        if status_code is not None and 400 <= status_code < 500:
+            context["error"] = "No data found for the selected filters. Try a different date."
+        else:
+            context["error"] = "The data service is temporarily unavailable. Please try again in a few minutes."
+    except (ValueError, KeyError):
+        logger.warning("vehicle_fleet_high_motor_temperature: unexpected response format", exc_info=True)
+        context["error"] = "No data found."
+    except Exception:
+        logger.exception("vehicle_fleet_high_motor_temperature: unexpected error")
+        context["error"] = "Something went wrong while loading this page. Please try again."
 
     return render(request, "vehicle/vehicle_fleet_high_motor_temperature.html", context)
