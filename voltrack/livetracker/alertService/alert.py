@@ -50,7 +50,7 @@ class alertService:
             expected by alert_processor.process_batch(), or None on failure.
         """
         try:
-            self.logger.info("Fetching vehicle data from TWINS API…")
+            # self.logger.info("Fetching vehicle data from TWINS API…")
             adapter = TwinsAPIAdapter()
             grouped = adapter.fetch_all_vehicles(
                 vendor=self._vendor,
@@ -67,7 +67,7 @@ class alertService:
                 if points:
                     records.append(points[0])  # already sorted newest-first
 
-            self.logger.info(f"Fetched latest point for {len(records)} vehicles")
+            # self.logger.info(f"Fetched latest point for {len(records)} vehicles")
             return records
 
         except Exception as e:
@@ -88,7 +88,7 @@ class alertService:
 
         try:
             alerts = process_batch(data)
-            self.logger.info(f"Alert processor returned {len(alerts) if alerts else 0} alert(s)")
+            # self.logger.info(f"Alert processor returned {len(alerts) if alerts else 0} alert(s)")
         except Exception as e:
             self.logger.error(f"Error processing vehicle data: {e}", exc_info=True)
 
