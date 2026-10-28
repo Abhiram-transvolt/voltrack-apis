@@ -95,6 +95,16 @@ class LiveFleetAdminGateTests(TestCase):
         self.assertEqual(RawLiveDataJob.objects.count(), 1)
         self.assertEqual(RawLiveDataJob.objects.get().scope, "fleet")
 
+    def test_django_admin_staff_user_can_start_a_fleet_wide_live_build(self):
+        self.user.is_staff = True
+        self.user.save()
+
+        with patch("dashboard.tasks.enqueue_raw_live_export", return_value=None):
+            response = self._post_fleet(with_columns=True)
+
+        self.assertNotEqual(response.status_code, 403, "a user with Django admin access was blocked")
+        self.assertEqual(RawLiveDataJob.objects.count(), 1)
+
     def test_page_context_flags_fleet_access_by_superuser_status(self):
         from django.contrib.sessions.backends.db import SessionStore
         from django.test.signals import template_rendered
