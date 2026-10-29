@@ -162,7 +162,7 @@ class WorkbookTests(TestCase):
 
 @ISOLATED_CACHE
 class LiveFleetAdminOnlyTests(TestCase):
-    """Entire-fleet 24 Hrs Live Data is for admins (is_staff/superuser); everyone else only gets Vehicle(s)."""
+    """Entire-fleet 24 Hrs Live Data is for superusers only; everyone else only gets Vehicle(s)."""
 
     def setUp(self):
         project = Project.objects.create(name="ULTRATECH", is_active=True)

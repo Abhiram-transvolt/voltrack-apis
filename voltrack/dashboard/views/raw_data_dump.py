@@ -81,10 +81,12 @@ LIVE_MAX_VEHICLES_PER_REQUEST = 5
 
 def _can_fleet_live(user) -> bool:
     """Whole-fleet 24 Hrs Live Data pulls are heavy (every vehicle, every
-    dataset) -- reserve them for users with Django admin access (``is_staff``;
-    superusers are included). Everyone else is limited to vehicle-scope
-    requests of up to LIVE_MAX_VEHICLES_PER_REQUEST plates."""
-    return bool(user.is_staff or user.is_superuser)
+    dataset) -- reserve them for superusers. ``is_staff`` alone (Django admin
+    access) is much broader than "admin" in this app's sense and is granted
+    to plenty of regular users, so it's not a safe gate here. Everyone else
+    is limited to vehicle-scope requests of up to
+    LIVE_MAX_VEHICLES_PER_REQUEST plates."""
+    return bool(user.is_superuser)
 
 
 def _bms_table_for(spv: str) -> frozenset[str]:

@@ -184,6 +184,8 @@ def vehicle_fleet_high_motor_temperature(request):
         status_code = e.response.status_code if e.response is not None else None
         logger.warning("vehicle_fleet_high_motor_temperature: upstream HTTP %s", status_code, exc_info=True)
         if status_code == 404:
+            # Could be "no data for that date" or a wrong endpoint after a deploy; log loudly.
+            logger.error("vehicle_fleet_high_motor_temperature: upstream 404 for %s", MOTOR_TEMP_API_URL)
             context["error"] = "No data found for the selected filters. Try a different date."
         else:
             context["error"] = "The data service is temporarily unavailable. Please try again in a few minutes."

@@ -132,7 +132,7 @@ class TwinsAPIAdapter:
             transformed_data = self._transform_batch(raw_data)
             grouped_data = self._group_by_vehicle(transformed_data)
             
-            logger.debug(f"Successfully transformed {len(grouped_data)} vehicles")
+            logger.info(f"Successfully transformed {len(grouped_data)} vehicles")
             return grouped_data
 
         except requests.exceptions.Timeout:

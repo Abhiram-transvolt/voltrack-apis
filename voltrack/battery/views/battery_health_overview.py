@@ -11,10 +11,12 @@ import json
 import logging
 import math
 
+import requests
+
 logger = logging.getLogger(__name__)
 
 # Shown to users; the real exception (with the API URL) goes to the server log only.
-API_ERROR_MESSAGE = "We couldn't load this data right now. Please try again in a few minutes."
+API_ERROR_MESSAGE = "The data service is temporarily unavailable. Please try again in a few minutes."
 
 
 OVERVIEW_CACHE_TTL_SECONDS = 120
@@ -828,7 +830,9 @@ def battery_health_overview(request):
         logger.exception('battery health overview page failed to load')
         context['error_message'] = API_ERROR_MESSAGE
 
-    cache.set(cache_key, context, OVERVIEW_CACHE_TTL_SECONDS)
+    # Don't cache a failure, or a retry would keep showing the error after the API recovers.
+    if not context.get('error_message'):
+        cache.set(cache_key, context, OVERVIEW_CACHE_TTL_SECONDS)
 
     return render(request, 'battery/battery_health_overview.html', context)
 
@@ -915,6 +919,9 @@ def fleet_soh_trend_60d_api(request):
         cache.set(cache_key, result, OVERVIEW_CACHE_TTL_SECONDS)
         return JsonResponse(result, safe=False)
 
+    except requests.exceptions.RequestException:
+        logger.exception('battery health overview API upstream request failed: %s', request.path)
+        return JsonResponse({'error': API_ERROR_MESSAGE}, status=502)
     except Exception:
         logger.exception('battery health overview API failed: %s', request.path)
         return JsonResponse({'error': API_ERROR_MESSAGE}, status=500)
@@ -1030,6 +1037,9 @@ def fleet_soh_lifetime_api(request):
         cache.set(cache_key, result, LIFETIME_CACHE_TTL_SECONDS)
         return JsonResponse(result, safe=False)
 
+    except requests.exceptions.RequestException:
+        logger.exception('battery health overview API upstream request failed: %s', request.path)
+        return JsonResponse({'error': API_ERROR_MESSAGE}, status=502)
     except Exception:
         logger.exception('battery health overview API failed: %s', request.path)
         return JsonResponse({'error': API_ERROR_MESSAGE}, status=500)
@@ -1378,6 +1388,9 @@ def fleet_soh_degradation_api(request):
         cache.set(cache_key, result, DEGRADATION_CACHE_TTL_SECONDS)
         return JsonResponse(result, safe=False)
 
+    except requests.exceptions.RequestException:
+        logger.exception('battery health overview API upstream request failed: %s', request.path)
+        return JsonResponse({'error': API_ERROR_MESSAGE}, status=502)
     except Exception:
         logger.exception('battery health overview API failed: %s', request.path)
         return JsonResponse({'error': API_ERROR_MESSAGE}, status=500)
@@ -1482,6 +1495,9 @@ def vehicle_soh_history_api(request):
         cache.set(cache_key, result, OVERVIEW_CACHE_TTL_SECONDS)
         return JsonResponse(result, safe=False)
 
+    except requests.exceptions.RequestException:
+        logger.exception('battery health overview API upstream request failed: %s', request.path)
+        return JsonResponse({'error': API_ERROR_MESSAGE}, status=502)
     except Exception:
         logger.exception('battery health overview API failed: %s', request.path)
         return JsonResponse({'error': API_ERROR_MESSAGE}, status=500)

@@ -670,7 +670,7 @@
     startEl.min = endEl.min = earliest;
     startEl.max = endEl.max = yesterday;
     endEl.value = yesterday;
-    startEl.value = yesterday;
+    startEl.value = addDays(yesterday, -(MAX_SPAN - 1));
     function enforceSpan(changed) {
         if (!startEl.value || !endEl.value) return;
         let adjusted = false;
