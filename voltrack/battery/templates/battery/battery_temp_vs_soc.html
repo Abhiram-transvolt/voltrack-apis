@@ -1904,6 +1904,15 @@
             });
         }
 
+        // Prefer the server's friendly {"error": "..."} message over a bare "HTTP 502".
+        async function apiErrorMessage(resp) {
+            try {
+                const body = await resp.json();
+                if (body && body.error) return body.error;
+            } catch (e) { /* non-JSON body */ }
+            return 'Something went wrong while loading this data. Please try again.';
+        }
+
         function showChartError(msg) {
             ['mainChartLoader', 'vcChartLoader'].forEach(id => {
                 const el = document.getElementById(id);
@@ -2231,7 +2240,7 @@
                     if (cursor) url += `&cursor=${encodeURIComponent(cursor)}`;
 
                     const resp = await fetch(url, { credentials: 'same-origin' });
-                    if (!resp.ok) { showChartError(`HTTP ${resp.status}`); return; }
+                    if (!resp.ok) { showChartError(await apiErrorMessage(resp)); return; }
 
                     const data = await resp.json();
                     if (data.error) { showChartError(data.error); return; }
@@ -2618,8 +2627,9 @@
             fetch(HISTORY_URL + '?registration_number=' + encodeURIComponent(REG) + '&spv=' + encodeURIComponent(SPV), {
                 credentials: 'same-origin'
             })
-                .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+                .then(async r => { if (!r.ok) { spinner.classList.add('hidden'); showError(await apiErrorMessage(r)); return null; } return r.json(); })
                 .then(data => {
+                    if (!data) return;
                     spinner.classList.add('hidden');
                     if (data.error) { showError(data.error); return; }
                     if (!data.dates || data.dates.length === 0) { showError('No temperature history found for the last 30 days.'); return; }
