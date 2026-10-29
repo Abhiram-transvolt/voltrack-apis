@@ -10,6 +10,7 @@ field is checked.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
@@ -29,7 +30,9 @@ class RunOneJobFriendlyErrorTests(TestCase):
         self.user = User.objects.create_user(username="friendly-error-tester", password="x")
         self.export = RawDataExport.objects.create(
             user=self.user, scope=RawDataExport.Scope.FLEET, vendor="eka", spv="ultratech",
-            start_date=timezone.now().date(), end_date=timezone.now().date(),
+            # Exports only cover up to yesterday (rds.ExportParams.validate rejects today).
+            start_date=timezone.localdate() - timedelta(days=1),
+            end_date=timezone.localdate() - timedelta(days=1),
             datasets=["location"],
         )
         self.job = RawDataExportJob.objects.create(

@@ -8,7 +8,15 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
 import json
+import logging
 import math
+
+import requests
+
+logger = logging.getLogger(__name__)
+
+# Shown to users; the real exception (with the API URL) goes to the server log only.
+API_ERROR_MESSAGE = "The data service is temporarily unavailable. Please try again in a few minutes."
 
 
 OVERVIEW_CACHE_TTL_SECONDS = 120
@@ -818,11 +826,13 @@ def battery_health_overview(request):
             context['outlier_stats']      = None
             context['outlier_stats_json'] = 'null'
 
-    except Exception as e:
-        error_msg = f"Error fetching vehicle SOH data: {str(e)}"
-        context['error_message'] = error_msg
+    except Exception:
+        logger.exception('battery health overview page failed to load')
+        context['error_message'] = API_ERROR_MESSAGE
 
-    cache.set(cache_key, context, OVERVIEW_CACHE_TTL_SECONDS)
+    # Don't cache a failure, or a retry would keep showing the error after the API recovers.
+    if not context.get('error_message'):
+        cache.set(cache_key, context, OVERVIEW_CACHE_TTL_SECONDS)
 
     return render(request, 'battery/battery_health_overview.html', context)
 
@@ -909,8 +919,12 @@ def fleet_soh_trend_60d_api(request):
         cache.set(cache_key, result, OVERVIEW_CACHE_TTL_SECONDS)
         return JsonResponse(result, safe=False)
 
-    except Exception as e:
-        return JsonResponse({'error': str(e)}, status=500)
+    except requests.exceptions.RequestException:
+        logger.exception('battery health overview API upstream request failed: %s', request.path)
+        return JsonResponse({'error': API_ERROR_MESSAGE}, status=502)
+    except Exception:
+        logger.exception('battery health overview API failed: %s', request.path)
+        return JsonResponse({'error': API_ERROR_MESSAGE}, status=500)
 
 
 def _fetch_soh_history_records(selected_project, start_date, end_date, registration_number=None):
@@ -1023,8 +1037,12 @@ def fleet_soh_lifetime_api(request):
         cache.set(cache_key, result, LIFETIME_CACHE_TTL_SECONDS)
         return JsonResponse(result, safe=False)
 
-    except Exception as e:
-        return JsonResponse({'error': str(e)}, status=500)
+    except requests.exceptions.RequestException:
+        logger.exception('battery health overview API upstream request failed: %s', request.path)
+        return JsonResponse({'error': API_ERROR_MESSAGE}, status=502)
+    except Exception:
+        logger.exception('battery health overview API failed: %s', request.path)
+        return JsonResponse({'error': API_ERROR_MESSAGE}, status=500)
 
 
 def _half_week_key(record_date):
@@ -1370,8 +1388,12 @@ def fleet_soh_degradation_api(request):
         cache.set(cache_key, result, DEGRADATION_CACHE_TTL_SECONDS)
         return JsonResponse(result, safe=False)
 
-    except Exception as e:
-        return JsonResponse({'error': str(e)}, status=500)
+    except requests.exceptions.RequestException:
+        logger.exception('battery health overview API upstream request failed: %s', request.path)
+        return JsonResponse({'error': API_ERROR_MESSAGE}, status=502)
+    except Exception:
+        logger.exception('battery health overview API failed: %s', request.path)
+        return JsonResponse({'error': API_ERROR_MESSAGE}, status=500)
 
 
 @login_required
@@ -1473,5 +1495,9 @@ def vehicle_soh_history_api(request):
         cache.set(cache_key, result, OVERVIEW_CACHE_TTL_SECONDS)
         return JsonResponse(result, safe=False)
 
-    except Exception as e:
-        return JsonResponse({'error': str(e)}, status=500)
+    except requests.exceptions.RequestException:
+        logger.exception('battery health overview API upstream request failed: %s', request.path)
+        return JsonResponse({'error': API_ERROR_MESSAGE}, status=502)
+    except Exception:
+        logger.exception('battery health overview API failed: %s', request.path)
+        return JsonResponse({'error': API_ERROR_MESSAGE}, status=500)

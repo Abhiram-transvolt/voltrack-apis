@@ -57,6 +57,7 @@ TERMINAL_BAD = frozenset({"FAILED", "CANCELLED"})
 
 # Client-side cap, tighter than the backend's own <= 7 day limit (kept
 # conservative here; the backend would still accept up to 7 if this changes).
+# Counted as calendar days inclusive of both start and end date (2 = e.g. the 10th and 11th).
 MAX_SPAN_DAYS = 2
 MAX_LOOKBACK_DAYS = 90  # start_date must be >= today - 90 days (last 3 months)
 DATE_FMT = "%Y-%m-%d"
@@ -154,12 +155,14 @@ class ExportParams:
         if start and end:
             if end < start:
                 errors.append("end_date must be >= start_date")
-            if end > today:
-                errors.append("end_date must not be in the future")
-            if (end - start).days > MAX_SPAN_DAYS:
+            if end >= today:
+                errors.append("end_date must be yesterday or earlier (data is available up to yesterday)")
+            # MAX_SPAN_DAYS counts calendar days inclusive: 2 = e.g. the 10th and the 11th.
+            days_selected = (end - start).days + 1
+            if days_selected > MAX_SPAN_DAYS:
                 errors.append(
                     f"date span must be <= {MAX_SPAN_DAYS} days "
-                    f"(got {(end - start).days} days)"
+                    f"(got {days_selected} days)"
                 )
             if (today - start).days > MAX_LOOKBACK_DAYS:
                 errors.append(

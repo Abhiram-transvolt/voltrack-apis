@@ -10,7 +10,7 @@ Regression tests for two 24 Hrs Live Data bugs:
    interpreting the form's naive value as IST before converting to UTC.
 
 2. Whole-fleet 24 Hrs Live Data pulls (every vehicle, every dataset) are now
-   admin-only (``is_staff``); everyone else is limited to vehicle-scope
+   superuser-only; everyone else is limited to vehicle-scope
    requests of up to ``LIVE_MAX_VEHICLES_PER_REQUEST`` plates.
 """
 
@@ -94,6 +94,16 @@ class LiveFleetAdminGateTests(TestCase):
         self.assertNotEqual(response.status_code, 403, f"admin was blocked: {payload}")
         self.assertEqual(RawLiveDataJob.objects.count(), 1)
         self.assertEqual(RawLiveDataJob.objects.get().scope, "fleet")
+
+    def test_staff_only_user_cannot_start_a_fleet_wide_live_build(self):
+        self.user.is_staff = True
+        self.user.save()
+
+        with patch("dashboard.tasks.enqueue_raw_live_export", return_value=None):
+            response = self._post_fleet(with_columns=True)
+
+        self.assertEqual(response.status_code, 403, "is_staff without is_superuser must not unlock fleet pulls")
+        self.assertEqual(RawLiveDataJob.objects.count(), 0)
 
     def test_page_context_flags_fleet_access_by_superuser_status(self):
         from django.contrib.sessions.backends.db import SessionStore

@@ -904,9 +904,17 @@ def battery_temp_vs_soc_api(request):
             "intervention_logs":  intervention_logs,
         })
 
-    except requests.exceptions.RequestException as e:
-        return JsonResponse({"error": f"API error: {str(e)[:200]}"}, status=500)
-    except Exception as e:
-        return JsonResponse({"error": f"Unexpected error: {str(e)[:200]}"}, status=500)
+    except requests.exceptions.RequestException:
+        logger.exception("temp-vs-soc API: upstream data request failed")
+        return JsonResponse(
+            {"error": "The data service is temporarily unavailable. Please try again in a few minutes."},
+            status=502,
+        )
+    except Exception:
+        logger.exception("temp-vs-soc API: unexpected error")
+        return JsonResponse(
+            {"error": "Something went wrong while loading this data. Please try again."},
+            status=500,
+        )
 
 

@@ -75,13 +75,13 @@ class StartRequestTests(TestCase):
 
     def test_a_90_day_start_that_slipped_past_the_early_check_is_stopped_under_the_lock(self):
         RawDataExport.objects.create(user=self.user, scope="fleet", vendor="eka", spv="ultratech",
-                                     start_date=timezone.now().date(), end_date=timezone.now().date(), datasets=["location"])
+                                     start_date=timezone.localdate(), end_date=timezone.localdate(), datasets=["location"])
         with patch.object(views, "_cooldown_response", self._early_check_passes_then_real()), \
                 patch("dashboard.tasks.enqueue_raw_data_export", return_value=None):
             resp = self.client.post("/ultratech/raw-data-dump/export/start/", {
                 "scope": "fleet",
-                "start_date": (timezone.now() - timedelta(days=3)).date().isoformat(),
-                "end_date": (timezone.now() - timedelta(days=1)).date().isoformat(),
+                "start_date": (timezone.localdate() - timedelta(days=2)).isoformat(),
+                "end_date": (timezone.localdate() - timedelta(days=1)).isoformat(),
                 "location_columns": ["latitude"],
             })
         self.assertEqual(resp.status_code, 429, resp.content)
@@ -115,8 +115,8 @@ class StartRequestTests(TestCase):
     def test_the_90_day_export_takes_one_registration_number_only(self):
         resp = self.client.post("/ultratech/raw-data-dump/export/start/", {
             "scope": "vehicle", "registration_number": "MH01AA0001,MH01AA0002",
-            "start_date": (timezone.now() - timedelta(days=3)).date().isoformat(),
-            "end_date": (timezone.now() - timedelta(days=1)).date().isoformat(),
+            "start_date": (timezone.localdate() - timedelta(days=2)).isoformat(),
+            "end_date": (timezone.localdate() - timedelta(days=1)).isoformat(),
             "location_columns": ["latitude"],
         })
         self.assertEqual(resp.status_code, 400)
@@ -162,7 +162,7 @@ class WorkbookTests(TestCase):
 
 @ISOLATED_CACHE
 class LiveFleetAdminOnlyTests(TestCase):
-    """Entire-fleet 24 Hrs Live Data is for superusers; everyone else only gets Vehicle(s)."""
+    """Entire-fleet 24 Hrs Live Data is for superusers only; everyone else only gets Vehicle(s)."""
 
     def setUp(self):
         project = Project.objects.create(name="ULTRATECH", is_active=True)

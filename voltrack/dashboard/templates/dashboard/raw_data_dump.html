@@ -136,7 +136,7 @@
                     </div>
                     <p class="mt-1.5 flex items-center gap-1.5 text-xs text-gray-400">
                         <i data-lucide="info" class="h-3.5 w-3.5"></i>
-                        Up to {{ max_span_days }} days per export, within the last {{ max_lookback_days }} days.
+                        Up to {{ max_span_days }} days per export, within the last {{ max_lookback_days }} days. Data is available up to yesterday.
                     </p>
                 </div>
 
@@ -654,16 +654,39 @@
     }
 
     // ── date bounds ──────────────────────────────────────────────────
-    const today = new Date();
+    // Dates are plain YYYY-MM-DD strings in IST (the server's "today"), so the calendar
+    // can't drift a day for a browser in another timezone. Data exists up to yesterday only.
+    const DAY_MS = 86400000;
     const iso = (d) => d.toISOString().slice(0, 10);
-    const minDate = new Date(today); minDate.setDate(minDate.getDate() - MAX_LOOKBACK);
+    const addDays = (isoDate, n) => iso(new Date(new Date(isoDate + "T00:00:00Z").getTime() + n * DAY_MS));
+    const todayIst = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const yesterday = addDays(todayIst, -1);
+    const earliest = addDays(todayIst, -MAX_LOOKBACK);
     const startEl = document.getElementById("rdd-start");
     const endEl = document.getElementById("rdd-end");
-    startEl.max = endEl.max = iso(today);
-    startEl.min = endEl.min = iso(minDate);
-    endEl.value = iso(today);
-    const defStart = new Date(today); defStart.setDate(defStart.getDate() - 1);
-    startEl.value = iso(defStart);
+    // The calendar shows every date from `earliest` up to yesterday (today and later are
+    // disabled). The MAX_SPAN-day limit is applied when a date is picked: if the pick makes
+    // the range too long, the other date moves to keep it within the limit.
+    startEl.min = endEl.min = earliest;
+    startEl.max = endEl.max = yesterday;
+    endEl.value = yesterday;
+    startEl.value = addDays(yesterday, -(MAX_SPAN - 1));
+    function enforceSpan(changed) {
+        if (!startEl.value || !endEl.value) return;
+        let adjusted = false;
+        if (changed === startEl) {
+            if (endEl.value < startEl.value) { endEl.value = startEl.value; adjusted = true; }
+            const latestEnd = addDays(startEl.value, MAX_SPAN - 1);
+            if (endEl.value > latestEnd) { endEl.value = latestEnd; adjusted = true; }
+        } else {
+            if (startEl.value > endEl.value) { startEl.value = endEl.value; adjusted = true; }
+            const earliestStart = addDays(endEl.value, -(MAX_SPAN - 1));
+            if (startEl.value < earliestStart) { startEl.value = earliestStart; adjusted = true; }
+        }
+        setNote(hint, adjusted ? "warning" : "", adjusted ? "You can select at most " + MAX_SPAN + " days. The other date was adjusted." : "");
+    }
+    startEl.addEventListener("change", () => enforceSpan(startEl));
+    endEl.addEventListener("change", () => enforceSpan(endEl));
 
     // ── scope segmented control ─────────────────────────────────────
     const seg = document.getElementById("rdd-seg");
@@ -997,7 +1020,8 @@
         const s = new Date(startEl.value), e = new Date(endEl.value);
         if (!startEl.value || !endEl.value) { setNote(hint, "error", "Pick a date range."); return; }
         if (e < s) { setNote(hint, "error", "End date is before start date."); return; }
-        if ((e - s) / 86400000 > MAX_SPAN) { setNote(hint, "error", "Range exceeds " + MAX_SPAN + " days."); return; }
+        if (endEl.value > yesterday) { setNote(hint, "error", "Data is available up to yesterday. Pick an earlier end date."); return; }
+        if (Math.round((e - s) / DAY_MS) + 1 > MAX_SPAN) { setNote(hint, "error", "Range exceeds " + MAX_SPAN + " days."); return; }
 
         submitBtn.disabled = true;
         submitLabel.textContent = "Starting…";

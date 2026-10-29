@@ -42,8 +42,8 @@ class RunExportStartupGraceTests(TestCase):
     def _params(self):
         return rds.ExportParams(
             vendor=next(iter(rds.VENDORS)),
-            start_date="2026-09-10",
-            end_date="2026-09-10",
+            start_date=(timezone.localdate() - timedelta(days=1)).isoformat(),
+            end_date=(timezone.localdate() - timedelta(days=1)).isoformat(),
         )
 
     def test_early_404_is_retried_not_raised(self):
@@ -139,7 +139,7 @@ class RecentListsCappedAtFiveTests(TestCase):
             RawDataExport.objects.create(
                 user=self.user, scope=RawDataExport.Scope.FLEET,
                 vendor="dummy", spv="dummy",
-                start_date=timezone.now().date(), end_date=timezone.now().date(),
+                start_date=timezone.localdate(), end_date=timezone.localdate(),
                 datasets=["location"],
             )
             RawLiveDataJob.objects.create(
@@ -236,8 +236,8 @@ class ExportCooldownTests(TestCase):
             scope=RawDataExport.Scope.FLEET,
             vendor="dummy",
             spv="dummy",
-            start_date=timezone.now().date(),
-            end_date=timezone.now().date(),
+            start_date=timezone.localdate(),
+            end_date=timezone.localdate(),
             datasets=["location"],
         )
         RawDataExport.objects.filter(pk=export.pk).update(
@@ -314,7 +314,7 @@ class LiveCooldownTests(TestCase):
     def test_recent_export_does_not_block_live_cooldown(self):
         RawDataExport.objects.create(
             user=self.user, scope=RawDataExport.Scope.FLEET, vendor="dummy", spv="dummy",
-            start_date=timezone.now().date(), end_date=timezone.now().date(),
+            start_date=timezone.localdate(), end_date=timezone.localdate(),
             datasets=["location"],
         )
         # A brand-new export must not count against the live cooldown.
@@ -347,7 +347,7 @@ class DownloadLinkExpiryViewTests(TestCase):
         self.user = User.objects.create_user(username="expiry-tester", password="x")
         self.export = RawDataExport.objects.create(
             user=self.user, scope=RawDataExport.Scope.FLEET, vendor="dummy", spv="dummy",
-            start_date=timezone.now().date(), end_date=timezone.now().date(),
+            start_date=timezone.localdate(), end_date=timezone.localdate(),
             datasets=["location"],
         )
 
@@ -393,8 +393,8 @@ class ExportVehicleProjectScopeTests(TestCase):
     def _post(self, **fields):
         data = {
             "scope": "vehicle",
-            "start_date": "2026-09-10",
-            "end_date": "2026-09-10",
+            "start_date": (timezone.localdate() - timedelta(days=1)).isoformat(),
+            "end_date": (timezone.localdate() - timedelta(days=1)).isoformat(),
             "location_columns": ["latitude"],
         }
         data.update(fields)
