@@ -24,6 +24,18 @@ def _friendly_error(where, exc):
     return FRIENDLY_ERROR
 
 
+def _json_body(response, where):
+    """response.json() that records status, content-type and a body snippet when the body isn't JSON."""
+    try:
+        return response.json()
+    except ValueError:
+        logger.warning(
+            "webhook %s returned non-JSON: status=%s content-type=%s body=%r",
+            where, response.status_code, response.headers.get("Content-Type"), response.text[:300],
+        )
+        raise
+
+
 def fetch_alerts_page(vendor, spv=None, vehicle_number=None,
                       start_date=None, end_date=None,
                       page_size=200, cursor=None, dtc_code=None):
@@ -67,7 +79,7 @@ def fetch_alerts_page(vendor, spv=None, vehicle_number=None,
 
         response = requests.get(base_url, params=params, headers=headers, timeout=300)
         response.raise_for_status()
-        data = response.json()
+        data = _json_body(response, "events")
 
         return {
             "success":     True,
@@ -132,7 +144,7 @@ def fetch_events_summary(vendor, spv=None, vehicle_number=None,
 
         response = requests.get(url, params=params, headers=headers, timeout=300)
         response.raise_for_status()
-        data = response.json()
+        data = _json_body(response, "events-summary")
 
         return {
             "success":     True,
@@ -191,7 +203,7 @@ def fetch_dtc_alarm_counts(vendor, spv=None, start_date=None, end_date=None,vehi
 
         response = requests.get(url, params=params, headers=headers, timeout=300)
         response.raise_for_status()
-        data = response.json()
+        data = _json_body(response, "dtc-alarm-counts")
 
         return {"success": True, "data": data, "error": None}
 
