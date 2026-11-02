@@ -472,6 +472,25 @@ def test_xlsx_conversion_is_cached_across_polls(client, athena, s3):
     assert len(s3.puts) == 1
 
 
+def test_large_result_is_served_as_csv_without_conversion(client, athena, s3, monkeypatch):
+    big = rd_utils.XLSX_MAX_CSV_BYTES + 1
+    monkeypatch.setattr(s3, "head_object", lambda Bucket, Key: {"ContentLength": big})
+    monkeypatch.setattr(
+        s3, "get_object",
+        lambda Bucket, Key: pytest.fail("large CSV must not be downloaded for conversion"),
+    )
+
+    athena.state = "SUCCEEDED"
+    job_id = client.post(LOC_URL, params=_params(columns="latitude")).json()["job_id"]
+    body = client.get(f"{LOC_URL}/status/{job_id}").json()
+
+    assert body["status"] == "SUCCEEDED"
+    assert body["format"] == "csv"
+    assert body["download_urls"][0]["file"].endswith(".csv")
+    assert body["download_urls"][0]["size_bytes"] == big
+    assert s3.puts == []
+
+
 def test_falls_back_to_csv_if_xlsx_conversion_fails(client, athena, s3, monkeypatch):
     def _broken_get_object(Bucket, Key):
         raise RuntimeError("s3 is down")
