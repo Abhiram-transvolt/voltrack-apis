@@ -11,6 +11,21 @@ from dashboard.services.live_rule_alerts_service import fetch_live_rule_alerts
 
 logger = logging.getLogger(__name__)
 
+
+def _parse_record_date(value):
+    if not value:
+        return None
+
+    value = str(value).strip()
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).date()
+    except ValueError:
+        try:
+            return datetime.strptime(value[:10], "%d-%m-%Y").date()
+        except ValueError:
+            return None
+
+
 @login_required
 def pack_voltage_imbalance_live_api(request):
     """
@@ -62,6 +77,17 @@ def pack_voltage_imbalance_api(request):
     if not start_date:
         start_date = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
 
+    try:
+        requested_start = datetime.strptime(start_date, '%Y-%m-%d').date()
+        requested_end = datetime.strptime(end_date, '%Y-%m-%d').date()
+    except ValueError:
+        return JsonResponse({
+            "status": "error",
+            "message": "Invalid date format. Use YYYY-MM-DD for start_date and end_date.",
+        }, status=400)
+
+    upstream_start_date = (requested_start - timedelta(days=1)).strftime('%Y-%m-%d')
+
     if not vendor:
         return JsonResponse({"status": "error", "message": "No vendor configured for this project"}, status=400)
 
@@ -72,7 +98,7 @@ def pack_voltage_imbalance_api(request):
     params = {
         "vendor": vendor,
         "spv": spv,
-        "start_date": start_date,
+        "start_date": upstream_start_date,
         "end_date": end_date,
     }
     
@@ -112,6 +138,16 @@ def pack_voltage_imbalance_api(request):
                     break
         else:
             raw_data = []
+
+        raw_data = [
+            row for row in raw_data
+            if (
+                (record_date := _parse_record_date(
+                    row.get("diff_time") or row.get("dt") or row.get("date")
+                )) is None
+                or requested_start <= record_date <= requested_end
+            )
+        ]
 
         # Map external API schema to frontend expectations
         mapped_data = []

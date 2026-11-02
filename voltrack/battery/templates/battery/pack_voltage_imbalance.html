@@ -123,14 +123,34 @@
         <p class="text-sm text-gray-500">Monitor battery pack voltage imbalance across the fleet</p>
     </div>
 
-    <!-- Filters: shared toolbar component. This page fetches data via AJAX
-         (fetchData()), not a GET-form reload, so the form's submit and the
-         "Reset All" link are intercepted in JS below rather than left to
-         navigate -- see the toolbar-wiring block further down. Field ids
-         are pinned to the ones this page's JS has always used, so nothing
-         else on the page needs to change. -->
-    <form id="filterForm">
-        {% include "dashboard/components/toolbar.html" with show_registration_number=True registration_number_id="filter-reg-no" show_date_range=True date_from_id="filter-start-date" date_to_id="filter-end-date" show_submit=True show_reset=True %}
+    <form id="filterForm" class="w-full flex flex-wrap items-center gap-3 bg-gray-50 px-4 py-3 rounded-2xl shadow-sm">
+        <input type="text"
+               id="filter-reg-no"
+               name="registration_number"
+               placeholder="Registration No."
+               data-vehicle-suggester
+               autocomplete="off"
+               class="px-3 py-2 text-sm rounded-xl border border-gray-300 bg-gray-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+        <div class="flex items-center gap-2">
+            <input type="date"
+                   id="filter-start-date"
+                   name="start_date"
+                   class="px-3 py-2 text-sm rounded-xl border border-gray-300 bg-gray-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+            <span class="text-gray-400 text-sm">to</span>
+            <input type="date"
+                   id="filter-end-date"
+                   name="end_date"
+                   class="px-3 py-2 text-sm rounded-xl border border-gray-300 bg-gray-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+        </div>
+        <button type="submit"
+                class="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-xl shadow-sm hover:bg-indigo-700 active:scale-[0.98] transition">
+            Apply
+        </button>
+        <button type="button"
+                id="toolbarResetAllBtn"
+                class="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium border border-gray-300 text-gray-700 rounded-xl hover:bg-gray-100 active:scale-[0.98] transition">
+            Reset All
+        </button>
     </form>
 
 
@@ -180,7 +200,7 @@
     </div>
 
     <!-- Charts Container -->
-    <div id="chartsContainer" class="relative space-y-6">
+    <div id="chartsContainer" class="hidden relative space-y-6">
         <!-- Global Loading Overlay for Charts -->
         <div id="chartsLoadingOverlay"
             class="hidden absolute inset-0 bg-white/50 backdrop-blur-[2px] z-10 flex flex-col items-center justify-center rounded-xl"
@@ -211,6 +231,10 @@
                 <div class="flex justify-between items-center mb-4">
                     <h3 class="text-sm font-semibold text-gray-800" id="singleDayVehiclesTitle">Imbalance Events</h3>
                     <div class="flex items-center gap-4">
+                        <label class="flex items-center text-sm text-gray-700 font-medium">
+                            <span class="mr-2">Day</span>
+                            <select id="singleDayDateSelect" class="text-xs border border-gray-300 rounded px-2 py-1 focus:ring-blue-500 focus:border-blue-500"></select>
+                        </label>
                         <button onclick="singleDayVehiclesChart && singleDayVehiclesChart.resetZoom()" class="text-xs text-blue-600 hover:text-blue-800 px-2 py-1 rounded border border-blue-200 hover:bg-blue-50 transition-colors">Reset Zoom</button>
                         <label class="flex items-center text-sm text-gray-700 font-medium">
                             <input type="checkbox" id="singleDayShowBalancedToggle" class="mr-2 rounded border-gray-300 text-blue-600 focus:ring-blue-500">
@@ -305,7 +329,9 @@
                         <th scope="col" class="px-4 py-3 text-left cursor-pointer hover:bg-gray-100"
                             data-sort="latest_dt">Latest Detection <i data-lucide="chevrons-up-down"
                                 class="w-3 h-3 inline"></i></th>
-                        <th scope="col" class="px-4 py-3 text-left">Status</th>
+                        <th scope="col" class="px-4 py-3 text-left cursor-pointer hover:bg-gray-100"
+                            data-sort="status">Status <i data-lucide="chevrons-up-down"
+                                class="w-3 h-3 inline"></i></th>
                     </tr>
                 </thead>
                 <tbody id="tableBody">
@@ -511,7 +537,7 @@
     <div id="dailyModal"
         class="bg-white rounded-xl shadow-2xl w-full max-w-4xl mx-4 max-h-[90vh] flex flex-col transform scale-95 transition-transform duration-300">
         <div class="p-4 border-b border-gray-200 flex justify-between items-center bg-gray-50 rounded-t-xl">
-            <h2 class="text-lg font-bold text-gray-900" id="dailyModalTitle">Imbalance Events - YYYY-MM-DD</h2>
+            <h2 class="text-lg font-bold text-gray-900" id="dailyModalTitle">Imbalance Events - DD-MM-YYYY</h2>
             <div class="flex items-center gap-4">
                 <button onclick="dailyModalChartInstance && dailyModalChartInstance.resetZoom()" class="text-xs text-blue-600 hover:text-blue-800 px-2 py-1 rounded border border-blue-200 hover:bg-blue-50 transition-colors">Reset Zoom</button>
                 <label class="flex items-center gap-2 cursor-pointer">
@@ -550,117 +576,9 @@
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
 <!-- Load Chart.js Annotation Plugin -->
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@2.1.0/dist/chartjs-plugin-annotation.min.js"></script>
-<!-- Load QRCode library for watermarks -->
-<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
-<script>
-    const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
-    const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
-
-    function generateQRImage(payload) {
-        return new Promise((resolve, reject) => {
-            let attempts = 0;
-            const maxAttempts = 30;
-            const tryGenerate = () => {
-                if (typeof QRCode === 'undefined' || typeof QRCode.toCanvas !== 'function') {
-                    attempts++;
-                    if (attempts >= maxAttempts) {
-                        reject(new Error('QRCode library not available'));
-                        return;
-                    }
-                    setTimeout(tryGenerate, 200);
-                    return;
-                }
-                const canvasEl = document.createElement('canvas');
-                QRCode.toCanvas(canvasEl, payload, {
-                    errorCorrectionLevel: 'M', margin: 1, width: 256,
-                    color: { dark: '#000000', light: '#FFFFFF' }
-                }, function(err) {
-                    if (err) reject(err); else resolve(canvasEl);
-                });
-            };
-            tryGenerate();
-        });
-    }
-
-    Chart.register({
-        id: 'transvolt-global-bar-watermark',
-        afterDraw(chart) {
-            if (chart.config.type !== 'bar') return;
-            
-            const isDark = document.body.classList.contains('theme-dark');
-            const wm = {
-                text: 'TRANSVOLT',
-                alpha: isDark ? 0.05 : 0.08,
-                scale: 0.30,
-                minFontSize: 22,
-                maxFontSize: 72,
-                color: isDark ? '#e2e8f0' : '#000000',
-                fontWeight: 'bold',
-                fontFamily: 'sans-serif',
-                showQr: true,
-                qrScale: 0.10,
-                qrMinSize: 40,
-                qrMaxSize: 150,
-                qrPadding: 8,
-                qrBgAlpha: 0.9,
-                qrUserName: chartQrUserName,
-                qrEmail: chartQrEmail
-            };
-
-            if (typeof chart._qrInitialized === 'undefined') {
-                chart._qrInitialized = true;
-                chart._qrCanvas = null;
-                const qrPayload = `Name: ${wm.qrUserName || 'user'}\nEmail: ${wm.qrEmail || ''}`;
-                generateQRImage(qrPayload).then(canvas => {
-                    chart._qrCanvas = canvas;
-                    chart.update();
-                }).catch(e => console.log('QR Gen error', e));
-            }
-
-            const { ctx, chartArea: ca } = chart;
-            if (!ca) return;
-
-            const chartWidth = ca.right - ca.left;
-            const chartHeight = ca.bottom - ca.top;
-            const minDimension = Math.min(chartWidth, chartHeight);
-            const fontSize = Math.max(wm.minFontSize, Math.min(wm.maxFontSize, minDimension * wm.scale));
-
-            ctx.save();
-            ctx.globalAlpha = wm.alpha;
-            ctx.font = `${wm.fontWeight} ${fontSize}px ${wm.fontFamily}`;
-            ctx.fillStyle = wm.color;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-
-            const centerX = ca.left + (ca.right - ca.left) / 2;
-            const centerY = ca.top + (ca.bottom - ca.top) / 2;
-            ctx.fillText(wm.text, centerX, centerY);
-
-            if (wm.showQr && chart._qrCanvas) {
-                const qrSize = Math.max(wm.qrMinSize, Math.min(wm.qrMaxSize, minDimension * wm.qrScale));
-                const qrX = ca.right - qrSize - wm.qrPadding;
-                const qrY = ca.bottom - qrSize - wm.qrPadding;
-
-                ctx.save();
-                ctx.globalAlpha = wm.qrBgAlpha;
-                ctx.fillStyle = '#ffffff';
-                ctx.fillRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
-                ctx.strokeStyle = '#333333';
-                ctx.lineWidth = 2;
-                ctx.strokeRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
-                ctx.restore();
-
-                ctx.save();
-                ctx.globalAlpha = 1.0;
-                try {
-                    ctx.drawImage(chart._qrCanvas, qrX, qrY, qrSize, qrSize);
-                } catch (err) { }
-                ctx.restore();
-            }
-            ctx.restore();
-        }
-    });
-</script>
+<!-- Watermark + traceability QR are drawn globally by dashboard/js/chart_watermark.js
+     (loaded in base.html). The old per-page bar-chart watermark plugin was removed
+     because it double-stamped every bar chart (two TRANSVOLT marks, two QR codes). -->
 <script>
     var topPriorityChart, dailyMaxTrendChart, repeatOffendersChart, packFailureChart, drawerTrendChart, dailyModalChartInstance, singleDayVehiclesChart, drawerPackChart, tableModalTrendChart;
     document.addEventListener('DOMContentLoaded', function () {
@@ -705,18 +623,101 @@
             closeTableModalBtn: document.getElementById('closeTableModalBtn')
         };
 
-        // Initialize Default Dates (From yesterday to a week before)
-        const today = new Date();
-        const yesterday = new Date(today);
-        yesterday.setDate(today.getDate() - 1);
-        const lastWeek = new Date(yesterday);
-        lastWeek.setDate(yesterday.getDate() - 7);
-        
+        // --- Date helpers -------------------------------------------------
+        // All day bucketing is done in the browser's local timezone. Never use
+        // toISOString() for this: it converts to UTC and shifts IST timestamps
+        // before 05:30 back onto the previous day.
+        function localDayKey(dateObj) {
+            return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+        }
+
+        // Parse a YYYY-MM-DD input value as local midnight (not UTC midnight).
+        function parseDayInput(str) {
+            if (!str) return null;
+            const parts = String(str).substring(0, 10).split('-');
+            if (parts.length !== 3) return null;
+            const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+            return isNaN(d) ? null : d;
+        }
+
+        // Day key for an API `dt` value, which may be YYYY-MM-DD, a
+        // "YYYY-MM-DD HH:MM:SS" timestamp, DD-MM-YYYY, or an ISO string.
+        function dayKeyOf(dt) {
+            const dStr = String(dt);
+            if (/^\d{2}-\d{2}-\d{4}/.test(dStr)) {
+                const parts = dStr.substring(0, 10).split('-');
+                return `${parts[2]}-${parts[1]}-${parts[0]}`;
+            }
+            if (/^\d{4}-\d{2}-\d{2}/.test(dStr)) {
+                return dStr.substring(0, 10);
+            }
+            const pDate = new Date(dt);
+            return isNaN(pDate) ? dStr.substring(0, 10) : localDayKey(pDate);
+        }
+
+        // Inclusive list of YYYY-MM-DD day keys between two input values.
+        function eachDayInRange(startStr, endStr) {
+            const days = [];
+            const curr = parseDayInput(startStr);
+            const end = parseDayInput(endStr);
+            if (!curr || !end) return days;
+            while (curr <= end) {
+                days.push(localDayKey(curr));
+                curr.setDate(curr.getDate() + 1);
+            }
+            return days;
+        }
+
+        // --- Date display -------------------------------------------------
+        // Day keys, API params and comparisons stay YYYY-MM-DD. These two
+        // helpers are the only place dates are turned into DD-MM-YYYY for the
+        // user, so never feed their output back into a lookup or a request.
+        function formatDay(key) {
+            const s = String(key || '');
+            const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+            return m ? `${m[3]}-${m[2]}-${m[1]}` : s;
+        }
+
+        // DD-MM-YYYY HH:MM:SS. Space separated, not comma, so it stays safe in
+        // a CSV cell. Values with no time component render as a bare date.
+        function formatDateTime(dt) {
+            if (dt === null || dt === undefined || dt === '') return '-';
+            const day = formatDay(dayKeyOf(dt));
+            const raw = String(dt);
+            const parsed = new Date(raw.replace(' ', 'T'));
+            if (!/\d{2}:\d{2}/.test(raw) || isNaN(parsed)) return day;
+            const hh = String(parsed.getHours()).padStart(2, '0');
+            const mm = String(parsed.getMinutes()).padStart(2, '0');
+            const ss = String(parsed.getSeconds()).padStart(2, '0');
+            return `${day} ${hh}:${mm}:${ss}`;
+        }
+
+        // The default range, used on first load and by Reset Filters: today
+        // back 7 days.
+        function defaultDateRange() {
+            const end = new Date();
+            const start = new Date();
+            start.setDate(end.getDate() - 7);
+            return { start: localDayKey(start), end: localDayKey(end) };
+        }
+
+        // Puts the default range into the two date inputs and re-applies the
+        // min/max bounds that keep start from crossing end.
+        function applyDefaultDateRange() {
+            const startInput = document.getElementById('filter-start-date');
+            const endInput = document.getElementById('filter-end-date');
+            const range = defaultDateRange();
+
+            startInput.value = range.start;
+            endInput.value = range.end;
+            endInput.min = range.start;
+            startInput.max = range.end;
+        }
+
         const startDateInput = document.getElementById('filter-start-date');
         const endDateInput = document.getElementById('filter-end-date');
-        
-        endDateInput.value = yesterday.toISOString().split('T')[0];
-        startDateInput.value = lastWeek.toISOString().split('T')[0];
+
+        applyDefaultDateRange();
 
         // Date Validation
         startDateInput.addEventListener('change', function() {
@@ -769,6 +770,67 @@
             return '#b91c1c'; // red-700
         }
 
+        // Tracks the in-flight full-day fetch behind each drilldown so that
+        // "open in new tab" can wait for it instead of cloning a modal that is
+        // still showing its spinner.
+        let drawerFullDayPending = null;
+        let tableModalFullDayPending = null;
+
+        // Copies a drilldown's markup for the standalone tab and strips what
+        // only makes sense in the live page. The spinner overlay is the
+        // important one: the tab runs no fetch of its own, so anything left
+        // spinning there spins forever.
+        function cleanModalHtml(sourceId) {
+            const clone = document.getElementById(sourceId).cloneNode(true);
+            clone.querySelectorAll('[id$="PackLoader"], .animate-spin').forEach(el => el.remove());
+            return clone.innerHTML;
+        }
+
+        // Resolves once the drilldown has finished loading. The recorded fetch
+        // promise is the primary signal; the visible spinner is checked as well
+        // so a missing or already-settled promise cannot let the copy be taken
+        // too early. Gives up after 30s so the tab always renders something.
+        function whenDrilldownReady(pending, loaderId) {
+            const stillLoading = () => {
+                const el = document.getElementById(loaderId);
+                return el && !el.classList.contains('hidden');
+            };
+
+            return Promise.resolve(pending).catch(() => {}).then(() => new Promise(resolve => {
+                if (!stillLoading()) return resolve();
+                const startedAt = Date.now();
+                const timer = setInterval(() => {
+                    if (!stillLoading() || Date.now() - startedAt > 30000) {
+                        clearInterval(timer);
+                        resolve();
+                    }
+                }, 100);
+            }));
+        }
+
+        // Opens the tab immediately, inside the click gesture, so popup
+        // blockers allow it, then replaces the placeholder once the drilldown
+        // is ready. `build` returns the real document HTML and is only called
+        // at that point, so the copy has its data and no spinner.
+        function openChartInNewTab(pending, loaderId, build) {
+            const newWin = window.open('', '_blank');
+            if (!newWin) return;
+
+            newWin.document.write(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">`
+                + `<title>Loading chart...</title><style>`
+                + `body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;`
+                + `font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#475569}`
+                + `</style></head><body>Preparing chart&hellip;</body></html>`);
+            newWin.document.close();
+
+            whenDrilldownReady(pending, loaderId).then(() => {
+                if (newWin.closed) return;
+                newWin.document.open();
+                newWin.document.write(build());
+                newWin.document.close();
+            });
+        }
+
         function getStatusBadgeClass(status) {
             if (status === 'BALANCED') return 'bg-green-100 text-green-800';
             return 'bg-red-100 text-red-800';
@@ -782,10 +844,143 @@
             elements.dataTable.scrollIntoView({ behavior: 'smooth' });
         };
 
+        const fullDayChartDataCache = new Map();
+        const chartTimingLabel = 'Pack voltage imbalance';
+
+        function updateChartWithTiming(chart, stage, preparationStartedAt = performance.now()) {
+            const updateStartedAt = performance.now();
+            chart.update('none');
+            const updateFinishedAt = performance.now();
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                console.info(`[${chartTimingLabel}] chart render`, {
+                    stage,
+                    points: chart.data.labels.length,
+                    prepareAndUpdateMs: Number((updateFinishedAt - preparationStartedAt).toFixed(1)),
+                    chartUpdateMs: Number((updateFinishedAt - updateStartedAt).toFixed(1)),
+                    nextPaintFrameMs: Number((performance.now() - updateStartedAt).toFixed(1))
+                });
+            }));
+        }
+
+        async function fetchFullDayChartData(registrationNumber, date, onPage = null) {
+            const cacheKey = `${registrationNumber.toUpperCase()}|${date}`;
+            if (fullDayChartDataCache.has(cacheKey)) {
+                const cached = fullDayChartDataCache.get(cacheKey);
+                fullDayChartDataCache.delete(cacheKey);
+                fullDayChartDataCache.set(cacheKey, cached);
+                const data = await cached;
+                if (onPage) onPage(data, true);
+                return data;
+            }
+
+            const pending = (async () => {
+                const fetchStartedAt = performance.now();
+                const url = `/battery/api/temp-vs-soc/?registration_number=${encodeURIComponent(registrationNumber)}&date=${encodeURIComponent(date)}`;
+                let cursor = null;
+                let pageNumber = 0;
+                let previousPageReadyAt = null;
+                const rawTimestamps = [];
+                const packVoltA = [];
+                const packVoltB = [];
+                const packVoltC = [];
+                let hasRenderedFirstPage = false;
+
+                while (true) {
+                    const pageStartedAt = performance.now();
+                    const currentUrl = url + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
+                    const response = await fetch(currentUrl, { credentials: 'same-origin' });
+                    const responseReceivedAt = performance.now();
+                    if (!response.ok) {
+                        throw new Error(`Failed to load full-day chart data (${response.status})`);
+                    }
+
+                    const data = await response.json();
+                    const pageReadyAt = performance.now();
+                    if (data.error) {
+                        throw new Error(data.error);
+                    }
+
+                    pageNumber += 1;
+                    rawTimestamps.push(...(data.chart_timestamps || []));
+                    packVoltA.push(...(data.pack_volt_a || []));
+                    packVoltB.push(...(data.pack_volt_b || []));
+                    packVoltC.push(...(data.pack_volt_c || []));
+
+                    console.info(`[${chartTimingLabel}] full-day page`, {
+                        page: pageNumber,
+                        hasCursor: Boolean(cursor),
+                        gapSincePreviousPageMs: previousPageReadyAt === null
+                            ? null
+                            : Number((pageStartedAt - previousPageReadyAt).toFixed(1)),
+                        responseMs: Number((responseReceivedAt - pageStartedAt).toFixed(1)),
+                        bodyAndJsonMs: Number((pageReadyAt - responseReceivedAt).toFixed(1)),
+                        pageTotalMs: Number((pageReadyAt - pageStartedAt).toFixed(1)),
+                        points: (data.chart_timestamps || []).length,
+                        hasMore: Boolean(data.has_more)
+                    });
+                    previousPageReadyAt = pageReadyAt;
+
+                    if (onPage && !hasRenderedFirstPage && data.has_more) {
+                        hasRenderedFirstPage = true;
+                        const pageData = {
+                            rawTimestamps: [...rawTimestamps],
+                            timestamps: rawTimestamps.map(timestamp => {
+                                const parsed = new Date(timestamp);
+                                return `${String(parsed.getHours()).padStart(2, '0')}:${String(parsed.getMinutes()).padStart(2, '0')}`;
+                            }),
+                            packVoltA: [...packVoltA],
+                            packVoltB: [...packVoltB],
+                            packVoltC: [...packVoltC]
+                        };
+                        onPage(pageData, false);
+                    }
+
+                    if (!data.has_more) break;
+                    if (!data.next_cursor) {
+                        throw new Error('Full-day chart data has more pages but no next cursor');
+                    }
+                    cursor = data.next_cursor;
+                }
+
+                const timestamps = rawTimestamps.map(timestamp => {
+                    const parsed = new Date(timestamp);
+                    return `${String(parsed.getHours()).padStart(2, '0')}:${String(parsed.getMinutes()).padStart(2, '0')}`;
+                });
+
+                console.info(`[${chartTimingLabel}] full-day fetch complete`, {
+                    pages: pageNumber,
+                    points: rawTimestamps.length,
+                    totalMs: Number((performance.now() - fetchStartedAt).toFixed(1))
+                });
+
+                return {
+                    rawTimestamps,
+                    timestamps,
+                    packVoltA,
+                    packVoltB,
+                    packVoltC
+                };
+            })();
+
+            if (fullDayChartDataCache.size >= 5) {
+                fullDayChartDataCache.delete(fullDayChartDataCache.keys().next().value);
+            }
+            fullDayChartDataCache.set(cacheKey, pending);
+            try {
+                return await pending;
+            } catch (error) {
+                if (fullDayChartDataCache.get(cacheKey) === pending) {
+                    fullDayChartDataCache.delete(cacheKey);
+                }
+                throw error;
+            }
+        }
+
         // Chart Options Base
         const chartOptionsBase = {
             responsive: true,
             maintainAspectRatio: false,
+            animation: false,
             plugins: { 
                 legend: { labels: { color: '#6b7280' } },
                 zoom: {
@@ -852,7 +1047,13 @@
         };
 
         // Fetch Data
+        // True once Apply Filters has produced a response at least once.
+        let hasFetched = false;
+
         async function fetchData() {
+            hasFetched = true;
+            fullDayChartDataCache.clear();
+            document.getElementById('chartsContainer').classList.remove('hidden');
             elements.tableLoadingState.classList.remove('hidden');
             elements.dataTable.classList.add('hidden');
             elements.tableEmptyState.classList.add('hidden');
@@ -889,6 +1090,9 @@
             } finally {
                 const chartsLoader = document.getElementById('chartsLoadingOverlay');
                 if (chartsLoader) chartsLoader.classList.add('hidden');
+                // An empty result leaves nothing to chart, so keep the section
+                // collapsed rather than showing a strip of blank cards.
+                document.getElementById('chartsContainer').classList.toggle('hidden', !rawData.length);
             }
         }
 
@@ -956,6 +1160,9 @@
 
         // Apply local table filtering (search, severity filter) and pagination
         function applyLocalFilters() {
+            // Nothing to filter until Apply Filters has loaded something.
+            if (!hasFetched) return;
+
             const term = elements.searchInput.value.toLowerCase();
             const filterRegNo = document.getElementById('filter-reg-no').value.toLowerCase();
 
@@ -1067,6 +1274,7 @@
             if (filteredData.length === 0) {
                 elements.tableEmptyState.classList.remove('hidden');
                 elements.dataTable.classList.add('hidden');
+                updatePaginationInfo();
                 return;
             }
 
@@ -1102,7 +1310,7 @@
                 <td class="px-4 py-3 text-left ${packAClass}">${packA}</td>
                 <td class="px-4 py-3 text-left ${packBClass}">${packB}</td>
                 <td class="px-4 py-3 text-left ${packCClass}">${packC}</td>
-                <td class="px-4 py-3 text-left text-gray-500 text-xs">${new Date(d.dt).toLocaleString()}</td>
+                <td class="px-4 py-3 text-left text-gray-500 text-xs">${formatDateTime(d.dt)}</td>
                 <td class="px-4 py-3 text-left">
                     <span class="px-2 py-1 rounded-full text-xs font-semibold ${getStatusBadgeClass(d.status)}">${d.status}</span>
                 </td>
@@ -1124,32 +1332,51 @@
         }
 
         // Chart Initializations & Updates
-        let singleDayVehiclesChart;
+        // singleDayVehiclesChart is declared globally above. Redeclaring it here
+        // would shadow that global and leave the inline Reset Zoom button, which
+        // resolves names globally, pointing at an undefined chart.
+        // Fills the events-chart day dropdown with every day in the selected
+        // range and returns the day to render. Without this the chart was
+        // pinned to the start date, so the end date was never viewable.
+        function syncSingleDayDateOptions() {
+            const select = document.getElementById('singleDayDateSelect');
+            const daysWithData = new Set(rawData.map(d => dayKeyOf(d.dt)));
+
+            let days = eachDayInRange(
+                document.getElementById('filter-start-date').value,
+                document.getElementById('filter-end-date').value
+            );
+            if (!days.length) days = [...daysWithData].sort();
+            if (!days.length) days = [localDayKey(new Date())];
+
+            const previous = select.value;
+            select.innerHTML = days.map(day =>
+                `<option value="${day}">${formatDay(day)}${daysWithData.has(day) ? '' : ' (no data)'}</option>`
+            ).join('');
+
+            // Keep the user's pick while it stays in range, otherwise default to
+            // the most recent day that actually has data.
+            let selected = days.includes(previous) ? previous : '';
+            if (!selected) {
+                for (let i = days.length - 1; i >= 0; i--) {
+                    if (daysWithData.has(days[i])) { selected = days[i]; break; }
+                }
+            }
+            select.value = selected || days[days.length - 1];
+            return select.value;
+        }
+
         function renderSingleDayVehiclesChart() {
-            const sDate = document.getElementById('filter-start-date').value || Object.keys(dailyMaxMap)[0] || new Date().toISOString().substring(0,10);
+            const sDate = syncSingleDayDateOptions();
             const showBalanced = document.getElementById('singleDayShowBalancedToggle').checked;
 
-            document.getElementById('singleDayVehiclesTitle').textContent = `Imbalance Events - ${sDate}`;
+            document.getElementById('singleDayVehiclesTitle').textContent = `Imbalance Events - ${formatDay(sDate)}`;
 
             const vehicleMaxMap = {};
             const vehicleStatusMap = {};
             rawData.forEach(d => {
-                let dKey = "";
-                const dStr = String(d.dt);
-                if (/^\d{2}-\d{2}-\d{4}/.test(dStr)) {
-                    const parts = dStr.substring(0, 10).split('-');
-                    dKey = `${parts[2]}-${parts[1]}-${parts[0]}`;
-                } else if (/^\d{4}-\d{2}-\d{2}/.test(dStr)) {
-                    dKey = dStr.substring(0, 10);
-                } else {
-                    const pDate = new Date(d.dt);
-                    if (!isNaN(pDate)) {
-                        dKey = `${pDate.getFullYear()}-${String(pDate.getMonth() + 1).padStart(2, '0')}-${String(pDate.getDate()).padStart(2, '0')}`;
-                    } else {
-                        dKey = dStr.substring(0, 10);
-                    }
-                }
-                
+                const dKey = dayKeyOf(d.dt);
+
                 if (dKey === sDate) {
                     if (!vehicleMaxMap[d.registration_number] || d.voltage_pack_diff > vehicleMaxMap[d.registration_number]) {
                         vehicleMaxMap[d.registration_number] = d.voltage_pack_diff;
@@ -1242,6 +1469,10 @@
             renderSingleDayVehiclesChart();
         });
 
+        document.getElementById('singleDayDateSelect').addEventListener('change', () => {
+            renderSingleDayVehiclesChart();
+        });
+
         function updateCharts() {
             if (!aggregatedData.length) return;
 
@@ -1328,7 +1559,7 @@
                                     const vehicle = priorityData.find(v => v.registration_number === reg);
                                     let dtStr = '';
                                     if (vehicle && vehicle.max_diff_dt) {
-                                        dtStr = ' (Event Date: ' + new Date(vehicle.max_diff_dt).toLocaleString() + ')';
+                                        dtStr = ' (Event Date: ' + formatDateTime(vehicle.max_diff_dt) + ')';
                                     }
                                     return `Max Diff: ${val.toFixed(2)} V${dtStr}`;
                                 }
@@ -1354,34 +1585,12 @@
             const startDateStr = document.getElementById('filter-start-date').value;
             const endDateStr = document.getElementById('filter-end-date').value;
 
-            if (startDateStr && endDateStr) {
-                let curr = new Date(startDateStr);
-                const end = new Date(endDateStr);
-                while (curr <= end) {
-                    dailyMaxMap[curr.toISOString().substring(0, 10)] = { max_diff: 0, max_reg: "" };
-                    curr.setDate(curr.getDate() + 1);
-                }
-            }
+            eachDayInRange(startDateStr, endDateStr).forEach(day => {
+                dailyMaxMap[day] = { max_diff: 0, max_reg: "" };
+            });
 
             rawData.forEach(d => {
-                let dateKey = "";
-                const dStr = String(d.dt);
-                if (/^\d{2}-\d{2}-\d{4}/.test(dStr)) {
-                    const parts = dStr.substring(0, 10).split('-');
-                    dateKey = `${parts[2]}-${parts[1]}-${parts[0]}`;
-                } else if (/^\d{4}-\d{2}-\d{2}/.test(dStr)) {
-                    dateKey = dStr.substring(0, 10);
-                } else {
-                    const pDate = new Date(d.dt);
-                    if (!isNaN(pDate)) {
-                        const y = pDate.getFullYear();
-                        const m = String(pDate.getMonth() + 1).padStart(2, '0');
-                        const day = String(pDate.getDate()).padStart(2, '0');
-                        dateKey = `${y}-${m}-${day}`;
-                    } else {
-                        dateKey = dStr.substring(0, 10);
-                    }
-                }
+                const dateKey = dayKeyOf(d.dt);
 
                 if (dailyMaxMap[dateKey] === undefined) {
                     dailyMaxMap[dateKey] = { max_diff: d.voltage_pack_diff, max_reg: d.registration_number };
@@ -1415,7 +1624,14 @@
                     ...chartOptionsBase,
                     scales: {
                         ...chartOptionsBase.scales,
-                        x: { title: { display: true, text: 'Date' } },
+                        // Labels stay as YYYY-MM-DD keys so the bar click still
+                        // identifies the day; only the tick text is reformatted.
+                        x: {
+                            title: { display: true, text: 'Date' },
+                            ticks: {
+                                callback: function (value, index) { return formatDay(sortedDates[index]); }
+                            }
+                        },
                         y: { ...chartOptionsBase.scales.y, beginAtZero: true, title: { display: true, text: 'Max Diff (V)' } }
                     },
                     plugins: {
@@ -1424,6 +1640,7 @@
                         annotation: thresholdAnnotationY,
                         tooltip: {
                             callbacks: {
+                                title: function (items) { return items.length ? formatDay(items[0].label) : ''; },
                                 label: function (context) {
                                     let label = context.dataset.label || '';
                                     if (label) label += ': ';
@@ -1509,7 +1726,8 @@
             });
         }
 
-        let drawerPackChart;
+        // drawerPackChart is declared globally above; see the note on
+        // singleDayVehiclesChart for why it must not be redeclared here.
 
         // Drawer Logic
         function openDrawer(v, focusDt = null) {
@@ -1522,11 +1740,12 @@
             if (openDrawerBtn) {
                 openDrawerBtn.onclick = function() {
                     if (!drawerTrendChart) return;
-                    
-                    const modalHtml = document.getElementById('vehicleDrawer').innerHTML;
+
+                    openChartInNewTab(drawerFullDayPending, 'drawerPackLoader', function () {
+                    const modalHtml = cleanModalHtml('vehicleDrawer');
                     const chartData = drawerTrendChart.data;
                     const modalTitle = document.getElementById('drawerRegNum').textContent;
-                    
+
                     const html = `
 <!DOCTYPE html>
 <html lang="en">
@@ -1575,9 +1794,8 @@
     <\/script>
 </body>
 </html>`;
-                    const newWin = window.open('', '_blank');
-                    newWin.document.write(html);
-                    newWin.document.close();
+                        return html;
+                    });
                 };
             }
 
@@ -1603,7 +1821,7 @@
                 focusTimeFormatted = `${String(fd.getHours()).padStart(2, '0')}:${String(fd.getMinutes()).padStart(2, '0')}`;
             }
 
-            let metaStr = `Logs: ${v.total_logs} | Event: ${worstDateStr}`;
+            let metaStr = `Logs: ${v.total_logs} | Event: ${formatDay(worstDateStr)}`;
             if (focusTimeFormatted) metaStr += ` ${focusTimeFormatted}`;
             if (worstLog.voltage_pack_diff !== undefined) metaStr += ` | Delta: ${worstLog.voltage_pack_diff.toFixed(2)} V`;
             if (worstLog.pack_a_voltage !== undefined) metaStr += ` | Pack A: ${worstLog.pack_a_voltage.toFixed(2)} V`;
@@ -1685,7 +1903,7 @@
                 newStart.setDate(worstDateObj.getDate() - 5);
                 let newEnd = new Date(worstDateObj);
                 newEnd.setDate(worstDateObj.getDate() + 5);
-                let fetchUrl = `/battery/api/imbalance-events/?start_date=${newStart.toISOString().split('T')[0]}&end_date=${newEnd.toISOString().split('T')[0]}`;
+                let fetchUrl = `/battery/api/imbalance-events/?start_date=${localDayKey(newStart)}&end_date=${localDayKey(newEnd)}`;
                 
                 fetch(fetchUrl).then(r => r.json()).then(data => {
                     const vehicleData = data.find(item => item.registration_number === v.registration_number);
@@ -1715,7 +1933,7 @@
                 });
             }
             
-            document.getElementById('drawerPackTitle').textContent = `Fetching full day trend for ${worstDateStr}...`;
+            document.getElementById('drawerPackTitle').textContent = `Fetching full day trend for ${formatDay(worstDateStr)}...`;
 
             const drawerVerticalLinePlugin = {
                 id: 'verticalLine',
@@ -1790,39 +2008,34 @@
             async function fetchFullDayData() {
                 const loader = document.getElementById('drawerPackLoader');
                 loader.classList.remove('hidden');
+                let hasPartialData = false;
                 
                 try {
-                    let url = `/battery/api/temp-vs-soc/?registration_number=${encodeURIComponent(v.registration_number)}&date=${encodeURIComponent(worstDateStr)}`;
-                    let cursor = null;
-                    let raw_timestamps = [];
-                    let timestamps = [];
-                    let pack_a = [];
-                    let pack_b = [];
-                    let pack_c = [];
+                    const trendChart = drawerPackChart;
+                    const fullDayData = await fetchFullDayChartData(v.registration_number, worstDateStr, (pageData, isComplete) => {
+                        if (isComplete || drawerPackChart !== trendChart) return;
+                        hasPartialData = true;
+                        const renderStartedAt = performance.now();
+                        const pageDelta = pageData.packVoltA.map((value, index) => {
+                            const values = [value, pageData.packVoltB[index], pageData.packVoltC[index]]
+                                .filter(item => item !== null && item !== undefined);
+                            return values.length ? Math.max(...values) - Math.min(...values) : null;
+                        });
+                        trendChart.data.labels = pageData.timestamps;
+                        trendChart.data.datasets = [
+                            { label: 'Delta (V)', data: pageDelta, borderColor: '#8b5cf6', backgroundColor: 'rgba(139, 92, 246, 0.1)', fill: true, tension: 0.1, pointRadius: 0, borderWidth: 1.5, yAxisID: 'yDelta' },
+                            { label: 'Pack A (V)', data: pageData.packVoltA, borderColor: '#0ea5e9', backgroundColor: 'transparent', borderWidth: 1.5, tension: 0.1, pointRadius: 0, yAxisID: 'yPack' },
+                            { label: 'Pack B (V)', data: pageData.packVoltB, borderColor: '#10b981', backgroundColor: 'transparent', borderWidth: 1.5, tension: 0.1, pointRadius: 0, yAxisID: 'yPack' },
+                            { label: 'Pack C (V)', data: pageData.packVoltC, borderColor: '#ec4899', backgroundColor: 'transparent', borderWidth: 1.5, tension: 0.1, pointRadius: 0, yAxisID: 'yPack' }
+                        ];
+                        updateChartWithTiming(trendChart, 'drawer first page', renderStartedAt);
+                        document.getElementById('drawerPackTitle').textContent = `Full Day Trend (${formatDay(worstDateStr)}) - loading remaining data...`;
+                        document.getElementById('drawerPackLoader').classList.add('hidden');
+                    });
+                    const { rawTimestamps: raw_timestamps, timestamps, packVoltA: pack_a, packVoltB: pack_b, packVoltC: pack_c } = fullDayData;
+                    const completeRenderStartedAt = performance.now();
 
-                    while (true) {
-                        let currentUrl = url + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
-                        const resp = await fetch(currentUrl, { credentials: 'same-origin' });
-                        if (!resp.ok) break;
-                        const data = await resp.json();
-                        if (data.error) break;
-
-                        if (data.chart_timestamps) {
-                            raw_timestamps.push(...data.chart_timestamps);
-                            timestamps.push(...data.chart_timestamps.map(t => {
-                                const d = new Date(t);
-                                return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-                            }));
-                            pack_a.push(...(data.pack_volt_a || []));
-                            pack_b.push(...(data.pack_volt_b || []));
-                            pack_c.push(...(data.pack_volt_c || []));
-                        }
-
-                        if (!data.has_more) break;
-                        cursor = data.next_cursor;
-                    }
-
-                    document.getElementById('drawerPackTitle').textContent = `Full Day Trend (${worstDateStr})`;
+                    document.getElementById('drawerPackTitle').textContent = `Full Day Trend (${formatDay(worstDateStr)})`;
                     
                     let delta = [];
                     for(let i=0; i<pack_a.length; i++) {
@@ -1923,15 +2136,18 @@
                             yAxisID: 'yPack'
                         }
                     ];
-                    drawerPackChart.update();
+                    updateChartWithTiming(drawerPackChart, 'drawer complete data', completeRenderStartedAt);
                 } catch(e) {
                     console.error("Error fetching full day data:", e);
-                    document.getElementById('drawerPackTitle').textContent = `Failed to fetch data for ${worstDateStr}`;
+                    document.getElementById('drawerPackTitle').textContent = hasPartialData
+                        ? `Full Day Trend (${formatDay(worstDateStr)}) - partial data (failed to load remaining pages)`
+                        : `Failed to fetch data for ${formatDay(worstDateStr)}`;
                 } finally {
                     loader.classList.add('hidden');
                 }
             }
-            fetchFullDayData();
+            // Kept so "open in new tab" can wait for this to finish.
+            drawerFullDayPending = fetchFullDayData();
         }
 
         function closeDrawer() {
@@ -1945,7 +2161,8 @@
         }
 
         // --- Table Modal Logic ---
-        let tableModalTrendChart;
+        // tableModalTrendChart is declared globally above; see the note on
+        // singleDayVehiclesChart for why it must not be redeclared here.
         
         function openTableModal(v) {
             document.getElementById('tableModalRegNum').textContent = v.registration_number;
@@ -1957,11 +2174,12 @@
             if (openTabBtn) {
                 openTabBtn.onclick = function() {
                     if (!tableModalTrendChart) return;
-                    
-                    const modalHtml = document.getElementById('vehicleTableModal').innerHTML;
+
+                    openChartInNewTab(tableModalFullDayPending, 'tableModalPackLoader', function () {
+                    const modalHtml = cleanModalHtml('vehicleTableModal');
                     const chartData = tableModalTrendChart.data;
                     const modalTitle = document.getElementById('tableModalRegNum').textContent;
-                    
+
                     const html = `
 <!DOCTYPE html>
 <html lang="en">
@@ -2005,9 +2223,8 @@
     <\/script>
 </body>
 </html>`;
-                    const newWin = window.open('', '_blank');
-                    newWin.document.write(html);
-                    newWin.document.close();
+                        return html;
+                    });
                 };
             }
 
@@ -2043,7 +2260,7 @@
                 
                 item.innerHTML = `
                 <div class="flex flex-col">
-                    <span class="text-xs font-semibold text-gray-900">${new Date(l.dt).toLocaleString()}</span>
+                    <span class="text-xs font-semibold text-gray-900">${formatDateTime(l.dt)}</span>
                     <span class="text-xs text-gray-500 mt-1">Pack A: ${pA}V | Pack B: ${pB}V | Pack C: ${pC}V</span>
                 </div>
                 <div class="text-right flex flex-col">
@@ -2068,7 +2285,7 @@
             const day = String(worstDateObj.getDate()).padStart(2, '0');
             const worstDateStr = `${y}-${m}-${day}`;
             
-            document.getElementById('tableModalTrendTitle').textContent = `Trend for Worst Day (${worstDateStr})`;
+            document.getElementById('tableModalTrendTitle').textContent = `Trend for Worst Day (${formatDay(worstDateStr)})`;
 
             // Filter logs for this date and sort chronologically
             const logsForWorstDate = v.logs.filter(l => {
@@ -2131,42 +2348,44 @@
                 }
             });
 
-            document.getElementById('tableModalTrendTitle').textContent = `Fetching full day trend for ${worstDateStr}...`;
+            document.getElementById('tableModalTrendTitle').textContent = `Fetching full day trend for ${formatDay(worstDateStr)}...`;
 
             async function fetchTableModalFullDayData() {
                 const loader = document.getElementById('tableModalPackLoader');
                 loader.classList.remove('hidden');
+                let hasPartialData = false;
                 
                 try {
-                    let url = `/battery/api/temp-vs-soc/?registration_number=${encodeURIComponent(v.registration_number)}&date=${encodeURIComponent(worstDateStr)}`;
-                    let cursor = null;
-                    let timestamps = [];
-                    let pack_a = [];
-                    let pack_b = [];
-                    let pack_c = [];
+                    const trendChart = tableModalTrendChart;
+                    const fullDayData = await fetchFullDayChartData(v.registration_number, worstDateStr, (pageData, isComplete) => {
+                        if (isComplete || tableModalTrendChart !== trendChart) return;
+                        hasPartialData = true;
+                        const renderStartedAt = performance.now();
+                        const pageDelta = pageData.packVoltA.map((value, index) => {
+                            const values = [value, pageData.packVoltB[index], pageData.packVoltC[index]]
+                                .filter(item => item !== null && item !== undefined);
+                            return values.length ? Math.max(...values) - Math.min(...values) : null;
+                        });
+                        tableModalTrendChart.data.labels = pageData.timestamps;
+                        tableModalTrendChart.data.datasets = [{
+                            label: 'Delta (V)',
+                            data: pageDelta,
+                            borderColor: '#8b5cf6',
+                            backgroundColor: 'rgba(139, 92, 246, 0.1)',
+                            fill: true,
+                            tension: 0.1,
+                            pointRadius: 0,
+                            borderWidth: 1.5,
+                            yAxisID: 'yDelta'
+                        }];
+                        updateChartWithTiming(tableModalTrendChart, 'table modal first page', renderStartedAt);
+                        document.getElementById('tableModalTrendTitle').textContent = `Full Day Trend (${formatDay(worstDateStr)}) - loading remaining data...`;
+                        document.getElementById('tableModalPackLoader').classList.add('hidden');
+                    });
+                    const { timestamps, packVoltA: pack_a, packVoltB: pack_b, packVoltC: pack_c } = fullDayData;
+                    const completeRenderStartedAt = performance.now();
 
-                    while (true) {
-                        let currentUrl = url + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
-                        const resp = await fetch(currentUrl, { credentials: 'same-origin' });
-                        if (!resp.ok) break;
-                        const data = await resp.json();
-                        if (data.error) break;
-
-                        if (data.chart_timestamps) {
-                            timestamps.push(...data.chart_timestamps.map(t => {
-                                const d = new Date(t);
-                                return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-                            }));
-                            pack_a.push(...(data.pack_volt_a || []));
-                            pack_b.push(...(data.pack_volt_b || []));
-                            pack_c.push(...(data.pack_volt_c || []));
-                        }
-
-                        if (!data.has_more) break;
-                        cursor = data.next_cursor;
-                    }
-
-                    document.getElementById('tableModalTrendTitle').innerHTML = `Full Day Trend (${worstDateStr}) <span class="text-xs text-gray-500 font-normal ml-2">(Scroll to zoom, drag to pan)</span>`;
+                    document.getElementById('tableModalTrendTitle').innerHTML = `Full Day Trend (${formatDay(worstDateStr)}) <span class="text-xs text-gray-500 font-normal ml-2">(Scroll to zoom, drag to pan)</span>`;
                     
                     let delta = [];
                     for(let i=0; i<pack_a.length; i++) {
@@ -2192,15 +2411,18 @@
                             yAxisID: 'yDelta'
                         }
                     ];
-                    tableModalTrendChart.update();
+                    updateChartWithTiming(tableModalTrendChart, 'table modal complete data', completeRenderStartedAt);
                 } catch(e) {
                     console.error("Error fetching full day data for table modal:", e);
-                    document.getElementById('tableModalTrendTitle').textContent = `Failed to fetch data for ${worstDateStr}`;
+                    document.getElementById('tableModalTrendTitle').textContent = hasPartialData
+                        ? `Full Day Trend (${formatDay(worstDateStr)}) - partial data (failed to load remaining pages)`
+                        : `Failed to fetch data for ${formatDay(worstDateStr)}`;
                 } finally {
                     loader.classList.add('hidden');
                 }
             }
-            fetchTableModalFullDayData();
+            // Kept so "open in new tab" can wait for this to finish.
+            tableModalFullDayPending = fetchTableModalFullDayData();
         }
 
         function closeTableModal() {
@@ -2216,7 +2438,10 @@
 
         // --- Daily Events Modal Logic ---
         function openDailyModal(dateStr) {
-            document.getElementById('dailyModalTitle').textContent = `Imbalance Events - ${dateStr}`;
+            const titleEl = document.getElementById('dailyModalTitle');
+            // Keep the YYYY-MM-DD key on the element; the title text is display only.
+            titleEl.dataset.dateKey = dateStr;
+            titleEl.textContent = `Imbalance Events - ${formatDay(dateStr)}`;
             
             const showBalanced = document.getElementById('dailyModalShowBalancedToggle').checked;
 
@@ -2355,9 +2580,8 @@
         });
         
         document.getElementById('dailyModalShowBalancedToggle').addEventListener('change', () => {
-            const titleText = document.getElementById('dailyModalTitle').textContent;
-            const dateStr = titleText.replace('Imbalance Events - ', '');
-            openDailyModal(dateStr);
+            const dateStr = document.getElementById('dailyModalTitle').dataset.dateKey;
+            if (dateStr) openDailyModal(dateStr);
         });
 
         // Event Listeners
@@ -2394,7 +2618,9 @@
             if (typeof topPriorityChart !== 'undefined' && topPriorityChart) topPriorityChart.resetZoom();
             if (typeof repeatOffendersChart !== 'undefined' && repeatOffendersChart) repeatOffendersChart.resetZoom();
             if (typeof packFailureChart !== 'undefined' && packFailureChart && typeof packFailureChart.resetZoom === 'function') packFailureChart.resetZoom();
-            
+
+            // Reload the default window so the table and charts match the dates
+            // the reset just put back into the inputs.
             fetchData();
         });
 
@@ -2445,7 +2671,7 @@
                 const packC = d.pack_c_voltage !== null ? d.pack_c_voltage.toFixed(2) : '-';
                 csvRows.push([
                     d.registration_number,
-                    new Date(d.dt).toLocaleString(),
+                    formatDateTime(d.dt),
                     d.voltage_pack_diff.toFixed(2),
                     packA,
                     packB,
@@ -2462,7 +2688,7 @@
             a.click();
         });
 
-        // Initial fetch
+        // Initial load: fetch the default window straight away.
         fetchData();
 
         if (typeof lucide !== 'undefined') {
