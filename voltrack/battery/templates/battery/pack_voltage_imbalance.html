@@ -844,10 +844,143 @@
             elements.dataTable.scrollIntoView({ behavior: 'smooth' });
         };
 
+        const fullDayChartDataCache = new Map();
+        const chartTimingLabel = 'Pack voltage imbalance';
+
+        function updateChartWithTiming(chart, stage, preparationStartedAt = performance.now()) {
+            const updateStartedAt = performance.now();
+            chart.update('none');
+            const updateFinishedAt = performance.now();
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                console.info(`[${chartTimingLabel}] chart render`, {
+                    stage,
+                    points: chart.data.labels.length,
+                    prepareAndUpdateMs: Number((updateFinishedAt - preparationStartedAt).toFixed(1)),
+                    chartUpdateMs: Number((updateFinishedAt - updateStartedAt).toFixed(1)),
+                    nextPaintFrameMs: Number((performance.now() - updateStartedAt).toFixed(1))
+                });
+            }));
+        }
+
+        async function fetchFullDayChartData(registrationNumber, date, onPage = null) {
+            const cacheKey = `${registrationNumber.toUpperCase()}|${date}`;
+            if (fullDayChartDataCache.has(cacheKey)) {
+                const cached = fullDayChartDataCache.get(cacheKey);
+                fullDayChartDataCache.delete(cacheKey);
+                fullDayChartDataCache.set(cacheKey, cached);
+                const data = await cached;
+                if (onPage) onPage(data, true);
+                return data;
+            }
+
+            const pending = (async () => {
+                const fetchStartedAt = performance.now();
+                const url = `/battery/api/temp-vs-soc/?registration_number=${encodeURIComponent(registrationNumber)}&date=${encodeURIComponent(date)}`;
+                let cursor = null;
+                let pageNumber = 0;
+                let previousPageReadyAt = null;
+                const rawTimestamps = [];
+                const packVoltA = [];
+                const packVoltB = [];
+                const packVoltC = [];
+                let hasRenderedFirstPage = false;
+
+                while (true) {
+                    const pageStartedAt = performance.now();
+                    const currentUrl = url + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
+                    const response = await fetch(currentUrl, { credentials: 'same-origin' });
+                    const responseReceivedAt = performance.now();
+                    if (!response.ok) {
+                        throw new Error(`Failed to load full-day chart data (${response.status})`);
+                    }
+
+                    const data = await response.json();
+                    const pageReadyAt = performance.now();
+                    if (data.error) {
+                        throw new Error(data.error);
+                    }
+
+                    pageNumber += 1;
+                    rawTimestamps.push(...(data.chart_timestamps || []));
+                    packVoltA.push(...(data.pack_volt_a || []));
+                    packVoltB.push(...(data.pack_volt_b || []));
+                    packVoltC.push(...(data.pack_volt_c || []));
+
+                    console.info(`[${chartTimingLabel}] full-day page`, {
+                        page: pageNumber,
+                        hasCursor: Boolean(cursor),
+                        gapSincePreviousPageMs: previousPageReadyAt === null
+                            ? null
+                            : Number((pageStartedAt - previousPageReadyAt).toFixed(1)),
+                        responseMs: Number((responseReceivedAt - pageStartedAt).toFixed(1)),
+                        bodyAndJsonMs: Number((pageReadyAt - responseReceivedAt).toFixed(1)),
+                        pageTotalMs: Number((pageReadyAt - pageStartedAt).toFixed(1)),
+                        points: (data.chart_timestamps || []).length,
+                        hasMore: Boolean(data.has_more)
+                    });
+                    previousPageReadyAt = pageReadyAt;
+
+                    if (onPage && !hasRenderedFirstPage && data.has_more) {
+                        hasRenderedFirstPage = true;
+                        const pageData = {
+                            rawTimestamps,
+                            timestamps: rawTimestamps.map(timestamp => {
+                                const parsed = new Date(timestamp);
+                                return `${String(parsed.getHours()).padStart(2, '0')}:${String(parsed.getMinutes()).padStart(2, '0')}`;
+                            }),
+                            packVoltA,
+                            packVoltB,
+                            packVoltC
+                        };
+                        onPage(pageData, false);
+                    }
+
+                    if (!data.has_more) break;
+                    if (!data.next_cursor) {
+                        throw new Error('Full-day chart data has more pages but no next cursor');
+                    }
+                    cursor = data.next_cursor;
+                }
+
+                const timestamps = rawTimestamps.map(timestamp => {
+                    const parsed = new Date(timestamp);
+                    return `${String(parsed.getHours()).padStart(2, '0')}:${String(parsed.getMinutes()).padStart(2, '0')}`;
+                });
+
+                console.info(`[${chartTimingLabel}] full-day fetch complete`, {
+                    pages: pageNumber,
+                    points: rawTimestamps.length,
+                    totalMs: Number((performance.now() - fetchStartedAt).toFixed(1))
+                });
+
+                return {
+                    rawTimestamps,
+                    timestamps,
+                    packVoltA,
+                    packVoltB,
+                    packVoltC
+                };
+            })();
+
+            if (fullDayChartDataCache.size >= 5) {
+                fullDayChartDataCache.delete(fullDayChartDataCache.keys().next().value);
+            }
+            fullDayChartDataCache.set(cacheKey, pending);
+            try {
+                return await pending;
+            } catch (error) {
+                if (fullDayChartDataCache.get(cacheKey) === pending) {
+                    fullDayChartDataCache.delete(cacheKey);
+                }
+                throw error;
+            }
+        }
+
         // Chart Options Base
         const chartOptionsBase = {
             responsive: true,
             maintainAspectRatio: false,
+            animation: false,
             plugins: { 
                 legend: { labels: { color: '#6b7280' } },
                 zoom: {
@@ -919,6 +1052,7 @@
 
         async function fetchData() {
             hasFetched = true;
+            fullDayChartDataCache.clear();
             document.getElementById('chartsContainer').classList.remove('hidden');
             elements.tableLoadingState.classList.remove('hidden');
             elements.dataTable.classList.add('hidden');
@@ -1876,35 +2010,28 @@
                 loader.classList.remove('hidden');
                 
                 try {
-                    let url = `/battery/api/temp-vs-soc/?registration_number=${encodeURIComponent(v.registration_number)}&date=${encodeURIComponent(worstDateStr)}`;
-                    let cursor = null;
-                    let raw_timestamps = [];
-                    let timestamps = [];
-                    let pack_a = [];
-                    let pack_b = [];
-                    let pack_c = [];
-
-                    while (true) {
-                        let currentUrl = url + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
-                        const resp = await fetch(currentUrl, { credentials: 'same-origin' });
-                        if (!resp.ok) break;
-                        const data = await resp.json();
-                        if (data.error) break;
-
-                        if (data.chart_timestamps) {
-                            raw_timestamps.push(...data.chart_timestamps);
-                            timestamps.push(...data.chart_timestamps.map(t => {
-                                const d = new Date(t);
-                                return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-                            }));
-                            pack_a.push(...(data.pack_volt_a || []));
-                            pack_b.push(...(data.pack_volt_b || []));
-                            pack_c.push(...(data.pack_volt_c || []));
-                        }
-
-                        if (!data.has_more) break;
-                        cursor = data.next_cursor;
-                    }
+                    const trendChart = drawerPackChart;
+                    const fullDayData = await fetchFullDayChartData(v.registration_number, worstDateStr, (pageData, isComplete) => {
+                        if (isComplete || drawerPackChart !== trendChart) return;
+                        const renderStartedAt = performance.now();
+                        const pageDelta = pageData.packVoltA.map((value, index) => {
+                            const values = [value, pageData.packVoltB[index], pageData.packVoltC[index]]
+                                .filter(item => item !== null && item !== undefined);
+                            return values.length ? Math.max(...values) - Math.min(...values) : null;
+                        });
+                        trendChart.data.labels = pageData.timestamps;
+                        trendChart.data.datasets = [
+                            { label: 'Delta (V)', data: pageDelta, borderColor: '#8b5cf6', backgroundColor: 'rgba(139, 92, 246, 0.1)', fill: true, tension: 0.1, pointRadius: 0, borderWidth: 1.5, yAxisID: 'yDelta' },
+                            { label: 'Pack A (V)', data: pageData.packVoltA, borderColor: '#0ea5e9', backgroundColor: 'transparent', borderWidth: 1.5, tension: 0.1, pointRadius: 0, yAxisID: 'yPack' },
+                            { label: 'Pack B (V)', data: pageData.packVoltB, borderColor: '#10b981', backgroundColor: 'transparent', borderWidth: 1.5, tension: 0.1, pointRadius: 0, yAxisID: 'yPack' },
+                            { label: 'Pack C (V)', data: pageData.packVoltC, borderColor: '#ec4899', backgroundColor: 'transparent', borderWidth: 1.5, tension: 0.1, pointRadius: 0, yAxisID: 'yPack' }
+                        ];
+                        updateChartWithTiming(trendChart, 'drawer first page', renderStartedAt);
+                        document.getElementById('drawerPackTitle').textContent = `Full Day Trend (${formatDay(worstDateStr)}) - loading remaining data...`;
+                        document.getElementById('drawerPackLoader').classList.add('hidden');
+                    });
+                    const { rawTimestamps: raw_timestamps, timestamps, packVoltA: pack_a, packVoltB: pack_b, packVoltC: pack_c } = fullDayData;
+                    const completeRenderStartedAt = performance.now();
 
                     document.getElementById('drawerPackTitle').textContent = `Full Day Trend (${formatDay(worstDateStr)})`;
                     
@@ -2007,7 +2134,7 @@
                             yAxisID: 'yPack'
                         }
                     ];
-                    drawerPackChart.update();
+                    updateChartWithTiming(drawerPackChart, 'drawer complete data', completeRenderStartedAt);
                 } catch(e) {
                     console.error("Error fetching full day data:", e);
                     document.getElementById('drawerPackTitle').textContent = `Failed to fetch data for ${formatDay(worstDateStr)}`;
@@ -2224,33 +2351,33 @@
                 loader.classList.remove('hidden');
                 
                 try {
-                    let url = `/battery/api/temp-vs-soc/?registration_number=${encodeURIComponent(v.registration_number)}&date=${encodeURIComponent(worstDateStr)}`;
-                    let cursor = null;
-                    let timestamps = [];
-                    let pack_a = [];
-                    let pack_b = [];
-                    let pack_c = [];
-
-                    while (true) {
-                        let currentUrl = url + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
-                        const resp = await fetch(currentUrl, { credentials: 'same-origin' });
-                        if (!resp.ok) break;
-                        const data = await resp.json();
-                        if (data.error) break;
-
-                        if (data.chart_timestamps) {
-                            timestamps.push(...data.chart_timestamps.map(t => {
-                                const d = new Date(t);
-                                return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-                            }));
-                            pack_a.push(...(data.pack_volt_a || []));
-                            pack_b.push(...(data.pack_volt_b || []));
-                            pack_c.push(...(data.pack_volt_c || []));
-                        }
-
-                        if (!data.has_more) break;
-                        cursor = data.next_cursor;
-                    }
+                    const trendChart = tableModalTrendChart;
+                    const fullDayData = await fetchFullDayChartData(v.registration_number, worstDateStr, (pageData, isComplete) => {
+                        if (isComplete || tableModalTrendChart !== trendChart) return;
+                        const renderStartedAt = performance.now();
+                        const pageDelta = pageData.packVoltA.map((value, index) => {
+                            const values = [value, pageData.packVoltB[index], pageData.packVoltC[index]]
+                                .filter(item => item !== null && item !== undefined);
+                            return values.length ? Math.max(...values) - Math.min(...values) : null;
+                        });
+                        tableModalTrendChart.data.labels = pageData.timestamps;
+                        tableModalTrendChart.data.datasets = [{
+                            label: 'Delta (V)',
+                            data: pageDelta,
+                            borderColor: '#8b5cf6',
+                            backgroundColor: 'rgba(139, 92, 246, 0.1)',
+                            fill: true,
+                            tension: 0.1,
+                            pointRadius: 0,
+                            borderWidth: 1.5,
+                            yAxisID: 'yDelta'
+                        }];
+                        updateChartWithTiming(tableModalTrendChart, 'table modal first page', renderStartedAt);
+                        document.getElementById('tableModalTrendTitle').textContent = `Full Day Trend (${formatDay(worstDateStr)}) - loading remaining data...`;
+                        document.getElementById('tableModalPackLoader').classList.add('hidden');
+                    });
+                    const { timestamps, packVoltA: pack_a, packVoltB: pack_b, packVoltC: pack_c } = fullDayData;
+                    const completeRenderStartedAt = performance.now();
 
                     document.getElementById('tableModalTrendTitle').innerHTML = `Full Day Trend (${formatDay(worstDateStr)}) <span class="text-xs text-gray-500 font-normal ml-2">(Scroll to zoom, drag to pan)</span>`;
                     
@@ -2278,7 +2405,7 @@
                             yAxisID: 'yDelta'
                         }
                     ];
-                    tableModalTrendChart.update();
+                    updateChartWithTiming(tableModalTrendChart, 'table modal complete data', completeRenderStartedAt);
                 } catch(e) {
                     console.error("Error fetching full day data for table modal:", e);
                     document.getElementById('tableModalTrendTitle').textContent = `Failed to fetch data for ${formatDay(worstDateStr)}`;

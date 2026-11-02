@@ -77,8 +77,15 @@ def pack_voltage_imbalance_api(request):
     if not start_date:
         start_date = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
 
-    requested_start = datetime.strptime(start_date, '%Y-%m-%d').date()
-    requested_end = datetime.strptime(end_date, '%Y-%m-%d').date()
+    try:
+        requested_start = datetime.strptime(start_date, '%Y-%m-%d').date()
+        requested_end = datetime.strptime(end_date, '%Y-%m-%d').date()
+    except ValueError:
+        return JsonResponse({
+            "status": "error",
+            "message": "Invalid date format. Use YYYY-MM-DD for start_date and end_date.",
+        }, status=400)
+
     upstream_start_date = (requested_start - timedelta(days=1)).strftime('%Y-%m-%d')
 
     if not vendor:
