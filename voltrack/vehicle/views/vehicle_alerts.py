@@ -22,13 +22,17 @@ SEVERITY_ALIAS = {
     "Minor": "Low",
 }
 
-NO_DATA_PROJECTS = {"STAR_CEMENT"}
+# Projects with no DTC data yet: the page shows "Coming soon" and makes no API calls
+# (the summary-data endpoint and the exports short-circuit on this set too).
+NO_DATA_PROJECTS = {"STAR_CEMENT", "JM_BAXI", "GTI", "VECV"}
 
 # DTC Alerts pulls from the webhook API under a different vendor than the
-# rest of the app uses for ULTRATECH (SPV_VENDOR_MAP always maps it to
-# "intangles"). Scoped to this page only -- other ULTRATECH views keep using
-# SPV_VENDOR_MAP as-is.
-_VENDOR_OVERRIDE = {"ULTRATECH": "iplt"}
+# rest of the app uses for some projects. Scoped to this page only -- other
+# views keep using SPV_VENDOR_MAP as-is.
+#   ULTRATECH: SPV_VENDOR_MAP says "intangles"; the alerts API serves it as "iplt".
+#   JM_BAXI, GTI: SPV_VENDOR_MAP says "eim", which the alerts API rejects ("Unsupported
+#   vendor 'eim'"); "livetracker" is the only vendor it accepts for these two projects.
+_VENDOR_OVERRIDE = {"ULTRATECH": "iplt", "JM_BAXI": "livetracker", "GTI": "livetracker"}
 
 
 def _vendor_for(spv: str) -> str:
@@ -191,6 +195,7 @@ def vehicle_alerts(request):
         # vehicle shows its raw events.
         "summary_mode":   not bool(vehicle_number),
         "no_data":        spv in NO_DATA_PROJECTS,
+        "spv_label":      spv.replace("_", " "),
         # Empty placeholders — the real dataset arrives via AJAX
         "results":        [],
         "critical_count": 0, "high_count": 0,

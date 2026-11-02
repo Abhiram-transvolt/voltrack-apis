@@ -97,8 +97,18 @@ body.theme-dark .dtc-name{color:#cbd5e1;}
 body.theme-dark .group-row:hover td{background:#1e293b !important;}
 .sub-row td{background:#f8fafc;font-size:.8rem;}
 body.theme-dark .sub-row td{background:#0c1526 !important;}
-.sub-row{border-left:3px solid #3b82f6 !important;}
-body.theme-dark .sub-row{border-left-color:#1d4ed8 !important;}
+/* Accent for event sub-rows. An inset shadow, not a border: a row border changes the table's
+   width and can tip the wrapper into a horizontal scrollbar when events are expanded. */
+.sub-row td:first-child{box-shadow:inset 3px 0 0 #3b82f6;}
+body.theme-dark .sub-row td:first-child{box-shadow:inset 3px 0 0 #1d4ed8;}
+
+/* Fixed column widths: expanding events can never resize the columns or the table. The
+   description column takes the remaining space and truncates (full text is in its title). */
+#alertsTable{table-layout:fixed;min-width:1000px;}
+#alertsTable td,#alertsTable th{overflow:hidden;text-overflow:ellipsis;}
+/* Reserve the page scrollbar's space so the layout doesn't change width when expanded rows
+   make the page tall enough to need one. */
+html{scrollbar-gutter:stable;}
 
 /* ── Expand chevron SVG ───────────────────────────────────────────────────── */
 .expand-btn{display:inline-flex;align-items:center;gap:4px;font-size:.7rem;padding:3px 8px;
@@ -154,6 +164,9 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
         <p class="text-gray-500 text-xs">Diagnostic Trouble Code alerts &amp; fault events</p>
     </div>
 
+    <!-- Filters and severity bar: kept in the DOM (the page script expects them) but hidden
+         for projects that only get the Coming Soon card. -->
+    <div class="space-y-3{% if no_data %} hidden{% endif %}">
     <!-- Filter Bar -->
     <form method="GET" class="bg-white rounded-lg border shadow-sm px-4 py-2.5" id="filterForm">
         <div class="flex flex-wrap gap-3 items-end">
@@ -269,12 +282,20 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
         </button>
     </div>
 
+    </div>
+
     {% if no_data %}
-    <div class="bg-white rounded-lg border shadow-sm py-16 flex flex-col items-center gap-3 text-gray-400">
-        <svg class="w-12 h-12 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9.75 9.75l4.5 4.5m0-4.5l-4.5 4.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-        </svg>
-        <p class="font-medium text-gray-500">No alert data for <span class="font-semibold">{{ spv }}</span></p>
+    <!-- Coming Soon (same treatment as the Cell Voltage Imbalance report) -->
+    <div class="bg-white rounded-xl border border-gray-200 shadow-sm flex flex-col items-center justify-center py-24 gap-5">
+        <div class="w-20 h-20 rounded-full bg-indigo-50 flex items-center justify-center">
+            <svg class="w-10 h-10 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+        </div>
+        <div class="text-center">
+            <p class="text-xl font-bold text-gray-700">DTC Alerts Coming Soon</p>
+            <p class="text-sm text-gray-400 mt-2">DTC alert data is not yet available for <span class="font-semibold text-gray-600">{{ spv_label }}</span>.<br>Please check back later.</p>
+        </div>
     </div>
     {% else %}
 
@@ -337,7 +358,7 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
             </div>
             <div class="flex flex-wrap gap-2 items-center">
                 <div class="relative">
-                    <input type="text" id="tableSearch" placeholder="Search vehicle, code, desc…"
+                    <input type="text" id="tableSearch" placeholder="Search vehicle or description…"
                            class="border border-gray-300 rounded-md px-3 py-1.5 pl-8 text-sm w-52 focus:outline-none focus:ring-2 focus:ring-blue-500">
                     <svg class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
@@ -386,22 +407,33 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
 
         <div class="overflow-x-auto">
             <table class="w-full text-sm" id="alertsTable">
+                <colgroup>
+                    <col style="width:88px">
+                    <col style="width:108px">
+                    <col>
+                    <col style="width:96px">
+                    <col style="width:96px">
+                    {% if spv == 'NAGPUR' %}<col style="width:104px">{% endif %}
+                    <col style="width:144px">
+                    <col style="width:144px">
+                    <col style="width:108px">
+                </colgroup>
                 <thead class="bg-gray-50 border-b">
                     <tr>
                         <th class="px-2 py-2 w-8"></th>
-                        <th class="px-2.5 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('vehicle')">Vehicle <span class="sort-icon opacity-30">⇅</span></th>
-                        <th class="px-2.5 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide">Description</th>
-                        <th class="px-2.5 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('sev')">Severity <span class="sort-icon opacity-30">⇅</span></th>
-                        <th class="px-2.5 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('system')">System <span class="sort-icon opacity-30">⇅</span></th>
-                        {% if spv != 'MBMT' and spv != 'UMT' %}<th class="px-2.5 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide whitespace-nowrap">{% if spv == 'NAGPUR' %}Subsystem{% else %}DTC Code{% endif %}</th>{% endif %}
-                        <th class="px-2.5 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('first')">First Occ <span class="sort-icon opacity-30">⇅</span></th>
-                        <th class="px-2.5 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('last')">Last Occ <span class="sort-icon opacity-30">⇅</span></th>
-                        <th class="px-2.5 py-2 text-center text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('count')"><span id="occHeaderLabel">Occur</span> <span class="sort-icon opacity-30">⇅</span></th>
+                        <th class="px-3 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('vehicle')">Vehicle <span class="sort-icon opacity-30">⇅</span></th>
+                        <th class="px-3 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide">Description</th>
+                        <th class="px-3 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('sev')">Severity <span class="sort-icon opacity-30">⇅</span></th>
+                        <th class="px-3 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('system')">System <span class="sort-icon opacity-30">⇅</span></th>
+                        {% if spv == 'NAGPUR' %}<th class="px-3 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide whitespace-nowrap">Subsystem</th>{% endif %}
+                        <th class="px-3 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('first')">First Occ <span class="sort-icon opacity-30">⇅</span></th>
+                        <th class="px-3 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('last')">Last Occ <span class="sort-icon opacity-30">⇅</span></th>
+                        <th class="px-3 py-2 text-center text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('count')"><span id="occHeaderLabel">Occur</span> <span class="sort-icon opacity-30">⇅</span></th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100" id="alertsTbody">
                     <tr id="loadingRow">
-                        <td colspan="{% if spv == 'MBMT' or spv == 'UMT' %}8{% else %}9{% endif %}" class="px-6 py-10 text-center text-blue-500 text-sm animate-pulse">Building alarm summary…</td>
+                        <td colspan="{% if spv == 'NAGPUR' %}9{% else %}8{% endif %}" class="px-6 py-10 text-center text-blue-500 text-sm animate-pulse">Building alarm summary…</td>
                     </tr>
                 </tbody>
             </table>
@@ -440,7 +472,6 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
         <div class="flex-1 overflow-y-auto px-6 py-5 space-y-5">
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-gray-50 rounded-lg p-4 text-sm">
                 <div><p class="text-xs text-gray-400 mb-0.5">Vehicle</p><p class="font-mono font-semibold text-gray-800" id="modalVehicle">--</p></div>
-                <div><p class="text-xs text-gray-400 mb-0.5">DTC Code</p><p class="font-mono text-gray-700" id="modalDtcCode">--</p></div>
                 <div><p class="text-xs text-gray-400 mb-0.5">Severity</p><p id="modalSeverityBadge">--</p></div>
                 <div><p class="text-xs text-gray-400 mb-0.5">Event Time</p><p class="text-gray-700" id="modalEventTime">--</p></div>
                 <div><p class="text-xs text-gray-400 mb-0.5">System</p><p class="text-gray-700 capitalize" id="modalSystem">--</p></div>
@@ -600,15 +631,13 @@ const SUMMARY_DATA_URL   = "{% url 'vehicle:vehicle_alerts_summary_data' %}";
 const VEHICLE_DASHBOARD_URL = "{% url 'dashboard:vehicle_dashboard' %}";
 const NO_DATA = {{ no_data|yesno:"true,false" }};
 
-// Extra column next to Vehicle: DTC Code everywhere except NAGPUR, which
-// shows Subsystem instead (NAGPUR's DTC codes aren't reliable enough to
-// surface directly in the table).
+// DTC codes are never shown on this page. NAGPUR gets one extra column
+// (Subsystem); every other project has none.
 const SPV = "{{ spv|escapejs }}";
 const IS_NAGPUR = SPV === 'NAGPUR';
-// MBMT and UMT: the extra column is dropped from the table (and the export)
-// once the final data is generated; dtc_code is still used for grouping and
-// the DTC filter cards.
-const HIDE_DTC_COL = SPV === 'MBMT' || SPV === 'UMT';
+// dtc_code is still used internally (grouping rows, the alarm filter cards and the
+// events request) but is never displayed.
+const HIDE_DTC_COL = !IS_NAGPUR;
 const TABLE_COLS = HIDE_DTC_COL ? 8 : 9;
 
 // ── State ────────────────────────────────────────────────────────────────────
@@ -659,6 +688,12 @@ function fmtRelative(iso){
     return `${Math.round(hrs/24)}d ago`;
 }
 
+// Label for an alarm card. The counts API falls back to the code itself when an alarm has
+// no name; a code is never shown, so label it generically instead.
+function alarmLabel(item){
+    const name=(item&&item.name||'').toString().trim();
+    return (name && name!==item.dtc_code) ? formatDtcName(name) : 'Unnamed alarm';
+}
 function formatDtcName(name){
     if(!name) return name;
     let s = name.replace(/_/g, ' ').trim();
@@ -734,7 +769,7 @@ function renderDtcPanel(list, summaryOverride){
         c.dataset.code=item.dtc_code;
         c.innerHTML=`<div class="dtc-count">${item.count.toLocaleString()}</div>
             <div class="dtc-info">
-                <div class="dtc-name" title="${escHtml(formatDtcName(item.name))} (${escHtml(item.dtc_code)})">${escHtml(formatDtcName(item.name))}</div>
+                <div class="dtc-name" title="${escHtml(alarmLabel(item))}">${escHtml(alarmLabel(item))}</div>
             </div>`;
         c.onclick=()=>clickDtcCard(item.dtc_code);
         wrap.appendChild(c);
@@ -1049,26 +1084,23 @@ function renderTable(){
                        <span>${expandLabel}</span>
                    </button>
                </td>`;
-        // Extra column: DTC Code (everyone except NAGPUR) or Subsystem (NAGPUR).
-        // If Subsystem happens to duplicate the System column's value, show
-        // '--' instead — a column that just repeats an adjacent one is noise.
-        const extraColVal = IS_NAGPUR
-            ? ((grp.subsystem||'').trim().toLowerCase() === (grp.system||'').trim().toLowerCase() ? '' : grp.subsystem)
-            : grp.dtc_code;
-        const extraCell = HIDE_DTC_COL ? '' : `<td class="px-4 py-3 ${IS_NAGPUR?'text-xs text-gray-500 capitalize':'font-mono text-xs text-gray-600'} whitespace-nowrap">${escHtml((extraColVal||'--').toString().replace(/_/g,' '))}</td>`;
+        // Extra column (NAGPUR only): Subsystem. If it duplicates the System column's
+        // value, show '--' instead — a column that just repeats an adjacent one is noise.
+        const extraColVal = ((grp.subsystem||'').trim().toLowerCase() === (grp.system||'').trim().toLowerCase()) ? '' : grp.subsystem;
+        const extraCell = HIDE_DTC_COL ? '' : `<td class="px-3 py-3 text-xs text-gray-500 capitalize whitespace-nowrap">${escHtml((extraColVal||'--').toString().replace(/_/g,' '))}</td>`;
         tr.innerHTML=`
             ${firstCell}
-            <td class="px-4 py-3 font-mono font-semibold whitespace-nowrap">
+            <td class="px-3 py-3 font-mono font-semibold whitespace-nowrap">
                 <a href="${VEHICLE_DASHBOARD_URL}?registration_number=${encodeURIComponent(grp.vehicle)}"
                    onclick="event.stopPropagation()" data-vehicle-number="${escHtml(grp.vehicle)}"
                    class="text-blue-600 hover:text-blue-800 hover:underline">${escHtml(grp.vehicle)}</a>
             </td>
-            <td class="px-4 py-3 text-gray-700 max-w-xs truncate" title="${escHtml(grp.description)}">${escHtml(grp.description||'--')}</td>
-            <td class="px-4 py-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-xs font-semibold ${sevClass(sev)}">${escHtml(sev)}</span></td>
-            <td class="px-4 py-3 text-xs text-gray-500 capitalize whitespace-nowrap">${escHtml((grp.system||'--').replace(/_/g,' '))}</td>
+            <td class="px-3 py-3 text-gray-700 truncate" title="${escHtml(grp.description)}">${escHtml(grp.description||'--')}</td>
+            <td class="px-3 py-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-xs font-semibold ${sevClass(sev)}">${escHtml(sev)}</span></td>
+            <td class="px-3 py-3 text-xs text-gray-500 capitalize whitespace-nowrap">${escHtml((grp.system||'--').replace(/_/g,' '))}</td>
             ${extraCell}
-            <td class="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">${firstTs?fmtDateTime(firstTs):'--'}</td>
-            <td class="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">${lastOccTs?fmtDateTime(lastOccTs):'--'}</td>
+            <td class="px-3 py-3 text-xs text-gray-500 whitespace-nowrap">${firstTs?fmtDateTime(firstTs):'--'}</td>
+            <td class="px-3 py-3 text-xs text-gray-500 whitespace-nowrap">${lastOccTs?fmtDateTime(lastOccTs):'--'}</td>
             ${lastCell}`;
         // Clicking row (not the expand button) opens modal with first occurrence
         tr.addEventListener('click', e=>{
@@ -1125,9 +1157,9 @@ function makeSubRows(key, occurrences, refOf){
             : '';
         sub.innerHTML=`
             <td class="px-3 py-2 text-center text-gray-300 text-xs">${++rowIdx}</td>
-            <td class="px-4 py-2 text-gray-400 text-xs font-mono">↳</td>
-            <td class="px-4 py-2 text-gray-500 text-xs" colspan="${HIDE_DTC_COL ? 5 : 6}">${fmtDateTime(displayTs)}${countBadge}</td>
-            <td class="px-4 py-2 text-center">
+            <td class="px-3 py-2 text-gray-400 text-xs font-mono">↳</td>
+            <td class="px-3 py-2 text-gray-500 text-xs" colspan="${HIDE_DTC_COL ? 5 : 6}">${fmtDateTime(displayTs)}${countBadge}</td>
+            <td class="px-3 py-2 text-center">
                 <button class="text-xs text-blue-500 hover:text-blue-700 hover:underline" onclick="openAlertDetailRef('${refOf(occs[0])}')">Details</button>
             </td>`;
         rows.push(sub);
@@ -1156,7 +1188,7 @@ async function lazyLoadOccurrences(key, btn){
     loadingTr.innerHTML = `<td colspan="${TABLE_COLS}" class="px-6 py-3 text-center text-blue-500 text-xs">
         <span class="inline-flex items-center gap-2">
             <span class="animate-spin inline-block w-3.5 h-3.5 border-2 border-blue-200 border-t-blue-600 rounded-full"></span>
-            Loading events for ${escHtml(grp.vehicle)} · ${escHtml(grp.dtc_code)}…
+            Loading events for ${escHtml(grp.vehicle)}…
         </span></td>`;
     if(row) row.after(loadingTr);
 
@@ -1275,7 +1307,7 @@ function applyFilters(){
         const sevOk=!KNOWN_SEVS.has(sev)||activeSeverities.size===0||activeSeverities.has(sev)||(activeSeverities.has('Medium')&&sev==='Med');
         const sysOk=sysF==='all'||sys===sysF;
         const dtcOk=!activeDtcCode||_dtcMatch(dtc,activeDtcCode);
-        const qOk=!q||text.includes(q)||veh.toLowerCase().includes(q)||dtc.toLowerCase().includes(q);
+        const qOk=!q||text.includes(q)||veh.toLowerCase().includes(q);
         const show=sevOk&&sysOk&&dtcOk&&qOk;
         pr.style.display=show?'':'none';
         if(show){visible++;visibleVehicles.add(veh);}
@@ -1291,7 +1323,7 @@ function applyFilters(){
     document.getElementById('noResultsRow')?.remove();
     if(visible===0 && primaryRows.length>0){
         const hints=[];
-        if(activeDtcCode) hints.push(`DTC ${escHtml(activeDtcCode)}`);
+        if(activeDtcCode){ const sel=(COUNTS_LIST||[]).find(i=>_dtcMatch(i.dtc_code,activeDtcCode)); hints.push(sel ? `alarm “${escHtml(alarmLabel(sel))}”` : 'the selected alarm'); }
         if(activeSeverities.size && activeSeverities.size<4) hints.push([...activeSeverities].join('/')+' severity');
         if(sysF!=='all') hints.push(`system “${escHtml(sysF)}”`);
         if(q) hints.push(`search “${escHtml(q)}”`);
@@ -1363,10 +1395,10 @@ function openAlertDetailRef(ref){
 function _openDetail(a){
     if(!a) return;
     currentAlert=a;
-    document.getElementById('modalTitle').textContent=a.description||'Alert Details';
-    document.getElementById('modalSubtitle').textContent=`${a.vehicle_number}  ·  ${a.dtc_code||''}`;
+    // Header names the vehicle; the issue itself is shown once, in the Description block below.
+    document.getElementById('modalTitle').textContent='Alert Details';
+    document.getElementById('modalSubtitle').textContent=a.vehicle_number||'';
     document.getElementById('modalVehicle').textContent=a.vehicle_number||'--';
-    document.getElementById('modalDtcCode').textContent=a.dtc_code||'--';
     document.getElementById('modalDescription').textContent=a.description||'--';
     document.getElementById('modalSystem').textContent=(a.system||'--').replace(/_/g,' ');
     document.getElementById('modalSubsystem').textContent=(a.subsystem||'--').replace(/_/g,' ');
@@ -1414,11 +1446,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeAlertDetail();}
 function downloadTableCSV(){
     const rows = document.querySelectorAll('#alertsTbody tr.group-row');
     const lastCol = summaryMode ? 'Last Occurrence' : 'Occurrences';
-    // Extra column mirrors the table: DTC Code everywhere except NAGPUR,
-    // Subsystem for NAGPUR — never both, so the export doesn't carry a
-    // column the on-screen table doesn't show.
-    const extraHeader = IS_NAGPUR ? 'Subsystem' : 'DTC Code';
-    const headers = ['Vehicle','Description','Severity','System', ...(HIDE_DTC_COL ? [] : [extraHeader]), 'First Occurrence',lastCol,'Symptoms','Causes'];
+    // Mirrors the table: Subsystem for NAGPUR only, no DTC code anywhere.
+    const headers = ['Vehicle','Description','Severity','System', ...(HIDE_DTC_COL ? [] : ['Subsystem']), 'First Occurrence',lastCol,'Symptoms','Causes'];
     const lines = [headers.map(h=>`"${h}"`).join(',')];
 
     rows.forEach(tr=>{
@@ -1431,9 +1460,7 @@ function downloadTableCSV(){
             return(t&&(!m||t<m))?t:m;
         },'');
         const cell = v => `"${String(v||'').replace(/"/g,'""')}"`;
-        const extraVal = IS_NAGPUR
-            ? ((grp.subsystem||'').trim().toLowerCase() === (grp.system||'').trim().toLowerCase() ? '' : grp.subsystem)
-            : grp.dtc_code;
+        const extraVal = ((grp.subsystem||'').trim().toLowerCase() === (grp.system||'').trim().toLowerCase()) ? '' : grp.subsystem;
         lines.push([
             cell(grp.vehicle),
             cell(grp.description),
