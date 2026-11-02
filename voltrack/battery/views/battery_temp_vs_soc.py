@@ -55,7 +55,6 @@ _COMMON_TIME_COLS = [
 _BMS_RAW_INTANGLES_COLS = _COMMON_TIME_COLS + [
     "soc", "soh",
     "temperature_highest", "temperature_lowest",
-    "cell_temperature_highest", "cell_temperature_lowest",
     "voltage", "current",
     # Pack-level temps — fetch all so max_val can pick the true hottest
     "a_cell_temperature_highest", "b_cell_temperature_highest", "c_cell_temperature_highest",
@@ -74,7 +73,6 @@ _BMS_RAW_EKA_COLS = _COMMON_TIME_COLS + [
 
 _BMS_INTANGLES_COLS = _COMMON_TIME_COLS + [
     "soc",
-    "cell_temperature_highest", "cell_temperature_lowest",
     "a_battery_pack_soc",     "b_battery_pack_soc",
     "a_cell_temperature_highest", "a_cell_temperature_lowest",
     "b_cell_temperature_highest", "b_cell_temperature_lowest",
@@ -107,7 +105,6 @@ VENDOR_FIELD_MAP = {
     "intangles": {
         "temp_highest": [
             "temperature_highest",
-            "cell_temperature_highest",     # gti / jm_baxi / eim
             "hves1_highest_cell_temperature",
             "a_cell_temperature_highest",
             "b_cell_temperature_highest",
@@ -115,7 +112,6 @@ VENDOR_FIELD_MAP = {
         ],
         "temp_lowest": [
             "temperature_lowest",
-            "cell_temperature_lowest",      # gti / jm_baxi / eim
             "a_cell_temperature_lowest",
             "b_cell_temperature_lowest",
             "c_cell_temperature_lowest",   
@@ -432,8 +428,12 @@ def fetch_twins_temp_soc(vendor, spv, reg, date, page_size=5000, cursor=None, ti
         f"&registration_number={reg}"
     )
     if cursor:
-        # include both common cursor names just in case the service expects one
-        params += f"&cursor={cursor}&next_cursor={cursor}"
+        # TWINS expects only `cursor` on continuation requests (matches
+        # fetch_geo_adapter.py's proven-working pagination against the same
+        # TWINS API family). Sending an extra `next_cursor` param alongside it
+        # was a guess that could make TWINS mishandle/stop pagination early,
+        # truncating the "last 24h" series well before 24h of data was fetched.
+        params += f"&cursor={cursor}"
 
     url = f"{base}/fetch_temp_soc?{params}"
 
@@ -699,8 +699,9 @@ def battery_temp_vs_soc(request):
     # Fast path — render the page shell immediately.
     # All chart data is fetched client-side via the JSON API endpoint.
     ctx["lazy_load"] = True
-    template = "battery/battery_temp_vs_soc_embed.html" if is_embed else "battery/battery_temp_vs_soc.html"
-    return render(request, template, ctx)
+    # The modal uses the full chart page in embed mode. It contains the same
+    # lazy data loading, anomaly summary, and pack analysis as the main view.
+    return render(request, "battery/battery_temp_vs_soc.html", ctx)
 
 
 @login_required
@@ -904,17 +905,9 @@ def battery_temp_vs_soc_api(request):
             "intervention_logs":  intervention_logs,
         })
 
-    except requests.exceptions.RequestException:
-        logger.exception("temp-vs-soc API: upstream data request failed")
-        return JsonResponse(
-            {"error": "The data service is temporarily unavailable. Please try again in a few minutes."},
-            status=502,
-        )
-    except Exception:
-        logger.exception("temp-vs-soc API: unexpected error")
-        return JsonResponse(
-            {"error": "Something went wrong while loading this data. Please try again."},
-            status=500,
-        )
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"error": f"API error: {str(e)[:200]}"}, status=500)
+    except Exception as e:
+        return JsonResponse({"error": f"Unexpected error: {str(e)[:200]}"}, status=500)
 
 
