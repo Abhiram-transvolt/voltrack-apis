@@ -268,6 +268,17 @@ python partition_maintenance.py                                 # create ahead, 
 
 Run the rollup before partition maintenance. A partition is only dropped once its day has been rolled up.
 
+### API key expiry reminders
+
+`token_expiry_reminder.py` runs daily at 09:00 IST on ECS: an EventBridge Scheduler rule (`voltrack-apis-<env>-token-expiry-reminder`, defined in `cloudformation/voltrack-apis-service.yaml`) starts a one-off Fargate task from the same image. It is enabled in prod only; dev/uat have the rule DISABLED. The Helm CronJob in `helm/` is the legacy equivalent and is not used by the Jenkins/ECS pipeline and asks CNS to email a reminder for every key in `tmpl_api_auth` whose `ttl` is within 7 days. CNS sends only at 7/3/2/1 days left and never twice, so re-running is safe. The email's "Refresh token" button opens that key's page in the admin panel (`/admin/access_control/apiauth/<id>/change/`).
+
+```bash
+python token_expiry_reminder.py --dry-run     # list what would be sent
+python token_expiry_reminder.py               # send
+```
+
+Needs `CNS_ACCESS_KEY` (Email service enabled) in the `voltrack-apis-<env>-config` Secrets Manager secret, and `TOKEN_EXPIRY_REFRESH_BASE_URL` (the public https base URL, on a domain CNS allows; the ECS task sets it to `https://<HostHeader>`, and it must be the base only, without `/admin/...`). Run history and errors are in the `/ecs/voltrack-apis-<env>` log group, stream prefix `token-reminder`. Optional: `CNS_BASE_URL`, `TOKEN_EXPIRY_SYSTEM_NAME`.
+
 ---
 
 ## Deployment

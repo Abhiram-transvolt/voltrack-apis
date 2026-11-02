@@ -291,3 +291,36 @@ def test_column_metadata():
     assert set(m.SUMMARY_COLUMNS) <= set(m.ALL_COLUMNS)
     assert m.ALL_COLUMNS[:2] == ["id", "registration_number"]
     assert m.ALL_COLUMNS[-2:] == ["created_at", "updated_at"]
+
+
+# ---------------------------------------------------------
+# battery_passport_id: NOT NULL + UNIQUE in the real table
+# ---------------------------------------------------------
+def test_create_generates_battery_passport_id(client, mock_db_session):
+    import uuid
+    calls = _capture(mock_db_session, rows=[{"id": 1}])
+    client.post(BASE, json={"registration_number": REG})
+    uuid.UUID(calls[0][1]["battery_passport_id"])  # valid uuid
+
+
+def test_create_keeps_supplied_battery_passport_id(client, mock_db_session):
+    calls = _capture(mock_db_session, rows=[{"id": 1}])
+    client.post(BASE, json={"registration_number": REG, "battery_passport_id": "ABC-1"})
+    assert calls[0][1]["battery_passport_id"] == "ABC-1"
+
+
+def test_bulk_generates_unique_passport_ids_not_overwritten_on_conflict(client, mock_db_session):
+    calls = _capture(mock_db_session)
+    items = [{"registration_number": "MH12AB0001", "depot": "A"}, {"registration_number": "MH12AB0002", "depot": "A"}]
+    client.post(f"{BASE}/bulk", json={"items": items})
+    sql, rows = calls[0]
+    assert rows[0]["battery_passport_id"] != rows[1]["battery_passport_id"]
+    assert "battery_passport_id = EXCLUDED" not in sql
+
+
+def test_integrity_error_names_the_real_constraint(client, mock_db_session):
+    orig = MagicMock()
+    orig.diag.constraint_name = "battery_master_battery_passport_id_ef41313d_uniq"
+    mock_db_session.execute.side_effect = IntegrityError("stmt", {}, orig)
+    r = client.post(BASE, json={"registration_number": REG, "battery_passport_id": "X"})
+    assert r.status_code == 409 and "battery_passport_id" in r.json()["detail"]

@@ -44,6 +44,12 @@ Parameters:
     Type: String
     Default: '1024'
 
+Conditions:
+  # The daily API-key expiry reminder emails CNS's fixed recipient list, so only
+  # prod runs it for real. dev/uat get the same resources but the schedule is
+  # DISABLED (flip it in the console, or run the task by hand, to test there).
+  IsProd: !Equals [!Ref Environment, prod]
+
 Resources:
   LogGroup:
     Type: AWS::Logs::LogGroup
@@ -385,3 +391,123 @@ Resources:
           Value: voltrack-apis
         - Key: env
           Value: !Ref Environment
+
+  # ---------------------------------------------------------------------------
+  # Daily API-key expiry reminder (token_expiry_reminder.py)
+  #
+  # EventBridge Scheduler starts a one-off Fargate task from the same image at
+  # 09:00 IST every day. The task asks CNS to email a reminder for every API key
+  # in tmpl_api_auth that expires within 7 days; CNS only sends on 7/3/2/1 days
+  # left and never twice, so a retry or re-run is harmless.
+  #
+  # REQUIRED in the voltrack-apis-<env>-config secret before the first run:
+  #   CNS_ACCESS_KEY  (a CNS access key with the Email service enabled)
+  # Only this one-off task references it, so the API service is unaffected if
+  # it is missing - the daily run just fails and shows up in the logs.
+  # ---------------------------------------------------------------------------
+  TokenReminderTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub voltrack-apis-${Environment}-token-reminder
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      Cpu: '256'
+      Memory: '512'
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      # No TaskRoleArn on purpose: the job only talks to Postgres and CNS over
+      # the network, so it needs none of the API's Athena/Glue/S3 permissions.
+      ContainerDefinitions:
+        - Name: token-reminder
+          Image: !Sub 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-apis:${ImageTag}
+          Essential: true
+          Command:
+            - python
+            - token_expiry_reminder.py
+          Environment:
+            # Where the email's "Refresh token" button goes: the admin page of
+            # the expiring key, on this env's public host (must be a domain CNS
+            # allows). The script appends /admin/access_control/apiauth/<id>/change/.
+            - Name: TOKEN_EXPIRY_REFRESH_BASE_URL
+              Value: !Sub 'https://${HostHeader}'
+            - Name: TOKEN_EXPIRY_SYSTEM_NAME
+              Value: Voltrack APIs
+          Secrets:
+            - Name: VOLTRACK_PROD_DB_URL
+              ValueFrom: !Sub '${SecretArn}:VOLTRACK_PROD_DB_URL::'
+            - Name: CNS_ACCESS_KEY
+              ValueFrom: !Sub '${SecretArn}:CNS_ACCESS_KEY::'
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: ap-south-1
+              awslogs-stream-prefix: token-reminder
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment
+
+  TokenReminderSchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub voltrack-apis-${Environment}-token-reminder-scheduler-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: RunTokenReminderTask
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecs:RunTask
+                # Any revision of this one task-definition family, on this cluster only.
+                Resource: !Sub arn:aws:ecs:ap-south-1:${AWS::AccountId}:task-definition/voltrack-apis-${Environment}-token-reminder:*
+                Condition:
+                  ArnEquals:
+                    ecs:cluster: !Sub arn:aws:ecs:ap-south-1:${AWS::AccountId}:cluster/${ClusterName}
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt ExecutionRole.Arn
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment
+
+  TokenReminderSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub voltrack-apis-${Environment}-token-expiry-reminder
+      Description: Daily 09:00 IST - email reminders (via CNS) for API keys expiring within 7 days
+      ScheduleExpression: cron(0 9 * * ? *)
+      ScheduleExpressionTimezone: Asia/Kolkata
+      FlexibleTimeWindow:
+        Mode: 'OFF'
+      State: !If [IsProd, ENABLED, DISABLED]
+      Target:
+        Arn: !Sub arn:aws:ecs:ap-south-1:${AWS::AccountId}:cluster/${ClusterName}
+        RoleArn: !GetAtt TokenReminderSchedulerRole.Arn
+        EcsParameters:
+          TaskDefinitionArn: !Ref TokenReminderTaskDefinition
+          TaskCount: 1
+          LaunchType: FARGATE
+          NetworkConfiguration:
+            AwsvpcConfiguration:
+              Subnets: !Ref SubnetIds
+              SecurityGroups:
+                - !Ref TaskSecurityGroupId
+              AssignPublicIp: ENABLED
+        RetryPolicy:
+          MaximumRetryAttempts: 2
+          MaximumEventAgeInSeconds: 3600

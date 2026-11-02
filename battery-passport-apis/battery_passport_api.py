@@ -18,6 +18,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 import json
 import logging
 import time
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.encoders import jsonable_encoder
@@ -203,7 +204,7 @@ class BatteryPassportBulk(BaseModel):
 WRITABLE_COLUMNS = list(BatteryPassportBase.model_fields.keys())
 JSON_COLUMNS = {c for c in WRITABLE_COLUMNS if c.startswith(("component_materials_", "hazardous_substances_"))}
 # NOT NULL in the DB: a null from the caller means "leave default", never "set NULL".
-NOT_NULL_COLUMNS = JSON_COLUMNS | {"status"}
+NOT_NULL_COLUMNS = JSON_COLUMNS | {"status", "battery_passport_id"}
 
 ALL_COLUMNS = ["id", "registration_number"] + WRITABLE_COLUMNS + ["created_at", "updated_at"]
 SUMMARY_COLUMNS = [
@@ -225,6 +226,24 @@ def _prepare(values: Dict[str, Any]) -> Dict[str, Any]:
             continue
         out[k] = json.dumps(v) if k in JSON_COLUMNS else v
     return out
+
+
+def _fill_insert_defaults(values: Dict[str, Any]) -> None:
+    """Defaults for NOT NULL columns the DB has no default for (insert only)."""
+    values.setdefault("status", DEFAULT_STATUS)
+    values.setdefault("battery_passport_id", str(uuid.uuid4()))  # NOT NULL + UNIQUE in the DB
+    for c in JSON_COLUMNS:
+        values.setdefault(c, "[]")
+
+
+def _conflict_detail(exc: IntegrityError, reg: Optional[str] = None) -> str:
+    """Name the real violated constraint instead of assuming a duplicate registration."""
+    name = getattr(getattr(exc.orig, "diag", None), "constraint_name", "") or ""
+    if "battery_passport_id" in name:
+        return "battery_passport_id is already used by another record."
+    if "registration_number" in name:
+        return f"Battery passport for '{reg}' already exists." if reg else "registration_number already exists."
+    return "Request conflicts with existing data (integrity constraint)."
 
 
 def _row(r) -> Dict[str, Any]:
@@ -334,9 +353,7 @@ def get_battery_passport(registration_number: str, db: Session = Depends(get_db)
 @router.post("/battery-passport", status_code=status.HTTP_201_CREATED)
 def create_battery_passport(payload: BatteryPassportCreate, db: Session = Depends(get_db)):
     values = _prepare(payload.model_dump(exclude_unset=True))
-    values.setdefault("status", DEFAULT_STATUS)
-    for c in JSON_COLUMNS:
-        values.setdefault(c, "[]")
+    _fill_insert_defaults(values)
     now = datetime.now(IST)
     values.update(created_at=now, updated_at=now)
 
@@ -349,10 +366,10 @@ def create_battery_passport(payload: BatteryPassportCreate, db: Session = Depend
     try:
         row = db.execute(sql, values).mappings().one()
         db.commit()
-    except IntegrityError:
+    except IntegrityError as e:
         db.rollback()
-        raise HTTPException(status_code=409,
-                            detail=f"Battery passport for '{payload.registration_number}' already exists.")
+        logger.warning("create_battery_passport conflict: %s", e.orig)
+        raise HTTPException(status_code=409, detail=_conflict_detail(e, payload.registration_number))
     except Exception:
         db.rollback()
         logger.exception("create_battery_passport failed")
@@ -380,6 +397,9 @@ def update_battery_passport(registration_number: str, payload: BatteryPassportBa
             RETURNING {', '.join(ALL_COLUMNS)}
         """), values).mappings().first()
         db.commit()
+    except IntegrityError as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=_conflict_detail(e, reg))
     except Exception:
         db.rollback()
         logger.exception("update_battery_passport failed")
@@ -415,9 +435,7 @@ def bulk_upsert_battery_passports(payload: BatteryPassportBulk, db: Session = De
         provided = frozenset(values) - {"registration_number"}
         row = dict(values)
         # insert-only defaults for NOT NULL columns the item didn't send
-        row.setdefault("status", DEFAULT_STATUS)
-        for c in JSON_COLUMNS:
-            row.setdefault(c, "[]")
+        _fill_insert_defaults(row)
         row.update(created_at=now, updated_at=now)
         groups.setdefault(provided, []).append(row)
 
@@ -432,6 +450,10 @@ def bulk_upsert_battery_passports(payload: BatteryPassportBulk, db: Session = De
                     {', '.join(f'{c} = EXCLUDED.{c}' for c in update_cols)}
             """), rows)
         db.commit()
+    except IntegrityError as e:
+        db.rollback()
+        logger.warning("bulk_upsert_battery_passports conflict: %s", e.orig)
+        raise HTTPException(status_code=409, detail=_conflict_detail(e))
     except Exception:
         db.rollback()
         logger.exception("bulk_upsert_battery_passports failed")

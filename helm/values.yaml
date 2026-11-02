@@ -21,6 +21,14 @@ ingress:
   host: voltrack-apis.transvolt.org
   tlsSecret: voltrack-prod-tls
 
+# Daily email reminder (via CNS) for API keys expiring within 7 days.
+# refreshBaseUrl defaults to https://<ingress.host>; the "Refresh token" button
+# opens <refreshBaseUrl>/admin/access_control/apiauth/<id>/change/. That domain
+# must be allowed by CNS. CNS_ACCESS_KEY goes in the secrets.appEnv secret.
+tokenExpiry:
+  schedule: "30 3 * * *"   # 03:30 UTC = 09:00 IST
+  refreshBaseUrl: ""
+
 secrets:
   appEnv: voltrack-api-env
   ecr: ecr-secret
