@@ -923,14 +923,14 @@
                     if (onPage && !hasRenderedFirstPage && data.has_more) {
                         hasRenderedFirstPage = true;
                         const pageData = {
-                            rawTimestamps,
+                            rawTimestamps: [...rawTimestamps],
                             timestamps: rawTimestamps.map(timestamp => {
                                 const parsed = new Date(timestamp);
                                 return `${String(parsed.getHours()).padStart(2, '0')}:${String(parsed.getMinutes()).padStart(2, '0')}`;
                             }),
-                            packVoltA,
-                            packVoltB,
-                            packVoltC
+                            packVoltA: [...packVoltA],
+                            packVoltB: [...packVoltB],
+                            packVoltC: [...packVoltC]
                         };
                         onPage(pageData, false);
                     }
@@ -2008,11 +2008,13 @@
             async function fetchFullDayData() {
                 const loader = document.getElementById('drawerPackLoader');
                 loader.classList.remove('hidden');
+                let hasPartialData = false;
                 
                 try {
                     const trendChart = drawerPackChart;
                     const fullDayData = await fetchFullDayChartData(v.registration_number, worstDateStr, (pageData, isComplete) => {
                         if (isComplete || drawerPackChart !== trendChart) return;
+                        hasPartialData = true;
                         const renderStartedAt = performance.now();
                         const pageDelta = pageData.packVoltA.map((value, index) => {
                             const values = [value, pageData.packVoltB[index], pageData.packVoltC[index]]
@@ -2137,7 +2139,9 @@
                     updateChartWithTiming(drawerPackChart, 'drawer complete data', completeRenderStartedAt);
                 } catch(e) {
                     console.error("Error fetching full day data:", e);
-                    document.getElementById('drawerPackTitle').textContent = `Failed to fetch data for ${formatDay(worstDateStr)}`;
+                    document.getElementById('drawerPackTitle').textContent = hasPartialData
+                        ? `Full Day Trend (${formatDay(worstDateStr)}) - partial data (failed to load remaining pages)`
+                        : `Failed to fetch data for ${formatDay(worstDateStr)}`;
                 } finally {
                     loader.classList.add('hidden');
                 }
@@ -2349,11 +2353,13 @@
             async function fetchTableModalFullDayData() {
                 const loader = document.getElementById('tableModalPackLoader');
                 loader.classList.remove('hidden');
+                let hasPartialData = false;
                 
                 try {
                     const trendChart = tableModalTrendChart;
                     const fullDayData = await fetchFullDayChartData(v.registration_number, worstDateStr, (pageData, isComplete) => {
                         if (isComplete || tableModalTrendChart !== trendChart) return;
+                        hasPartialData = true;
                         const renderStartedAt = performance.now();
                         const pageDelta = pageData.packVoltA.map((value, index) => {
                             const values = [value, pageData.packVoltB[index], pageData.packVoltC[index]]
@@ -2408,7 +2414,9 @@
                     updateChartWithTiming(tableModalTrendChart, 'table modal complete data', completeRenderStartedAt);
                 } catch(e) {
                     console.error("Error fetching full day data for table modal:", e);
-                    document.getElementById('tableModalTrendTitle').textContent = `Failed to fetch data for ${formatDay(worstDateStr)}`;
+                    document.getElementById('tableModalTrendTitle').textContent = hasPartialData
+                        ? `Full Day Trend (${formatDay(worstDateStr)}) - partial data (failed to load remaining pages)`
+                        : `Failed to fetch data for ${formatDay(worstDateStr)}`;
                 } finally {
                     loader.classList.add('hidden');
                 }
