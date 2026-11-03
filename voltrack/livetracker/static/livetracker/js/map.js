@@ -1140,7 +1140,10 @@ function createBusIcon(zoom, heading = 0, latitude = 0) {
   function getVehicleState(latest) {
     const speed = latest.gps_speed ?? latest.speed ?? 0;
     const vehicleStatus = (latest.vehicle_status || '').toLowerCase();
+    // charging_status: from TWINS when sent, else inferred server-side from live
+    // BMS pack current (see get_live_charging_map in livetracker/views.py)
     const isCharging = vehicleStatus.includes('charging') ||
+      Number(latest.charging_status) === 1 ||
       (speed < 1 && latest.battery_voltage > 300);
 
     if (isCharging) {

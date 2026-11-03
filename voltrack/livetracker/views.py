@@ -5,6 +5,7 @@ from django.views.decorators.http import require_http_methods
 from django.views.decorators.csrf import csrf_exempt
 from django.contrib.auth.decorators import login_required
 from django.utils import timezone
+from collections import defaultdict
 from datetime import timedelta, datetime
 from django.conf import settings
 from django.core.cache import cache
@@ -1227,71 +1228,10 @@ def compute_timebox_timeline_data() -> dict:
         else:
             logger.info(f"🚀 Processing timeline data for {len(vehicle_numbers)} vehicles (including {synced_vehicles} newly synced)")
             
-            # Step 4: Convert fetch_geo data to timeline format and process with timebox
-            # Fetch dense 24hr data for all vehicles in ONE batch fetch_combined call
-            # (no registration_number = returns all vehicles, same as fetch_geo but denser)
-            twins_url = settings.TWINS_API_URL
-            twins_token = settings.TWINS_API_TOKEN
-            timebox_input = {}
-
-            def _normalize_pt(pt, vehicle_no):
-                lat = float(pt.get('latitude', 0)) if pt.get('latitude') else 0
-                lon = float(pt.get('longitude', 0)) if pt.get('longitude') else 0
-                speed = float(pt.get('speed', 0)) if pt.get('speed') is not None else 0
-                raw_status = pt.get('vehicle_status', '')
-                vehicle_status = raw_status if raw_status else ('traveling' if speed > 1 else 'yard')
-                raw_gps_time = pt.get('gps_time')
-                if isinstance(raw_gps_time, int):
-                    from datetime import timezone as _tz
-                    gps_time_str = datetime.fromtimestamp(raw_gps_time, tz=_tz.utc).isoformat()
-                elif isinstance(raw_gps_time, datetime):
-                    gps_time_str = raw_gps_time.isoformat()
-                else:
-                    gps_time_str = raw_gps_time
-                return {
-                    'latitude': lat,
-                    'longitude': lon,
-                    'vehicle_status': vehicle_status,
-                    'gps_time': gps_time_str,
-                    'event_datetime': pt.get('event_datetime'),
-                    'speed': speed,
-                    'odometer': float(pt.get('odometer', 0)) if pt.get('odometer') else 0,
-                    'registration_number': vehicle_no,
-                    'last_connected': gps_time_str,
-                    'gps_location': f"{lat},{lon}",
-                    'soc': int(pt.get('soc', 0)) if pt.get('soc') else 0,
-                }
-
-            _FC_CACHE_KEY = 'timebox_fc_batch'
-            _FC_CACHE_TTL = 300  # 5 minutes
-
-            all_vehicles_raw = cache.get(_FC_CACHE_KEY)
-            if all_vehicles_raw is not None:
-                logger.info(f"✅ fetch_combined cache hit: {len(all_vehicles_raw)} vehicles")
-            else:
-                # This runs inside the background snapshot build, so fetch synchronously.
-                try:
-                    _vendor = getattr(settings, 'TWINS_VENDOR', 'intangles')
-                    _spv = getattr(settings, 'TWINS_SPV', 'ultratech')
-                    resp = requests.get(
-                        f"{twins_url}fetch_points?spv={_spv}&vendor={_vendor}&page_size=5000",
-                        headers={'Authorization': f'Bearer {twins_token}'},
-                        timeout=90,
-                    )
-                    resp.raise_for_status()
-                    all_vehicles_raw = resp.json().get('vehicles', {})
-                    cache.set(_FC_CACHE_KEY, all_vehicles_raw, _FC_CACHE_TTL)
-                    logger.info(f"✅ fetch_combined fetched: {len(all_vehicles_raw)} vehicles")
-                except Exception as exc:
-                    logger.warning(f"⚠️ fetch_combined fetch failed, using fetch_geo data: {exc}")
-                    all_vehicles_raw = {}
-
-            for vno in vehicle_numbers:
-                vdata = all_vehicles_raw.get(vno, [])
-                if vdata:
-                    timebox_input[vno] = [_normalize_pt(pt, vno) for pt in vdata]
-                else:
-                    timebox_input[vno] = timebox_vehicles_data.get(vno, [])
+            # Step 4: Run the timebox engine on the full 24h of points fetched above.
+            # (A follow-up un-windowed fetch_points call used to replace this with only the
+            # API's default recent page, ~15 min, so timelines showed just the last few phases.)
+            timebox_input = {vno: timebox_vehicles_data[vno] for vno in vehicle_numbers}
 
             # Process with timebox engine
             timeline_data = {}
@@ -1305,7 +1245,7 @@ def compute_timebox_timeline_data() -> dict:
                         'latest_trip_duration_seconds': result.get('latest_trip_duration_seconds'),
                         'current_trip_duration_seconds': result.get('current_trip_duration_seconds'),
                         'current_segment_start_ts': result.get('current_segment_start_ts'),
-                        'data_source': 'fetch_combined (real-time GPS)'
+                        'data_source': 'fetch_points (24h GPS)'
                     }
                 except Exception as e:
                     logger.warning(f"⚠️ Timebox processing failed for {vehicle_no}: {e}")
@@ -3072,6 +3012,93 @@ def smartfastapi_proxy(request):
         return JsonResponse({'error': 'Request timeout'}, status=504)
 
 
+LIVE_CHARGING_CACHE_TTL = 60
+LIVE_CHARGING_WINDOW_MIN = 20     # how much live BMS data to pull
+LIVE_CHARGING_RECENT_SEC = 300    # judge each vehicle on its latest 5 min of readings
+LIVE_CHARGING_MAX_AGE_SEC = 1200  # ignore vehicles whose newest BMS reading is older than this
+LIVE_CHARGING_CURRENT_A = -100    # negative current = charging; BMS charging_state=1 sits at -130..-250 A
+LIVE_CHARGING_TAPER_A = -30       # end-of-charge taper near 100% SoC: lower current, but SoC still rising
+LIVE_CHARGING_SPIKE_A = -1000     # charging_state=3 has impossible spikes down to ~-6400 A
+
+
+def get_live_charging_map(vendor, spv):
+    """Return {registration_number: {'charging': bool, 'current_a': float, 'soc_delta': float}}.
+
+    BMS charging_state (1=charging, -2=paused, 4=full, 3=not charging) only lands in
+    bms-raw-parsed a day late, so live charging is inferred from TWINS fetch_temp_soc
+    pack current instead: median current over the latest 5 min at or below -100 A with
+    SoC not falling, or at or below -30 A with SoC rising (taper before full). The median
+    also rides through short -2 pauses inside a charge.
+    """
+    cache_key = f'livetracker_live_charging_{vendor}_{spv}'
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    import pytz as _pytz
+    import statistics
+    now_ist = datetime.now(_pytz.timezone('Asia/Kolkata'))
+    # fetch_temp_soc reads start_time/end_time as IST
+    params = {
+        'vendor': vendor,
+        'spv': spv,
+        'page_size': 5000,
+        'start_time': (now_ist - timedelta(minutes=LIVE_CHARGING_WINDOW_MIN)).strftime('%Y-%m-%d %H:%M:%S'),
+        'end_time': now_ist.strftime('%Y-%m-%d %H:%M:%S'),
+    }
+    readings = defaultdict(list)
+    try:
+        for _ in range(10):
+            resp = requests.get(
+                f"{settings.TWINS_API_URL}fetch_temp_soc",
+                params=params,
+                headers={'Authorization': f'Bearer {settings.TWINS_API_TOKEN}'},
+                timeout=20,
+            )
+            resp.raise_for_status()
+            body = resp.json()
+            for reg, pts in (body.get('vehicles') or {}).items():
+                readings[reg].extend(pts)
+            if not body.get('has_more') or not body.get('next_cursor'):
+                break
+            params['cursor'] = body['next_cursor']
+    except Exception as exc:
+        logger.warning(f"Live charging lookup failed ({vendor}/{spv}): {exc}")
+        cache.set(cache_key, {}, 15)
+        return {}
+
+    result = {}
+    now_ts = now_ist.timestamp()
+    for reg, pts in readings.items():
+        pts = [
+            p for p in pts
+            if isinstance(p.get('gps_time'), (int, float))
+            and p.get('current') is not None
+            and float(p['current']) > LIVE_CHARGING_SPIKE_A
+        ]
+        if not pts:
+            continue
+        pts.sort(key=lambda p: p['gps_time'])
+        newest = pts[-1]['gps_time']
+        if now_ts - newest > LIVE_CHARGING_MAX_AGE_SEC:
+            continue
+        recent = [p for p in pts if p['gps_time'] >= newest - LIVE_CHARGING_RECENT_SEC]
+        if len(recent) < 3:
+            continue
+        current = statistics.median(float(p['current']) for p in recent)
+        socs = [float(p['soc']) for p in pts if p.get('soc') is not None]
+        soc_delta = socs[-1] - socs[0] if len(socs) >= 2 else 0
+        result[reg] = {
+            'charging': (current <= LIVE_CHARGING_CURRENT_A and soc_delta >= 0)
+                        or (current <= LIVE_CHARGING_TAPER_A and soc_delta > 0),
+            'current_a': round(current, 1),
+            'soc_delta': soc_delta,
+        }
+
+    cache.set(cache_key, result, LIVE_CHARGING_CACHE_TTL)
+    return result
+
+
 @login_required
 @require_http_methods(["GET"])
 def twins_api_proxy(request):
@@ -3148,6 +3175,23 @@ def twins_api_proxy(request):
                 if isinstance(raw_gps, int):
                     pt['gps_time'] = datetime.fromtimestamp(raw_gps, tz=_ist_tz).strftime('%Y-%m-%dT%H:%M:%S')
                 pt['last_connected'] = pt.get('gps_time') or pt.get('event_datetime')
+
+        # TWINS sends no charging flag for some SPVs (e.g. ultratech): add one from live pack current.
+        charging_map = get_live_charging_map(vendor, spv)
+        for reg, pts in vehicles_raw.items():
+            if not isinstance(pts, list) or not pts:
+                continue
+            # SOC is sparse per point: show the newest SOC from any of the points (newest first)
+            if pts[0].get('soc') is None:
+                pts[0]['soc'] = next((p['soc'] for p in pts if p.get('soc') is not None), None)
+            info = charging_map.get(reg)
+            speed = pts[0].get('speed') or 0
+            is_charging = bool(info and info['charging'] and float(speed) < 1)
+            for pt in pts:
+                if pt.get('charging_status') is None:
+                    pt['charging_status'] = 1 if is_charging else 0
+                if info:
+                    pt.setdefault('battery_current', info['current_a'])
 
         cache.set(_CACHE_KEY, data, _CACHE_TTL)
         return JsonResponse(data, safe=True)

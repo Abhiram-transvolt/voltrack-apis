@@ -6,6 +6,7 @@ with automatic pagination to handle server-side chunked encoding issues.
 import logging
 import requests
 import json
+import time
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Tuple
 from collections import defaultdict
@@ -101,12 +102,24 @@ class FetchGeoAdapter:
             )
 
             try:
-                batch_vehicles = self._fetch_batch(
-                    vendor=vendor,
-                    spv=spv,
-                    start_time=current_start,
-                    end_time=batch_end
-                )
+                # TWINS returns occasional 502s; retry so one blip doesn't drop an hour of data
+                for attempt in range(1, 4):
+                    try:
+                        batch_vehicles = self._fetch_batch(
+                            vendor=vendor,
+                            spv=spv,
+                            start_time=current_start,
+                            end_time=batch_end
+                        )
+                        break
+                    except (requests.exceptions.RequestException, json.JSONDecodeError) as e:
+                        if attempt == 3:
+                            raise
+                        logger.warning(
+                            f"Batch {batch_num} attempt {attempt} failed "
+                            f"({type(e).__name__}), retrying in {attempt * 5}s"
+                        )
+                        time.sleep(attempt * 5)
 
                 # Merge vehicle data from this batch
                 if batch_vehicles:
@@ -170,7 +183,7 @@ class FetchGeoAdapter:
             'spv': spv,
             'start_time': start_time.strftime('%Y-%m-%d %H:%M:%S'),
             'end_time': end_time.strftime('%Y-%m-%d %H:%M:%S'),
-            'page_size': 1000,
+            'page_size': 5000,  # API max; fewer round trips for the 24h timebox fetch
         }
 
         all_vehicles = defaultdict(list)
@@ -197,15 +210,16 @@ class FetchGeoAdapter:
                 for point in points:
                     try:
                         soc_raw = point.get('soc')
+                        speed = float(point.get('speed') or 0)
+                        # Some SPVs (e.g. ultratech) send no vehicle_status: infer it from speed
+                        raw_status = point.get('vehicle_status') or ('traveling' if speed > 1 else 'yard')
                         processed_point = {
                             'latitude': float(point.get('latitude', 0)),
                             'longitude': float(point.get('longitude', 0)),
-                            'vehicle_status': self._normalize_vehicle_status(
-                                point.get('vehicle_status', 'traveling')
-                            ),
+                            'vehicle_status': self._normalize_vehicle_status(raw_status),
                             'gps_time': self._parse_datetime(point.get('gps_time')),
                             'event_datetime': self._parse_datetime(point.get('event_datetime')),
-                            'speed': float(point.get('speed', 0)),
+                            'speed': speed,
                             'odometer': float(point.get('vcu_odometer') or point.get('odometer') or 0),
                             'soc': float(soc_raw) if soc_raw is not None else None,
                             'registration_number': reg_no,
