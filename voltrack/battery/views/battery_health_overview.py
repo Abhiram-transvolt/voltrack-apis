@@ -59,6 +59,14 @@ NEW_API_PROJECTS = {'ULTRATECH', 'NAGPUR', 'MBMT', 'UMT', 'STAR_CEMENT'}
 # Projects that need a wider lookback because their SOH data is not updated regularly.
 STALE_API_PROJECTS = {'MBMT', 'UMT'}
 
+# Fleets whose telematics don't report SoH yet: the page shows "Coming soon" and
+# none of its data endpoints call the SOH API.
+COMING_SOON_PROJECTS = {'VECV', 'GTI', 'JM_BAXI'}
+
+
+def _is_coming_soon(project):
+    return str(project or '').strip().upper() in COMING_SOON_PROJECTS
+
 # Odometer floors. MBMT/UMT report odometer values that only become trustworthy
 # once the vehicle has real distance on it, so anything at or below the floor is
 # treated as "not reported" instead of being shown or plotted.
@@ -527,6 +535,15 @@ def battery_health_overview(request):
 
     selected_project = request.session.get('selected_project', 'ULTRATECH')
 
+    if _is_coming_soon(selected_project):
+        return render(request, 'battery/battery_health_overview.html', {
+            'coming_soon':      True,
+            'selected_project': selected_project,
+            'total_vehicles':   0,
+            'health_distribution': {'healthy': 0, 'warning': 0, 'critical': 0, 'unknown': 0},
+            'history_window_label': '',
+        })
+
     # v11: MBMT/UMT/STAR_CEMENT moved onto the daily-SOH endpoint, MBMT/UMT
     # odometer floored — old cached contexts are not comparable.
     cache_key      = f"battery_health_overview:v11:{selected_project}"
@@ -842,6 +859,9 @@ def fleet_soh_trend_60d_api(request):
     """AJAX endpoint: return 60-day fleet average SOH trend as JSON."""
     selected_project = request.session.get('selected_project', 'ULTRATECH')
 
+    if _is_coming_soon(selected_project):
+        return JsonResponse({'coming_soon': True})
+
     cache_key = f"fleet_soh_trend_60d:v2:{selected_project}"
     cached = cache.get(cache_key)
     if cached:
@@ -988,6 +1008,9 @@ def fleet_soh_lifetime_api(request):
     seen that week). Intended for the all-vehicles lifetime SOH line chart.
     """
     selected_project = request.session.get('selected_project', 'ULTRATECH')
+
+    if _is_coming_soon(selected_project):
+        return JsonResponse({'coming_soon': True})
 
     cache_key = f"fleet_soh_lifetime:v1:{selected_project}"
     cached = cache.get(cache_key)
@@ -1170,6 +1193,9 @@ def fleet_soh_degradation_api(request):
     Response: {'flagged': [...], 'series': [...], 'fleet_median': [...], 'stats': {...}}
     """
     selected_project = request.session.get('selected_project', 'ULTRATECH')
+
+    if _is_coming_soon(selected_project):
+        return JsonResponse({'coming_soon': True})
 
     cache_key = f"fleet_soh_degradation:v1:{selected_project}"
     cached = cache.get(cache_key)
@@ -1406,6 +1432,9 @@ def vehicle_soh_history_api(request):
     # Accept spv override from GET param so AJAX callers can pass it explicitly
     spv_param = request.GET.get('spv', '').strip().upper()
     selected_project = spv_param if spv_param else request.session.get('selected_project', 'ULTRATECH')
+
+    if _is_coming_soon(selected_project):
+        return JsonResponse({'coming_soon': True})
 
     # Optional rolling-window override (tear-sheet time filter). Falls back to the
     # per-project default lookback so existing callers are unaffected.

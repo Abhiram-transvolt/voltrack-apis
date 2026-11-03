@@ -17,6 +17,16 @@ def cleanup_logs_job():
     logger.info(f"[Scheduler] Cleanup finished at {timezone.now()}")
 
 
+def cleanup_notifications_job():
+    """Clear notifications older than 7 days from every user's notification list."""
+    logger.info(f"[Scheduler] Notification cleanup started at {timezone.now()}")
+    try:
+        call_command("cleanup_notifications", days=7)
+        logger.info(f"[Scheduler] Notification cleanup finished at {timezone.now()}")
+    except Exception as exc:
+        logger.error(f"[Scheduler] Notification cleanup failed: {exc}")
+
+
 def refresh_dashboard_cache_job():
     """Run the dashboard KPI cache refresh every 2 hours.
 
@@ -84,6 +94,17 @@ def start():
     # Daily log cleanup at 2:00 AM
     scheduler.add_job(cleanup_logs_job, "cron", hour=2, minute=0)
     # scheduler.add_job(cleanup_logs_job, "interval", minutes=1)
+
+    # Daily: drop notifications older than 7 days.
+    scheduler.add_job(
+        cleanup_notifications_job,
+        "cron",
+        hour=2,
+        minute=30,
+        misfire_grace_time=600,
+        max_instances=1,
+        id="cleanup_notifications",
+    )
 
     # Dashboard KPI cache refresh every 2 hours.
     scheduler.add_job(
