@@ -346,6 +346,21 @@
         </div>
     </div>
 
+    {% if coming_soon %}
+    <!-- Coming Soon: SoH is not reported by this fleet's telematics yet -->
+    <div class="bg-white rounded-xl border border-gray-200 shadow-sm flex flex-col items-center justify-center py-24 gap-5">
+        <div class="w-20 h-20 rounded-full bg-indigo-50 flex items-center justify-center">
+            <svg class="w-10 h-10 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+        </div>
+        <div class="text-center">
+            <p class="text-xl font-bold text-gray-700">Battery Health Coming Soon</p>
+            <p class="text-sm text-gray-400 mt-2">Battery health data is not reported for <span class="font-semibold text-gray-600">{{ selected_project }}</span> yet.<br>Please check back later.</p>
+        </div>
+    </div>
+    {% else %}
+
     {% if error_message %}
     <div class="bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg">
         <div class="flex items-center gap-2">
@@ -920,6 +935,8 @@
         </div>
     </div>
 
+    {% endif %}{# coming_soon #}
+
     </div>{# end #mainContent #}
 </div>{# end #pageContent #}
 {% endblock %}
@@ -1118,6 +1135,8 @@
    
 
         if (typeof lucide !== 'undefined') lucide.createIcons();
+
+        {% if coming_soon %}return;  // nothing else on the page to wire up{% endif %}
 
         const selectedProject = '{{ selected_project|lower }}';
 

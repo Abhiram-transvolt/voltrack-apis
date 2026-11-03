@@ -962,15 +962,41 @@
           {% include "dashboard/partials/_stale_marker.html" with stale_at=stale_since.active_vehicle_counts.JM_BAXI %}
         </a>
 
-        <!-- Average SOH — batteries are swapped between vehicles here, so
-             per-vehicle health can't be meaningfully tracked/averaged. -->
-        <div class="bg-white rounded-lg shadow border p-4 flex flex-col items-end justify-center text-right">
-          <span class="text-[10px] font-semibold uppercase tracking-wide text-amber-600 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5 mb-2">Swappable</span>
-          <p class="text-sm font-semibold text-gray-400">N/A</p>
-          <p class="text-xs text-gray-400 mt-0.5">
-            Batteries are swappable — health can't be monitored per vehicle
+        <!-- Average SOH -->
+        <a href="/jm_baxi{% url 'battery:health_overview' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          {% if average_soh_values.JM_BAXI %}
+          <div class="text-3xl font-bold text-green-600 mb-1 text-right">
+            {{ average_soh_values.JM_BAXI|floatformat:-1 }}%
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Average battery health
           </p>
-        </div>
+          {% include "dashboard/partials/_stale_marker.html" with stale_at=stale_since.average_soh_values.JM_BAXI %}
+          {% else %}
+          <!-- SoH is not reported by the vendor telematics for this fleet yet, so
+               explain the gap instead of showing a bare N/A. -->
+          <div class="flex justify-end mb-1">
+            <span
+              class="text-[10px] font-semibold uppercase tracking-wide text-blue-600 bg-blue-50 border border-blue-200 rounded-full px-2 py-0.5">Coming
+              soon</span>
+          </div>
+          <div class="text-sm font-semibold text-gray-400 mb-1 text-right">
+            Parameter not available
+          </div>
+          <p class="text-xs text-gray-400 text-right">
+            Battery health is not reported for this fleet yet
+          </p>
+          {% endif %}
+        </a>
 
         {% if show_efficiency_kpi %}
         <!-- Average Energy Efficiency -->
@@ -1073,15 +1099,41 @@
           {% include "dashboard/partials/_stale_marker.html" with stale_at=stale_since.active_vehicle_counts.GTI %}
         </a>
 
-        <!-- Average SOH — batteries are swapped between vehicles here, so
-             per-vehicle health can't be meaningfully tracked/averaged. -->
-        <div class="bg-white rounded-lg shadow border p-4 flex flex-col items-end justify-center text-right">
-          <span class="text-[10px] font-semibold uppercase tracking-wide text-amber-600 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5 mb-2">Swappable</span>
-          <p class="text-sm font-semibold text-gray-400">N/A</p>
-          <p class="text-xs text-gray-400 mt-0.5">
-            Batteries are swappable — health can't be monitored per vehicle
+        <!-- Average SOH -->
+        <a href="/gti{% url 'battery:health_overview' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          {% if average_soh_values.GTI %}
+          <div class="text-3xl font-bold text-green-600 mb-1 text-right">
+            {{ average_soh_values.GTI|floatformat:-1 }}%
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Average battery health
           </p>
-        </div>
+          {% include "dashboard/partials/_stale_marker.html" with stale_at=stale_since.average_soh_values.GTI %}
+          {% else %}
+          <!-- SoH is not reported by the vendor telematics for this fleet yet, so
+               explain the gap instead of showing a bare N/A. -->
+          <div class="flex justify-end mb-1">
+            <span
+              class="text-[10px] font-semibold uppercase tracking-wide text-blue-600 bg-blue-50 border border-blue-200 rounded-full px-2 py-0.5">Coming
+              soon</span>
+          </div>
+          <div class="text-sm font-semibold text-gray-400 mb-1 text-right">
+            Parameter not available
+          </div>
+          <p class="text-xs text-gray-400 text-right">
+            Battery health is not reported for this fleet yet
+          </p>
+          {% endif %}
+        </a>
 
         {% if show_efficiency_kpi %}
         <!-- Average Energy Efficiency -->
