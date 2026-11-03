@@ -68,7 +68,9 @@ POLL_MAX_SECONDS = 30
 POLL_BACKOFF = 1.5
 POLL_TOTAL_TIMEOUT_SECONDS = 15 * 60
 # A status poll that hits a gateway blip (502/503/504/429) or a transport
-# error says nothing about the job itself, so retry before giving up.
+# error says nothing about the job itself, so retry before giving up. 500 is
+# included on purpose: the backend's job store is in memory, and a restart or
+# overload surfaces as a transient 500 on the status endpoint.
 POLL_MAX_TRANSIENT_ERRORS = 6
 _TRANSIENT_HTTP = {429, 500, 502, 503, 504}
 

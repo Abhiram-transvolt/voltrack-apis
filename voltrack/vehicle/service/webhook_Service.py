@@ -20,7 +20,10 @@ def _friendly_error(where, exc):
             body = response.text[:300]
         except Exception:
             body = ""
-    logger.warning("webhook %s failed: %s %s", where, exc, body)
+    # Transport/HTTP failures are expected upstream noise; anything else is likely
+    # our own bug, so keep its traceback.
+    expected = isinstance(exc, (requests.exceptions.RequestException, ValueError))
+    logger.warning("webhook %s failed: %s %s", where, exc, body, exc_info=not expected)
     return FRIENDLY_ERROR
 
 

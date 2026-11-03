@@ -23,16 +23,16 @@ SEVERITY_ALIAS = {
 }
 
 # Projects with no DTC data yet: the page shows "Coming soon" and makes no API calls
-# (the summary-data endpoint and the exports short-circuit on this set too).
+# (every JSON endpoint and the exports short-circuit on this set).
+# Before enabling JM_BAXI / GTI: SPV_VENDOR_MAP gives them "eim", which the alerts API
+# rejects ("Unsupported vendor 'eim'") -- add a _VENDOR_OVERRIDE entry (e.g. "livetracker").
 NO_DATA_PROJECTS = {"STAR_CEMENT", "JM_BAXI", "GTI", "VECV"}
 
 # DTC Alerts pulls from the webhook API under a different vendor than the
 # rest of the app uses for some projects. Scoped to this page only -- other
 # views keep using SPV_VENDOR_MAP as-is.
 #   ULTRATECH: SPV_VENDOR_MAP says "intangles"; the alerts API serves it as "iplt".
-#   JM_BAXI, GTI: SPV_VENDOR_MAP says "eim", which the alerts API rejects ("Unsupported
-#   vendor 'eim'"); "livetracker" is the only vendor it accepts for these two projects.
-_VENDOR_OVERRIDE = {"ULTRATECH": "iplt", "JM_BAXI": "livetracker", "GTI": "livetracker"}
+_VENDOR_OVERRIDE = {"ULTRATECH": "iplt"}
 
 
 def _vendor_for(spv: str) -> str:
@@ -319,6 +319,9 @@ def vehicle_alerts_next_page(request):
     spv    = request.session.get("selected_project", "ULTRATECH")
     vendor = _vendor_for(spv)
 
+    if spv in NO_DATA_PROJECTS:
+        return JsonResponse({"success": True, "results": [], "has_next": False, "next_cursor": None, "error": None})
+
     cursor         = request.GET.get("cursor", "").strip() or None
     start_date     = request.GET.get("start_date", "").strip() or None
     end_date       = request.GET.get("end_date",   "").strip() or None
@@ -397,6 +400,14 @@ def vehicle_alerts_search(request):
     """
     spv    = request.session.get("selected_project", "ULTRATECH")
     vendor = _vendor_for(spv)
+
+    if spv in NO_DATA_PROJECTS:
+        return JsonResponse({
+            "success": True, "alerts": [], "counts_list": [],
+            "counts_summary": {}, "counts_by_code": {},
+            "severity_counts": {"critical": 0, "high": 0, "medium": 0, "low": 0},
+            "error": None,
+        })
 
     vehicle_number = request.GET.get("vehicle_number", "").strip() or None
     start_date     = request.GET.get("start_date", "").strip() or None
@@ -482,6 +493,9 @@ def vehicle_alerts_events(request):
     """
     spv    = request.session.get("selected_project", "ULTRATECH")
     vendor = _vendor_for(spv)
+
+    if spv in NO_DATA_PROJECTS:
+        return JsonResponse({"success": True, "alerts": [], "error": None})
 
     vehicle_number = request.GET.get("vehicle_number", "").strip() or None
     dtc_code       = request.GET.get("dtc_code",   "").strip() or None

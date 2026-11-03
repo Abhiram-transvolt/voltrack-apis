@@ -690,9 +690,16 @@ function fmtRelative(iso){
 
 // Label for an alarm card. The counts API falls back to the code itself when an alarm has
 // no name; a code is never shown, so label it generically instead.
+function _isUnnamed(i){
+    const n=(i&&i.name||'').toString().trim();
+    return !n || n===i.dtc_code;
+}
 function alarmLabel(item){
-    const name=(item&&item.name||'').toString().trim();
-    return (name && name!==item.dtc_code) ? formatDtcName(name) : 'Unnamed alarm';
+    if(!_isUnnamed(item)) return formatDtcName(item.name.toString().trim());
+    // Codes are hidden, so number unnamed alarms to keep the cards distinguishable.
+    const unnamed=(typeof COUNTS_LIST!=='undefined'&&COUNTS_LIST||[]).filter(_isUnnamed);
+    const idx=unnamed.findIndex(i=>i.dtc_code===item.dtc_code);
+    return (unnamed.length>1 && idx>=0) ? 'Unnamed alarm '+(idx+1) : 'Unnamed alarm';
 }
 function formatDtcName(name){
     if(!name) return name;

@@ -55,17 +55,17 @@ class BuildWorkbookTests(TestCase):
     def test_summary_has_one_row_per_vehicle_and_code_with_totals(self):
         wb, _ = self.build()
         header = [c.value for c in wb['Summary'][1]]
-        rows = {(r[0], r[header.index('DTC Code')]): r for r in self.rows(wb['Summary'])}
-        self.assertEqual(set(rows), {('MH01', 'P1'), ('MH01', 'P2'), ('MH02', 'P1')})
-        self.assertEqual(rows[('MH01', 'P1')][header.index('Total Occurrences')], 4)
-        self.assertEqual(rows[('MH01', 'P1')][header.index('Days With Occurrences')], 2)
+        rows = {(r[0], r[header.index('Description')]): r for r in self.rows(wb['Summary'])}
+        self.assertEqual(set(rows), {('MH01', 'Fault P1'), ('MH01', 'Fault P2'), ('MH02', 'Fault P1')})
+        self.assertEqual(rows[('MH01', 'Fault P1')][header.index('Total Occurrences')], 4)
+        self.assertEqual(rows[('MH01', 'Fault P1')][header.index('Days With Occurrences')], 2)
         # Critical first, then by how often it happened
         self.assertEqual([r[0] for r in self.rows(wb['Summary'])][0], 'MH02')
 
     def test_day_wise_counts_follow_the_ist_date(self):
         wb, _ = self.build()
         header = [c.value for c in wb['Day-wise'][1]]
-        rows = [r for r in self.rows(wb['Day-wise']) if r[0] == 'MH01' and r[header.index('DTC Code')] == 'P1']
+        rows = [r for r in self.rows(wb['Day-wise']) if r[0] == 'MH01' and r[header.index('Description')] == 'Fault P1']
         by_day = {r[header.index('Date')]: r[header.index('Occurrences')] for r in rows}
         self.assertEqual(by_day, {'10 Oct 2026': 3, '11 Oct 2026': 1})
         first = next(r for r in rows if r[header.index('Date')] == '10 Oct 2026')
@@ -110,7 +110,8 @@ class BuildWorkbookTests(TestCase):
         wb, total = self.build(events=events)
         self.assertEqual(total, 3)
         summary = [r for r in self.rows(wb['Summary']) if r[0] == 'MH05']
-        by_severity = {r[2]: r[7] for r in summary}              # Severity -> Total Occurrences
+        header = [c.value for c in wb['Summary'][1]]
+        by_severity = {r[2]: r[header.index('Total Occurrences')] for r in summary}
         self.assertEqual(by_severity, {'High': 2, 'Critical': 1})
 
     def test_only_recent_event_ids_are_remembered(self):
@@ -135,11 +136,22 @@ class BuildWorkbookTests(TestCase):
         self.assertEqual(cell.value, '=HYPERLINK("http://x","click")')
         self.assertNotEqual(cell.data_type, 'f')
 
-    def test_projects_that_hide_the_dtc_column_do_not_get_it(self):
-        wb, _ = self.build({'spv': 'MBMT'})
-        self.assertNotIn('DTC Code', [c.value for c in wb['Summary'][1]])
+    def test_no_project_gets_a_dtc_code_column_or_value(self):
+        for spv in ('ULTRATECH', 'MBMT', 'NAGPUR'):
+            wb, _ = self.build({'spv': spv})
+            for name in wb.sheetnames:
+                header = [c.value for c in wb[name][1]]
+                self.assertFalse([h for h in header if 'dtc' in str(h).lower()], (spv, name, header))
+                cells = [str(c.value) for row in wb[name].iter_rows(min_row=2) for c in row]
+                # codes in the fixture are P1 / P2; descriptions ("Fault P1") are free text from the API
+                self.assertNotIn('P1', cells)
+                self.assertNotIn('P2', cells)
+
+    def test_only_nagpur_gets_a_subsystem_column(self):
         wb, _ = self.build({'spv': 'NAGPUR'})
         self.assertIn('Subsystem', [c.value for c in wb['Summary'][1]])
+        wb, _ = self.build({'spv': 'ULTRATECH'})
+        self.assertNotIn('Subsystem', [c.value for c in wb['Summary'][1]])
 
 
 class FileNameTests(TestCase):
@@ -155,9 +167,9 @@ class FileNameTests(TestCase):
         self.assertEqual(self.name(export.DETAILED, end_date='2026-10-01'),
                          'NAGPUR_DTC_Alerts_Detailed_DayWise_2026-10-01.xlsx')
 
-    def test_a_vehicle_or_code_filter_is_part_of_the_name(self):
+    def test_a_vehicle_filter_is_part_of_the_name_but_the_code_filter_is_not(self):
         self.assertEqual(self.name(export.DETAILED, vehicle_number='MH12 AB/1234', dtc_code='P0A1F'),
-                         'NAGPUR_DTC_Alerts_Detailed_DayWise_2026-10-01_to_2026-10-15_MH12_AB_1234_P0A1F.xlsx')
+                         'NAGPUR_DTC_Alerts_Detailed_DayWise_2026-10-01_to_2026-10-15_MH12_AB_1234.xlsx')
 
 
 class FetchEventsTests(TestCase):
@@ -451,12 +463,12 @@ class DtcExportJobTests(TestCase):
         self.assertEqual(wb.sheetnames, ['Vehicle Summary', 'Vehicle Day-wise', 'Daily Totals'])
         rows = lambda name: [[c.value for c in row] for row in wb[name].iter_rows(min_row=2)]
         header = [c.value for c in wb['Vehicle Summary'][1]]
-        self.assertNotIn('DTC Code', header)
+        self.assertFalse([h for h in header if 'dtc' in str(h).lower()])
 
         vehicles = {r[0]: r for r in rows('Vehicle Summary')}
         self.assertEqual(vehicles['MH01'][header.index('Total Occurrences')], 5)
         self.assertEqual(vehicles['MH01'][header.index('Days With Occurrences')], 2)
-        self.assertEqual(vehicles['MH01'][header.index('Distinct DTC Codes')], 2)
+        self.assertEqual(vehicles['MH01'][header.index('Distinct Alarms')], 2)
         self.assertEqual(vehicles['MH01'][header.index('High Occurrences')], 4)
         self.assertEqual(vehicles['MH01'][header.index('Low Occurrences')], 1)
         self.assertEqual(vehicles['MH02'][header.index('Critical Occurrences')], 1)
@@ -467,7 +479,7 @@ class DtcExportJobTests(TestCase):
         self.assertEqual(sum(by_day.values()), job.row_count)
 
         total_header = [c.value for c in wb['Daily Totals'][1]]
-        self.assertEqual(total_header[:4], ['Date', 'Total Occurrences', 'Vehicles Affected', 'Distinct DTC Codes'])
+        self.assertEqual(total_header[:4], ['Date', 'Total Occurrences', 'Vehicles Affected', 'Distinct Alarms'])
         self.assertEqual([r[:3] for r in rows('Daily Totals')], [['10 Oct 2026', 3, 1], ['11 Oct 2026', 3, 2]])
 
     def test_the_two_reports_for_the_same_filters_are_separate_jobs(self):
