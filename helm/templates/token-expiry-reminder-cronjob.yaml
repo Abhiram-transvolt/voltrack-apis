@@ -1,0 +1,37 @@
+# Emails a reminder (via CNS) for every API key in tmpl_api_auth that expires
+# within the next 7 days. CNS only sends on 7/3/2/1 days left and never twice,
+# so a retry or a re-run is harmless.
+#
+# Needs CNS_ACCESS_KEY in the {{ .Values.secrets.appEnv }} secret.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: voltrack-token-expiry-reminder
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: voltrack-token-expiry-reminder
+    environment: {{ .Values.environment }}
+spec:
+  schedule: {{ .Values.tokenExpiry.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: token-expiry-reminder
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: ["python", "token_expiry_reminder.py"]
+              envFrom:
+                - secretRef:
+                    name: {{ .Values.secrets.appEnv }}
+              env:
+                - name: TOKEN_EXPIRY_REFRESH_BASE_URL
+                  value: {{ .Values.tokenExpiry.refreshBaseUrl | default (printf "https://%s" .Values.ingress.host) | quote }}
+          imagePullSecrets:
+            - name: {{ .Values.secrets.ecr }}

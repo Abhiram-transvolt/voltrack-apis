@@ -318,6 +318,27 @@ def test_bulk_generates_unique_passport_ids_not_overwritten_on_conflict(client, 
     assert "battery_passport_id = EXCLUDED" not in sql
 
 
+def test_patch_conflict_409_rolls_back(client, mock_db_session):
+    orig = MagicMock()
+    orig.diag.constraint_name = "battery_master_battery_passport_id_ef41313d_uniq"
+    mock_db_session.execute.side_effect = IntegrityError("stmt", {}, orig)
+    r = client.patch(f"{BASE}/{REG}", json={"battery_passport_id": "X"})
+    assert r.status_code == 409 and "battery_passport_id" in r.json()["detail"]
+    mock_db_session.rollback.assert_called_once()
+    mock_db_session.commit.assert_not_called()
+
+
+def test_bulk_conflict_409_rolls_back_whole_batch(client, mock_db_session):
+    orig = MagicMock()
+    orig.diag.constraint_name = "battery_master_battery_passport_id_ef41313d_uniq"
+    mock_db_session.execute.side_effect = IntegrityError("stmt", {}, orig)
+    items = [{"registration_number": "MH12AB0001"}, {"registration_number": "MH12AB0002"}]
+    r = client.post(f"{BASE}/bulk", json={"items": items})
+    assert r.status_code == 409 and "battery_passport_id" in r.json()["detail"]
+    mock_db_session.rollback.assert_called_once()
+    mock_db_session.commit.assert_not_called()
+
+
 def test_integrity_error_names_the_real_constraint(client, mock_db_session):
     orig = MagicMock()
     orig.diag.constraint_name = "battery_master_battery_passport_id_ef41313d_uniq"

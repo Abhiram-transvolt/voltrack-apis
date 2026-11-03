@@ -16,6 +16,7 @@ import io
 import logging
 import os
 import re
+import threading
 import uuid
 from datetime import datetime, timedelta
 from typing import List, Optional
@@ -84,6 +85,10 @@ MAX_RANGE_DAYS = 7
 MAX_LOOKBACK_DAYS = 90
 
 PRESIGNED_URL_TTL_SECONDS = 3600  # 1 hour
+
+# Results larger than this are delivered as the plain Athena CSV instead of a
+# styled .xlsx (conversion is slow and memory-heavy; see _get_or_build_styled_xlsx).
+XLSX_MAX_CSV_BYTES = int(os.getenv("RAW_EXPORT_XLSX_MAX_CSV_BYTES", 15 * 1024 * 1024))
 
 # Header row styling for the .xlsx handed to users: dark background, bold,
 # light font, so the header row reads as visually distinct from the data.
@@ -513,6 +518,27 @@ def _get_or_build_styled_xlsx(job: dict, s3_client, bucket: str, csv_key: str) -
     if cached:
         return bucket, cached, job.get("xlsx_size_bytes")
 
+    # Big dumps are handed over as the Athena CSV as-is. Building a workbook
+    # from them takes minutes in-process, which blocks the status poll until
+    # the gateway answers 502/timeout, and a sheet cannot hold more than
+    # XLSX_MAX_ROWS rows anyway.
+    try:
+        csv_size = s3_client.head_object(Bucket=bucket, Key=csv_key)["ContentLength"]
+    except Exception:
+        csv_size = None
+    if csv_size is not None and csv_size > XLSX_MAX_CSV_BYTES:
+        job["xlsx_skipped"] = True
+        return bucket, csv_key, None
+
+    # One conversion per job even if the caller polls (or retries) concurrently.
+    with job.setdefault("_xlsx_lock", threading.Lock()):
+        cached = job.get("xlsx_key")
+        if cached:
+            return bucket, cached, job.get("xlsx_size_bytes")
+        return _build_and_upload_xlsx(job, s3_client, bucket, csv_key)
+
+
+def _build_and_upload_xlsx(job: dict, s3_client, bucket: str, csv_key: str) -> tuple:
     try:
         csv_bytes = s3_client.get_object(Bucket=bucket, Key=csv_key)["Body"].read()
         xlsx_bytes = _csv_bytes_to_styled_xlsx_bytes(csv_bytes)
