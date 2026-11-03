@@ -701,8 +701,16 @@
             return { start: localDayKey(start), end: localDayKey(end) };
         }
 
-        // Puts the default range into the two date inputs and re-applies the
-        // min/max bounds that keep start from crossing end.
+        // Puts the default range into the two date inputs and reapplies bounds.
+        function updateDateBounds() {
+            const today = localDayKey(new Date());
+            endDateInput.max = today;
+            startDateInput.max = endDateInput.value && endDateInput.value < today
+                ? endDateInput.value
+                : today;
+            endDateInput.min = startDateInput.value;
+        }
+
         function applyDefaultDateRange() {
             const startInput = document.getElementById('filter-start-date');
             const endInput = document.getElementById('filter-end-date');
@@ -711,7 +719,7 @@
             startInput.value = range.start;
             endInput.value = range.end;
             endInput.min = range.start;
-            startInput.max = range.end;
+            updateDateBounds();
         }
 
         const startDateInput = document.getElementById('filter-start-date');
@@ -721,30 +729,28 @@
 
         // Date Validation
         startDateInput.addEventListener('change', function() {
+            const today = localDayKey(new Date());
+            if (this.value > today) this.value = today;
             if (this.value) {
-                endDateInput.min = this.value;
                 if (endDateInput.value && endDateInput.value < this.value) {
                     endDateInput.value = this.value;
                 }
-            } else {
-                endDateInput.removeAttribute('min');
             }
+            updateDateBounds();
         });
 
         endDateInput.addEventListener('change', function() {
+            const today = localDayKey(new Date());
+            if (this.value > today) this.value = today;
             if (this.value) {
-                startDateInput.max = this.value;
                 if (startDateInput.value && startDateInput.value > this.value) {
                     startDateInput.value = this.value;
                 }
-            } else {
-                startDateInput.removeAttribute('max');
             }
+            updateDateBounds();
         });
 
-        // Initialize min/max on load
-        if (startDateInput.value) endDateInput.min = startDateInput.value;
-        if (endDateInput.value) startDateInput.max = endDateInput.value;
+        updateDateBounds();
 
         // Helper: Badge Classes
         function getSeverity(diff) {
