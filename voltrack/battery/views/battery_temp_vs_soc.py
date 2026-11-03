@@ -1,4 +1,5 @@
 import json
+import hashlib
 import logging
 import requests
 from datetime import datetime, timedelta
@@ -7,6 +8,7 @@ from zoneinfo import ZoneInfo
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
+from django.core.cache import cache
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 from django.http import JsonResponse
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
@@ -55,6 +57,7 @@ _COMMON_TIME_COLS = [
 _BMS_RAW_INTANGLES_COLS = _COMMON_TIME_COLS + [
     "soc", "soh",
     "temperature_highest", "temperature_lowest",
+    "cell_temperature_highest", "cell_temperature_lowest",
     "voltage", "current",
     # Pack-level temps — fetch all so max_val can pick the true hottest
     "a_cell_temperature_highest", "b_cell_temperature_highest", "c_cell_temperature_highest",
@@ -73,6 +76,7 @@ _BMS_RAW_EKA_COLS = _COMMON_TIME_COLS + [
 
 _BMS_INTANGLES_COLS = _COMMON_TIME_COLS + [
     "soc",
+    "cell_temperature_highest", "cell_temperature_lowest",
     "a_battery_pack_soc",     "b_battery_pack_soc",
     "a_cell_temperature_highest", "a_cell_temperature_lowest",
     "b_cell_temperature_highest", "b_cell_temperature_lowest",
@@ -105,6 +109,7 @@ VENDOR_FIELD_MAP = {
     "intangles": {
         "temp_highest": [
             "temperature_highest",
+            "cell_temperature_highest",     # gti / jm_baxi / eim
             "hves1_highest_cell_temperature",
             "a_cell_temperature_highest",
             "b_cell_temperature_highest",
@@ -112,6 +117,7 @@ VENDOR_FIELD_MAP = {
         ],
         "temp_lowest": [
             "temperature_lowest",
+            "cell_temperature_lowest",      # gti / jm_baxi / eim
             "a_cell_temperature_lowest",
             "b_cell_temperature_lowest",
             "c_cell_temperature_lowest",   
@@ -728,6 +734,8 @@ def battery_temp_vs_soc_api(request):
     spv    = selected_project
     date   = request.GET.get("date", "").strip()
     cursor = request.GET.get("cursor", "").strip() or None
+    pack_chart = request.GET.get("pack_chart", "").strip().lower()
+    pack_chart_mode = pack_chart if pack_chart in {"soc", "voltage"} else None
 
     # Default to today's date (IST) if not provided
     if not date:
@@ -738,6 +746,20 @@ def battery_temp_vs_soc_api(request):
 
     if not vendor:
         return JsonResponse({"error": "No vendor configured for this project"}, status=400)
+
+    cache_key = None
+    cache_timeout = None
+    if pack_chart_mode:
+        cache_identity = "|".join((spv, vendor, reg, date, pack_chart_mode, cursor or ""))
+        cache_digest = hashlib.sha256(cache_identity.encode("utf-8")).hexdigest()
+        cache_key = f"battery-temp-vs-soc:pack-chart:v1:{cache_digest}"
+        cache_timeout = (
+            60 if date == datetime.now(IST).strftime("%Y-%m-%d")
+            else 6 * 60 * 60
+        )
+        cached_response = cache.get(cache_key)
+        if cached_response is not None:
+            return JsonResponse(cached_response)
 
     # SPV value that TWINS expects (lowercase / overridden)
     twins_spv = _twins_spv(selected_project)
@@ -770,34 +792,36 @@ def battery_temp_vs_soc_api(request):
             else:
                 raw = fetch_bms(vendor, spv, reg, date, columns=cols, cursor=cursor)
 
-        # ── MCU data — motor temperature, motor power, motor torque ────
+        # Pack imbalance charts use only BMS pack data, not MCU or intervention
+        # data. Avoid repeating those unrelated upstream requests per BMS page.
         mcu_timestamps    = []
         motor_temperature = []
         motor_power       = []
         motor_torque      = []
-        try:
-            mcu_raw = fetch_mcu_raw_parsed(vendor, spv, reg, date, columns=[
-                "registration_number", "gps_time", "event_datetime", "vendor", "spv",
-                "motor_temperature", "motor_power", "motor_torque",
-            ], cursor=cursor)
-            mcu_records = mcu_raw.get("data", [])
-            mcu_records = sorted(
-                mcu_records,
-                key=lambda r: get_ist_dt(r) or datetime.min.replace(tzinfo=IST)
-            )
-            for rec in mcu_records:
-                label = ist_chart_label(rec)
-                if label is None:
-                    continue
-                mcu_timestamps.append(label)
-                motor_temperature.append(_safe_float(rec.get("motor_temperature")))
-                motor_power.append(_safe_float(rec.get("motor_power")))
-                motor_torque.append(_safe_float(rec.get("motor_torque")))
-        except requests.exceptions.RequestException:
-            mcu_timestamps    = []
-            motor_temperature = []
-            motor_power       = []
-            motor_torque      = []
+        if not pack_chart_mode:
+            try:
+                mcu_raw = fetch_mcu_raw_parsed(vendor, spv, reg, date, columns=[
+                    "registration_number", "gps_time", "event_datetime", "vendor", "spv",
+                    "motor_temperature", "motor_power", "motor_torque",
+                ], cursor=cursor)
+                mcu_records = mcu_raw.get("data", [])
+                mcu_records = sorted(
+                    mcu_records,
+                    key=lambda r: get_ist_dt(r) or datetime.min.replace(tzinfo=IST)
+                )
+                for rec in mcu_records:
+                    label = ist_chart_label(rec)
+                    if label is None:
+                        continue
+                    mcu_timestamps.append(label)
+                    motor_temperature.append(_safe_float(rec.get("motor_temperature")))
+                    motor_power.append(_safe_float(rec.get("motor_power")))
+                    motor_torque.append(_safe_float(rec.get("motor_torque")))
+            except requests.exceptions.RequestException:
+                mcu_timestamps    = []
+                motor_temperature = []
+                motor_power       = []
+                motor_torque      = []
 
         records = raw.get("data", [])
         pagination  = raw.get("pagination", {})
@@ -806,7 +830,7 @@ def battery_temp_vs_soc_api(request):
 
         if not records:
             # A later page returning empty is fine — just signal done
-            return JsonResponse({
+            response_data = {
                 "success":    True,
                 "stats":      None,
                 "has_more":   False,
@@ -834,7 +858,10 @@ def battery_temp_vs_soc_api(request):
                 "chart_motor_temperature":  [],
                 "chart_motor_power":        [],
                 "chart_motor_torque":       [],
-            })
+            }
+            if cache_key:
+                cache.set(cache_key, response_data, cache_timeout)
+            return JsonResponse(response_data)
 
         # Sort ascending by IST timestamp
         records = sorted(
@@ -872,9 +899,12 @@ def battery_temp_vs_soc_api(request):
         selected_date = datetime.strptime(date, "%Y-%m-%d").date()
         start_date = selected_date - timedelta(days=30)
         end_date = selected_date
-        intervention_logs = fetch_intervention_logs_for_vehicle(reg, start_date, end_date)
+        intervention_logs = (
+            [] if pack_chart_mode
+            else fetch_intervention_logs_for_vehicle(reg, start_date, end_date)
+        )
 
-        return JsonResponse({
+        response_data = {
             "success":            True,
             "stats":              stats,
             "has_more":           has_more,
@@ -903,11 +933,20 @@ def battery_temp_vs_soc_api(request):
             "pack_curr_c":        series["pack_curr_c"],
             "has_pack_data":      series["has_pack_data"],
             "intervention_logs":  intervention_logs,
-        })
+        }
+        if cache_key:
+            cache.set(cache_key, response_data, cache_timeout)
+        return JsonResponse(response_data)
 
-    except requests.exceptions.RequestException as e:
-        return JsonResponse({"error": f"API error: {str(e)[:200]}"}, status=500)
-    except Exception as e:
-        return JsonResponse({"error": f"Unexpected error: {str(e)[:200]}"}, status=500)
-
-
+    except requests.exceptions.RequestException:
+        logger.exception("temp-vs-soc API: upstream data request failed")
+        return JsonResponse(
+            {"error": "The data service is temporarily unavailable. Please try again in a few minutes."},
+            status=502,
+        )
+    except Exception:
+        logger.exception("temp-vs-soc API: unexpected error")
+        return JsonResponse(
+            {"error": "Something went wrong while loading this data. Please try again."},
+            status=500,
+        )

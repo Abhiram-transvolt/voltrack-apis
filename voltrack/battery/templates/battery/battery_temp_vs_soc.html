@@ -443,7 +443,7 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                             </svg>
-                            Download as CSV
+                            <span class="downloadLabel">Download as CSV</span>
                         </button>
                     </div>
                 </div>
@@ -525,7 +525,7 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                             </svg>
-                            Download as CSV
+                            <span class="downloadLabel">Download as CSV</span>
                         </button>
                     </div>
                 </div>
@@ -695,7 +695,7 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                             </svg>
-                            Download as CSV
+                            <span class="downloadLabel">Download as CSV</span>
                         </button>
                     </div>
                 </div>
@@ -830,21 +830,53 @@
             return entry;
         }
 
-        function downloadChartData(chart, filename) {
+        function _bucketTimestamp(x, bucketMs) {
+            const timestamp = x instanceof Date ? x.getTime() : new Date(x).getTime();
+            return isNaN(timestamp) ? null : Math.floor(timestamp / bucketMs) * bucketMs;
+        }
+
+        function downloadChartData(chart, filename, bucketMs = 60000) {
             if (!chart) return;
             const labels = chart.data.labels || [];
             const datasets = chart.data.datasets || [];
             const rows = [];
-            const header = ['x', ...datasets.map(ds => ds.label || 'series')];
+            const header = ['Timestamp', ...datasets.map(ds => ds.label || 'series')];
             rows.push(header.join(','));
 
-            for (let i = 0; i < labels.length; i++) {
-                const row = [JSON.stringify(labels[i])];
-                datasets.forEach(ds => {
-                    const value = Array.isArray(ds.data) ? _chartValueForCsv(ds.data[i]) : '';
-                    row.push(value);
+            if (labels.length) {
+                for (let i = 0; i < labels.length; i++) {
+                    const row = [JSON.stringify(String(labels[i]))];
+                    datasets.forEach(ds => {
+                        const value = Array.isArray(ds.data) ? _chartValueForCsv(ds.data[i]) : '';
+                        row.push(value);
+                    });
+                    rows.push(row.join(','));
+                }
+            } else {
+                const buckets = new Map();
+                datasets.forEach((dataset, datasetIndex) => {
+                    const points = Array.isArray(dataset.data) ? dataset.data : [];
+                    points.forEach(point => {
+                        if (point == null || typeof point !== 'object' || point.x == null) return;
+                        const bucketTimestamp = _bucketTimestamp(point.x, bucketMs);
+                        if (bucketTimestamp == null) return;
+                        let row = buckets.get(bucketTimestamp);
+                        if (!row) {
+                            row = {};
+                            buckets.set(bucketTimestamp, row);
+                        }
+                        if (!(datasetIndex in row)) row[datasetIndex] = _chartValueForCsv(point);
+                    });
                 });
-                rows.push(row.join(','));
+
+                Array.from(buckets.keys()).sort((a, b) => a - b).forEach(bucketTimestamp => {
+                    const row = buckets.get(bucketTimestamp);
+                    const cells = [new Date(bucketTimestamp).toISOString()];
+                    datasets.forEach((dataset, datasetIndex) => {
+                        cells.push(datasetIndex in row ? row[datasetIndex] : '');
+                    });
+                    rows.push(cells.join(','));
+                });
             }
 
             const csv = rows.join('\n');
@@ -857,6 +889,57 @@
             link.click();
             document.body.removeChild(link);
             URL.revokeObjectURL(url);
+        }
+
+        function makeReadySignal() {
+            let ready = false;
+            let resolvers = [];
+            return {
+                wait: () => ready ? Promise.resolve() : new Promise(resolve => resolvers.push(resolve)),
+                mark: () => {
+                    if (ready) return;
+                    ready = true;
+                    resolvers.forEach(resolve => resolve());
+                    resolvers = [];
+                },
+            };
+        }
+        const mainDataSignal = makeReadySignal();
+        const historyDataSignal = makeReadySignal();
+
+        async function setButtonLoading(button, loading) {
+            if (!button) return;
+            const label = button.querySelector('.downloadLabel');
+            const svg = button.querySelector('svg');
+            if (loading) {
+                if (label && !button.dataset.originalLabel) {
+                    button.dataset.originalLabel = label.textContent;
+                    label.textContent = 'Preparing…';
+                }
+                if (svg) svg.classList.add('animate-spin');
+                button.disabled = true;
+                button.classList.add('opacity-60', 'cursor-wait');
+            } else {
+                if (label && button.dataset.originalLabel) {
+                    label.textContent = button.dataset.originalLabel;
+                    delete button.dataset.originalLabel;
+                }
+                if (svg) svg.classList.remove('animate-spin');
+                button.disabled = false;
+                button.classList.remove('opacity-60', 'cursor-wait');
+            }
+        }
+
+        async function handleCsvDownloadClick(button, readySignal, doDownload) {
+            setButtonLoading(button, true);
+            try {
+                await readySignal.wait();
+                doDownload();
+            } catch (error) {
+                console.error('[csv download]', error);
+            } finally {
+                setButtonLoading(button, false);
+            }
         }
 
         // ── Page-1 data from Django (already sorted) ─────────────────────
@@ -1881,19 +1964,25 @@
             downloadChartImage(mainChart, `battery-temp-vs-soc-${REG}-${DATE}.png`);
         });
         document.getElementById('downloadMainData')?.addEventListener('click', function () {
-            downloadChartData(mainChart, `battery-temp-vs-soc-${REG}-${DATE}-data.csv`);
+            handleCsvDownloadClick(this, mainDataSignal, () => {
+                downloadChartData(mainChart, `battery-temp-vs-soc-${REG}-${DATE}-data.csv`);
+            });
         });
         document.getElementById('downloadVCImage')?.addEventListener('click', function () {
             downloadChartImage(vcChart, `battery-voltage-current-${REG}-${DATE}.png`);
         });
         document.getElementById('downloadVCData')?.addEventListener('click', function () {
-            downloadChartData(vcChart, `battery-voltage-current-${REG}-${DATE}-data.csv`);
+            handleCsvDownloadClick(this, mainDataSignal, () => {
+                downloadChartData(vcChart, `battery-voltage-current-${REG}-${DATE}-data.csv`);
+            });
         });
         document.getElementById('downloadHistoryImage')?.addEventListener('click', function () {
             downloadChartImage(historyChart, `battery-history-${REG}.png`);
         });
         document.getElementById('downloadHistoryData')?.addEventListener('click', function () {
-            downloadChartData(historyChart, `battery-history-${REG}-data.csv`);
+            handleCsvDownloadClick(this, historyDataSignal, () => {
+                downloadChartData(historyChart, `battery-history-${REG}-data.csv`);
+            });
         });
 
         // ── Series toggles — main chart ───────────────────────────────────
@@ -1938,6 +2027,16 @@
                 const el = document.getElementById(id);
                 if (el) { el.style.transition = 'opacity 0.3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }
             });
+        }
+
+        async function apiErrorMessage(response) {
+            try {
+                const body = await response.json();
+                if (body && body.error) return body.error;
+            } catch (error) {
+                // Fall through when the server does not return JSON.
+            }
+            return 'Something went wrong while loading this data. Please try again.';
         }
 
         function showChartError(msg) {
@@ -2248,6 +2347,15 @@
         // ══════════════════════════════════════════════════════════════════
 
         async function fetchAllData() {
+            try {
+                await fetchAllDataInner();
+            } finally {
+                mainDataSignal.mark();
+                finishEmbeddedChartLoad();
+            }
+        }
+
+        async function fetchAllDataInner() {
             let cursor = null;
             let isFirst = true;
             let totalPts = 0;
@@ -2262,15 +2370,13 @@
 
                     const resp = await fetch(url, { credentials: 'same-origin' });
                     if (!resp.ok) {
-                        showChartError(`HTTP ${resp.status}`);
-                        finishEmbeddedChartLoad();
+                        showChartError(await apiErrorMessage(resp));
                         return;
                     }
 
                     const data = await resp.json();
                     if (data.error) {
                         showChartError(data.error);
-                        finishEmbeddedChartLoad();
                         return;
                     }
 
@@ -2328,7 +2434,6 @@
                     } else if (isFirst) {
                         // No data at all
                         showChartError(`No battery data found for ${REG} on ${DATE}.`);
-                        finishEmbeddedChartLoad();
                         return;
                     }
 
@@ -2345,7 +2450,6 @@
 
             // Restore original page title
             document.title = 'Battery Temp vs SOC — Voltrack';
-            finishEmbeddedChartLoad();
         }
 
         function finishEmbeddedChartLoad() {
@@ -2676,8 +2780,16 @@
             fetch(HISTORY_URL + '?registration_number=' + encodeURIComponent(REG) + '&spv=' + encodeURIComponent(SPV), {
                 credentials: 'same-origin'
             })
-                .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+                .then(async response => {
+                    if (!response.ok) {
+                        spinner.classList.add('hidden');
+                        showError(await apiErrorMessage(response));
+                        return null;
+                    }
+                    return response.json();
+                })
                 .then(data => {
+                    if (!data) return;
                     spinner.classList.add('hidden');
                     if (data.error) { showError(data.error); return; }
                     if (!data.dates || data.dates.length === 0) { showError('No temperature history found for the last 30 days.'); return; }
@@ -2813,7 +2925,8 @@
                     historyChartInstance = historyChart;
                     document.getElementById('resetHistory')?.addEventListener('click', () => historyChart.resetZoom());
                 })
-                .catch(err => showError('Failed to load temperature history: ' + err.message));
+                .catch(err => showError('Failed to load temperature history: ' + err.message))
+                .finally(() => historyDataSignal.mark());
         })();
     </script>
 

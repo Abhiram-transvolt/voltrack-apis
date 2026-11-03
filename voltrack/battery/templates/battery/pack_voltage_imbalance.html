@@ -870,18 +870,20 @@
 
         async function fetchFullDayChartData(registrationNumber, date, onPage = null) {
             const cacheKey = `${registrationNumber.toUpperCase()}|${date}`;
-            if (fullDayChartDataCache.has(cacheKey)) {
-                const cached = fullDayChartDataCache.get(cacheKey);
+            const cached = fullDayChartDataCache.get(cacheKey);
+            if (cached && (cached.expiresAt === null || cached.expiresAt > Date.now())) {
                 fullDayChartDataCache.delete(cacheKey);
                 fullDayChartDataCache.set(cacheKey, cached);
-                const data = await cached;
+                const data = await cached.promise;
                 if (onPage) onPage(data, true);
                 return data;
             }
+            if (cached) fullDayChartDataCache.delete(cacheKey);
 
+            const cacheEntry = { promise: null, expiresAt: null };
             const pending = (async () => {
                 const fetchStartedAt = performance.now();
-                const url = `/battery/api/temp-vs-soc/?registration_number=${encodeURIComponent(registrationNumber)}&date=${encodeURIComponent(date)}`;
+                const url = `/battery/api/temp-vs-soc/?registration_number=${encodeURIComponent(registrationNumber)}&date=${encodeURIComponent(date)}&pack_chart=voltage`;
                 let cursor = null;
                 let pageNumber = 0;
                 let previousPageReadyAt = null;
@@ -971,11 +973,15 @@
             if (fullDayChartDataCache.size >= 5) {
                 fullDayChartDataCache.delete(fullDayChartDataCache.keys().next().value);
             }
-            fullDayChartDataCache.set(cacheKey, pending);
+            cacheEntry.promise = pending;
+            fullDayChartDataCache.set(cacheKey, cacheEntry);
             try {
-                return await pending;
+                const data = await pending;
+                const cacheTtl = date === localDayKey(new Date()) ? 60_000 : 6 * 60 * 60 * 1000;
+                cacheEntry.expiresAt = Date.now() + cacheTtl;
+                return data;
             } catch (error) {
-                if (fullDayChartDataCache.get(cacheKey) === pending) {
+                if (fullDayChartDataCache.get(cacheKey) === cacheEntry) {
                     fullDayChartDataCache.delete(cacheKey);
                 }
                 throw error;
@@ -1058,7 +1064,6 @@
 
         async function fetchData() {
             hasFetched = true;
-            fullDayChartDataCache.clear();
             document.getElementById('chartsContainer').classList.remove('hidden');
             elements.tableLoadingState.classList.remove('hidden');
             elements.dataTable.classList.add('hidden');
