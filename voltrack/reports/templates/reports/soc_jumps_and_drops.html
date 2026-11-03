@@ -499,8 +499,7 @@
                         <div id="socTempModalLoader" class="absolute inset-0 flex items-center justify-center bg-white z-10">
                             <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
                         </div>
-                        <iframe id="socTempModalFrame" src="" class="w-full h-full border-0 hidden"
-                                onload="document.getElementById('socTempModalLoader').classList.add('hidden'); this.classList.remove('hidden');"></iframe>
+                        <iframe id="socTempModalFrame" src="" class="w-full h-full border-0 hidden"></iframe>
                     </div>
                 </div>
             </div>
@@ -520,6 +519,20 @@ const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
 const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
 const initialIsDarkThemePage = {{ dark_theme|yesno:"true,false" }};
 window.allEventsData = {{ all_events_json|default:"[]"|safe }};
+
+window.addEventListener('message', event => {
+    const iframe = document.getElementById('socTempModalFrame');
+    const loader = document.getElementById('socTempModalLoader');
+    if (
+        event.origin !== window.location.origin ||
+        !iframe ||
+        event.source !== iframe.contentWindow ||
+        event.data?.type !== 'battery-temp-vs-soc:ready'
+    ) return;
+
+    loader?.classList.add('hidden');
+    iframe.classList.remove('hidden');
+});
 
 function openSocTempModal(registrationNumber, dateStr, spv) {
     const modal = document.getElementById('socTempModal');

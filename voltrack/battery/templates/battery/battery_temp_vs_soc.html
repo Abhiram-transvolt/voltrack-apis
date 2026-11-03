@@ -17,13 +17,6 @@
     #packSection { order: 3; }
     #packVCSection, #vcSection { display: none !important; }
 </style>
-<script>
-    document.addEventListener('DOMContentLoaded', () => {
-        setTimeout(() => {
-            if (typeof openAllPackSections === 'function') openAllPackSections();
-        }, 1000);
-    });
-</script>
 {% endif %}
 
 <style>
@@ -891,6 +884,7 @@
         const SPV = '{{ spv|escapejs }}';
         const DATE = '{{ selected_date|escapejs }}';
         const VENDOR = '{{ vendor|escapejs }}';
+        const IS_EMBED = {{ is_embed|yesno:"true,false" }};
 
         // Build the API URL by deriving from the current path, same pattern as history loader
         const API_BASE = window.location.pathname.replace(/\/battery\/.*$/, '/battery/api/temp-vs-soc/');
@@ -2267,10 +2261,18 @@
                     if (cursor) url += `&cursor=${encodeURIComponent(cursor)}`;
 
                     const resp = await fetch(url, { credentials: 'same-origin' });
-                    if (!resp.ok) { showChartError(`HTTP ${resp.status}`); return; }
+                    if (!resp.ok) {
+                        showChartError(`HTTP ${resp.status}`);
+                        finishEmbeddedChartLoad();
+                        return;
+                    }
 
                     const data = await resp.json();
-                    if (data.error) { showChartError(data.error); return; }
+                    if (data.error) {
+                        showChartError(data.error);
+                        finishEmbeddedChartLoad();
+                        return;
+                    }
 
                     const {
                         chart_timestamps = [], chart_soc = [], chart_temp_high = [],
@@ -2326,6 +2328,7 @@
                     } else if (isFirst) {
                         // No data at all
                         showChartError(`No battery data found for ${REG} on ${DATE}.`);
+                        finishEmbeddedChartLoad();
                         return;
                     }
 
@@ -2342,6 +2345,25 @@
 
             // Restore original page title
             document.title = 'Battery Temp vs SOC — Voltrack';
+            finishEmbeddedChartLoad();
+        }
+
+        function finishEmbeddedChartLoad() {
+            if (!IS_EMBED) return;
+
+            if (chartsReady) {
+                if (_applyTimer !== null) {
+                    clearTimeout(_applyTimer);
+                    _applyTimer = null;
+                    applyToCharts();
+                }
+                openAllPackSections();
+            }
+
+            window.parent.postMessage(
+                { type: 'battery-temp-vs-soc:ready' },
+                window.location.origin
+            );
         }
 
         // Kick off immediately once the page is interactive
