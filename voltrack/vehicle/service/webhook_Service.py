@@ -1,5 +1,42 @@
+import logging
+
 import requests
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
+
+FRIENDLY_ERROR = "The alerts service couldn't complete the request. Please try again in a few minutes."
+
+
+def _friendly_error(where, exc):
+    """Log the real failure (including the API's own message) and return text safe to show users.
+
+    str(exc) for a failed request contains the upstream URL, so it must not reach the browser.
+    """
+    body = ""
+    response = getattr(exc, "response", None)
+    if response is not None:
+        try:
+            body = response.text[:300]
+        except Exception:
+            body = ""
+    # Transport/HTTP failures are expected upstream noise; anything else is likely
+    # our own bug, so keep its traceback.
+    expected = isinstance(exc, (requests.exceptions.RequestException, ValueError))
+    logger.warning("webhook %s failed: %s %s", where, exc, body, exc_info=not expected)
+    return FRIENDLY_ERROR
+
+
+def _json_body(response, where):
+    """response.json() that records status, content-type and a body snippet when the body isn't JSON."""
+    try:
+        return response.json()
+    except ValueError:
+        logger.warning(
+            "webhook %s returned non-JSON: status=%s content-type=%s body=%r",
+            where, response.status_code, response.headers.get("Content-Type"), response.text[:300],
+        )
+        raise
 
 
 def fetch_alerts_page(vendor, spv=None, vehicle_number=None,
@@ -45,7 +82,7 @@ def fetch_alerts_page(vendor, spv=None, vehicle_number=None,
 
         response = requests.get(base_url, params=params, headers=headers, timeout=300)
         response.raise_for_status()
-        data = response.json()
+        data = _json_body(response, "events")
 
         return {
             "success":     True,
@@ -61,7 +98,7 @@ def fetch_alerts_page(vendor, spv=None, vehicle_number=None,
             "results":     [],
             "has_next":    False,
             "next_cursor": None,
-            "error":       str(e),
+            "error":       _friendly_error("events", e),
         }
 
 
@@ -110,7 +147,7 @@ def fetch_events_summary(vendor, spv=None, vehicle_number=None,
 
         response = requests.get(url, params=params, headers=headers, timeout=300)
         response.raise_for_status()
-        data = response.json()
+        data = _json_body(response, "events-summary")
 
         return {
             "success":     True,
@@ -126,7 +163,7 @@ def fetch_events_summary(vendor, spv=None, vehicle_number=None,
             "results":     [],
             "has_next":    False,
             "next_cursor": None,
-            "error":       str(e),
+            "error":       _friendly_error("events-summary", e),
         }
 
 
@@ -169,9 +206,9 @@ def fetch_dtc_alarm_counts(vendor, spv=None, start_date=None, end_date=None,vehi
 
         response = requests.get(url, params=params, headers=headers, timeout=300)
         response.raise_for_status()
-        data = response.json()
+        data = _json_body(response, "dtc-alarm-counts")
 
         return {"success": True, "data": data, "error": None}
 
     except Exception as e:
-        return {"success": False, "data": [], "error": str(e)}
+        return {"success": False, "data": [], "error": _friendly_error("dtc-alarm-counts", e)}

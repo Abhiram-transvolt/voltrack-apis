@@ -67,6 +67,12 @@ POLL_INITIAL_SECONDS = 5
 POLL_MAX_SECONDS = 30
 POLL_BACKOFF = 1.5
 POLL_TOTAL_TIMEOUT_SECONDS = 15 * 60
+# A status poll that hits a gateway blip (502/503/504/429) or a transport
+# error says nothing about the job itself, so retry before giving up. 500 is
+# included on purpose: the backend's job store is in memory, and a restart or
+# overload surfaces as a transient 500 on the status endpoint.
+POLL_MAX_TRANSIENT_ERRORS = 6
+_TRANSIENT_HTTP = {429, 500, 502, 503, 504}
 
 # How long a just-started job is allowed to 404 on the status endpoint before
 # that's treated as a real "lost job" instead of eventual-consistency lag.
@@ -381,10 +387,12 @@ def run_export(
     started_at = time.monotonic()
     wait = poll_initial
     last_status: str | None = None
+    transient_errors = 0
 
     while True:
         try:
             status = get_export_status(dataset, job_id)
+            transient_errors = 0
         except RawDataJobNotFound:
             if time.monotonic() - started_at > STARTUP_GRACE_SECONDS:
                 raise
@@ -403,6 +411,20 @@ def run_export(
                     f"visible to the status endpoint within {total_timeout:.0f}s",
                     job_id=job_id, last_status=None,
                 )
+            sleep(wait)
+            wait = min(wait * backoff, poll_max)
+            continue
+        except RawDataAPIError as exc:
+            transient = exc.status_code is None or exc.status_code in _TRANSIENT_HTTP
+            transient_errors += 1
+            if not transient or transient_errors > POLL_MAX_TRANSIENT_ERRORS:
+                raise
+            if time.monotonic() + wait > deadline:
+                raise
+            logger.warning(
+                "raw-data %s export job_id=%s status poll failed (%d/%d), retrying in %.1fs: %s",
+                dataset, job_id, transient_errors, POLL_MAX_TRANSIENT_ERRORS, wait, exc,
+            )
             sleep(wait)
             wait = min(wait * backoff, poll_max)
             continue

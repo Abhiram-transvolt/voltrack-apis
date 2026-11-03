@@ -4,19 +4,19 @@ DTC Alerts day-wise downloads.
 Built by a background job (see ``reports.tasks``): every DTC event in the chosen period is
 fetched from the events API and written to one workbook. Two flavours:
 
-**Detailed** (per DTC code)
-* Summary        one row per vehicle x DTC code x severity (the page's table, plus the total occurrences;
-                 a code only gets two rows if its events carry two different severities)
-* Day-wise       one row per vehicle x DTC code x severity x day, with that day's occurrence count
+**Detailed** (per alarm; DTC codes are never written to the file)
+* Summary        one row per vehicle x alarm x severity (the page's table, plus the total occurrences;
+                 an alarm only gets two rows if its events carry two different severities)
+* Day-wise       one row per vehicle x alarm x severity x day, with that day's occurrence count
 * Daily Totals   one row per day across everything in the file
 
-**Summarised** (no DTC code level)
+**Summarised** (no alarm level)
 * Vehicle Summary   one row per vehicle: totals, days active, severity split
-* Vehicle Day-wise  one row per vehicle x day: total occurrences, distinct codes, severity split
+* Vehicle Day-wise  one row per vehicle x day: total occurrences, distinct alarms, severity split
 * Daily Totals      one row per day across everything in the file
 
 The job's ``filters`` carry what the page had selected: ``spv``, ``start_date``, ``end_date`` and
-optionally ``vehicle_number``, ``dtc_code``, ``severities`` (list) and ``system``.
+optionally ``vehicle_number``, ``dtc_code`` (a filter only, never printed), ``severities`` (list) and ``system``.
 """
 import io
 import logging
@@ -39,7 +39,6 @@ MAX_PAGES = 400          # 2 million events -- a guard against a runaway cursor,
 DEDUPE_WINDOW = 20000    # how many recent event ids are remembered to catch a repeat across page borders
 PAGE_ATTEMPTS = 3        # tries per page of the events API before the report fails
 PAGE_RETRY_SECONDS = 2
-HIDE_DTC_COL_PROJECTS = {'MBMT', 'UMT'}   # the page hides the DTC column for these
 SEVERITY_ORDER = {'Critical': 0, 'High': 1, 'Medium': 2, 'Low': 3}
 DETAILED, SUMMARISED = 'detailed', 'summarised'
 
@@ -199,7 +198,7 @@ def _severity_counts(counter):
 
 
 def _write_summarised_sheets(wb, groups, days):
-    """Vehicle Summary, Vehicle Day-wise and Daily Totals -- totals only, no DTC code rows."""
+    """Vehicle Summary, Vehicle Day-wise and Daily Totals -- totals only, no alarm-level rows."""
     per_vehicle = {}
     per_vehicle_day = {}
     per_day = {}
@@ -230,7 +229,7 @@ def _write_summarised_sheets(wb, groups, days):
         for v, b in sorted(per_vehicle.items(), key=lambda kv: (-kv[1]['count'], kv[0]))
     ]
     _write_sheet(wb, 'Vehicle Summary',
-                 ['Vehicle', 'Total Occurrences', 'Days With Occurrences', 'Distinct DTC Codes', *sev_headers,
+                 ['Vehicle', 'Total Occurrences', 'Days With Occurrences', 'Distinct Alarms', *sev_headers,
                   'First Occurrence', 'Last Occurrence'], vehicle_rows)
 
     day_rows = [
@@ -239,7 +238,7 @@ def _write_summarised_sheets(wb, groups, days):
         for (v, day), b in sorted(per_vehicle_day.items(), key=lambda kv: (kv[0][0], kv[0][1] or far))
     ]
     _write_sheet(wb, 'Vehicle Day-wise',
-                 ['Vehicle', 'Date', 'Total Occurrences', 'Distinct DTC Codes', *sev_headers,
+                 ['Vehicle', 'Date', 'Total Occurrences', 'Distinct Alarms', *sev_headers,
                   'First Time (IST)', 'Last Time (IST)'], day_rows)
 
     total_rows = [
@@ -247,7 +246,7 @@ def _write_summarised_sheets(wb, groups, days):
         for day, b in sorted(per_day.items(), key=lambda kv: kv[0] or far)
     ]
     _write_sheet(wb, 'Daily Totals',
-                 ['Date', 'Total Occurrences', 'Vehicles Affected', 'Distinct DTC Codes', *sev_headers], total_rows)
+                 ['Date', 'Total Occurrences', 'Vehicles Affected', 'Distinct Alarms', *sev_headers], total_rows)
 
 
 def build_workbook(events, vendor, filters, mode=DETAILED):
@@ -260,14 +259,15 @@ def build_workbook_from_counts(groups, days, total, filters, mode=DETAILED):
     spv = (filters.get('spv') or '').upper()
 
     is_nagpur = spv == 'NAGPUR'
-    code_header = 'Subsystem' if is_nagpur else 'DTC Code'
-    hide_code = spv in HIDE_DTC_COL_PROJECTS
+    # DTC codes are never shown. NAGPUR gets a Subsystem column instead, as on the page.
+    extra_headers = ['Subsystem'] if is_nagpur else []
 
-    def code_cell(g):
-        if is_nagpur:   # a Subsystem that only repeats the System is noise, as on the page
-            same = (g['subsystem'] or '').strip().lower() == (g['system'] or '').strip().lower()
-            return '' if same else g['subsystem']
-        return g['dtc_code']
+    def extra_cells(g):
+        if not is_nagpur:
+            return []
+        # a Subsystem that only repeats the System is noise, as on the page
+        same = (g['subsystem'] or '').strip().lower() == (g['system'] or '').strip().lower()
+        return ['' if same else g['subsystem']]
 
     def order(g):
         return (SEVERITY_ORDER.get(g['severity'], 4), -g['count'], g['vehicle'], g['dtc_code'])
@@ -276,12 +276,12 @@ def build_workbook_from_counts(groups, days, total, filters, mode=DETAILED):
 
     summary_rows = [
         [g['vehicle'], g['description'], g['severity'], (g['system'] or '').replace('_', ' '),
-         *([] if hide_code else [code_cell(g)]),
+         *extra_cells(g),
          _fmt_dt(g['first']), _fmt_dt(g['last']), g['count'], len(g['days']),
          '; '.join(g['symptoms']), '; '.join(g['causes'])]
         for g in ordered
     ]
-    summary_headers = ['Vehicle', 'Description', 'Severity', 'System', *([] if hide_code else [code_header]),
+    summary_headers = ['Vehicle', 'Description', 'Severity', 'System', *extra_headers,
                        'First Occurrence', 'Last Occurrence', 'Total Occurrences', 'Days With Occurrences',
                        'Symptoms', 'Causes']
 
@@ -291,11 +291,11 @@ def build_workbook_from_counts(groups, days, total, filters, mode=DETAILED):
         g = d['group']
         day_rows.append([
             g['vehicle'], g['description'], g['severity'], (g['system'] or '').replace('_', ' '),
-            *([] if hide_code else [code_cell(g)]),
+            *extra_cells(g),
             d['day'].strftime('%d %b %Y') if d['day'] else 'No time',
             d['count'], _fmt_time(d['first']), _fmt_time(d['last']),
         ])
-    day_headers = ['Vehicle', 'Description', 'Severity', 'System', *([] if hide_code else [code_header]),
+    day_headers = ['Vehicle', 'Description', 'Severity', 'System', *extra_headers,
                    'Date', 'Occurrences', 'First Time (IST)', 'Last Time (IST)']
 
     per_day = defaultdict(lambda: {'count': 0, 'vehicles': set(), 'codes': set()})
@@ -316,7 +316,7 @@ def build_workbook_from_counts(groups, days, total, filters, mode=DETAILED):
     else:
         _write_sheet(wb, 'Summary', summary_headers, summary_rows)
         _write_sheet(wb, 'Day-wise', day_headers, day_rows)
-        _write_sheet(wb, 'Daily Totals', ['Date', 'Total Occurrences', 'Vehicles Affected', 'Distinct DTC Codes'], total_rows)
+        _write_sheet(wb, 'Daily Totals', ['Date', 'Total Occurrences', 'Vehicles Affected', 'Distinct Alarms'], total_rows)
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -347,13 +347,12 @@ def _safe(text):
 
 
 def file_name(job, mode):
-    """e.g. ULTRATECH_DTC_Alerts_Detailed_DayWise_2026-10-01_to_2026-10-15[_MH12AB1234][_P0A1F].xlsx"""
+    """e.g. ULTRATECH_DTC_Alerts_Detailed_DayWise_2026-10-01_to_2026-10-15[_MH12AB1234].xlsx"""
     f = job.filters
     start, end = f.get('start_date', ''), f.get('end_date', '')
     period = start if start == end else f'{start}_to_{end}'
     kind = 'Detailed_DayWise' if mode == DETAILED else 'Summary_DayWise'
     parts = [_safe(f.get('spv', 'ALL')), 'DTC_Alerts', kind, period]
-    for key in ('vehicle_number', 'dtc_code'):
-        if f.get(key):
-            parts.append(_safe(f[key]))
+    if f.get('vehicle_number'):     # the code filter is deliberately not part of the name
+        parts.append(_safe(f['vehicle_number']))
     return '_'.join(p for p in parts if p) + '.xlsx'
