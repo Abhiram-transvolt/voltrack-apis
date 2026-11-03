@@ -1,6 +1,7 @@
 import requests
 from django.conf import settings
 import logging
+import math
 from collections import Counter
 
 logger = logging.getLogger(__name__)
@@ -9,11 +10,12 @@ BASE_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/high-temperature"
 TOKEN = settings.VOLTRACK_API_TOKEN
 
 def _to_float(value):
-    """float(value), or None when it is missing or not a number."""
+    """float(value), or None when it is missing, not a number, or nan/inf."""
     try:
-        return float(value)
+        f = float(value)
     except (TypeError, ValueError):
         return None
+    return f if math.isfinite(f) else None
 
 
 def fetch_high_temp_alarms(**params):

@@ -919,7 +919,7 @@
 <div id="socModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-60 p-4">
     <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col">
         <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
-            <h3 class="text-lg font-semibold text-gray-800">Minimum SOC per Session — All Sessions</h3>
+            <h3 class="text-lg font-semibold text-gray-800">Minimum SOC per Session{% if chart_note %} — {{ chart_note }}{% endif %}</h3>
             <button onclick="closeModal('socModal')" class="text-gray-400 hover:text-gray-600 p-1 rounded-md hover:bg-gray-100">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
@@ -1028,8 +1028,7 @@
     function setSize(canvasId, count) {
         const c = document.getElementById(canvasId);
         if (!c) return;
-        // Browsers refuse canvases wider than ~32k px (blank chart), so clamp.
-        const w = Math.min(30000, Math.max(500, count * BAR_W));
+        const w = Math.max(500, count * BAR_W);
         c.width = w; c.style.width = w + 'px';
         c.height = 300; c.style.height = '300px';
     }
