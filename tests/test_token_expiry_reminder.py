@@ -16,6 +16,11 @@ def env(monkeypatch):
     monkeypatch.delenv("TOKEN_EXPIRY_SYSTEM_NAME", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def no_retry_sleep(monkeypatch):
+    monkeypatch.setattr(t.time, "sleep", lambda _s: None)
+
+
 def _engine(rows):
     engine = MagicMock()
     engine.connect.return_value.__enter__.return_value.execute.return_value.all.return_value = rows
@@ -111,6 +116,29 @@ def test_network_error_counts_as_failure():
     session.post.side_effect = TimeoutError("timed out")
     counts = t.run(engine=_engine([_row(1, "a", NOW)]), session=session)
     assert counts["failed"] == 1
+
+
+def test_transient_failure_is_retried_then_succeeds():
+    session = MagicMock()
+    session.post.side_effect = [TimeoutError("t"), _resp(503, {"error": "x"}), _resp(200, {"status": "sent"})]
+    counts = t.run(engine=_engine([_row(1, "a", NOW)]), session=session)
+    assert counts == {"failed": 0, "sent": 1}
+    assert session.post.call_count == 3
+
+
+def test_persistent_transient_failure_gives_up_after_retries():
+    session = MagicMock()
+    session.post.side_effect = TimeoutError("t")
+    counts = t.run(engine=_engine([_row(1, "a", NOW)]), session=session)
+    assert counts["failed"] == 1
+    assert session.post.call_count == 1 + len(t.RETRY_DELAYS_SECONDS)
+
+
+def test_client_error_is_not_retried():
+    session = MagicMock()
+    session.post.return_value = _resp(403, {"error": "no permission"})
+    assert t.run(engine=_engine([_row(1, "a", NOW)]), session=session)["failed"] == 1
+    assert session.post.call_count == 1
 
 
 def test_unknown_status_is_a_failure():

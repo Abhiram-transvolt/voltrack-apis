@@ -43,12 +43,20 @@ Parameters:
   TaskMemory:
     Type: String
     Default: '1024'
+  AlertTopicArn:
+    Type: String
+    Default: ''
+    Description: >-
+      Optional SNS topic that is notified when the daily API-key expiry reminder
+      task stops with a non-zero exit. The topic's policy must allow
+      events.amazonaws.com to sns:Publish. Leave empty for no alert.
 
 Conditions:
   # The daily API-key expiry reminder emails CNS's fixed recipient list, so only
   # prod runs it for real. dev/uat get the same resources but the schedule is
   # DISABLED (flip it in the console, or run the task by hand, to test there).
   IsProd: !Equals [!Ref Environment, prod]
+  HasAlertTopic: !Not [!Equals [!Ref AlertTopicArn, '']]
 
 Resources:
   LogGroup:
@@ -508,6 +516,32 @@ Resources:
               SecurityGroups:
                 - !Ref TaskSecurityGroupId
               AssignPublicIp: ENABLED
+        # Covers only failing to START the task. A task that starts and then
+        # exits non-zero is not re-run: the script retries transient CNS errors
+        # itself, and TokenReminderFailureRule below alerts on the rest.
         RetryPolicy:
           MaximumRetryAttempts: 2
           MaximumEventAgeInSeconds: 3600
+
+  TokenReminderFailureRule:
+    Type: AWS::Events::Rule
+    Condition: HasAlertTopic
+    Properties:
+      Name: !Sub voltrack-apis-${Environment}-token-reminder-failed
+      Description: Alert when the daily API-key expiry reminder task exits non-zero
+      State: ENABLED
+      EventPattern:
+        source: [aws.ecs]
+        detail-type: [ECS Task State Change]
+        detail:
+          lastStatus: [STOPPED]
+          group: [!Sub 'family:voltrack-apis-${Environment}-token-reminder']
+          # non-zero exit, or the container never started (e.g. missing secret)
+          $or:
+            - containers:
+                exitCode:
+                  - anything-but: 0
+            - stopCode: [TaskFailedToStart]
+      Targets:
+        - Id: alert
+          Arn: !Ref AlertTopicArn
