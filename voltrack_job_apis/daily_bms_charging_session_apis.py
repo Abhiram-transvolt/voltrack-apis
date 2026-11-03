@@ -1,9 +1,11 @@
-from fastapi import APIRouter, Query, HTTPException, Request
-from typing import Optional
-from datetime import date
-import re
+import base64
+import binascii
 import logging
 import time
+from datetime import date
+from typing import Optional, Tuple
+
+from fastapi import APIRouter, Query, HTTPException, Request
 
 from fastapi.concurrency import run_in_threadpool
 from aws_s3_service import AthenaService
@@ -20,6 +22,30 @@ TABLE = '"voltrack_silver".daily_distance'
 
 logger = logging.getLogger("daily_bms_charging_session_api")
 logger.setLevel(logging.INFO)
+
+
+def encode_cursor(dt: str, registration_number: str) -> str:
+    raw = f"{dt}|{registration_number}"
+    return base64.urlsafe_b64encode(raw.encode()).decode()
+
+
+def decode_cursor(cursor: str) -> Tuple[str, str]:
+    try:
+        decoded = base64.b64decode(
+            cursor.encode("ascii"), altchars=b"-_", validate=True
+        ).decode()
+        cursor_date, registration_number = decoded.split("|", 1)
+        parsed_date = date.fromisoformat(cursor_date)
+    except (binascii.Error, UnicodeDecodeError, UnicodeEncodeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid cursor")
+
+    if parsed_date.isoformat() != cursor_date:
+        raise HTTPException(status_code=400, detail="Invalid cursor date format")
+
+    validated_registration = validate_registration(registration_number)
+    if validated_registration is None:
+        raise HTTPException(status_code=400, detail="Invalid cursor registration number")
+    return cursor_date, validated_registration
 
 
 
@@ -47,7 +73,8 @@ async def get_daily_bms_charging_session(
     vendor: Optional[str] = Query(None, description="Filter by vendor name (e.g., 'intangles')."),
     registration_number: Optional[str] = Query(None, description="Filter by vehicle registration number (e.g., 'MH12AB1234')."),
     page: int = Query(1, ge=1, description="Page number"),
-    limit: int = Query(100, ge=1, le=1000, description="Items per page")
+    limit: int = Query(100, ge=1, le=1000, description="Items per page"),
+    cursor: Optional[str] = Query(None, description="Cursor from the previous response; takes precedence over page.")
 ):
     """
     Fetches daily bms charging session distance records with filtering and pagination.
@@ -78,37 +105,61 @@ async def get_daily_bms_charging_session(
     where_clause = " AND ".join(filters) if filters else "1=1"
 
     offset = (page - 1) * limit
+    cursor_filter = ""
+    if cursor is not None:
+        cursor_date, cursor_registration = decode_cursor(cursor)
+        cursor_filter = f"""
+        WHERE (
+            dt < DATE '{cursor_date}'
+            OR (
+                dt = DATE '{cursor_date}'
+                AND registration_number > '{cursor_registration}'
+            )
+        )
+        """
+        offset = 0
 
     query = f"""
-        SELECT 
-            registration_number,
-            haversine_distance_km,
-            odometer_distance_km,
-            distance_km,
-            distance_source,
-            start_odometer,
-            end_odometer,
-            dt,
-            vendor,
-            spv,
-            COUNT(*) OVER() AS full_count
-        FROM {TABLE}
-        WHERE {where_clause}
+        WITH filtered_data AS (
+            SELECT
+                registration_number,
+                haversine_distance_km,
+                odometer_distance_km,
+                distance_km,
+                distance_source,
+                start_odometer,
+                end_odometer,
+                dt,
+                vendor,
+                spv,
+                COUNT(*) OVER() AS full_count
+            FROM {TABLE}
+            WHERE {where_clause}
+        )
+        SELECT *
+        FROM filtered_data
+        {cursor_filter}
         ORDER BY dt DESC, registration_number ASC
-        OFFSET {offset} LIMIT {limit}
+        OFFSET {offset} LIMIT {limit + 1}
     """
 
     try:
         raw_rows = await run_in_threadpool(athena.execute_query, query)
         
-        total_records = int(raw_rows[0]['full_count']) if raw_rows else 0
+        total_records = int(raw_rows[0].get("full_count", len(raw_rows))) if raw_rows else 0
         total_pages = (total_records + limit - 1) // limit if total_records > 0 else 0
 
-        # Remove the window function column before converting row types
-        for r in raw_rows:
+        has_more = len(raw_rows) > limit
+        rows = raw_rows[:limit]
+        next_cursor = None
+        if has_more and rows:
+            last_row = rows[-1]
+            next_cursor = encode_cursor(str(last_row["dt"])[:10], last_row["registration_number"])
+
+        for r in rows:
             r.pop('full_count', None)
             
-        rows = [convert_row_types(r) for r in raw_rows]
+        rows = [convert_row_types(r) for r in rows]
         
         execution_time = round(time.time() - start_time, 2)
         
@@ -116,9 +167,14 @@ async def get_daily_bms_charging_session(
             "status": "success",
             "message": "Data retrieved successfully.",
             "data": rows,
+            "pagination": {
+                "has_more": has_more,
+                "next_cursor": next_cursor,
+                "limit": limit,
+            },
             "metadata": {
                 "total_records": total_records,
-                "page": page,
+                "page": None if cursor is not None else page,
                 "limit": limit,
                 "total_pages": total_pages,
                 "execution_time_seconds": execution_time,

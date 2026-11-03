@@ -4,9 +4,23 @@ Deep test suite for voltrack_job_apis/daily_bms_charging_session_apis.py
 
 No test file previously existed for this endpoint.
 """
-from datetime import date, timedelta
+import base64
 
-import pytest
+
+def _daily_distance_row(registration_number, dt, full_count):
+    return {
+        "registration_number": registration_number,
+        "haversine_distance_km": 10.0,
+        "odometer_distance_km": 11.0,
+        "distance_km": 11.0,
+        "distance_source": "odometer",
+        "start_odometer": 100.0,
+        "end_odometer": 111.0,
+        "dt": dt,
+        "vendor": "intangles",
+        "spv": "ULTRATECH",
+        "full_count": full_count,
+    }
 
 
 def test_invalid_registration_number(client):
@@ -32,6 +46,50 @@ def test_no_data(client, mock_athena):
     assert data["status"] == "success"
     assert data["data"] == []
     assert data["metadata"]["total_records"] == 0
+    assert data["pagination"]["has_more"] is False
+    assert data["pagination"]["next_cursor"] is None
+
+
+def test_cursor_pagination_returns_next_cursor_and_filters_after_last_row(client, mock_athena):
+    mock_athena.side_effect = [
+        [
+            _daily_distance_row("MH12AB1234", "2026-06-30", 3),
+            _daily_distance_row("MH12AB5678", "2026-06-30", 3),
+            _daily_distance_row("MH12AB9999", "2026-06-29", 3),
+        ],
+        [_daily_distance_row("MH12AB9999", "2026-06-29", 3)],
+    ]
+
+    first_response = client.get(
+        "/api/v1/analytics/daily-distance-baseline?limit=2"
+    )
+    first_data = first_response.json()
+    assert first_response.status_code == 200
+    assert len(first_data["data"]) == 2
+    assert first_data["pagination"]["has_more"] is True
+    next_cursor = first_data["pagination"]["next_cursor"]
+    assert base64.urlsafe_b64decode(next_cursor).decode() == "2026-06-30|MH12AB5678"
+
+    second_response = client.get(
+        f"/api/v1/analytics/daily-distance-baseline?limit=2&page=7&cursor={next_cursor}"
+    )
+    second_data = second_response.json()
+    assert second_response.status_code == 200
+    assert len(second_data["data"]) == 1
+    assert second_data["pagination"]["has_more"] is False
+    assert second_data["pagination"]["next_cursor"] is None
+    assert second_data["metadata"]["page"] is None
+
+    second_query = mock_athena.call_args[0][0]
+    assert "dt < DATE '2026-06-30'" in second_query
+    assert "registration_number > 'MH12AB5678'" in second_query
+    assert "OFFSET 0 LIMIT 3" in second_query
+
+
+def test_invalid_cursor_returns_400_without_querying_athena(client, mock_athena):
+    response = client.get("/api/v1/analytics/daily-distance-baseline?cursor=invalid")
+    assert response.status_code == 400
+    mock_athena.assert_not_called()
 
 
 def test_valid_data_type_casting(client, mock_athena):
