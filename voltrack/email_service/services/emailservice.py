@@ -180,11 +180,10 @@ class CNSEmailService:
         payload = {
             "recipients": recipients,
             "cc_list": cc_list or [],
+            "bcc_list": bcc_list or [],
             "subject": subject,
             "content": content,
         }
-        if bcc_list:
-            payload["bcc"] = bcc_list
         return payload
 
     def send_battery_intervention_alert(

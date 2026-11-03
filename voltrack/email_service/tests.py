@@ -128,7 +128,7 @@ class SendPayloadTests(TestCase):
         payload = m.call_args.args[0]
         self.assertEqual(payload["recipients"], ["t@x.com"])
         self.assertEqual(payload["cc_list"], ["c@x.com"])
-        self.assertEqual(payload["bcc"], ["b@x.com"])
+        self.assertEqual(payload["bcc_list"], ["b@x.com"])
 
     def test_disabled_rule_skips_sending(self):
         EmailRecipientRule.objects.create(
@@ -144,10 +144,10 @@ class SendPayloadTests(TestCase):
         self.assertIn("No recipients", result["error"])
         m.assert_not_called()
 
-    def test_no_bcc_key_when_empty(self):
+    def test_bcc_list_is_empty_list_when_not_configured(self):
         EmailRecipientRule.objects.create(project=self.project, use_case=self.uc, to_list=["t@x.com"])
         _, m = self._send_closed()
-        self.assertNotIn("bcc", m.call_args.args[0])
+        self.assertEqual(m.call_args.args[0]["bcc_list"], [])
 
 
 class AdminPageTests(TestCase):
@@ -326,7 +326,7 @@ class GeneralListTests(TestCase):
             service.send_feedback_notification(self._feedback())
         payload = m.call_args.args[0]
         self.assertEqual(payload["recipients"], ["f@x.com"])
-        self.assertEqual(payload["bcc"], ["b@x.com"])
+        self.assertEqual(payload["bcc_list"], ["b@x.com"])
 
     def test_feedback_email_without_list_sends_nothing(self):
         service = CNSEmailService.__new__(CNSEmailService)

@@ -130,8 +130,9 @@ def low_soc_alarms(request):
                 logger.info(f"Low SOC alarms: Total records: {total_records}, Unique vehicles: {unique_vehicles}")
         
         except Exception as e:
-            logger.error(f"Error in low_soc_alarms view: {str(e)}")
-            context['error'] = f"An error occurred while fetching data: {str(e)}"
+            # Full traceback goes to the log; the user only sees a generic message.
+            logger.exception("Error in low_soc_alarms view")
+            context['error'] = "We couldn't load this data right now. Please try again in a few minutes."
     else:
         context['error'] = "No project selected. Please select a project first."
     

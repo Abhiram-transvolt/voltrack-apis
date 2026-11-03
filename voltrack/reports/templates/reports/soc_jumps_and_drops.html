@@ -638,11 +638,11 @@ function setQuickRange(range) {
 
     const start = new Date(end);
     if (range === '7d') {
-        start.setDate(start.getDate() - 7);
+        start.setDate(start.getDate() - 6);
     } else if (range === '14d') {
-        start.setDate(start.getDate() - 14);
+        start.setDate(start.getDate() - 13);
     } else if (range === '1m') {
-        start.setMonth(start.getMonth() - 1);
+        start.setDate(start.getDate() - 29);
     } else {
         return;
     }
@@ -686,9 +686,9 @@ function syncQuickRangeSelection() {
     end.setDate(end.getDate() - 1);
 
     const expected = {
-        '7d': (() => { const s = new Date(end); s.setDate(s.getDate() - 7); return { s, e: end }; })(),
-        '14d': (() => { const s = new Date(end); s.setDate(s.getDate() - 14); return { s, e: end }; })(),
-        '1m': (() => { const s = new Date(end); s.setMonth(s.getMonth() - 1); return { s, e: end }; })(),
+        '7d': (() => { const s = new Date(end); s.setDate(s.getDate() - 6); return { s, e: end }; })(),
+        '14d': (() => { const s = new Date(end); s.setDate(s.getDate() - 13); return { s, e: end }; })(),
+        '1m': (() => { const s = new Date(end); s.setDate(s.getDate() - 29); return { s, e: end }; })(),
     };
 
     const matched = Object.entries(expected).find(([key, v]) => (
@@ -717,9 +717,9 @@ function getCurrentActiveRange() {
     end.setDate(end.getDate() - 1);
 
     const expected = {
-        '7d': (() => { const s = new Date(end); s.setDate(s.getDate() - 7); return { s, e: end }; })(),
-        '14d': (() => { const s = new Date(end); s.setDate(s.getDate() - 14); return { s, e: end }; })(),
-        '1m': (() => { const s = new Date(end); s.setMonth(s.getMonth() - 1); return { s, e: end }; })(),
+        '7d': (() => { const s = new Date(end); s.setDate(s.getDate() - 6); return { s, e: end }; })(),
+        '14d': (() => { const s = new Date(end); s.setDate(s.getDate() - 13); return { s, e: end }; })(),
+        '1m': (() => { const s = new Date(end); s.setDate(s.getDate() - 29); return { s, e: end }; })(),
     };
 
     const matched = Object.entries(expected).find(([k, v]) => (

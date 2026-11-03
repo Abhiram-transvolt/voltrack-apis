@@ -590,9 +590,10 @@ def _get_filtered_logs(request):
     # list in its own ordering, so it stays right whatever that ordering is.
     focus = (request.GET.get('focus') or '').strip()
     if focus and not request.GET.get('page'):
-        position = next(
-            (i for i, issue_id in enumerate(logs.values_list('issue_id', flat=True).iterator()) if issue_id == focus),
-            None)
+        # A plain list, not .iterator(): that opens a server-side cursor, which fails with
+        # "cursor ... does not exist" behind a connection pooler / when the loop exits early.
+        issue_ids = list(logs.values_list('issue_id', flat=True))
+        position = issue_ids.index(focus) if focus in issue_ids else None
         if position is not None:
             page_number = position // paginator.per_page + 1
     page_obj = paginator.get_page(page_number)

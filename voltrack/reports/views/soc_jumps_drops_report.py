@@ -31,7 +31,7 @@ def soc_jumps_drops_report(request):
 
     # Calculate default dates: last 7 days
     yesterday = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
-    seven_days_ago = (datetime.now() - timedelta(days=7)).strftime('%Y-%m-%d')
+    seven_days_ago = (datetime.now() - timedelta(days=6)).strftime('%Y-%m-%d')  # inclusive 7 days ending yesterday
     
     vehicle_search = request.GET.get('vehicle_search', '')
     start_date = request.GET.get('start_date', seven_days_ago)

@@ -22,6 +22,11 @@ LIVE_ALERTS_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/livealerts"
 
 IST = ZoneInfo("Asia/Kolkata")
 
+# One bar per session stops being readable (and overflows the browser's maximum
+# canvas size, which renders a blank chart) on wide date ranges, so the
+# "Minimum SOC per Session" chart plots only the lowest-SOC sessions.
+CHART_MAX_SESSIONS = 100
+
 
 def _safe_filename_part(value: str) -> str:
     value = (value or "").strip()
@@ -213,8 +218,15 @@ def low_soc_report(request):
             rows,
             key=lambda r: r["minimum_soc"] if r.get("minimum_soc") is not None else 0,
         )
-        chart_labels = [r.get("registration_number", "") for r in sorted_rows_by_soc]
-        chart_min_soc = [r["minimum_soc"] for r in sorted_rows_by_soc]
+        # Sessions with no SOC value can't be plotted.
+        plottable = [r for r in sorted_rows_by_soc if r.get("minimum_soc") is not None]
+        chart_rows = plottable[:CHART_MAX_SESSIONS]
+        chart_labels = [r.get("registration_number", "") for r in chart_rows]
+        chart_min_soc = [r["minimum_soc"] for r in chart_rows]
+        chart_note = (
+            f"Showing the lowest {len(chart_rows)} of {len(plottable)} sessions"
+            if len(plottable) > len(chart_rows) else ""
+        )
 
         # Chart 2 — Frequency per vehicle (top 20)
         freq_counter = Counter(
@@ -234,6 +246,7 @@ def low_soc_report(request):
             },
             "chart_labels": json.dumps(chart_labels),
             "chart_min_soc": json.dumps(chart_min_soc),
+            "chart_note": chart_note,
             "chart_freq_labels": json.dumps(chart_freq_labels),
             "chart_freq_counts": json.dumps(chart_freq_counts),
         })
