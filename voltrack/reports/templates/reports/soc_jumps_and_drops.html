@@ -387,12 +387,19 @@
                     {% for event in events %}
                     <tr class="hover:bg-gray-50 transition-colors">
                         <td class="px-6 py-4">
-                            <span class="font-medium text-gray-900" data-vehicle-number="{{ event.registration_number }}">{{ event.registration_number }}</span>
+                            <a href="#"
+                               onclick="openSocTempModal('{{ event.registration_number|escapejs }}', '{{ event.time_before|slice:':10' }}', '{{ event.spv|default:selected_project|escapejs }}'); return false;"
+                               class="font-medium text-blue-600 hover:text-blue-800 hover:underline cursor-pointer transition-colors"
+                               data-vehicle-number="{{ event.registration_number }}">
+                                {{ event.registration_number }}
+                            </a>
                         </td>
                         <td class="px-6 py-4">
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold {% if event.event_type == 'jump' %}bg-orange-100 text-orange-800{% else %}bg-red-100 text-red-800{% endif %}">
+                            <button type="button"
+                                    onclick="openSocTempModal('{{ event.registration_number|escapejs }}', '{{ event.time_before|slice:':10' }}', '{{ event.spv|default:selected_project|escapejs }}');"
+                                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold cursor-pointer {% if event.event_type == 'jump' %}bg-orange-100 text-orange-800 hover:bg-orange-200{% else %}bg-red-100 text-red-800 hover:bg-red-200{% endif %}">
                                 {{ event.event_type|upper }}
-                            </span>
+                            </button>
                         </td>
                         <td class="px-6 py-4 text-right text-gray-700">{{ event.soc_before }}</td>
                         <td class="px-6 py-4 text-right text-gray-700">{{ event.soc_after }}</td>
@@ -472,6 +479,34 @@
 
 </div>
 
+<!-- Vehicle SOC & temperature drill-down modal -->
+<div id="socTempModal" class="fixed inset-0 z-50 hidden" aria-labelledby="socTempModalTitle" role="dialog" aria-modal="true">
+    <div class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" onclick="closeSocTempModal()"></div>
+    <div class="fixed inset-0 z-10 w-screen overflow-y-auto">
+        <div class="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
+            <div class="relative transform overflow-hidden rounded-lg bg-white text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-7xl">
+                <div class="bg-gray-50 px-4 py-3 border-b border-gray-200 flex justify-between items-center sm:px-6">
+                    <h3 class="text-base font-semibold leading-6 text-gray-900" id="socTempModalTitle">SOC &amp; Cell Temperature</h3>
+                    <button type="button" onclick="closeSocTempModal()" class="rounded-md bg-white text-gray-400 hover:text-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2" title="Close">
+                        <span class="sr-only">Close</span>
+                        <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+                <div class="bg-white">
+                    <div id="socTempModalContent" class="h-[600px] w-full relative">
+                        <div id="socTempModalLoader" class="absolute inset-0 flex items-center justify-center bg-white z-10">
+                            <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                        </div>
+                        <iframe id="socTempModalFrame" src="" class="w-full h-full border-0 hidden"></iframe>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Scripts -->
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@latest/plotly.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
@@ -483,6 +518,74 @@ const selectedDepot = '{{ selected_project }}' || 'report';
 const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
 const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
 const initialIsDarkThemePage = {{ dark_theme|yesno:"true,false" }};
+window.allEventsData = {{ all_events_json|default:"[]"|safe }};
+
+window.addEventListener('message', event => {
+    const iframe = document.getElementById('socTempModalFrame');
+    const loader = document.getElementById('socTempModalLoader');
+    if (
+        event.origin !== window.location.origin ||
+        !iframe ||
+        event.source !== iframe.contentWindow ||
+        event.data?.type !== 'battery-temp-vs-soc:ready'
+    ) return;
+
+    loader?.classList.add('hidden');
+    iframe.classList.remove('hidden');
+});
+
+function openSocTempModal(registrationNumber, dateStr, spv) {
+    const modal = document.getElementById('socTempModal');
+    const iframe = document.getElementById('socTempModalFrame');
+    const loader = document.getElementById('socTempModalLoader');
+    const title = document.getElementById('socTempModalTitle');
+    if (!modal || !iframe || !loader || !title) return;
+
+    title.textContent = `SOC & Cell Temperature — ${registrationNumber} (${dateStr})`;
+
+    let baseUrl = "{% url 'battery:battery_temp_vs_soc' %}";
+    const pathParts = window.location.pathname.split('/');
+    if (pathParts.length > 2 && pathParts[2] === 'reports') {
+        baseUrl = '/' + pathParts[1] + baseUrl;
+    }
+    baseUrl = baseUrl.replace(/\/\//g, '/');
+
+    const highlights = (window.allEventsData || [])
+        .filter(event => event.registration_number === registrationNumber)
+        .map(event => ({
+            start: event.time_before,
+            end: event.time_after,
+            type: String(event.event_type || '').toLowerCase(),
+            change: event.soc_change || ''
+        }));
+
+    const params = new URLSearchParams({
+        registration_number: registrationNumber,
+        date: dateStr,
+        spv: spv || '{{ selected_project|escapejs }}',
+        embed: '1',
+        hl: JSON.stringify(highlights)
+    });
+
+    iframe.src = `${baseUrl}?${params.toString()}`;
+    loader.classList.remove('hidden');
+    iframe.classList.add('hidden');
+    modal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+}
+
+function closeSocTempModal() {
+    const modal = document.getElementById('socTempModal');
+    const iframe = document.getElementById('socTempModalFrame');
+    if (!modal || !iframe) return;
+    modal.classList.add('hidden');
+    iframe.src = '';
+    document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') closeSocTempModal();
+});
 
 function isDarkThemePage() {
     // Initial render follows context; subsequent toggles follow live body class.
@@ -1004,6 +1107,18 @@ document.addEventListener('DOMContentLoaded', function() {
             syncChartThemeWithCurrentMode();
         });
         eventChartInstance = document.getElementById('eventChart');
+
+        if (eventChartInstance) {
+            eventChartInstance.on('plotly_click', function (data) {
+                const point = data.points && data.points[0];
+                if (!point || !point.customdata || !point.x) return;
+
+                const timestamp = String(point.customdata).split('<br>')[1];
+                if (!timestamp) return;
+
+                openSocTempModal(point.x, timestamp.slice(0, 10), '{{ selected_project|escapejs }}');
+            });
+        }
     }
     {% endif %}
 

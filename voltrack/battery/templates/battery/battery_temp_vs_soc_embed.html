@@ -75,7 +75,7 @@
 </div>
 {% endif %}
 
-{% if not stats and not error %}
+{% if not stats and not error and not lazy_load %}
 <div class="text-center text-gray-400 py-16">
     <svg class="w-12 h-12 mx-auto mb-3 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
@@ -123,6 +123,12 @@
         </div>
     </div>
 </div>
+{% endif %}
+
+{% if stats or lazy_load %}
+<div id="embedLoadStatus" class="text-center text-xs text-gray-500 py-2" role="status" aria-live="polite">
+    Loading chart data…
+</div>
 
 <!-- Main Chart: SOC & Temperature -->
 <div class="bg-white rounded-lg border shadow-sm p-4 mb-4">
@@ -167,6 +173,13 @@ let PAGE_CURSOR   = {{ next_cursor|safe }};
 const REG  = '{{ registration_number|escapejs }}';
 const SPV  = '{{ spv|escapejs }}';
 const DATE = '{{ selected_date|escapejs }}';
+const FOCUS = new URLSearchParams(window.location.search).get('focus');
+let HIGHLIGHTS = [];
+try {
+    HIGHLIGHTS = JSON.parse(new URLSearchParams(window.location.search).get('hl') || '[]');
+} catch (_err) {
+    HIGHLIGHTS = [];
+}
 
 // Derive API base from the current page path (same view, same prefix)
 const API_BASE = window.location.pathname.replace(/\/battery\/.*$/, '/battery/api/temp-vs-soc/');
@@ -207,12 +220,42 @@ const zoomCfg = {
     limits: { x: { minRange: 5 * 60 * 1000 } },
 };
 
+const highlightPlugin = {
+    id: 'socEventHighlights',
+    beforeDraw(chart) {
+        if (!HIGHLIGHTS.length || !chart.chartArea) return;
+
+        const { ctx, chartArea, scales } = chart;
+        const xAxis = scales.x;
+        ctx.save();
+        HIGHLIGHTS.forEach(highlight => {
+            const start = new Date(highlight.start).getTime();
+            const end = new Date(highlight.end || highlight.start).getTime();
+            if (Number.isNaN(start) || Number.isNaN(end)) return;
+
+            const left = Math.max(chartArea.left, Math.min(xAxis.getPixelForValue(start), xAxis.getPixelForValue(end)));
+            const right = Math.min(chartArea.right, Math.max(xAxis.getPixelForValue(start), xAxis.getPixelForValue(end)));
+            if (right < chartArea.left || left > chartArea.right) return;
+
+            const isDrop = String(highlight.type || '').toLowerCase() === 'drop';
+            ctx.fillStyle = isDrop ? 'rgba(239, 68, 68, 0.14)' : 'rgba(245, 158, 11, 0.16)';
+            ctx.fillRect(left, chartArea.top, Math.max(2, right - left), chartArea.bottom - chartArea.top);
+            ctx.strokeStyle = isDrop ? '#ef4444' : '#f59e0b';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([4, 3]);
+            ctx.strokeRect(left, chartArea.top, Math.max(2, right - left), chartArea.bottom - chartArea.top);
+        });
+        ctx.restore();
+    }
+};
+
 const VOLT_CLEAN = removeOutliers(ns(masterVolt));
 const CURR_CLEAN = removeOutliers(ns(masterCurr));
 
 // ── Main chart ─────────────────────────────────────────────────
 const mainChart = new Chart(document.getElementById('mainChart'), {
     type: 'line',
+    plugins: [highlightPlugin],
     data: {
         datasets: [
             {
@@ -245,6 +288,7 @@ const mainChart = new Chart(document.getElementById('mainChart'), {
 // ── VC chart ───────────────────────────────────────────────────
 const vcChart = new Chart(document.getElementById('vcChart'), {
     type: 'line',
+    plugins: [highlightPlugin],
     data: {
         datasets: [
             {
@@ -273,6 +317,19 @@ const vcChart = new Chart(document.getElementById('vcChart'), {
         }
     }
 });
+
+function applyFocusWindow() {
+    if (!FOCUS) return;
+    const focusTime = new Date(FOCUS).getTime();
+    if (!Number.isNaN(focusTime)) {
+        const focusMin = focusTime - 30 * 60 * 1000;
+        const focusMax = focusTime + 30 * 60 * 1000;
+        mainChart.options.scales.x.min = focusMin;
+        mainChart.options.scales.x.max = focusMax;
+        vcChart.options.scales.x.min = focusMin;
+        vcChart.options.scales.x.max = focusMax;
+    }
+}
 
 // ── Reset zoom buttons ─────────────────────────────────────────
 document.getElementById('resetMainEmbed')?.addEventListener('click', () => mainChart.resetZoom());
@@ -332,36 +389,67 @@ function applyToCharts() {
 
     mainChart.update('none');
     vcChart.update('none');
+    applyFocusWindow();
+    mainChart.update('none');
+    vcChart.update('none');
 
     // Update data point count in card
     const el = document.getElementById('embedPointCount');
     if (el) el.textContent = masterTS.length;
 }
 
-async function fetchNextPage(cursor) {
+function setLoadStatus(message, isError = false) {
+    const status = document.getElementById('embedLoadStatus');
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle('text-red-600', isError);
+    status.classList.toggle('text-gray-500', !isError);
+    status.classList.toggle('hidden', !message);
+}
+
+let hasLoadedChartData = masterTS.length > 0;
+
+async function fetchPage(cursor = null) {
     try {
-        const url = `${API_BASE}?registration_number=${encodeURIComponent(REG)}&date=${encodeURIComponent(DATE)}&spv=${encodeURIComponent(SPV)}&cursor=${encodeURIComponent(cursor)}`;
+        const params = new URLSearchParams({
+            registration_number: REG,
+            date: DATE,
+            spv: SPV,
+        });
+        if (cursor) params.set('cursor', cursor);
+        const url = `${API_BASE}?${params.toString()}`;
         const resp = await fetch(url, { credentials: 'same-origin' });
-        if (!resp.ok) return;
         const data = await resp.json();
-        if (data.error) return;
+        if (!resp.ok || data.error) {
+            throw new Error(data.error || `Request failed (${resp.status})`);
+        }
         const { chart_timestamps, chart_soc, chart_temp_high, chart_temp_low, chart_voltage, chart_current, has_more, next_cursor } = data;
         if (chart_timestamps && chart_timestamps.length > 0) {
             mergePageIntoMaster(chart_timestamps, chart_soc, chart_temp_high, chart_temp_low, chart_voltage, chart_current);
+            hasLoadedChartData = true;
             applyToCharts();
         }
         if (has_more && next_cursor) {
+            setLoadStatus('Loading remaining chart data…');
             await new Promise(r => setTimeout(r, 50));
-            await fetchNextPage(next_cursor);
+            await fetchPage(next_cursor);
+        } else if (hasLoadedChartData) {
+            setLoadStatus('');
+        } else {
+            setLoadStatus('No chart data available for this vehicle and date.');
         }
     } catch (err) {
         console.warn('[embed paginator]', err);
+        setLoadStatus(
+            hasLoadedChartData
+                ? 'Some chart data could not be loaded; showing the data received so far.'
+                : 'Could not load chart data. Please try again later.',
+            true
+        );
     }
 }
 
-if (PAGE_HAS_MORE && PAGE_CURSOR) {
-    setTimeout(() => fetchNextPage(PAGE_CURSOR), 100);
-}
+setTimeout(() => fetchPage(), 0);
 </script>
 {% endif %}
 
