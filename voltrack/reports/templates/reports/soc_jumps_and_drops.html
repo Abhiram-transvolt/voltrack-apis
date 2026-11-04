@@ -219,7 +219,7 @@
                 <div class="inline-flex rounded-lg overflow-hidden border border-gray-200">
                     <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm px-3 py-1.5 transition" data-range="7d">7D</button>
                     <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm px-3 py-1.5 transition border-l border-gray-200" data-range="14d">14D</button>
-                    <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm px-3 py-1.5 transition border-l border-gray-200" data-range="1m">30D</button>
+                    <button type="button" class="date-range-btn bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm px-3 py-1.5 transition border-l border-gray-200" data-range="1m">1M</button>
                 </div>
             </div>
 
@@ -622,7 +622,7 @@ const prevStartDateBtn = document.getElementById('prevStartDateBtn');
 const nextEndDateBtn = document.getElementById('nextEndDateBtn');
 
 // Single source of truth for the quick-range presets: inclusive ranges ending
-// yesterday, so 7D = 7 days, 14D = 14 days, 30D = 30 days.
+// yesterday, so 7D = 7 days, 14D = 14 days, 1M = 30 days.
 const PRESET_DAYS = { '7d': 7, '14d': 14, '1m': 30 };
 function presetRange(key) {
     const end = new Date();

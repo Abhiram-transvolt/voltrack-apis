@@ -89,6 +89,12 @@ def _can_fleet_live(user) -> bool:
     return bool(user.is_superuser)
 
 
+def _can_fleet_export(user) -> bool:
+    """Entire-fleet 90-day raw data exports are admin-only (superusers), like the 24 Hrs Live Data
+    fleet option. Everyone else can export single vehicles only."""
+    return bool(user.is_superuser)
+
+
 def _bms_table_for(spv: str) -> frozenset[str]:
     """This SPV's BMS column set, or empty if it has no mapping."""
     cols = resolve_spv_columns(BMS_CAN_RAW_DATA_COLUMNS, spv)
@@ -391,6 +397,7 @@ def raw_data_dump(request):
         "live_obd_available": bool(live_obd["allowed"]),
         "live_max_vehicles": LIVE_MAX_VEHICLES_PER_REQUEST,
         "can_fleet_live": _can_fleet_live(request.user),
+        "can_fleet_export": _can_fleet_export(request.user),
         "recent_exports": (
             RawDataExport.objects
             .filter(user=request.user)
@@ -636,9 +643,15 @@ def raw_data_export_start(request):
 
     errors: list[str] = []
 
-    scope = (request.POST.get("scope") or "fleet").strip().lower()
+    can_fleet = _can_fleet_export(request.user)
+    scope = (request.POST.get("scope") or ("fleet" if can_fleet else "vehicle")).strip().lower()
     if scope not in {RawDataExport.Scope.FLEET, RawDataExport.Scope.VEHICLE}:
         errors.append("scope must be 'fleet' or 'vehicle'")
+    elif scope == RawDataExport.Scope.FLEET and not can_fleet:
+        return JsonResponse(
+            {"success": False, "errors": ["Entire-fleet export is admin-only."]},
+            status=403,
+        )
     else:
         # Early, unlocked check so a quota-exhausted user sees that message
         # immediately rather than a generic form error further down. The

@@ -1,4 +1,4 @@
-import requests
+import logging
 from datetime import datetime
 
 from django.contrib.auth.decorators import login_required
@@ -14,6 +14,8 @@ from battery.views.battery_temp_vs_soc import (
     get_ist_dt,
     ist_chart_label,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @login_required
@@ -145,7 +147,10 @@ def vehicle_motor_temp_vs_time_api(request):
             }
         )
 
-    except requests.exceptions.RequestException as e:
-        return JsonResponse({"error": f"Motor temp API error: {str(e)[:200]}"}, status=500)
-    except Exception as e:
-        return JsonResponse({"error": f"Unexpected motor temp error: {str(e)[:200]}"}, status=500)
+    except Exception:
+        # The real cause (API down, timeout, bad reply, ...) goes to the log; the user gets a plain message.
+        logger.exception("vehicle_motor_temp_vs_time_api failed for %s on %s (%s)", reg, date, spv)
+        return JsonResponse(
+            {"error": "We couldn't load the motor temperature data right now. Please try again in a few minutes."},
+            status=502,
+        )
