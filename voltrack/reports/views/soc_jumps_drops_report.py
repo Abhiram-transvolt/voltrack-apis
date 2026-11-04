@@ -173,6 +173,16 @@ def soc_jumps_drops_report(request):
             end_idx = start_idx + items_per_page
             paginated_events = all_events[start_idx:end_idx]
             context['events'] = paginated_events
+
+            # Keep the complete event set available to the drill-down modal,
+            # including events that are on a different table page.
+            context['all_events_json'] = json.dumps([{
+                'registration_number': event.get('registration_number', ''),
+                'event_type': event.get('event_type', ''),
+                'soc_change': event.get('soc_change'),
+                'time_before': event.get('time_before', ''),
+                'time_after': event.get('time_after', ''),
+            } for event in all_events])
             
             # Prepare chart data - count events by vehicle and event type (use all events for chart).
             # Also collect each event's magnitude (soc_change) + timestamp so the chart

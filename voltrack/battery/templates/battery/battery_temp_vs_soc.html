@@ -5,6 +5,20 @@
 
 {% block content %}
 
+{% if is_embed %}
+<style>
+    nav, header, aside, #globalFeedbackBtn { display: none !important; }
+    main#main-content { margin: 0 !important; padding: 0 !important; }
+    .breadcrumb-wrapper, .breadcrumb { display: none !important; }
+    #pageHeader, #filterForm, #vehicleCard, #historySection { display: none !important; }
+    .space-y-6 { display: flex; flex-direction: column; }
+    #highlightSummary { order: 1; }
+    #mainChartSection { order: 2; }
+    #packSection { order: 3; }
+    #packVCSection, #vcSection { display: none !important; }
+</style>
+{% endif %}
+
 <style>
     body.theme-dark #filterForm input {
         background-color: #111827 !important;
@@ -249,23 +263,126 @@
                 </div>
             </div>
 
-            <!-- Pack Data button -->
-            <div class="ml-auto">
-                <button id="packDataBtn"
-                    class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-blue-500 border border-gray-200 rounded-lg shadow-sm hover:bg-blue-700 hover:border-blue-300 hover:text-white transition"
-                    title="View pack-wise voltage & temperature">
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M4 6h16M4 12h16M4 18h7" />
-                    </svg>
-                    View Pack wise Data
-                </button>
-            </div>
+            {% if spv == "NAGPUR" or spv == "UMT" or spv == "MBMT" %}
+                <!-- Pack Data button -->
+                <div class="ml-auto">
+                    <button id="packDataBtn"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-blue-500 border border-gray-200 rounded-lg shadow-sm hover:bg-blue-700 hover:border-blue-300 hover:text-white transition"
+                        title="View pack-wise voltage & temperature">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M4 6h16M4 12h16M4 18h7" />
+                        </svg>
+                        View Pack wise Data
+                    </button>
+                </div>
+            {% endif %}
         </div>
     </div>
 
+    <div id="highlightSummary" class="hidden bg-slate-50 rounded-xl border shadow-sm p-4 mb-4">
+        <h3 class="text-sm font-semibold text-gray-800 mb-3 border-b pb-2">Recorded Anomalies for this Vehicle (Date Range)</h3>
+        <div class="flex flex-wrap items-center gap-2 mb-3">
+            <label for="highlightDateSelect" class="text-sm text-gray-700">Select Date:</label>
+            <select id="highlightDateSelect" class="border border-gray-300 rounded-md text-sm px-3 py-1.5 bg-white"></select>
+        </div>
+        <div id="highlightSummaryContainer" class="flex flex-wrap gap-2"></div>
+    </div>
+
+    {% if spv == "NAGPUR" or spv == "UMT" or spv == "MBMT" %}
+    <!-- ── Pack-wise Charts (initially hidden dropdown) ── -->
+    <div id="packSection"
+        class="hidden bg-white rounded-xl border shadow-lg p-4 space-y-4 transition-all duration-300 ease-out opacity-0"
+        style="max-height: 0; overflow: hidden;">
+        <!-- Pack Section Header with Close Button -->
+        <div class="flex items-center justify-between mb-4 pb-3 border-b border-gray-200">
+            <h3 class="text-sm font-semibold text-gray-700">Pack-wise Analysis</h3>
+            <button id="closePackSection"
+                class="p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded transition"
+                title="Close pack analysis">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+        <!-- Pack A: Temp & SOC -->
+        <div id="packASection" class="bg-gray-50 rounded-lg border border-gray-200 p-4">
+            <div class="flex flex-wrap justify-between items-start gap-3 mb-2">
+                <div>
+                    <h2 class="text-sm font-semibold text-gray-700">
+                        <span class="inline-block w-2.5 h-2.5 rounded-full bg-red-500 mr-1"></span>
+                        Pack A — {{ registration_number }}
+                        <span class="font-normal text-gray-400">({{ selected_date }})</span>
+                    </h2>
+                    <p class="text-xs text-gray-400 mt-0.5">Left: SOC (%) · Right: Temperature (°C) · X-axis in IST</p>
+                </div>
+            </div>
+            <div style="height:320px; position:relative;"><canvas id="packChartA"></canvas></div>
+            <div class="flex items-center justify-between mt-2">
+                <p class="text-xs text-gray-300">Scroll to zoom · Click &amp; drag to pan</p>
+                <button id="resetPackA"
+                    class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">Reset
+                    zoom</button>
+            </div>
+        </div>
+
+        <!-- Pack B: Temp & SOC -->
+        <div id="packBSection" class="bg-gray-50 rounded-lg border border-gray-200 p-4">
+            <div class="flex flex-wrap justify-between items-start gap-3 mb-2">
+                <div>
+                    <h2 class="text-sm font-semibold text-gray-700">
+                        <span class="inline-block w-2.5 h-2.5 rounded-full bg-orange-500 mr-1"></span>
+                        Pack B — {{ registration_number }}
+                        <span class="font-normal text-gray-400">({{ selected_date }})</span>
+                    </h2>
+                    <p class="text-xs text-gray-400 mt-0.5">Left: SOC (%) · Right: Temperature (°C) · X-axis in IST</p>
+                </div>
+            </div>
+            <div style="height:320px; position:relative;"><canvas id="packChartB"></canvas></div>
+            <div class="flex items-center justify-between mt-2">
+                <p class="text-xs text-gray-300">Scroll to zoom · Click &amp; drag to pan</p>
+                <button id="resetPackB"
+                    class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">Reset
+                    zoom</button>
+            </div>
+        </div>
+
+        <!-- Pack C: Temp & SOC -->
+        <div id="packCSection" class="bg-gray-50 rounded-lg border border-gray-200 p-4">
+            <div class="flex flex-wrap justify-between items-start gap-3 mb-2">
+                <div>
+                    <h2 class="text-sm font-semibold text-gray-700">
+                        <span class="inline-block w-2.5 h-2.5 rounded-full bg-purple-500 mr-1"></span>
+                        Pack C — {{ registration_number }}
+                        <span class="font-normal text-gray-400">({{ selected_date }})</span>
+                    </h2>
+                    <p class="text-xs text-gray-400 mt-0.5">Left: SOC (%) · Right: Temperature (°C) · X-axis in IST</p>
+                </div>
+            </div>
+            <div style="height:320px; position:relative;"><canvas id="packChartC"></canvas></div>
+            <div class="flex items-center justify-between mt-2">
+                <p class="text-xs text-gray-300">Scroll to zoom · Click &amp; drag to pan</p>
+                <button id="resetPackC"
+                    class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">Reset
+                    zoom</button>
+            </div>
+        </div>
+
+        <!-- No pack data message (shown when unavailable) -->
+        <div id="packNoData"
+            class="hidden bg-white rounded-xl border border-dashed border-gray-300 py-12 text-center text-gray-400">
+            <svg class="w-10 h-10 mx-auto mb-2 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                    d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
+            </svg>
+            <p class="text-sm font-medium">Pack-wise data not available</p>
+            <p class="text-xs text-gray-300 mt-1">This depot does not have per-pack telemetry data.</p>
+        </div>
+    </div>
+    {% endif %}
+
     <!-- ── Main Chart ── -->
-    <div class="bg-white rounded-xl border shadow-sm p-6">
+    <div id="mainChartSection" class="bg-white rounded-xl border shadow-sm p-6">
         <div class="flex flex-wrap justify-between items-start gap-3 mb-2">
             <div>
                 <h2 class="text-sm font-semibold text-gray-700">
@@ -358,98 +475,8 @@
         </div>
     </div>
 
-    <!-- ── Pack-wise Charts (initially hidden dropdown) ── -->
-    <div id="packSection"
-        class="hidden bg-white rounded-xl border shadow-lg p-4 space-y-4 transition-all duration-300 ease-out opacity-0"
-        style="max-height: 0; overflow: hidden;">
-        <!-- Pack Section Header with Close Button -->
-        <div class="flex items-center justify-between mb-4 pb-3 border-b border-gray-200">
-            <h3 class="text-sm font-semibold text-gray-700">Pack-wise Analysis</h3>
-            <button id="closePackSection"
-                class="p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded transition"
-                title="Close pack analysis">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-            </button>
-        </div>
-        <!-- Pack A: Temp & SOC -->
-        <div id="packASection" class="bg-gray-50 rounded-lg border border-gray-200 p-4">
-            <div class="flex flex-wrap justify-between items-start gap-3 mb-2">
-                <div>
-                    <h2 class="text-sm font-semibold text-gray-700">
-                        <span class="inline-block w-2.5 h-2.5 rounded-full bg-red-500 mr-1"></span>
-                        Pack A — {{ registration_number }}
-                        <span class="font-normal text-gray-400">({{ selected_date }})</span>
-                    </h2>
-                    <p class="text-xs text-gray-400 mt-0.5">Left: SOC (%) · Right: Temperature (°C) · X-axis in IST</p>
-                </div>
-            </div>
-            <div style="height:320px; position:relative;"><canvas id="packChartA"></canvas></div>
-            <div class="flex items-center justify-between mt-2">
-                <p class="text-xs text-gray-300">Scroll to zoom · Click &amp; drag to pan</p>
-                <button id="resetPackA"
-                    class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">Reset
-                    zoom</button>
-            </div>
-        </div>
-
-        <!-- Pack B: Temp & SOC -->
-        <div id="packBSection" class="bg-gray-50 rounded-lg border border-gray-200 p-4">
-            <div class="flex flex-wrap justify-between items-start gap-3 mb-2">
-                <div>
-                    <h2 class="text-sm font-semibold text-gray-700">
-                        <span class="inline-block w-2.5 h-2.5 rounded-full bg-orange-500 mr-1"></span>
-                        Pack B — {{ registration_number }}
-                        <span class="font-normal text-gray-400">({{ selected_date }})</span>
-                    </h2>
-                    <p class="text-xs text-gray-400 mt-0.5">Left: SOC (%) · Right: Temperature (°C) · X-axis in IST</p>
-                </div>
-            </div>
-            <div style="height:320px; position:relative;"><canvas id="packChartB"></canvas></div>
-            <div class="flex items-center justify-between mt-2">
-                <p class="text-xs text-gray-300">Scroll to zoom · Click &amp; drag to pan</p>
-                <button id="resetPackB"
-                    class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">Reset
-                    zoom</button>
-            </div>
-        </div>
-
-        <!-- Pack C: Temp & SOC -->
-        <div id="packCSection" class="bg-gray-50 rounded-lg border border-gray-200 p-4">
-            <div class="flex flex-wrap justify-between items-start gap-3 mb-2">
-                <div>
-                    <h2 class="text-sm font-semibold text-gray-700">
-                        <span class="inline-block w-2.5 h-2.5 rounded-full bg-purple-500 mr-1"></span>
-                        Pack C — {{ registration_number }}
-                        <span class="font-normal text-gray-400">({{ selected_date }})</span>
-                    </h2>
-                    <p class="text-xs text-gray-400 mt-0.5">Left: SOC (%) · Right: Temperature (°C) · X-axis in IST</p>
-                </div>
-            </div>
-            <div style="height:320px; position:relative;"><canvas id="packChartC"></canvas></div>
-            <div class="flex items-center justify-between mt-2">
-                <p class="text-xs text-gray-300">Scroll to zoom · Click &amp; drag to pan</p>
-                <button id="resetPackC"
-                    class="text-xs text-gray-400 hover:text-blue-600 border border-gray-200 hover:border-blue-300 px-2 py-0.5 rounded transition">Reset
-                    zoom</button>
-            </div>
-        </div>
-
-        <!-- No pack data message (shown when unavailable) -->
-        <div id="packNoData"
-            class="hidden bg-white rounded-xl border border-dashed border-gray-300 py-12 text-center text-gray-400">
-            <svg class="w-10 h-10 mx-auto mb-2 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
-                    d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
-            </svg>
-            <p class="text-sm font-medium">Pack-wise data not available</p>
-            <p class="text-xs text-gray-300 mt-1">This depot does not have per-pack telemetry data.</p>
-        </div>
-    </div>
-
     <!-- Voltage & Current combined chart -->
-    <div class="bg-white rounded-xl border shadow-sm p-6">
+    <div id="vcSection" class="bg-white rounded-xl border shadow-sm p-6">
         <div class="flex flex-wrap justify-between items-start gap-3 mb-2">
             <div>
                 <h2 class="text-sm font-semibold text-gray-700">
@@ -531,6 +558,7 @@
         </div>
     </div>
 
+    {% if spv == "NAGPUR" or spv == "UMT" or spv == "MBMT" %}
     <!-- ── Pack-wise V/C Charts (initially hidden dropdown) ── -->
     <div id="packVCSection"
         class="hidden bg-white rounded-xl border shadow-lg p-4 space-y-4 transition-all duration-300 ease-out opacity-0"
@@ -620,6 +648,7 @@
             <p class="text-xs text-gray-300 mt-1">This depot does not have per-pack voltage telemetry data.</p>
         </div>
     </div>
+    {% endif %}
 
     <!-- ── 30-Day Temperature History (async) ── -->
     <div class="bg-white rounded-xl border shadow-sm p-6" id="historySection">
@@ -802,8 +831,8 @@
         }
 
         function _bucketTimestamp(x, bucketMs) {
-            const t = x instanceof Date ? x.getTime() : new Date(x).getTime();
-            return isNaN(t) ? null : Math.floor(t / bucketMs) * bucketMs;
+            const timestamp = x instanceof Date ? x.getTime() : new Date(x).getTime();
+            return isNaN(timestamp) ? null : Math.floor(timestamp / bucketMs) * bucketMs;
         }
 
         function downloadChartData(chart, filename, bucketMs = 60000) {
@@ -815,8 +844,6 @@
             rows.push(header.join(','));
 
             if (labels.length) {
-                // Category-axis chart (e.g. the 30-day history bars) — one row
-                // per label already, nothing to downsample.
                 for (let i = 0; i < labels.length; i++) {
                     const row = [JSON.stringify(String(labels[i]))];
                     datasets.forEach(ds => {
@@ -826,28 +853,28 @@
                     rows.push(row.join(','));
                 }
             } else {
-                // Time-series chart made of per-dataset {x, y} points (main /
-                // voltage-current charts). Raw resolution can be tens of
-                // thousands of points for a single day, so bucket to one
-                // sample per minute (first reading in each bucket) instead of
-                // dumping every raw point.
-                const buckets = new Map(); // bucketTs -> { [datasetIndex]: value }
-                datasets.forEach((ds, dsIdx) => {
-                    const points = Array.isArray(ds.data) ? ds.data : [];
-                    points.forEach(pt => {
-                        if (pt == null || typeof pt !== 'object' || pt.x == null) return;
-                        const bucketTs = _bucketTimestamp(pt.x, bucketMs);
-                        if (bucketTs == null) return;
-                        let row = buckets.get(bucketTs);
-                        if (!row) { row = {}; buckets.set(bucketTs, row); }
-                        if (!(dsIdx in row)) row[dsIdx] = _chartValueForCsv(pt);
+                const buckets = new Map();
+                datasets.forEach((dataset, datasetIndex) => {
+                    const points = Array.isArray(dataset.data) ? dataset.data : [];
+                    points.forEach(point => {
+                        if (point == null || typeof point !== 'object' || point.x == null) return;
+                        const bucketTimestamp = _bucketTimestamp(point.x, bucketMs);
+                        if (bucketTimestamp == null) return;
+                        let row = buckets.get(bucketTimestamp);
+                        if (!row) {
+                            row = {};
+                            buckets.set(bucketTimestamp, row);
+                        }
+                        if (!(datasetIndex in row)) row[datasetIndex] = _chartValueForCsv(point);
                     });
                 });
 
-                Array.from(buckets.keys()).sort((a, b) => a - b).forEach(bucketTs => {
-                    const row = buckets.get(bucketTs);
-                    const cells = [new Date(bucketTs).toISOString()];
-                    datasets.forEach((ds, dsIdx) => cells.push(dsIdx in row ? row[dsIdx] : ''));
+                Array.from(buckets.keys()).sort((a, b) => a - b).forEach(bucketTimestamp => {
+                    const row = buckets.get(bucketTimestamp);
+                    const cells = [new Date(bucketTimestamp).toISOString()];
+                    datasets.forEach((dataset, datasetIndex) => {
+                        cells.push(datasetIndex in row ? row[datasetIndex] : '');
+                    });
                     rows.push(cells.join(','));
                 });
             }
@@ -864,47 +891,21 @@
             URL.revokeObjectURL(url);
         }
 
-        // ── Page-1 data from Django (already sorted) ─────────────────────
-        const TS_RAW = {{ chart_timestamps| safe }};
-        const SOC_RAW = {{ chart_soc| safe }};
-        const THIGH_RAW = {{ chart_temp_high| safe }};
-        const TLOW_RAW = {{ chart_temp_low| safe }};
-        const VOLT_RAW = {{ chart_voltage| safe }};
-        const CURR_RAW = {{ chart_current| safe }};
-
-        // ── Pack-level data from Django (page 1) ─────────────────────
-        const PACK_TEMP_A_RAW = {{ pack_temp_a| safe }};
-        const PACK_TEMP_B_RAW = {{ pack_temp_b| safe }};
-        const PACK_TEMP_C_RAW = {{ pack_temp_c| safe }};
-        const PACK_SOC_A_RAW = {{ pack_soc_a| safe }};
-        const PACK_SOC_B_RAW = {{ pack_soc_b| safe }};
-        const PACK_SOC_C_RAW = {{ pack_soc_c| safe }};
-        const HAS_PACK_DATA = {{ has_pack_data| safe }};
-
-        // ── Pagination state ──────────────────────────────────────────────
-        let PAGE_HAS_MORE = {{ has_more| safe }};
-        let PAGE_CURSOR = {{ next_cursor| safe }};
-
-        // ── Data-readiness signals for the CSV download buttons ───────────
-        // The buttons stay clickable immediately; a click just waits for the
-        // relevant background load to finish (showing a spinner) before
-        // exporting, so the CSV always reflects the complete dataset rather
-        // than whatever partial data has streamed in so far.
         function makeReadySignal() {
             let ready = false;
             let resolvers = [];
             return {
-                wait: () => ready ? Promise.resolve() : new Promise(res => resolvers.push(res)),
+                wait: () => ready ? Promise.resolve() : new Promise(resolve => resolvers.push(resolve)),
                 mark: () => {
                     if (ready) return;
                     ready = true;
-                    resolvers.forEach(r => r());
+                    resolvers.forEach(resolve => resolve());
                     resolvers = [];
                 },
             };
         }
-        const mainDataSignal = makeReadySignal();     // resolves when fetchAllData() finishes
-        const historyDataSignal = makeReadySignal();  // resolves when loadHistory() finishes
+        const mainDataSignal = makeReadySignal();
+        const historyDataSignal = makeReadySignal();
 
         async function setButtonLoading(button, loading) {
             if (!button) return;
@@ -934,17 +935,39 @@
             try {
                 await readySignal.wait();
                 doDownload();
-            } catch (err) {
-                console.error('[csv download]', err);
+            } catch (error) {
+                console.error('[csv download]', error);
             } finally {
                 setButtonLoading(button, false);
             }
         }
 
+        // ── Page-1 data from Django (already sorted) ─────────────────────
+        const TS_RAW = {{ chart_timestamps| safe }};
+        const SOC_RAW = {{ chart_soc| safe }};
+        const THIGH_RAW = {{ chart_temp_high| safe }};
+        const TLOW_RAW = {{ chart_temp_low| safe }};
+        const VOLT_RAW = {{ chart_voltage| safe }};
+        const CURR_RAW = {{ chart_current| safe }};
+
+        // ── Pack-level data from Django (page 1) ─────────────────────
+        const PACK_TEMP_A_RAW = {{ pack_temp_a| safe }};
+        const PACK_TEMP_B_RAW = {{ pack_temp_b| safe }};
+        const PACK_TEMP_C_RAW = {{ pack_temp_c| safe }};
+        const PACK_SOC_A_RAW = {{ pack_soc_a| safe }};
+        const PACK_SOC_B_RAW = {{ pack_soc_b| safe }};
+        const PACK_SOC_C_RAW = {{ pack_soc_c| safe }};
+        const HAS_PACK_DATA = {{ has_pack_data| safe }};
+
+        // ── Pagination state ──────────────────────────────────────────────
+        let PAGE_HAS_MORE = {{ has_more| safe }};
+        let PAGE_CURSOR = {{ next_cursor| safe }};
+
         const REG = '{{ registration_number|escapejs }}';
         const SPV = '{{ spv|escapejs }}';
         const DATE = '{{ selected_date|escapejs }}';
         const VENDOR = '{{ vendor|escapejs }}';
+        const IS_EMBED = {{ is_embed|yesno:"true,false" }};
 
         // Build the API URL by deriving from the current path, same pattern as history loader
         const API_BASE = window.location.pathname.replace(/\/battery\/.*$/, '/battery/api/temp-vs-soc/');
@@ -1592,12 +1615,101 @@
             limits: { x: { minRange: 5 * 60 * 1000 } },
         };
 
+        const embedUrlParams = new URLSearchParams(window.location.search);
+        const embedMode = {{ is_embed|yesno:"true,false" }};
+        const embedFocus = embedUrlParams.get('focus');
+        let highlightEvents = [];
+        try {
+            highlightEvents = JSON.parse(embedUrlParams.get('hl') || '[]');
+        } catch (_err) {
+            highlightEvents = [];
+        }
+
+        const highlightEventPlugin = {
+            id: 'socEventHighlights',
+            beforeDraw(chart) {
+                if (!highlightEvents.length || !chart.chartArea || !chart.scales.x) return;
+                const { ctx, chartArea, scales } = chart;
+                ctx.save();
+                highlightEvents.forEach(event => {
+                    const start = new Date(event.start).getTime();
+                    const end = new Date(event.end || event.start).getTime();
+                    if (Number.isNaN(start) || Number.isNaN(end)) return;
+                    const x0 = scales.x.getPixelForValue(start);
+                    const x1 = scales.x.getPixelForValue(end);
+                    const left = Math.max(chartArea.left, Math.min(x0, x1));
+                    const right = Math.min(chartArea.right, Math.max(x0, x1));
+                    if (right < chartArea.left || left > chartArea.right) return;
+                    const drop = String(event.type || '').toLowerCase() === 'drop';
+                    ctx.fillStyle = drop ? 'rgba(147, 51, 234, 0.18)' : 'rgba(37, 99, 235, 0.18)';
+                    ctx.fillRect(left, chartArea.top, Math.max(3, right - left), chartArea.bottom - chartArea.top);
+                    ctx.strokeStyle = drop ? '#9333ea' : '#2563eb';
+                    ctx.lineWidth = 2;
+                    ctx.setLineDash([5, 4]);
+                    ctx.strokeRect(left, chartArea.top, Math.max(3, right - left), chartArea.bottom - chartArea.top);
+                });
+                ctx.restore();
+            }
+        };
+
+        if (highlightEvents.length) {
+            const summary = document.getElementById('highlightSummary');
+            const dateSelect = document.getElementById('highlightDateSelect');
+            const container = document.getElementById('highlightSummaryContainer');
+            if (summary && dateSelect && container) {
+                summary.classList.remove('hidden');
+                const groupedEvents = {};
+                highlightEvents.forEach(event => {
+                    const date = String(event.start || '').slice(0, 10);
+                    if (date) (groupedEvents[date] ||= []).push(event);
+                });
+                const dates = Object.keys(groupedEvents).sort();
+                dateSelect.innerHTML = dates.map(date =>
+                    `<option value="${date}">${date} (${groupedEvents[date].length} events)</option>`
+                ).join('');
+
+                function renderHighlightButtons(date) {
+                    container.innerHTML = (groupedEvents[date] || []).map(event => {
+                        const type = String(event.type || 'event').toLowerCase();
+                        const label = type === 'drop' ? 'Drop' : 'Jump';
+                        const time = new Date(event.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                        const buttonColor = type === 'drop' ? 'bg-purple-600 hover:bg-purple-700' : 'bg-blue-600 hover:bg-blue-700';
+                        return `<button type="button" class="px-3 py-1.5 rounded-md ${buttonColor} text-white text-xs font-semibold" data-focus-time="${event.start}">${label} at ${time}</button>`;
+                    }).join('');
+                    container.querySelectorAll('[data-focus-time]').forEach(button => {
+                        button.addEventListener('click', () => {
+                            const time = new Date(button.dataset.focusTime).getTime();
+                            if (Number.isNaN(time)) return;
+                            const min = time - 15 * 60 * 1000;
+                            const max = time + 15 * 60 * 1000;
+                            mainChart.options.scales.x.min = min;
+                            mainChart.options.scales.x.max = max;
+                            vcChart.options.scales.x.min = min;
+                            vcChart.options.scales.x.max = max;
+                            mainChart.update();
+                            vcChart.update();
+                        });
+                    });
+                }
+
+                dateSelect.addEventListener('change', () => {
+                    const params = new URLSearchParams(window.location.search);
+                    params.set('date', dateSelect.value);
+                    params.delete('focus');
+                    window.location.search = params.toString();
+                });
+                dateSelect.value = dates.includes(DATE) ? DATE : dates[0];
+                renderHighlightButtons(dateSelect.value);
+            }
+        }
+
         // ── Main chart — initialised with empty datasets ───────────────────
         const mainChart = new Chart(document.getElementById('mainChart'), {
             type: 'line',
             plugins: [
                 gapShadingPlugin,
                 overheatBg,
+                highlightEventPlugin,
                 lineLegendPlugin,
                 createWatermarkPlugin({ id: 'watermark-main-chart', scale: 0.30, minFontSize: 22, maxFontSize: 64, alpha: 0.08 })
             ],
@@ -1735,6 +1847,7 @@
             type: 'line',
             plugins: [
                 gapShadingPlugin,
+                highlightEventPlugin,
                 lineLegendPlugin,
                 createWatermarkPlugin({ id: 'watermark-vc-chart', scale: 0.30, minFontSize: 22, maxFontSize: 64, alpha: 0.08 })
             ],
@@ -1802,6 +1915,18 @@
                 }
             }
         });
+
+        function applyEmbedFocusWindow() {
+            if (!embedMode || !embedFocus) return;
+            const focusTime = new Date(embedFocus).getTime();
+            if (Number.isNaN(focusTime)) return;
+            const min = focusTime - 30 * 60 * 1000;
+            const max = focusTime + 30 * 60 * 1000;
+            mainChart.options.scales.x.min = min;
+            mainChart.options.scales.x.max = max;
+            vcChart.options.scales.x.min = min;
+            vcChart.options.scales.x.max = max;
+        }
 
 
         // ── Reset zoom ────────────────────────────────────────────────────
@@ -1904,12 +2029,13 @@
             });
         }
 
-        // Prefer the server's friendly {"error": "..."} message over a bare "HTTP 502".
-        async function apiErrorMessage(resp) {
+        async function apiErrorMessage(response) {
             try {
-                const body = await resp.json();
+                const body = await response.json();
                 if (body && body.error) return body.error;
-            } catch (e) { /* non-JSON body */ }
+            } catch (error) {
+                // Fall through when the server does not return JSON.
+            }
             return 'Something went wrong while loading this data. Please try again.';
         }
 
@@ -2105,6 +2231,8 @@
                 vcChart.options.scales.x.max = xMax;
             }
 
+            applyEmbedFocusWindow();
+
             mainChart.update();
             vcChart.update();
         }
@@ -2151,6 +2279,8 @@
                 vcChart.options.scales.x.min = vcXMin;
                 vcChart.options.scales.x.max = vcXMax;
             }
+
+            applyEmbedFocusWindow();
 
             mainChart.update('none');
             vcChart.update('none');
@@ -2220,9 +2350,8 @@
             try {
                 await fetchAllDataInner();
             } finally {
-                // Fires on every exit path (success, no-data, HTTP error, or
-                // exception) so a pending CSV download click never hangs.
                 mainDataSignal.mark();
+                finishEmbeddedChartLoad();
             }
         }
 
@@ -2240,10 +2369,16 @@
                     if (cursor) url += `&cursor=${encodeURIComponent(cursor)}`;
 
                     const resp = await fetch(url, { credentials: 'same-origin' });
-                    if (!resp.ok) { showChartError(await apiErrorMessage(resp)); return; }
+                    if (!resp.ok) {
+                        showChartError(await apiErrorMessage(resp));
+                        return;
+                    }
 
                     const data = await resp.json();
-                    if (data.error) { showChartError(data.error); return; }
+                    if (data.error) {
+                        showChartError(data.error);
+                        return;
+                    }
 
                     const {
                         chart_timestamps = [], chart_soc = [], chart_temp_high = [],
@@ -2315,6 +2450,24 @@
 
             // Restore original page title
             document.title = 'Battery Temp vs SOC — Voltrack';
+        }
+
+        function finishEmbeddedChartLoad() {
+            if (!IS_EMBED) return;
+
+            if (chartsReady) {
+                if (_applyTimer !== null) {
+                    clearTimeout(_applyTimer);
+                    _applyTimer = null;
+                    applyToCharts();
+                }
+                openAllPackSections();
+            }
+
+            window.parent.postMessage(
+                { type: 'battery-temp-vs-soc:ready' },
+                window.location.origin
+            );
         }
 
         // Kick off immediately once the page is interactive
@@ -2627,7 +2780,14 @@
             fetch(HISTORY_URL + '?registration_number=' + encodeURIComponent(REG) + '&spv=' + encodeURIComponent(SPV), {
                 credentials: 'same-origin'
             })
-                .then(async r => { if (!r.ok) { spinner.classList.add('hidden'); showError(await apiErrorMessage(r)); return null; } return r.json(); })
+                .then(async response => {
+                    if (!response.ok) {
+                        spinner.classList.add('hidden');
+                        showError(await apiErrorMessage(response));
+                        return null;
+                    }
+                    return response.json();
+                })
                 .then(data => {
                     if (!data) return;
                     spinner.classList.add('hidden');
