@@ -204,3 +204,31 @@ def test_pagination_cursor_uses_last_shown_row_not_lookahead_row(client, mock_at
 def test_limit_over_max_rejected(client):
     response = client.get("/api/v1/analytics/motor-temperature?limit=2500")
     assert response.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# resolve_motor_temperature_source(vendor, spv, source)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("vendor,spv,source,expected", [
+    (None, None, None, None),
+    (None, None, "raw_parsed", "mcu_raw_parsed"),
+    (None, None, "translated", "mcu"),
+    ("intangles", None, "mcu", "mcu"),
+    ("eka", None, None, "mcu_raw_parsed"),         # single-source vendor
+    ("intangles", None, None, None),                # two sources: ambiguous
+    (None, "GTI", None, "mcu"),                     # spv-based fallback
+    (None, "NAGPUR", None, "mcu_raw_parsed"),
+])
+def test_resolve_motor_temperature_source(vendor, spv, source, expected):
+    import importlib
+    m = importlib.import_module("voltrack_job_apis.motor_temperature_apis")
+    assert m.resolve_motor_temperature_source(vendor, spv, source) == expected
+
+
+def test_resolve_rejects_source_not_valid_for_vendor():
+    import importlib
+    from fastapi import HTTPException
+    m = importlib.import_module("voltrack_job_apis.motor_temperature_apis")
+    with pytest.raises(HTTPException) as e:
+        m.resolve_motor_temperature_source("eka", None, "mcu")
+    assert e.value.status_code == 400
