@@ -3,10 +3,43 @@ from datetime import timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from django.conf import settings
+from django.core.cache import cache
 from django.core.management import call_command
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
+
+
+# An APScheduler instance is started in every process that loads the app (each web worker and
+# container), so a cron job fires once per process: with 6 of them an email job sent 6 identical
+# mails. Email jobs take this shared (Redis) once-a-day lock so only the first process runs them.
+_ONCE_LOCK_SECONDS = 26 * 60 * 60
+
+
+def _run_once_per_day(name, work):
+    """Run ``work()`` only if no other process has run job ``name`` today.
+
+    The lock is released again when ``work`` raises, so a failed run can be retried. If the cache
+    is unreachable the job runs anyway (a possible duplicate is better than a missed reminder).
+    """
+    key = f"scheduler_once:{name}:{timezone.localdate().isoformat()}"
+    try:
+        acquired = cache.add(key, timezone.now().isoformat(), _ONCE_LOCK_SECONDS)
+    except Exception as exc:
+        logger.warning(f"[Scheduler] {name}: could not take the once-a-day lock ({exc}); running anyway")
+        acquired = True
+    if not acquired:
+        logger.info(f"[Scheduler] {name}: already ran today in another process; skipping")
+        return False
+    try:
+        work()
+    except Exception:
+        try:
+            cache.delete(key)
+        except Exception:
+            pass
+        raise
+    return True
 
 
 def cleanup_logs_job():
@@ -46,8 +79,11 @@ def refresh_dashboard_cache_job():
 def battery_intervention_due_date_reminder_job():
     logger.info(f"[Scheduler] Battery intervention due-date reminder started at {timezone.now()}")
     try:
-        call_command("send_battery_intervention_due_date_reminder")
-        logger.info(f"[Scheduler] Battery intervention due-date reminder finished at {timezone.now()}")
+        if _run_once_per_day(
+            "battery_intervention_due_date_reminder",
+            lambda: call_command("send_battery_intervention_due_date_reminder"),
+        ):
+            logger.info(f"[Scheduler] Battery intervention due-date reminder finished at {timezone.now()}")
     except Exception as exc:
         logger.error(f"[Scheduler] Battery intervention due-date reminder failed: {exc}")
 
@@ -55,8 +91,11 @@ def battery_intervention_due_date_reminder_job():
 def battery_intervention_overdue_digest_job():
     logger.info(f"[Scheduler] Battery intervention overdue digest started at {timezone.now()}")
     try:
-        call_command("send_battery_intervention_overdue_digest")
-        logger.info(f"[Scheduler] Battery intervention overdue digest finished at {timezone.now()}")
+        if _run_once_per_day(
+            "battery_intervention_overdue_digest",
+            lambda: call_command("send_battery_intervention_overdue_digest"),
+        ):
+            logger.info(f"[Scheduler] Battery intervention overdue digest finished at {timezone.now()}")
     except Exception as exc:
         logger.error(f"[Scheduler] Battery intervention overdue digest failed: {exc}")
 
@@ -64,8 +103,11 @@ def battery_intervention_overdue_digest_job():
 def generate_auto_battery_interventions_job():
     logger.info(f"[Scheduler] Auto battery intervention scan started at {timezone.now()}")
     try:
-        call_command("generate_auto_battery_interventions")
-        logger.info(f"[Scheduler] Auto battery intervention scan finished at {timezone.now()}")
+        if _run_once_per_day(
+            "generate_auto_battery_interventions",
+            lambda: call_command("generate_auto_battery_interventions"),
+        ):
+            logger.info(f"[Scheduler] Auto battery intervention scan finished at {timezone.now()}")
     except Exception as exc:
         logger.error(f"[Scheduler] Auto battery intervention scan failed: {exc}")
 
