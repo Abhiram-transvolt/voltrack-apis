@@ -92,7 +92,11 @@ SOURCE_MAPPING = {
 }
 
 
-def get_motor_temperature_default_source(vendor: Optional[str]) -> Optional[str]:
+def resolve_motor_temperature_source(
+    vendor: Optional[str],
+    spv: Optional[str],
+    source: Optional[str]
+) -> Optional[str]:
     """
     Resolves the source by mapping generic sources (raw_parsed, translated)
     to motor_temperature specific sources (mcu_raw_parsed, mcu).
