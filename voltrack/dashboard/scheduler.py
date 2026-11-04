@@ -26,7 +26,7 @@ def _run_once_per_day(name, work):
     try:
         acquired = cache.add(key, timezone.now().isoformat(), _ONCE_LOCK_SECONDS)
     except Exception as exc:
-        logger.warning(f"[Scheduler] {name}: could not take the once-a-day lock ({exc}); running anyway")
+        logger.error(f"[Scheduler] {name}: could not take the once-a-day lock ({exc}); running anyway, so duplicate emails are possible until the cache is back")
         acquired = True
     if not acquired:
         logger.info(f"[Scheduler] {name}: already ran today in another process; skipping")

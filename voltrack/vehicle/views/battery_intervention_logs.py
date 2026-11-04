@@ -60,7 +60,8 @@ SORTABLE_COLUMNS = {
     'issue': 'issue',
     'severity': 'severity',
     'status': 'status',
-    'reported_by': 'reported_by__username',
+    # shown as a person's name, so sort by name (a tuple = several fields, in order)
+    'reported_by': ('reported_by__first_name', 'reported_by__last_name', 'reported_by__username'),
 }
 # Severity and status sort by meaning, not alphabetically.
 SEVERITY_ORDER = ['low', 'medium', 'high', 'critical']
@@ -623,8 +624,9 @@ def _get_filtered_logs(request):
         elif sort_key == 'status':
             logs = logs.annotate(_sort_rank=_rank_case('status', STATUS_ORDER))
             field = '_sort_rank'
-        expr = F(field).desc(nulls_last=True) if sort_dir == 'desc' else F(field).asc(nulls_last=True)
-        logs = logs.order_by(expr, '-id')
+        fields = field if isinstance(field, tuple) else (field,)
+        exprs = [F(f).desc(nulls_last=True) if sort_dir == 'desc' else F(f).asc(nulls_last=True) for f in fields]
+        logs = logs.order_by(*exprs, '-id')
     else:
         sort_key = ''
     paginator = Paginator(logs, 50)
@@ -764,7 +766,10 @@ def battery_intervention_first_notice_create(request):
         # The same vehicle, alarm and day already has a ticket: stop and let the user open it
         # instead of logging a duplicate. They can still confirm ("Create anyway") for a genuine
         # second ticket; the page then re-sends the form with ``confirm_duplicate=1``.
-        if request.POST.get('confirm_duplicate') != '1':
+        # Only checked inside a selected project: without one the match would span every project and
+        # could block a legitimate ticket in another. (The page also disables the submit button while
+        # a save is in flight, which covers an accidental double click.)
+        if spv and request.POST.get('confirm_duplicate') != '1':
             existing = _find_duplicate_ticket(spv, form.cleaned_data)
             if existing is not None:
                 return JsonResponse({

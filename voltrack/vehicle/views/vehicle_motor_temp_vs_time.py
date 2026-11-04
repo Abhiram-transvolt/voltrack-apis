@@ -1,6 +1,8 @@
 import logging
 from datetime import datetime
 
+import requests
+
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -16,6 +18,8 @@ from battery.views.battery_temp_vs_soc import (
 )
 
 logger = logging.getLogger(__name__)
+
+LOAD_ERROR = "We couldn't load the motor temperature data right now. Please try again in a few minutes."
 
 
 @login_required
@@ -147,10 +151,13 @@ def vehicle_motor_temp_vs_time_api(request):
             }
         )
 
+    except requests.exceptions.RequestException:
+        # Upstream data service failed (down, timeout, bad status): the real cause goes to the log and
+        # the user gets a plain message.
+        logger.exception("vehicle_motor_temp_vs_time_api: data service error for %s on %s (%s)", reg, date, spv)
+        return JsonResponse({"error": LOAD_ERROR}, status=502)
     except Exception:
-        # The real cause (API down, timeout, bad reply, ...) goes to the log; the user gets a plain message.
-        logger.exception("vehicle_motor_temp_vs_time_api failed for %s on %s (%s)", reg, date, spv)
-        return JsonResponse(
-            {"error": "We couldn't load the motor temperature data right now. Please try again in a few minutes."},
-            status=502,
-        )
+        # A bug on our side, not the data service: still a plain message, but a 500 so it is not mistaken
+        # for an upstream outage in monitoring.
+        logger.exception("vehicle_motor_temp_vs_time_api: unexpected error for %s on %s (%s)", reg, date, spv)
+        return JsonResponse({"error": LOAD_ERROR}, status=500)

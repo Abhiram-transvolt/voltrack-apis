@@ -229,7 +229,7 @@ class CNSEmailService:
             if intervention_log.issue_reported_date
             else 'Not specified'
         )
-        reported_by = _person_name(intervention_log.reported_by)
+        reported_by = escape(_person_name(intervention_log.reported_by))
         subject = f"[Voltrack] New Battery Intervention Created - {intervention_log.issue_id}"
 
         content = f"""
@@ -316,8 +316,9 @@ class CNSEmailService:
             (closed_by.get_full_name() if closed_by else "").strip()
             or _person_name(getattr(intervention_log, 'closed_by', None))
         )
-        reported_by_name = _person_name(getattr(intervention_log, 'reported_by', None))
-        resolved_by_name = _text_or_unavailable(getattr(intervention_log, 'resolved_by', None))
+        reported_by_name = escape(_person_name(getattr(intervention_log, 'reported_by', None)))
+        resolved_by_name = escape(_text_or_unavailable(getattr(intervention_log, 'resolved_by', None)))
+        closed_by_name = escape(closed_by_name)
         closed_on = self._format_datetime_ist(getattr(intervention_log, 'updated_at', None))
         subject = f"[Voltrack] Battery Intervention Closed - {intervention_log.issue_id}"
 
