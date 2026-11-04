@@ -49,6 +49,32 @@ from vehicle.service.intervention_rules import (
 
 logger = logging.getLogger(__name__)
 
+# Table-header sorting (sort key -> model field), done in the database so it covers every page.
+SORTABLE_COLUMNS = {
+    'issue_id': 'issue_id',
+    'reported_date': 'issue_reported_date',
+    'vehicle': 'vehicle_number',
+    'depot': 'depot',
+    'project_depot': 'project_depot',
+    'alarm_type': 'alarm_type',
+    'issue': 'issue',
+    'severity': 'severity',
+    'status': 'status',
+    # shown as a person's name, so sort by name (a tuple = several fields, in order)
+    'reported_by': ('reported_by__first_name', 'reported_by__last_name', 'reported_by__username'),
+}
+# Severity and status sort by meaning, not alphabetically.
+SEVERITY_ORDER = ['low', 'medium', 'high', 'critical']
+STATUS_ORDER = ['open', 'in_progress', 'under_review', 'resolved', 'closed']
+
+
+def _rank_case(field, order):
+    return Case(
+        *[When(**{field: value}, then=Value(i)) for i, value in enumerate(order)],
+        default=Value(len(order)), output_field=IntegerField(),
+    )
+
+
 __all__ = [
     'battery_intervention_logs',
     'battery_intervention_log_create',
@@ -161,8 +187,11 @@ def battery_intervention_wizard_data(request, log_id):
                 'recurrence_count': lessons.recurrence_count if lessons else '',
             }
         })
-    except Exception as exc:
-        return JsonResponse({'success': False, 'error': str(exc)}, status=500)
+    except Exception:
+        logger.exception("battery_intervention_log_details failed")
+        return JsonResponse(
+            {'success': False, 'error': "We couldn't load this log right now. Please try again."},
+            status=500)
 
 
 def _render_log_row(request, log):
@@ -582,6 +611,24 @@ def _get_filtered_logs(request):
         _not_overdue=Case(When(overdue_q, then=Value(0)), default=Value(1), output_field=IntegerField()),
         _overdue_target=Case(When(overdue_q, then=F('target_closure_date')), output_field=DateField()),
     ).order_by('_not_overdue', F('_overdue_target').asc(nulls_last=True), '-issue_reported_date', '-id')
+
+    # Optional column sort chosen from the table header. It runs in the database, so it orders the
+    # whole result set, not just the page on screen. Without it the default order above applies.
+    sort_key = request.GET.get('sort', '')
+    sort_dir = 'desc' if request.GET.get('dir') == 'desc' else 'asc'
+    if sort_key in SORTABLE_COLUMNS:
+        field = SORTABLE_COLUMNS[sort_key]
+        if sort_key == 'severity':
+            logs = logs.annotate(_sort_rank=_rank_case('severity', SEVERITY_ORDER))
+            field = '_sort_rank'
+        elif sort_key == 'status':
+            logs = logs.annotate(_sort_rank=_rank_case('status', STATUS_ORDER))
+            field = '_sort_rank'
+        fields = field if isinstance(field, tuple) else (field,)
+        exprs = [F(f).desc(nulls_last=True) if sort_dir == 'desc' else F(f).asc(nulls_last=True) for f in fields]
+        logs = logs.order_by(*exprs, '-id')
+    else:
+        sort_key = ''
     paginator = Paginator(logs, 50)
     paginator.count = total                      # already known; saves a COUNT query
     page_number = request.GET.get('page') or 1
@@ -590,9 +637,10 @@ def _get_filtered_logs(request):
     # list in its own ordering, so it stays right whatever that ordering is.
     focus = (request.GET.get('focus') or '').strip()
     if focus and not request.GET.get('page'):
-        position = next(
-            (i for i, issue_id in enumerate(logs.values_list('issue_id', flat=True).iterator()) if issue_id == focus),
-            None)
+        # A plain list, not .iterator(): that opens a server-side cursor, which fails with
+        # "cursor ... does not exist" behind a connection pooler / when the loop exits early.
+        issue_ids = list(logs.values_list('issue_id', flat=True))
+        position = issue_ids.index(focus) if focus in issue_ids else None
         if position is not None:
             page_number = position // paginator.per_page + 1
     page_obj = paginator.get_page(page_number)
@@ -601,11 +649,17 @@ def _get_filtered_logs(request):
     params.pop('page', None)
     params.pop('focus', None)
     query_string = params.urlencode()
+    params.pop('sort', None)
+    params.pop('dir', None)
+    sort_query_string = params.urlencode()
 
     return {
         'logs': page_obj.object_list,
         'page_obj': page_obj,
         'query_string': query_string,
+        'sort_query_string': sort_query_string,
+        'sort_key': sort_key,
+        'sort_dir': sort_dir,
         'total': total,
         'critical_count': critical_count,
         'status_filter': status_filter,
@@ -687,6 +741,20 @@ def battery_intervention_logs(request):
     return render(request, 'vehicle/battery_intervention_logs.html', context)
 
 
+def _find_duplicate_ticket(spv, cleaned):
+    """An existing ticket for the same vehicle, alarm type and reported day in this project, or None."""
+    vehicle = (cleaned.get('vehicle_number') or '').strip()
+    reported = cleaned.get('issue_reported_date')
+    alarm = (cleaned.get('alarm_type') or '').strip()
+    if not vehicle or not reported:
+        return None
+    qs = BatteryInterventionLog.objects.filter(
+        vehicle_number__iexact=vehicle, issue_reported_date=reported, alarm_type__iexact=alarm)
+    if spv:
+        qs = qs.filter(depot=spv)
+    return qs.order_by('-id').first()
+
+
 @login_required
 @require_POST
 def battery_intervention_first_notice_create(request):
@@ -695,6 +763,29 @@ def battery_intervention_first_notice_create(request):
     form = FirstNoticeForm(request.POST, prefix='first_notice', project_name=spv)
 
     if form.is_valid():
+        # The same vehicle, alarm and day already has a ticket: stop and let the user open it
+        # instead of logging a duplicate. They can still confirm ("Create anyway") for a genuine
+        # second ticket; the page then re-sends the form with ``confirm_duplicate=1``.
+        # Only checked inside a selected project: without one the match would span every project and
+        # could block a legitimate ticket in another. (The page also disables the submit button while
+        # a save is in flight, which covers an accidental double click.)
+        if spv and request.POST.get('confirm_duplicate') != '1':
+            existing = _find_duplicate_ticket(spv, form.cleaned_data)
+            if existing is not None:
+                return JsonResponse({
+                    'success': False,
+                    'duplicate': True,
+                    'errors': {},
+                    'existing': {
+                        'id': existing.id,
+                        'issue_id': existing.issue_id,
+                        'status': existing.get_status_display(),
+                        'reported_date': existing.issue_reported_date.isoformat() if existing.issue_reported_date else '',
+                        'vehicle_number': existing.vehicle_number,
+                        'alarm_type': existing.alarm_type or '',
+                    },
+                }, status=409)
+
         log = form.save(commit=False)
         log.reported_by = request.user
         if spv:

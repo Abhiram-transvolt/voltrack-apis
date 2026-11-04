@@ -8,6 +8,7 @@ from django.http import JsonResponse
 from django.conf import settings
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 from dashboard.services.live_rule_alerts_service import fetch_live_rule_alerts
+from reports.views.voltage_differential_report import is_coming_soon, NO_PACK_C_PROJECTS
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +19,8 @@ def pack_soc_imbalance_live_api(request):
     row per vehicle. Backs the "Live Pack SoC Imbalance Alerts" card.
     """
     spv = request.session.get("selected_project", "ULTRATECH")
+    if is_coming_soon(spv):
+        return JsonResponse({"coming_soon": True})
     vendor_list = VENDOR_SPV_LIST.get(spv, [])
     vendor = vendor_list[0].strip().lower() if vendor_list else ""
     try:
@@ -35,8 +38,12 @@ def pack_soc_imbalance_view(request):
     """
     Renders the Pack SoC Imbalance Dashboard template.
     """
+    selected_project = request.session.get("selected_project", "ULTRATECH")
     return render(request, 'battery/pack_soc_imbalance.html', {
         'vendor_spv_list': json.dumps(VENDOR_SPV_LIST),
+        'selected_project': selected_project,
+        'coming_soon': is_coming_soon(selected_project),
+        'pack_c_unavailable': (selected_project or '').upper() in NO_PACK_C_PROJECTS,
     })
 
 @login_required
@@ -47,6 +54,8 @@ def pack_soc_imbalance_api(request):
     """
     # 1. Get SPV from session
     selected_project = request.session.get("selected_project", "ULTRATECH")
+    if is_coming_soon(selected_project):
+        return JsonResponse({"coming_soon": True})
     spv = selected_project
 
     # 2. Derive Vendor from SPV

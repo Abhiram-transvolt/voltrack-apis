@@ -93,6 +93,7 @@
                     <span class="mb-1.5 block text-[13px] font-semibold text-gray-700">What to export</span>
                     <div class="flex flex-wrap items-center gap-3">
                         <div id="rdd-seg" class="inline-flex gap-1 rounded-lg border border-gray-200 bg-gray-100 p-1">
+                            {% if can_fleet_export %}
                             <label data-scope="fleet"
                                    class="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-white px-3 py-1.5 text-[13px] font-semibold text-blue-600 shadow-sm transition-colors">
                                 <i data-lucide="layers" class="h-4 w-4"></i> Entire fleet
@@ -103,8 +104,15 @@
                                 <i data-lucide="car" class="h-4 w-4"></i> Single vehicle
                                 <input type="radio" name="scope" value="vehicle" class="sr-only">
                             </label>
+                            {% else %}
+                            <label data-scope="vehicle"
+                                   class="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-white px-3 py-1.5 text-[13px] font-semibold text-blue-600 shadow-sm transition-colors">
+                                <i data-lucide="car" class="h-4 w-4"></i> Single vehicle
+                                <input type="radio" name="scope" value="vehicle" checked class="sr-only">
+                            </label>
+                            {% endif %}
                         </div>
-                        <div id="rdd-vehicle-wrap" class="relative hidden">
+                        <div id="rdd-vehicle-wrap" class="relative{% if can_fleet_export %} hidden{% endif %}">
                             <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
                                 <i data-lucide="search" class="h-4 w-4 text-gray-400"></i>
                             </div>
@@ -223,7 +231,7 @@
                 </div>
                 <div class="px-5 py-4">
                     <div class="flex items-center justify-between border-b border-dashed border-gray-200 py-1.5 text-[13px]">
-                        <span class="text-gray-500">Scope</span><span class="font-semibold text-gray-900" id="sum-scope">Entire fleet</span>
+                        <span class="text-gray-500">Scope</span><span class="font-semibold text-gray-900" id="sum-scope">{% if can_fleet_export %}Entire fleet{% else %}Single vehicle{% endif %}</span>
                     </div>
                     <div class="flex items-center justify-between border-b border-dashed border-gray-200 py-1.5 text-[13px]">
                         <span class="text-gray-500">Range</span><span class="font-semibold text-gray-900" id="sum-range">—</span>
@@ -249,7 +257,7 @@
                         <span class="text-gray-500">This week</span>
                         <span class="font-semibold text-gray-900" id="rdd-quota-line"
                               title="Total requests / scope-specific requests, this calendar week">
-                            {{ export_quota.total.used }}/{{ export_quota.total.limit }} total · {{ export_quota.fleet.used }}/{{ export_quota.fleet.limit }} fleet
+                            {{ export_quota.total.used }}/{{ export_quota.total.limit }} total · {% if can_fleet_export %}{{ export_quota.fleet.used }}/{{ export_quota.fleet.limit }} fleet{% else %}{{ export_quota.vehicle.used }}/{{ export_quota.vehicle.limit }} vehicle{% endif %}
                         </span>
                     </div>
 
@@ -958,8 +966,9 @@
     // ── reset ─────────────────────────────────────────────────────
     document.getElementById("rdd-reset").addEventListener("click", () => {
         setTimeout(() => {
-            setSeg(seg.querySelector('label[data-scope="fleet"]'));
-            vehWrap.classList.add("hidden");
+            const fleetLabel = seg.querySelector('label[data-scope="fleet"]');
+            setSeg(fleetLabel || seg.querySelector("label"));
+            vehWrap.classList.toggle("hidden", Boolean(fleetLabel));
             startEl.value = iso(defStart); endEl.value = iso(today);
             form.querySelectorAll(".rdd-filter").forEach((f) => { f.value = ""; f.dispatchEvent(new Event("input")); });
             setNote(hint, "error", ""); setVehHint(""); updateSummary();

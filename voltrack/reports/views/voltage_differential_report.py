@@ -7,7 +7,15 @@ from datetime import datetime, timedelta
 
 logger = logging.getLogger(__name__)
 
-COMING_SOON_PROJECTS = {'ULTRATECH', 'VECV', 'STAR_CEMENT'}
+# Cell-level voltage data is reported only for these fleets; every other project
+# gets the "Coming Soon" card. Keep in sync with voltage_fullday_api.
+CELL_DATA_PROJECTS = {'UMT', 'MBMT', 'NAGPUR'}
+# These fleets report packs A and B only, so the page says pack C is missing.
+NO_PACK_C_PROJECTS = {'UMT', 'MBMT'}
+
+
+def is_coming_soon(project):
+    return (project or '').upper() not in CELL_DATA_PROJECTS
 
 
 @login_required
@@ -42,9 +50,11 @@ def voltage_differential_report(request):
     if not selected_project:
         return render(request, 'reports/voltage_differential_report.html', context)
 
-    if selected_project.upper() in COMING_SOON_PROJECTS:
+    if is_coming_soon(selected_project):
         context['coming_soon'] = True
         return render(request, 'reports/voltage_differential_report.html', context)
+
+    context['pack_c_unavailable'] = selected_project.upper() in NO_PACK_C_PROJECTS
 
     try:
         # ── 1. Fetch all pages from the cursor-paginated API ────────────

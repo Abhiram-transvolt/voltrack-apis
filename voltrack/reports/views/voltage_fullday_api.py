@@ -16,7 +16,7 @@ UNIFIED_PROJECTS  = {'MBMT', 'UMT'}
 # Projects that have cell-wise data available via raw-parsed API
 RAW_PARSED_PROJECTS = {'NAGPUR', 'JM_BAXI', 'GTI'}
 # Projects where cell-wise data is not yet available
-COMING_SOON_PROJECTS = {'ULTRATECH', 'VECV', 'STAR_CEMENT'}
+from reports.views.voltage_differential_report import is_coming_soon
 
 
 def _fetch_fullday_pages(spv, vendor, reg, date):
@@ -145,7 +145,7 @@ def voltage_fullday_api(request):
     vendor    = VENDOR_SPV_LIST.get(spv, [None])[0]
 
     # Projects with no cell-wise data yet
-    if spv_upper in COMING_SOON_PROJECTS:
+    if is_coming_soon(spv_upper):
         return JsonResponse({'coming_soon': True})
 
     fullday_rows = _fetch_fullday_pages(spv, vendor, reg, date)

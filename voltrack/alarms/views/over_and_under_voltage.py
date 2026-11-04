@@ -126,7 +126,10 @@ def over_and_under_voltage(request):
     start_date = request.GET.get('start_date', yesterday) or yesterday
     end_date = request.GET.get('end_date', yesterday) or yesterday
     vehicle_search = request.GET.get('vehicle_search', '')
-    page = int(request.GET.get('page', 1))
+    try:
+        page = int(request.GET.get('page', 1))
+    except (TypeError, ValueError):
+        page = 1
     
     # Get sorting parameters
     sort_by = request.GET.get('sort_by', 'registration_number')
@@ -178,7 +181,7 @@ def over_and_under_voltage(request):
             
             if api_response is None:
                 logger.warning("API returned None or error occurred")
-                context['error'] = "Failed to fetch over/under voltage data from API."
+                context['error'] = "We couldn't load this data right now. Please try again in a few minutes."
             else:
                 # Trusted contract: api_response always has 'data' key if not None
                 all_records = api_response.get('data', [])
@@ -282,8 +285,9 @@ def over_and_under_voltage(request):
                 logger.info(f"Over/Under Voltage: Total events: {total_records}, Over: {total_over_events}, Under: {total_under_events}")
         
         except Exception as e:
-            logger.error(f"Error in over_and_under_voltage view: {str(e)}")
-            context['error'] = f"An error occurred while fetching data: {str(e)}"
+            # Full traceback goes to the log; the user only sees a generic message.
+            logger.exception("Error in over_and_under_voltage view")
+            context['error'] = "We couldn't load this data right now. Please try again in a few minutes."
     else:
         context['error'] = "No project selected. Please select a project first."
     

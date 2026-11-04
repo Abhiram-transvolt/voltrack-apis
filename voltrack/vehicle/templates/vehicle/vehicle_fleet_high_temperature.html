@@ -1992,17 +1992,20 @@
             const c = document.getElementById('liveTempChart');
             if (!c) return;
             if (liveChart) { try { liveChart.destroy(); } catch (e) { } liveChart = null; }
-            // Fill the card, growing past it only when there are enough vehicles to scroll.
-            const available = c.parentElement.parentElement.clientWidth;
-            const w = Math.max(available ? available - 1 : 400, labels.length * 44);
-            c.width = w; c.style.width = w + 'px'; c.height = 300; c.style.height = '300px';
+            // Always fill the card: the wrapper is 100% wide and the chart is
+            // responsive, so a few vehicles never leave it squeezed at a fixed
+            // pixel width. It only grows past the card (and scrolls) when there
+            // are too many vehicles to fit at 44px each.
+            const wrap = c.parentElement;
+            wrap.style.cssText = 'position:relative;width:100%;height:300px;min-width:' + (labels.length * 44) + 'px;';
+            c.removeAttribute('width'); c.removeAttribute('height'); c.style.width = ''; c.style.height = '';
             const theme = getChartTheme();
             liveChart = new Chart(c.getContext('2d'), {
                 plugins: [createWatermarkPlugin({ id: 'watermark-live-temp', scale: 0.30, minFontSize: 18, maxFontSize: 56, alpha: 0.08 })],
                 type: 'bar',
                 data: { labels, datasets: [{ label: 'Max Temp (°C)', data: values, backgroundColor: colors, borderColor: colors.map(c => c.replace('0.85', '1')), borderWidth: 1, borderRadius: 4, maxBarThickness: 50 }] },
                 options: {
-                    responsive: false, maintainAspectRatio: false,
+                    responsive: true, maintainAspectRatio: false,
                     onClick: (evt, elements) => {
                         if (elements && elements.length) openTempVsSoc(labels[elements[0].index]);
                     },

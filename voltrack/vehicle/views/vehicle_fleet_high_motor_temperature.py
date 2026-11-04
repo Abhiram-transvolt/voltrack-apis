@@ -17,6 +17,10 @@ MOTOR_TEMP_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/motor-temperat
 
 IST = ZoneInfo("Asia/Kolkata")
 
+# Shown for any failure to load the data (API down, timeout, bad response). The real cause is
+# always logged; the user only gets this plain message.
+LOAD_ERROR_MESSAGE = "We couldn't load the motor temperature data right now. Please try again in a few minutes."
+
 # Motor temperature severity thresholds (°C). Aligned with the per-vehicle
 # Motor Temp vs Time page stat card.
 CRITICAL_TEMP = 100
@@ -92,7 +96,7 @@ def vehicle_fleet_high_motor_temperature(request):
         headers = {"x-api-key": settings.PROCESSED_API_TOKEN}
         params = {"vendor": vendor, "spv": spv, "start_date": query_date, "end_date": query_date}
 
-        response = requests.get(MOTOR_TEMP_API_URL, params=params, headers=headers, timeout=20)
+        response = requests.get(MOTOR_TEMP_API_URL, params=params, headers=headers, timeout=(5, 20))
         response.raise_for_status()
         api_data = response.json()
 
@@ -102,7 +106,7 @@ def vehicle_fleet_high_motor_temperature(request):
         pagination = api_data.get("pagination", {})
         while (pagination.get("has_next") or pagination.get("has_more")) and pagination.get("next_cursor"):
             cursor_params = {**params, "cursor": pagination["next_cursor"]}
-            pg_resp = requests.get(MOTOR_TEMP_API_URL, params=cursor_params, headers=headers, timeout=20)
+            pg_resp = requests.get(MOTOR_TEMP_API_URL, params=cursor_params, headers=headers, timeout=(5, 20))
             pg_resp.raise_for_status()
             pg_data = pg_resp.json()
             all_rows.extend(pg_data.get("data", []))
@@ -175,10 +179,10 @@ def vehicle_fleet_high_motor_temperature(request):
 
     except requests.exceptions.ConnectionError:
         logger.warning("vehicle_fleet_high_motor_temperature: connection error", exc_info=True)
-        context["error"] = "The data service is temporarily unavailable. Please try again in a few minutes."
+        context["error"] = LOAD_ERROR_MESSAGE
     except requests.exceptions.Timeout:
         logger.warning("vehicle_fleet_high_motor_temperature: timeout", exc_info=True)
-        context["error"] = "The data service took too long to respond. Please try again."
+        context["error"] = LOAD_ERROR_MESSAGE
     except requests.exceptions.HTTPError as e:
         # A Response is falsy for 4xx/5xx, so test `is not None`, not truthiness.
         status_code = e.response.status_code if e.response is not None else None
@@ -188,12 +192,12 @@ def vehicle_fleet_high_motor_temperature(request):
             logger.error("vehicle_fleet_high_motor_temperature: upstream 404 for %s", MOTOR_TEMP_API_URL)
             context["error"] = "No data found for the selected filters. Try a different date."
         else:
-            context["error"] = "The data service is temporarily unavailable. Please try again in a few minutes."
+            context["error"] = LOAD_ERROR_MESSAGE
     except (ValueError, KeyError):
         logger.error("vehicle_fleet_high_motor_temperature: unexpected response format", exc_info=True)
-        context["error"] = "The data service returned an unexpected response. Please try again in a few minutes."
+        context["error"] = LOAD_ERROR_MESSAGE
     except Exception:
         logger.exception("vehicle_fleet_high_motor_temperature: unexpected error")
-        context["error"] = "Something went wrong while loading this page. Please try again."
+        context["error"] = LOAD_ERROR_MESSAGE
 
     return render(request, "vehicle/vehicle_fleet_high_motor_temperature.html", context)

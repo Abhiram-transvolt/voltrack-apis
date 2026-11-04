@@ -413,7 +413,9 @@
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div class="bg-white p-6 rounded-lg border shadow-sm">
             <div class="flex justify-between items-center mb-4">
-                <h2 class="text-base font-semibold text-gray-700">Minimum SOC per Session</h2>
+                <h2 class="text-base font-semibold text-gray-700">Minimum SOC per Session
+                    {% if chart_note %}<span class="block text-xs font-normal text-gray-500">{{ chart_note }}</span>{% endif %}
+                </h2>
                 <button onclick="openModal('socModal')"
                     class="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors" title="Expand chart">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -917,7 +919,7 @@
 <div id="socModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-60 p-4">
     <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col">
         <div class="flex justify-between items-center px-6 py-4 border-b flex-shrink-0">
-            <h3 class="text-lg font-semibold text-gray-800">Minimum SOC per Session — All Sessions</h3>
+            <h3 class="text-lg font-semibold text-gray-800">Minimum SOC per Session{% if chart_note %} — {{ chart_note }}{% endif %}</h3>
             <button onclick="closeModal('socModal')" class="text-gray-400 hover:text-gray-600 p-1 rounded-md hover:bg-gray-100">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
@@ -1155,12 +1157,27 @@
     const socModalScrollView = document.getElementById('socModalScrollView');
     const freqModalScrollView = document.getElementById('freqModalScrollView');
 
-    setSize('socChart', socLabels.length);
-    setSize('freqChart', freqLabels.length);
-    const socChart = new Chart(document.getElementById('socChart').getContext('2d'), makeSocConfig(socLabels, socValues, socScrollView));
-    const freqChart = new Chart(document.getElementById('freqChart').getContext('2d'), makeFreqConfig(freqLabels, freqValues, freqScrollView));
-    bindViewportRedraw(socChart, socScrollView);
-    bindViewportRedraw(freqChart, freqScrollView);
+    // Replace a chart with a plain message when there is nothing to plot.
+    function showNoChartData(viewportEl, msg) {
+        if (viewportEl) viewportEl.innerHTML = '<div class="flex items-center justify-center text-sm text-gray-400" style="height:300px;">' + msg + '</div>';
+    }
+    const NO_CHART_MSG = 'No data available for this chart in the selected date range.';
+
+    let socChart = null, freqChart = null;
+    if (socLabels.length) {
+        setSize('socChart', socLabels.length);
+        socChart = new Chart(document.getElementById('socChart').getContext('2d'), makeSocConfig(socLabels, socValues, socScrollView));
+        bindViewportRedraw(socChart, socScrollView);
+    } else {
+        showNoChartData(socScrollView, NO_CHART_MSG);
+    }
+    if (freqLabels.length) {
+        setSize('freqChart', freqLabels.length);
+        freqChart = new Chart(document.getElementById('freqChart').getContext('2d'), makeFreqConfig(freqLabels, freqValues, freqScrollView));
+        bindViewportRedraw(freqChart, freqScrollView);
+    } else {
+        showNoChartData(freqScrollView, NO_CHART_MSG);
+    }
 
     let socModalChart = null;
     let freqModalChart = null;
@@ -1171,12 +1188,12 @@
         modal.classList.add('flex');
         document.body.style.overflow = 'hidden';
 
-        if (id === 'socModal' && !socModalChart) {
+        if (id === 'socModal' && !socModalChart && socLabels.length) {
             setSize('socChartModal', socLabels.length);
             socModalChart = new Chart(document.getElementById('socChartModal').getContext('2d'), makeSocConfig(socLabels, socValues, socModalScrollView));
             bindViewportRedraw(socModalChart, socModalScrollView);
         }
-        if (id === 'freqModal' && !freqModalChart) {
+        if (id === 'freqModal' && !freqModalChart && freqLabels.length) {
             setSize('freqChartModal', freqLabels.length);
             freqModalChart = new Chart(document.getElementById('freqChartModal').getContext('2d'), makeFreqConfig(freqLabels, freqValues, freqModalScrollView));
             bindViewportRedraw(freqModalChart, freqModalScrollView);
