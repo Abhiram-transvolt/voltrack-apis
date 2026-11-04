@@ -1657,7 +1657,7 @@
 
         <div class="mt-4 grid grid-cols-2 gap-3">
             <label class="block text-xs font-medium text-gray-700">Resolved By <span class="text-red-500">*</span>
-                <select name="resolved_by" id="resolveBy" required
+                <select name="resolved_by" id="resolveBy" required data-resolver-select="true"
                     class="mt-1 w-full border border-gray-300 rounded px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500"></select>
             </label>
             <label class="block text-xs font-medium text-gray-700">Downtime (hrs) <span class="text-red-500">*</span>
@@ -3573,7 +3573,13 @@
             o.textContent = selected;
             target.appendChild(o);
         }
+        // Last option: lets the user add a resolver on the spot when the right name is not listed.
+        const addNew = document.createElement('option');
+        addNew.value = '__other__';
+        addNew.textContent = '\u271A Add new resolver\u2026';
+        target.appendChild(addNew);
         target.value = selected || '';
+        target.dataset.prevResolver = target.value;
     }
 
     function openResolve(ctx) {
@@ -4359,6 +4365,11 @@
         _pendingSelect = selectEl;
         _prevValue     = prevVal;
         const modal = document.getElementById('addResolverModal');
+        // A modal <dialog> sits in the browser's top layer and makes everything outside it inert, so
+        // when the resolver list is being used inside one (the quick "Mark resolved" dialog), the
+        // add-resolver popup has to be moved inside that dialog to be visible and clickable.
+        const host = selectEl.closest('dialog') || document.body;
+        if (modal.parentElement !== host) host.appendChild(modal);
         document.getElementById('addResolverNameInput').value = '';
         document.getElementById('addResolverError').classList.add('hidden');
         modal.classList.remove('hidden');
@@ -4437,7 +4448,8 @@
         document.getElementById('addResolverSaveBtn').addEventListener('click', saveNewResolver);
         document.getElementById('addResolverNameInput').addEventListener('keydown', e => {
             if (e.key === 'Enter') { e.preventDefault(); saveNewResolver(); }
-            if (e.key === 'Escape') closeAddResolverModal(_prevValue);
+            // preventDefault: otherwise Escape also closes the "Mark resolved" dialog behind it
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeAddResolverModal(_prevValue); }
         });
 
         document.addEventListener('change', function (e) {

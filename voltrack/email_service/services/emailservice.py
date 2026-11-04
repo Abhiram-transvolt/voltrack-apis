@@ -17,6 +17,19 @@ from email_service.services.recipient_resolver import resolve_general_recipients
 
 logger = logging.getLogger(__name__)
 
+NAME_UNAVAILABLE = "Unavailable"
+
+
+def _person_name(user) -> str:
+    """A user's full name for an email, or "Unavailable" when there is none (never an empty cell)."""
+    if not user:
+        return NAME_UNAVAILABLE
+    return (user.get_full_name() or "").strip() or NAME_UNAVAILABLE
+
+
+def _text_or_unavailable(value) -> str:
+    return (str(value).strip() if value is not None else "") or NAME_UNAVAILABLE
+
 # Sent in every CNS request body so CNS routes the mail through Microsoft.
 EMAIL_PROVIDER = "microsoft"
 
@@ -216,11 +229,7 @@ class CNSEmailService:
             if intervention_log.issue_reported_date
             else 'Not specified'
         )
-        reported_by = (
-            intervention_log.reported_by.get_full_name()
-            if intervention_log.reported_by
-            else 'Unknown'
-        )
+        reported_by = _person_name(intervention_log.reported_by)
         subject = f"[Voltrack] New Battery Intervention Created - {intervention_log.issue_id}"
 
         content = f"""
@@ -304,12 +313,11 @@ class CNSEmailService:
             return {"success": False, "error": "No recipients configured for battery intervention closure alert"}
 
         closed_by_name = (
-            closed_by.get_full_name() if closed_by else None
-        ) or (
-            intervention_log.closed_by.get_full_name()
-            if getattr(intervention_log, 'closed_by', None)
-            else 'Unknown'
+            (closed_by.get_full_name() if closed_by else "").strip()
+            or _person_name(getattr(intervention_log, 'closed_by', None))
         )
+        reported_by_name = _person_name(getattr(intervention_log, 'reported_by', None))
+        resolved_by_name = _text_or_unavailable(getattr(intervention_log, 'resolved_by', None))
         closed_on = self._format_datetime_ist(getattr(intervention_log, 'updated_at', None))
         subject = f"[Voltrack] Battery Intervention Closed - {intervention_log.issue_id}"
 
@@ -329,6 +337,14 @@ class CNSEmailService:
                     <tr>
                         <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Status</td>
                         <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.get_status_display() if hasattr(intervention_log, 'get_status_display') else intervention_log.status or 'Closed'}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Reported By</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{reported_by_name}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Resolved By</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{resolved_by_name}</td>
                     </tr>
                     <tr>
                         <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Closed By</td>
