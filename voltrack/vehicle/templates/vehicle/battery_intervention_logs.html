@@ -659,7 +659,7 @@
                         data-range="14d">14D</button>
                     <button type="button"
                         class="date-range-btn bg-gray-100 hover:bg-gray-200 hover:text-blue-600 text-gray-700 text-sm px-3 py-1 transition-colors border-l border-gray-200"
-                        data-range="1m">1M</button>
+                        data-range="1m">30D</button>
                 </div>
             </div>
 
@@ -722,7 +722,7 @@
                 <div class="flex flex-wrap gap-2 items-end">
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">Status</label>
-                        <select name="status"
+                        <select name="status" onchange="this.form.requestSubmit()"
                             class="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
                             <option value="">All</option>
                             {% for val, label in status_choices %}
@@ -733,7 +733,7 @@
 
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">Severity</label>
-                        <select name="severity"
+                        <select name="severity" onchange="this.form.requestSubmit()"
                             class="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
                             <option value="">All</option>
                             {% for val, label in severity_choices %}
@@ -744,7 +744,7 @@
 
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">Alarm Type</label>
-                        <select name="alarm_type"
+                        <select name="alarm_type" onchange="this.form.requestSubmit()"
                             class="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
                             <option value="">All</option>
                             {% for val in alarm_choices %}
@@ -760,6 +760,7 @@
                         {% if overdue_count %}<span class="rounded-full bg-orange-100 text-orange-700 px-2 py-0.5 text-xs font-semibold">{{ overdue_count }}</span>{% endif %}
                     </label>
 
+                    {% if sort_key %}<input type="hidden" name="sort" value="{{ sort_key }}"><input type="hidden" name="dir" value="{{ sort_dir }}">{% endif %}
                     <input type="hidden" name="date_from" id="filterDateFrom" value="{{ date_from }}">
                     <input type="hidden" name="date_to" id="filterDateTo" value="{{ date_to }}">
 
@@ -795,57 +796,48 @@
                                 <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-12">
                             No.
                         </th>
-                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-24 cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(1)">
-                            <div class="flex items-center gap-1">Issue ID <span class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-24" aria-sort="{% if sort_key == 'issue_id' %}{{ sort_dir }}ending{% else %}none{% endif %}">
+                            <a href="?{% if sort_query_string %}{{ sort_query_string }}&{% endif %}sort=issue_id&dir={% if sort_key == 'issue_id' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}"
+                                class="flex items-center gap-1 hover:bg-gray-100 -mx-2 -my-2 px-2 py-2" title="Sort by Issue ID" onclick="showLoading()">Issue ID <span class="{% if sort_key == 'issue_id' %}text-orange-600{% else %}text-gray-400{% endif %}">{% if sort_key == 'issue_id' %}{% if sort_dir == 'asc' %}↑{% else %}↓{% endif %}{% else %}⇅{% endif %}</span></a>
                         </th>
-                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(2)">
-                            <div class="flex items-center gap-1">Reported Date <span
-                                    class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider" aria-sort="{% if sort_key == 'reported_date' %}{{ sort_dir }}ending{% else %}none{% endif %}">
+                            <a href="?{% if sort_query_string %}{{ sort_query_string }}&{% endif %}sort=reported_date&dir={% if sort_key == 'reported_date' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}"
+                                class="flex items-center gap-1 hover:bg-gray-100 -mx-2 -my-2 px-2 py-2" title="Sort by Reported Date" onclick="showLoading()">Reported Date <span class="{% if sort_key == 'reported_date' %}text-orange-600{% else %}text-gray-400{% endif %}">{% if sort_key == 'reported_date' %}{% if sort_dir == 'asc' %}↑{% else %}↓{% endif %}{% else %}⇅{% endif %}</span></a>
                         </th>
-                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(3)">
-                            <div class="flex items-center gap-1">Vehicle <span class="sort-icon text-gray-400">⇅</span>
-                            </div>
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider" aria-sort="{% if sort_key == 'vehicle' %}{{ sort_dir }}ending{% else %}none{% endif %}">
+                            <a href="?{% if sort_query_string %}{{ sort_query_string }}&{% endif %}sort=vehicle&dir={% if sort_key == 'vehicle' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}"
+                                class="flex items-center gap-1 hover:bg-gray-100 -mx-2 -my-2 px-2 py-2" title="Sort by Vehicle" onclick="showLoading()">Vehicle <span class="{% if sort_key == 'vehicle' %}text-orange-600{% else %}text-gray-400{% endif %}">{% if sort_key == 'vehicle' %}{% if sort_dir == 'asc' %}↑{% else %}↓{% endif %}{% else %}⇅{% endif %}</span></a>
                         </th>
-                        <th class="max-[1535px]:hidden px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(4)">
-                            <div class="flex items-center gap-1">Depot <span class="sort-icon text-gray-400">⇅</span>
-                            </div>
+                        <th class="max-[1535px]:hidden px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider" aria-sort="{% if sort_key == 'depot' %}{{ sort_dir }}ending{% else %}none{% endif %}">
+                            <a href="?{% if sort_query_string %}{{ sort_query_string }}&{% endif %}sort=depot&dir={% if sort_key == 'depot' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}"
+                                class="flex items-center gap-1 hover:bg-gray-100 -mx-2 -my-2 px-2 py-2" title="Sort by Depot" onclick="showLoading()">Depot <span class="{% if sort_key == 'depot' %}text-orange-600{% else %}text-gray-400{% endif %}">{% if sort_key == 'depot' %}{% if sort_dir == 'asc' %}↑{% else %}↓{% endif %}{% else %}⇅{% endif %}</span></a>
                         </th>
-                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(5)">
-                            <div class="flex items-center gap-1">Project Depot <span class="sort-icon text-gray-400">⇅</span>
-                            </div>
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider" aria-sort="{% if sort_key == 'project_depot' %}{{ sort_dir }}ending{% else %}none{% endif %}">
+                            <a href="?{% if sort_query_string %}{{ sort_query_string }}&{% endif %}sort=project_depot&dir={% if sort_key == 'project_depot' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}"
+                                class="flex items-center gap-1 hover:bg-gray-100 -mx-2 -my-2 px-2 py-2" title="Sort by Project Depot" onclick="showLoading()">Project Depot <span class="{% if sort_key == 'project_depot' %}text-orange-600{% else %}text-gray-400{% endif %}">{% if sort_key == 'project_depot' %}{% if sort_dir == 'asc' %}↑{% else %}↓{% endif %}{% else %}⇅{% endif %}</span></a>
                         </th>
-                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(6)">
-                            <div class="flex items-center gap-1">Alarm Type <span
-                                    class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider" aria-sort="{% if sort_key == 'alarm_type' %}{{ sort_dir }}ending{% else %}none{% endif %}">
+                            <a href="?{% if sort_query_string %}{{ sort_query_string }}&{% endif %}sort=alarm_type&dir={% if sort_key == 'alarm_type' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}"
+                                class="flex items-center gap-1 hover:bg-gray-100 -mx-2 -my-2 px-2 py-2" title="Sort by Alarm Type" onclick="showLoading()">Alarm Type <span class="{% if sort_key == 'alarm_type' %}text-orange-600{% else %}text-gray-400{% endif %}">{% if sort_key == 'alarm_type' %}{% if sort_dir == 'asc' %}↑{% else %}↓{% endif %}{% else %}⇅{% endif %}</span></a>
                         </th>
-                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(7)">
-                            <div class="flex items-center gap-1">Issue <span class="sort-icon text-gray-400">⇅</span>
-                            </div>
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider" aria-sort="{% if sort_key == 'issue' %}{{ sort_dir }}ending{% else %}none{% endif %}">
+                            <a href="?{% if sort_query_string %}{{ sort_query_string }}&{% endif %}sort=issue&dir={% if sort_key == 'issue' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}"
+                                class="flex items-center gap-1 hover:bg-gray-100 -mx-2 -my-2 px-2 py-2" title="Sort by Issue" onclick="showLoading()">Issue <span class="{% if sort_key == 'issue' %}text-orange-600{% else %}text-gray-400{% endif %}">{% if sort_key == 'issue' %}{% if sort_dir == 'asc' %}↑{% else %}↓{% endif %}{% else %}⇅{% endif %}</span></a>
                         </th>
                         <th class="max-[1365px]:hidden px-2 py-2 text-center font-medium text-gray-500 uppercase tracking-wider w-12">
                             Att.
                         </th>
-                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(8)">
-                            <div class="flex items-center gap-1">Severity <span class="sort-icon text-gray-400">⇅</span>
-                            </div>
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider" aria-sort="{% if sort_key == 'severity' %}{{ sort_dir }}ending{% else %}none{% endif %}">
+                            <a href="?{% if sort_query_string %}{{ sort_query_string }}&{% endif %}sort=severity&dir={% if sort_key == 'severity' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}"
+                                class="flex items-center gap-1 hover:bg-gray-100 -mx-2 -my-2 px-2 py-2" title="Sort by Severity" onclick="showLoading()">Severity <span class="{% if sort_key == 'severity' %}text-orange-600{% else %}text-gray-400{% endif %}">{% if sort_key == 'severity' %}{% if sort_dir == 'asc' %}↑{% else %}↓{% endif %}{% else %}⇅{% endif %}</span></a>
                         </th>
-                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(9)">
-                            <div class="flex items-center gap-1">Status <span class="sort-icon text-gray-400">⇅</span>
-                            </div>
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider" aria-sort="{% if sort_key == 'status' %}{{ sort_dir }}ending{% else %}none{% endif %}">
+                            <a href="?{% if sort_query_string %}{{ sort_query_string }}&{% endif %}sort=status&dir={% if sort_key == 'status' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}"
+                                class="flex items-center gap-1 hover:bg-gray-100 -mx-2 -my-2 px-2 py-2" title="Sort by Status" onclick="showLoading()">Status <span class="{% if sort_key == 'status' %}text-orange-600{% else %}text-gray-400{% endif %}">{% if sort_key == 'status' %}{% if sort_dir == 'asc' %}↑{% else %}↓{% endif %}{% else %}⇅{% endif %}</span></a>
                         </th>
-                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                            onclick="sortTable(10)">
-                            <div class="flex items-center gap-1">Reported By <span
-                                    class="sort-icon text-gray-400">⇅</span></div>
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider" aria-sort="{% if sort_key == 'reported_by' %}{{ sort_dir }}ending{% else %}none{% endif %}">
+                            <a href="?{% if sort_query_string %}{{ sort_query_string }}&{% endif %}sort=reported_by&dir={% if sort_key == 'reported_by' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}"
+                                class="flex items-center gap-1 hover:bg-gray-100 -mx-2 -my-2 px-2 py-2" title="Sort by Reported By" onclick="showLoading()">Reported By <span class="{% if sort_key == 'reported_by' %}text-orange-600{% else %}text-gray-400{% endif %}">{% if sort_key == 'reported_by' %}{% if sort_dir == 'asc' %}↑{% else %}↓{% endif %}{% else %}⇅{% endif %}</span></a>
                         </th>
                         <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider">
                             Actions
@@ -865,21 +857,32 @@
             <div class="text-gray-500">
                 Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}
             </div>
-            <div class="flex items-center gap-2">
+            <nav class="flex items-center gap-1" aria-label="Pagination">
                 {% if page_obj.has_previous %}
-                <a class="px-3 py-1.5 border rounded hover:bg-gray-50"
+                <a class="px-3 py-1.5 border rounded hover:bg-gray-50" onclick="showLoading()"
                     href="?{% if query_string %}{{ query_string }}&{% endif %}page={{ page_obj.previous_page_number }}">Prev</a>
                 {% else %}
                 <span class="px-3 py-1.5 border rounded text-gray-400 cursor-not-allowed">Prev</span>
                 {% endif %}
 
+                {% for n in page_obj.paginator.page_range %}
+                {% if n == page_obj.number %}
+                <span class="px-3 py-1.5 border rounded bg-blue-600 border-blue-600 text-white font-medium" aria-current="page">{{ n }}</span>
+                {% elif n == 1 or n == page_obj.paginator.num_pages or n >= page_obj.number|add:'-2' and n <= page_obj.number|add:'2' %}
+                <a class="px-3 py-1.5 border rounded hover:bg-gray-50" onclick="showLoading()"
+                    href="?{% if query_string %}{{ query_string }}&{% endif %}page={{ n }}">{{ n }}</a>
+                {% elif n == page_obj.number|add:'-3' or n == page_obj.number|add:'3' %}
+                <span class="px-1 text-gray-400" aria-hidden="true">&hellip;</span>
+                {% endif %}
+                {% endfor %}
+
                 {% if page_obj.has_next %}
-                <a class="px-3 py-1.5 border rounded hover:bg-gray-50"
+                <a class="px-3 py-1.5 border rounded hover:bg-gray-50" onclick="showLoading()"
                     href="?{% if query_string %}{{ query_string }}&{% endif %}page={{ page_obj.next_page_number }}">Next</a>
                 {% else %}
                 <span class="px-3 py-1.5 border rounded text-gray-400 cursor-not-allowed">Next</span>
                 {% endif %}
-            </div>
+            </nav>
         </div>
         {% endif %}
 
@@ -890,6 +893,12 @@
                     d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
             <p class="text-sm">No intervention logs found for the selected filters.</p>
+            {% if search or status_filter or severity_filter or alarm_filter or overdue_filter %}
+            <a href="?{% if date_from %}date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}" onclick="showLoading()"
+                class="inline-block mt-3 px-3 py-1.5 text-sm rounded border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100">Clear search and filters</a>
+            {% else %}
+            <p class="text-xs mt-1">Try widening the date range.</p>
+            {% endif %}
         </div>
         {% endif %}
     </div>
@@ -1737,7 +1746,7 @@
     }
 
     // ── AJAX submit helper ───────────────────────────────────────────────────
-    async function ajaxSubmit({ form, url, btnText, spinner, onSuccess }) {
+    async function ajaxSubmit({ form, url, btnText, spinner, onSuccess, onDuplicate, confirmDuplicate }) {
         const btn = form.querySelector('[type="submit"]');
         // Wizard save button: has .wizard-btn-spinner and .wizard-btn-label inside
         const wizardSpinner = btn ? btn.querySelector('.wizard-btn-spinner') : null;
@@ -1754,6 +1763,7 @@
 
         try {
             const data = new FormData(form);
+            if (confirmDuplicate) data.set('confirm_duplicate', '1');
             // Log form data for debugging
          
             
@@ -1768,6 +1778,8 @@
             
             if (json.success) {
                 if (typeof onSuccess === 'function') onSuccess(json);
+            } else if (json.duplicate && typeof onDuplicate === 'function') {
+                onDuplicate(json.existing, () => ajaxSubmit({ form, url, btnText, spinner, onSuccess, onDuplicate, confirmDuplicate: true }));
             } else {
                 const msgs = Object.values(json.errors || {})
                     .flat()
@@ -1849,7 +1861,7 @@
         const logId = hiddenCell.dataset.logId;
 
         if (!logId) {
-            alert('Error: Could not find log ID');
+            showToast('We could not find that log. Please refresh the page.', 'error');
             return;
         }
         detailsBackStack.length = 0;   // a row click starts a fresh trail
@@ -1951,11 +1963,11 @@
                     requestAnimationFrame(() => scrollLogModalToAttachments());
                 }
             } else {
-                alert('Error loading log details');
+                showToast('We could not load the log details right now. Please try again.', 'error');
             }
         } catch (error) {
             console.error('Error:', error);
-            alert('Error loading log details');
+            showToast('We could not load the log details right now. Please try again.', 'error');
         }
     }
 
@@ -2493,6 +2505,85 @@
         window.location.href = url.toString();
     }
 
+    // "This ticket already exists" prompt: open the existing ticket, create anyway, or cancel.
+    function showDuplicateTicketDialog(existing, createAnyway) {
+        const old = document.getElementById('duplicateTicketDialog');
+        if (old) old.remove();
+        const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const box = document.createElement('div');
+        box.id = 'duplicateTicketDialog';
+        box.className = 'fixed inset-0 z-[70] flex items-center justify-center bg-black bg-opacity-50 p-4';
+        box.setAttribute('role', 'dialog');
+        box.setAttribute('aria-modal', 'true');
+        box.innerHTML =
+            '<div class="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl">'
+            + '<h3 class="text-base font-bold text-gray-900">A ticket already exists</h3>'
+            + '<p class="mt-2 text-sm text-gray-600">Ticket <span class="font-mono font-semibold">' + esc(existing.issue_id) + '</span> '
+            + 'is already logged for <b>' + esc(existing.vehicle_number) + '</b>'
+            + (existing.alarm_type ? ' (' + esc(existing.alarm_type) + ')' : '') + ' on <b>' + esc(existing.reported_date) + '</b>'
+            + ' &middot; status: ' + esc(existing.status) + '.</p>'
+            + '<p class="mt-2 text-sm text-gray-600">Open it instead of creating a duplicate, or create a new ticket only if this is a separate issue.</p>'
+            + '<div class="mt-4 flex flex-wrap justify-end gap-2">'
+            + '<button type="button" data-dup="cancel" class="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50">Cancel</button>'
+            + '<button type="button" data-dup="anyway" class="rounded border border-orange-300 bg-orange-50 px-3 py-1.5 text-sm text-orange-700 hover:bg-orange-100">Create anyway</button>'
+            + '<button type="button" data-dup="open" class="rounded bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700">Open existing ticket</button>'
+            + '</div></div>';
+        document.body.appendChild(box);
+        const close = () => box.remove();
+        box.addEventListener('click', (e) => {
+            const act = e.target.closest('[data-dup]');
+            if (!act) { if (e.target === box) close(); return; }
+            close();
+            if (act.dataset.dup === 'anyway') createAnyway();
+            else if (act.dataset.dup === 'open') {
+                if (typeof closeWizard === 'function') closeWizard();
+                if (window.openTicketDetails) window.openTicketDetails(existing.id, null);
+            }
+        });
+        const openBtn = box.querySelector('[data-dup="open"]');
+        if (openBtn) openBtn.focus();
+    }
+
+    // A new ticket must stay visible. If it is dated outside the date range on screen (e.g. the 7D
+    // filter and a ticket from 8 days ago), or the list is narrowed by a status / severity / alarm /
+    // search / overdue filter, it would vanish on the next reload (the wizard reloads when it
+    // finishes) and the user would think it was never saved and log it again. So widen the range,
+    // clear the narrowing filters and remember the ticket in the address bar (so any later reload
+    // keeps it), and say so.
+    function keepTicketVisible(issueId, reportedDate) {
+        const url = new URL(window.location.href);
+        const q = url.searchParams;
+        const from = q.get('date_from') || (document.getElementById('filterDateFrom') || {}).value || '';
+        const to = q.get('date_to') || (document.getElementById('filterDateTo') || {}).value || '';
+        const notes = [];
+        let widened = false;
+        let newFrom = from, newTo = to;
+        if (reportedDate && from && reportedDate < from) { newFrom = reportedDate; widened = true; }
+        if (reportedDate && to && reportedDate > to) { newTo = reportedDate; widened = true; }
+        if (widened) {
+            q.set('date_from', newFrom); q.set('date_to', newTo);
+            ['rangeFromDate', 'filterDateFrom'].forEach(id => { const el = document.getElementById(id); if (el) el.value = newFrom; });
+            ['rangeToDate', 'filterDateTo'].forEach(id => { const el = document.getElementById(id); if (el) el.value = newTo; });
+            notes.push('the date range was widened to include ' + reportedDate);
+        }
+        const narrowing = ['status', 'severity', 'alarm_type', 'search', 'overdue'].filter(k => q.get(k));
+        if (narrowing.length) {
+            narrowing.forEach(k => q.delete(k));
+            ['status', 'severity', 'alarm_type', 'search'].forEach(k => { const el = document.querySelector('#filterForm [name="' + k + '"]'); if (el) el.value = ''; });
+            const od = document.querySelector('#filterForm [name="overdue"]'); if (od) od.checked = false;
+            notes.push('filters were cleared');
+        }
+        q.delete('page');
+        if (issueId) q.set('focus', issueId);
+        if (widened || narrowing.length || issueId) {
+            try { window.history.replaceState(null, '', url.toString()); } catch (e) { /* ignore */ }
+        }
+        if (notes.length) {
+            showToast('Ticket ' + (issueId || '') + ' created - ' + notes.join(' and ') + ' so it stays on screen.', 'success');
+        }
+        return widened || narrowing.length > 0;
+    }
+
     // ── Wizard form submissions ─────────────────────────────────────────────
     const firstNoticeFormEl = document.getElementById('firstNoticeForm');
     if (firstNoticeFormEl) {
@@ -2502,6 +2593,7 @@
             await ajaxSubmit({
                 form: this,
                 url,
+                onDuplicate: showDuplicateTicketDialog,
                 onSuccess: (json) => {
                     const hadLog = Boolean(getWizardLogId());
                     // Both create and update responses now return log_id & issue_id
@@ -2531,6 +2623,7 @@
                         updateTableRowFromFirstNotice(json.log_id);
                     }
                     if (!hadLog) {
+                        keepTicketVisible(json.issue_id, (document.getElementById('id_first_notice-issue_reported_date')?.value || '').trim());
                         // Keep going on the next step and add the row to the table: no page reload.
                         if (window.addLogRow && window.addLogRow(json.row_html)) {
                             setWizardStep(1);
@@ -2690,58 +2783,36 @@
         resetAllBtn.addEventListener('click', showLoading);
     }
 
-    // ── Table search ─────────────────────────────────────────────────────────
+    // ── Table search ──────────────────────────────────────────────────────
+    // Searches the whole result set on the server (not just the 50 rows on screen): the form
+    // is submitted shortly after the user stops typing, or straight away on Enter.
     const searchInput = document.getElementById('tableSearch');
     if (searchInput) {
+        let searchTimer = null;
         searchInput.addEventListener('input', function () {
-            const q = this.value.toLowerCase();
-            const rows = document.querySelectorAll('#dataTable tbody tr');
-            let visible = 0;
-            rows.forEach(row => {
-                const match = row.textContent.toLowerCase().includes(q);
-                row.style.display = match ? '' : 'none';
-                if (match) visible++;
-            });
-            const vc = document.getElementById('visibleRowCount');
-            if (vc) vc.textContent = visible;
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(() => searchInput.form.requestSubmit(), 600);
         });
+        searchInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') clearTimeout(searchTimer);
+        });
+        // Keep the cursor in the box after the page reloads with the search applied.
+        if (searchInput.value) {
+            searchInput.focus();
+            searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
+        }
     }
 
-    // ── Table sort ───────────────────────────────────────────────────────────
-    let sortDir = {};
-    function sortTable(col) {
-        const table = document.getElementById('dataTable');
-        if (!table) return;
-        const tbody = table.querySelector('tbody');
-        const rows = Array.from(tbody.querySelectorAll('tr'));
-        sortDir[col] = sortDir[col] === 'asc' ? 'desc' : 'asc';
-        const dir = sortDir[col];
+    // Escape closes the details and delete popups (the wizard is left alone so a half-filled
+    // form is not lost by an accidental key press).
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape') return;
+        const open = id => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); };
+        if (open('deleteLogModal') && typeof closeDeleteModal === 'function') closeDeleteModal();
+        else if (open('logModal') && typeof closeLogModal === 'function') closeLogModal();
+    });
 
-        document.querySelectorAll('.sort-icon').forEach((icon, idx) => {
-            const activeIndex = col - 1;
-            icon.textContent = idx === activeIndex ? (dir === 'asc' ? '↑' : '↓') : '⇅';
-            icon.classList.toggle('text-orange-600', idx === activeIndex);
-            icon.classList.toggle('text-gray-400', idx !== activeIndex);
-        });
-
-        rows.sort((a, b) => {
-            const aCell = a.cells[col];
-            const bCell = b.cells[col];
-            let aVal = aCell?.dataset.date || aCell?.textContent.trim() || '';
-            let bVal = bCell?.dataset.date || bCell?.textContent.trim() || '';
-
-            // Sort by actual values for date columns and text for everything else
-            if (col === 2) {
-                // Reported Date column uses YYYY-MM-DD data attribute for accurate sorting
-                return dir === 'asc' ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
-            }
-
-            return dir === 'asc'
-                ? aVal.localeCompare(bVal, undefined, { numeric: true, sensitivity: 'base' })
-                : bVal.localeCompare(aVal, undefined, { numeric: true, sensitivity: 'base' });
-        });
-        rows.forEach(r => tbody.appendChild(r));
-    }
+    // Column sorting is done by the server (header links), so it covers every page.
 
     // ── Date range selector ──────────────────────────────────────────────────
     document.addEventListener('DOMContentLoaded', function () {
@@ -2811,11 +2882,11 @@
 
             const start = new Date(end);
             if (range === '7d') {
-                start.setDate(start.getDate() - 7);
+                start.setDate(start.getDate() - 6);
             } else if (range === '14d') {
-                start.setDate(start.getDate() - 14);
+                start.setDate(start.getDate() - 13);
             } else if (range === '1m') {
-                start.setMonth(start.getMonth() - 1);
+                start.setDate(start.getDate() - 29);
             } else {
                 return;
             }
@@ -2853,9 +2924,9 @@
             const end = new Date(today);
 
             const expected = {
-                '7d': (() => { const s = new Date(end); s.setDate(s.getDate() - 7); return { s, e: end }; })(),
-                '14d': (() => { const s = new Date(end); s.setDate(s.getDate() - 14); return { s, e: end }; })(),
-                '1m': (() => { const s = new Date(end); s.setMonth(s.getMonth() - 1); return { s, e: end }; })(),
+                '7d': (() => { const s = new Date(end); s.setDate(s.getDate() - 6); return { s, e: end }; })(),
+                '14d': (() => { const s = new Date(end); s.setDate(s.getDate() - 13); return { s, e: end }; })(),
+                '1m': (() => { const s = new Date(end); s.setDate(s.getDate() - 29); return { s, e: end }; })(),
             };
 
             const matched = Object.entries(expected).find(([key, v]) => (
@@ -2878,7 +2949,7 @@
             today.setHours(0, 0, 0, 0);
             const end = new Date(today);
             const start = new Date(end);
-            start.setDate(start.getDate() - 7);
+            start.setDate(start.getDate() - 6);
             rangeFromDate.value = formatDateString(start);
             rangeToDate.value = formatDateString(end);
             return true;
