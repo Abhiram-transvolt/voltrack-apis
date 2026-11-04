@@ -92,7 +92,11 @@ SOURCE_MAPPING = {
 }
 
 
-def get_motor_temperature_default_source(vendor: Optional[str]) -> Optional[str]:
+def resolve_motor_temperature_source(
+    vendor: Optional[str],
+    spv: Optional[str],
+    source: Optional[str]
+) -> Optional[str]:
     """
     Resolves the source by mapping generic sources (raw_parsed, translated)
     to motor_temperature specific sources (mcu_raw_parsed, mcu).
@@ -130,14 +134,18 @@ def get_motor_temperature_default_source(vendor: Optional[str]) -> Optional[str]
 
     if resolved_source:
         return resolved_source
-        
+
+    options = SOURCE_MAPPING.get((vendor or "").lower(), [])
+    if len(options) == 1:  # only one valid source for this vendor: safe to default
+        return options[0]
+
     from .parameter_validator import get_default_source
     generic_source = get_default_source(vendor, spv)
     if generic_source == "raw_parsed":
         return "mcu_raw_parsed"
     elif generic_source == "translated":
         return "mcu"
-        
+
     return None
 
 

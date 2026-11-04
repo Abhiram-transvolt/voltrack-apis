@@ -87,8 +87,10 @@ MAX_LOOKBACK_DAYS = 90
 PRESIGNED_URL_TTL_SECONDS = 3600  # 1 hour
 
 # Results larger than this are delivered as the plain Athena CSV instead of a
-# styled .xlsx (conversion is slow and memory-heavy; see _get_or_build_styled_xlsx).
-XLSX_MAX_CSV_BYTES = int(os.getenv("RAW_EXPORT_XLSX_MAX_CSV_BYTES", 15 * 1024 * 1024))
+# styled .xlsx (conversion is slow and memory-heavy, and a sheet silently stops
+# at 1,048,576 rows; see _get_or_build_styled_xlsx). 8 MB keeps even a
+# one-column export (~14 bytes/row) under that row limit.
+XLSX_MAX_CSV_BYTES = int(os.getenv("RAW_EXPORT_XLSX_MAX_CSV_BYTES", 8 * 1024 * 1024))
 
 # Header row styling for the .xlsx handed to users: dark background, bold,
 # light font, so the header row reads as visually distinct from the data.
