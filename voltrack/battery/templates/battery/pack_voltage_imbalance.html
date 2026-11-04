@@ -149,34 +149,80 @@
     {% endif %}
 
 
-    <form id="filterForm" class="w-full flex flex-wrap items-center gap-3 bg-gray-50 px-4 py-3 rounded-2xl shadow-sm">
-        <input type="text"
-               id="filter-reg-no"
-               name="registration_number"
-               placeholder="Registration No."
-               data-vehicle-suggester
-               autocomplete="off"
-               class="px-3 py-2 text-sm rounded-xl border border-gray-300 bg-gray-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
-        <div class="flex items-center gap-2">
-            <input type="date"
-                   id="filter-start-date"
-                   name="start_date"
-                   class="px-3 py-2 text-sm rounded-xl border border-gray-300 bg-gray-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
-            <span class="text-gray-400 text-sm">to</span>
-            <input type="date"
-                   id="filter-end-date"
-                   name="end_date"
-                   class="px-3 py-2 text-sm rounded-xl border border-gray-300 bg-gray-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+    <form id="filterForm" class="w-full bg-white rounded-lg border border-gray-200 shadow-sm px-4 py-2.5">
+        <div class="flex flex-wrap items-end gap-3">
+
+            <!-- Vehicle -->
+            <div>
+                <label class="block text-xs font-medium text-gray-600 mb-1" for="filter-reg-no">Vehicle</label>
+                <input type="text"
+                       id="filter-reg-no"
+                       name="registration_number"
+                       placeholder="Registration..."
+                       data-vehicle-suggester
+                       autocomplete="off"
+                       class="border border-gray-300 rounded px-3 py-1.5 text-sm w-52 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+
+            <!-- Start Date with Arrow -->
+            <div class="flex items-end gap-2">
+                <button type="button" id="prevStartDateBtn"
+                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition"
+                        title="Previous day" aria-label="Previous day">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                    </svg>
+                </button>
+                <div>
+                    <label class="block text-xs font-medium text-gray-600 mb-1" for="filter-start-date">Start Date</label>
+                    <input type="date"
+                           id="filter-start-date"
+                           name="start_date"
+                           class="border border-gray-300 rounded px-3 py-1.5 text-sm w-40 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+            </div>
+
+            <!-- End Date with Arrow -->
+            <div class="flex items-end gap-2">
+                <div>
+                    <label class="block text-xs font-medium text-gray-600 mb-1" for="filter-end-date">End Date</label>
+                    <input type="date"
+                           id="filter-end-date"
+                           name="end_date"
+                           class="border border-gray-300 rounded px-3 py-1.5 text-sm w-40 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <button type="button" id="nextEndDateBtn"
+                        class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-1 py-1.5 rounded transition"
+                        title="Next day" aria-label="Next day">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Quick Range -->
+            <div class="flex flex-col">
+                <label class="block text-xs font-medium text-gray-600 mb-1">Quick Range</label>
+                <div class="inline-flex rounded overflow-hidden border border-gray-300">
+                    <button type="button" class="date-range-btn px-3 py-1.5 text-sm bg-gray-100 text-gray-700 hover:bg-gray-200 transition" data-range="7d">7D</button>
+                    <span class="w-px bg-gray-300"></span>
+                    <button type="button" class="date-range-btn px-3 py-1.5 text-sm bg-gray-100 text-gray-700 hover:bg-gray-200 transition" data-range="14d">14D</button>
+                    <span class="w-px bg-gray-300"></span>
+                    <button type="button" class="date-range-btn px-3 py-1.5 text-sm bg-gray-100 text-gray-700 hover:bg-gray-200 transition" data-range="1m">1M</button>
+                </div>
+            </div>
+
+            <!-- Apply / Reset -->
+            <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-1.5 rounded transition font-medium">
+                Apply Filters
+            </button>
+            <button type="button"
+                    id="toolbarResetAllBtn"
+                    class="border border-gray-300 text-gray-700 text-sm px-4 py-1.5 rounded hover:bg-gray-100 transition">
+                Reset All
+            </button>
+
         </div>
-        <button type="submit"
-                class="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-xl shadow-sm hover:bg-indigo-700 active:scale-[0.98] transition">
-            Apply
-        </button>
-        <button type="button"
-                id="toolbarResetAllBtn"
-                class="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium border border-gray-300 text-gray-700 rounded-xl hover:bg-gray-100 active:scale-[0.98] transition">
-            Reset All
-        </button>
     </form>
 
 
@@ -2801,5 +2847,83 @@
     });
 </script>
 <script src="{% static 'js/vehicle-suggester.js' %}"></script>
+<script>
+// Uniform toolbar behaviour (same as the other report pages): 7D / 14D / 1M presets end today, and the
+// arrows nudge the whole range by one day. Everything else stays in the page's own script above.
+(function () {
+    const form = document.getElementById('filterForm');
+    const startEl = document.getElementById('filter-start-date');
+    const endEl = document.getElementById('filter-end-date');
+    if (!form || !startEl || !endEl) return;
+
+    const PRESET_DAYS = { '7d': 7, '14d': 14, '1m': 30 };
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmt = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    const parse = (v) => new Date(v + 'T00:00:00');
+    const todayStr = () => fmt(new Date());
+
+    function presetRange(key) {
+        const end = new Date();
+        end.setHours(0, 0, 0, 0);
+        const start = new Date(end);
+        start.setDate(start.getDate() - (PRESET_DAYS[key] - 1));
+        return { s: fmt(start), e: fmt(end) };
+    }
+
+    function syncPresetHighlight() {
+        document.querySelectorAll('#filterForm .date-range-btn').forEach((btn) => {
+            const r = presetRange(btn.dataset.range);
+            const active = startEl.value === r.s && endEl.value === r.e;
+            btn.classList.toggle('bg-blue-600', active);
+            btn.classList.toggle('text-white', active);
+            btn.classList.toggle('bg-gray-100', !active);
+            btn.classList.toggle('text-gray-700', !active);
+        });
+        const next = document.getElementById('nextEndDateBtn');
+        if (next) {
+            const atToday = endEl.value >= todayStr();
+            next.disabled = atToday;
+            next.classList.toggle('opacity-50', atToday);
+            next.classList.toggle('cursor-not-allowed', atToday);
+        }
+    }
+
+    function setRange(s, e) {
+        startEl.value = s;
+        endEl.value = e;
+        // let the page's own validation (bounds, start <= end) run
+        startEl.dispatchEvent(new Event('change', { bubbles: true }));
+        endEl.dispatchEvent(new Event('change', { bubbles: true }));
+        syncPresetHighlight();
+    }
+
+    document.querySelectorAll('#filterForm .date-range-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const r = presetRange(btn.dataset.range);
+            setRange(r.s, r.e);
+            if (typeof form.requestSubmit === 'function') form.requestSubmit(); else form.dispatchEvent(new Event('submit', { cancelable: true }));
+        });
+    });
+
+    function shiftDays(delta) {
+        if (!startEl.value || !endEl.value) return;
+        const s = parse(startEl.value), e = parse(endEl.value);
+        s.setDate(s.getDate() + delta);
+        e.setDate(e.getDate() + delta);
+        if (fmt(e) > todayStr()) return;               // never past today
+        setRange(fmt(s), fmt(e));
+    }
+    const prev = document.getElementById('prevStartDateBtn');
+    const next = document.getElementById('nextEndDateBtn');
+    if (prev) prev.addEventListener('click', () => shiftDays(-1));
+    if (next) next.addEventListener('click', () => shiftDays(1));
+
+    startEl.addEventListener('change', syncPresetHighlight);
+    endEl.addEventListener('change', syncPresetHighlight);
+    const reset = document.getElementById('toolbarResetAllBtn');
+    if (reset) reset.addEventListener('click', () => setTimeout(syncPresetHighlight, 0));
+    syncPresetHighlight();
+})();
+</script>
 {% endif %}{# not coming_soon #}
 {% endblock %}
