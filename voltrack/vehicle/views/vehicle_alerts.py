@@ -1,4 +1,5 @@
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -243,6 +244,8 @@ def vehicle_alerts(request):
     start_date_param = request.GET.get("start_date", "").strip()
     end_date_param   = request.GET.get("end_date",   "").strip()
     vehicle_number   = request.GET.get("vehicle_number", "").strip() or None
+    # ?dtc_code=<unified code> (from the DTC Resolution Guide): the page shows only that code.
+    dtc_code         = re.sub(r"[^A-Za-z0-9._\- ]", "", request.GET.get("dtc_code", "")).strip()[:80].upper()
 
     if not quick_range and not start_date_param and not end_date_param:
         quick_range = "today"
@@ -253,6 +256,7 @@ def vehicle_alerts(request):
         "spv":            spv,
         "vendor":         vendor,
         "vehicle_number": vehicle_number or "",
+        "dtc_code":       dtc_code,
         "start_date":     start_date,
         "end_date":       end_date,
         "quick_range":    quick_range,

@@ -76,7 +76,7 @@
                 {% endif %}
                 <!-- Battery (Page Codes: 201, 202, 204, 205, 206, 207, 302, 304, 406) -->
                 {% if selected_project in user_project_codes %}
-                {% if '201' in user_page_codes or '202' in user_page_codes or '204' in user_page_codes or '205' in user_page_codes or '206' in user_page_codes or '207' in user_page_codes or '302' in user_page_codes or '304' in user_page_codes or '405' in user_page_codes or '406' in user_page_codes or '409' in user_page_codes %}
+                {% if '201' in user_page_codes or '202' in user_page_codes or '204' in user_page_codes or '205' in user_page_codes or '206' in user_page_codes or '207' in user_page_codes or '302' in user_page_codes or '304' in user_page_codes or '405' in user_page_codes or '406' in user_page_codes or '409' in user_page_codes or '311' in user_page_codes %}
                 <li>
                     <button type="button"
                         class="w-full flex items-center justify-between px-2 py-2 text-sm rounded-md transition-colors menu-toggle {% if 'battery' in request.path and 'fleet-mileage' not in request.path or 'fleet-high-temperature' in request.path or 'fleet-motor-temperature' in request.path or 'min-max-voltage' in request.path or 'soc-jumps-drops' in request.path or 'voltage-differential' in request.path or 'low-soc' in request.path %}text-gray-700{% else %}text-gray-700 hover:bg-blue-50 hover:text-blue-700{% endif %}"
@@ -89,7 +89,7 @@
                             class="w-4 h-4 transform transition-transform duration-200 chevron-icon {% if 'battery' in request.path and 'fleet-mileage' not in request.path or 'fleet-high-temperature' in request.path or 'fleet-motor-temperature' in request.path or 'min-max-voltage' in request.path or 'soc-jumps-drops' in request.path or 'low-soc' in request.path %}rotate-90{% endif %}"></i>
                     </button>
                     <ul id="battery-menu"
-                        class="{% if 'battery' in request.path and 'fleet-mileage' not in request.path or '/vehicle/alerts' in request.path or 'fleet-high-temperature' in request.path or 'fleet-motor-temperature' in request.path or 'min-max-voltage' in request.path or 'soc-jumps-drops' in request.path or 'voltage-differential' in request.path or 'low-soc' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
+                        class="{% if 'battery' in request.path and 'fleet-mileage' not in request.path or '/vehicle/alerts' in request.path or '/vehicle/dtc-guide' in request.path or 'fleet-high-temperature' in request.path or 'fleet-motor-temperature' in request.path or 'min-max-voltage' in request.path or 'soc-jumps-drops' in request.path or 'voltage-differential' in request.path or 'low-soc' in request.path %}{% else %}hidden{% endif %} ml-6 mt-1 space-y-1 submenu">
                         <!-- Battery Health Overview (Page Code: 201) -->
                         {% if '201' in user_page_codes %}
                         <li><a href="{% url 'battery:health_overview' %}"
@@ -135,6 +135,16 @@
        {% endif %}">
                                 <i data-lucide="bell" class="w-3.5 h-3.5 mr-2"></i>
                                 <span>DTC Alarms</span>
+                            </a>
+                        </li>
+                        {% endif %}
+
+                        <!-- DTC Resolution Guide (Page Code: 311) -->
+                        {% if '311' in user_page_codes %}
+                        <li>
+                            <a href="{% url 'vehicle:dtc_guide' %}" class="flex items-center px-2 py-1 text-xs rounded-md transition-colors {% if '/vehicle/dtc-guide' in request.path %}bg-blue-100 text-blue-700 font-semibold{% else %}text-gray-600 hover:bg-blue-50 hover:text-blue-600{% endif %}">
+                                <i data-lucide="book-open-check" class="w-3.5 h-3.5 mr-2"></i>
+                                <span>DTC Resolution Guide</span>
                             </a>
                         </li>
                         {% endif %}
