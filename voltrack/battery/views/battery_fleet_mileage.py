@@ -10,6 +10,7 @@ from django.conf import settings
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 from vehicle.vendor_spv_list import SPV_VENDOR_MAP
 from dashboard.project_routing import build_project_prefixed_path
+from battery.services.soc_discharge_service import fetch_soc_discharge_rows
 
 
 logger = logging.getLogger(__name__)
@@ -274,112 +275,30 @@ def battery_fleet_mileage(request):
 def _fetch_fleet_mileage_data(project: str, start_date: date, end_date: date) -> dict:
     """
     Fetch fleet mileage data from Processed API for the project.
-    Uses SPV_VENDOR_MAP to determine the correct vendor for the project.
-    
+    Uses SPV_VENDOR_MAP to determine the correct vendor for the project. Pages and caching live in
+    ``fetch_soc_discharge_rows`` (shared with the Energy Consumption page and the tear sheet).
+
     Args:
         project: Project name from selected_project (MBMT, UMT, ULTRATECH, etc.)
         start_date: Start date for query
         end_date: End date for query
-        
+
     Returns:
         Dictionary with combined mileage data or None if error
     """
     try:
         # Get vendor for this project from mapping (ULTRATECH always uses 'intangles')
         vendor = SPV_VENDOR_MAP.get(project, 'intangles')
-        
-        # Build API URL
-        url = f"{VOLTRACK_API_BASE_URL}/analytics/soc-discharge"
-        
-        # Format dates as YYYY-MM-DD
-        start_str = start_date.strftime('%Y-%m-%d') if isinstance(start_date, date) else str(start_date)
-        end_str = end_date.strftime('%Y-%m-%d') if isinstance(end_date, date) else str(end_date)
-        
-        # Add authorization header if token is available
-        headers = {}
-        if PROCESSED_API_TOKEN:
-            headers['x-api-key'] = PROCESSED_API_TOKEN
-        
-        all_vendor_data = []
-        total_records = 0
-        
-        # Fetch data for the project vendor
-        logger.info(f"Fetching data for project {project}, vendor {vendor}")
-        
-        # Build query parameters
-        initial_params = {
-            'start_date': start_str,
-            'end_date': end_str,
-            'spv': project,
-            'vendor': vendor,
-            'limit':1500
+        rows, complete = fetch_soc_discharge_rows(project, vendor, start_date, end_date)
+        if not complete:
+            logger.warning("Mileage data for project %s, vendor %s is incomplete (%d records)",
+                           project, vendor, len(rows))
+        logger.info(f"Mileage data: {len(rows)} records from vendor: {vendor}")
+        return {
+            'data': rows,
+            'total': len(rows),
+            'vendor_fetched': vendor,
         }
-        
-        try:
-            # Step 1: Fetch first page
-            initial_response = requests.get(
-                url,
-                params=initial_params,
-                headers=headers,
-                timeout=30
-            )
-            initial_response.raise_for_status()
-            initial_data = initial_response.json()
-            
-            # Start with first page data
-            vendor_data = initial_data.get('data', [])
-            next_cursor = initial_data.get('pagination', {}).get('next_cursor')
-            
-            # Step 2: Follow cursor-based pagination
-            while next_cursor:
-                cursor_params = {**initial_params, 'cursor': next_cursor}
-                
-                try:
-                    page_response = requests.get(
-                        url,
-                        params=cursor_params,
-                        headers=headers,
-                        timeout=30
-                    )
-                    page_response.raise_for_status()
-                    page_data = page_response.json()
-                    vendor_data.extend(page_data.get('data', []))
-                    next_cursor = page_data.get('pagination', {}).get('next_cursor')
-                    
-                    logger.info(f"Vendor {vendor}: Fetched cursor page: {len(page_data.get('data', []))} records")
-                    
-                except Exception as e:
-                    logger.error(f"Error fetching cursor page for vendor {vendor}: {e}")
-                    break
-            
-            # Add vendor data to combined results
-            all_vendor_data.extend(vendor_data)
-            total_records += len(vendor_data)
-            
-            logger.info(f"Vendor {vendor}: Successfully fetched {len(vendor_data)} records")
-            
-        except Exception as e:
-            logger.error(f"Error fetching data for vendor {vendor}: {e}")
-        
-        # Return combined data
-        combined_data = {
-            'data': all_vendor_data,
-            'total': total_records,
-            'vendor_fetched': vendor
-        }
-        
-        logger.info(f"Successfully fetched mileage data: {total_records} total records from vendor: {vendor}")
-        return combined_data
-        
-    except requests.exceptions.Timeout:
-        logger.error(f"Processed API request timed out for project {project}")
-        return None
-    except requests.exceptions.ConnectionError:
-        logger.error(f"Failed to connect to Processed API for project {project}")
-        return None
-    except requests.exceptions.HTTPError as e:
-        logger.error(f"Processed API error {e.response.status_code} for project {project}: {e.response.text}")
-        return None
     except Exception as e:
         logger.error(f"Error fetching mileage data for project {project}: {e}")
         return None
