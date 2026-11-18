@@ -21,6 +21,7 @@ urlpatterns = [
     path("speed-vs-time/", views.speed_vs_time_report, name="speed_vs_time_report"),
     path("speed-vs-time/api/", views.speed_vs_time_report_api, name="speed_vs_time_report_api"),
     path('soc-jumps-drops/', views.soc_jumps_drops_report, name='soc_jumps_drops_report'),
+    path('soc-jumps-drops/export/', views.soc_jumps_drops_export, name='soc_jumps_drops_export'),
     path('temperature-differential/', views.temperature_differential_report, name='temperature_differential_report'),
     path('high-temperature-events/', views.high_temperature_events_report, name='high_temperature_events_report'),
     path('high-temperature-events/download/', views.high_temperature_events_download_csv, name='high_temperature_events_download_csv'),
