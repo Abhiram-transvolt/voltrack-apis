@@ -314,7 +314,7 @@
             <div class="flex items-center gap-2">
                 <input type="text" id="tableSearch" placeholder="Search..." 
                        class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-56 focus:outline-none focus:ring-2 focus:ring-blue-500">
-                <button id="downloadCsvBtn" class="p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center" title="Download CSV">
+                <button id="downloadCsvBtn" class="p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center" title="Download all events for this date range (CSV)">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                     </svg>
@@ -1208,34 +1208,47 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
     
-    // CSV export
+    // Download: every event for the page's filters (all pages), prepared by the server. The page's
+    // search box is passed along so a search narrows the file the same way it narrows the table.
     const downloadBtn = document.getElementById('downloadCsvBtn');
     if (downloadBtn) {
         downloadBtn.addEventListener('click', function() {
-            const rows = Array.from(tableBody.querySelectorAll('tr'))
-                .filter(row => row.style.display !== 'none');
-            
-            const headers = ['Vehicle', 'Event Type', 'SOC Before', 'SOC After', 'Change', 'Rate', 'Time', 'SPV'];
-            const escapeCsv = (val) => `"${String(val || '').replace(/"/g, '""')}"`;
-            
-            const lines = [headers.map(escapeCsv).join(',')];
-            
-            rows.forEach(row => {
-                const cols = row.querySelectorAll('td');
-                const record = Array.from(cols).map(col => col.innerText.trim());
-                lines.push(record.map(escapeCsv).join(','));
+            const params = new URLSearchParams({
+                vehicle_search: '{{ filter_params.vehicle_search|escapejs }}',
+                start_date: '{{ filter_params.start_date|escapejs }}',
+                end_date: '{{ filter_params.end_date|escapejs }}',
             });
-            
-            const csv = lines.join('\n');
-            const blob = new Blob([csv], { type: 'text/csv' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `soc_jumps_drops_${selectedDepot}_${new Date().toISOString().slice(0, 10)}.csv`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
+            const term = (searchInput ? searchInput.value : '').trim();
+            if (term) params.set('q', term);
+            // fetch + blob, so a failure is shown here instead of replacing the page with an error
+            const label = downloadBtn.innerHTML;
+            downloadBtn.disabled = true;
+            downloadBtn.textContent = 'Preparing…';
+            fetch('{{ export_url|escapejs }}?' + params.toString(), {credentials: 'same-origin'})
+                .then(function(resp) {
+                    if (!resp.ok) {
+                        return resp.text().then(function(msg) { throw new Error(msg || 'Download failed.'); });
+                    }
+                    const match = /filename="([^"]+)"/.exec(resp.headers.get('Content-Disposition') || '');
+                    const name = match ? match[1] : 'soc_jumps_drops.csv';
+                    return resp.blob().then(function(blob) {
+                        const url = URL.createObjectURL(blob);
+                        const link = document.createElement('a');
+                        link.href = url;
+                        link.download = name;
+                        document.body.appendChild(link);
+                        link.click();
+                        link.remove();
+                        setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+                    });
+                })
+                .catch(function(err) {
+                    alert(err && err.message ? err.message : "We couldn't prepare the download. Please try again.");
+                })
+                .finally(function() {
+                    downloadBtn.disabled = false;
+                    downloadBtn.innerHTML = label;
+                });
         });
     }
 });

@@ -7,11 +7,14 @@ from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse, HttpResponse
 from vehicle.service.webhook_Service import (
+    EVENTS_MAX_PAGE_SIZE,
     fetch_alerts_page,
     fetch_dtc_alarm_counts,
+    fetch_dtc_symptoms,
     fetch_events_summary,
 )
 from vehicle.vendor_spv_list import SPV_VENDOR_MAP
+from dashboard.project_routing import project_to_slug
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -35,6 +38,11 @@ NO_DATA_PROJECTS = {"STAR_CEMENT", "JM_BAXI", "GTI", "VECV"}
 _VENDOR_OVERRIDE = {"ULTRATECH": "iplt"}
 
 
+# The events API returns at most EVENTS_MAX_PAGE_SIZE sessions a page, so a loop over its pages
+# needs plenty of them: this many pages is 100,000 sessions for one vehicle.
+MAX_EVENT_PAGES = 100
+
+
 def _vendor_for(spv: str) -> str:
     return _VENDOR_OVERRIDE.get(spv) or SPV_VENDOR_MAP.get(spv, "intangles")
 
@@ -44,6 +52,18 @@ QUICK_RANGES = [
     ("14D",       "last14"),
     ("1M",        "last30"),
 ]
+
+
+SEVERITY_KEYS = {"Critical": "critical", "High": "high", "Medium": "medium", "Med": "medium", "Low": "low"}
+
+
+def _new_severity_counts():
+    # "unknown" = no severity yet (common for EKA VCU/HVAC faults), kept so the counts add up
+    return {"critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}
+
+
+def _count_severity(counts, severity):
+    counts[SEVERITY_KEYS.get(severity, "unknown")] += 1
 
 
 def _format_date(d):
@@ -79,8 +99,59 @@ def _norm_severity(raw, vendor):
     return sev
 
 
-def _normalise_alert(alert, vendor, counts_by_code):
-    """Normalise severity, parse timestamps, attach count. Mutates `alert`."""
+def _parse_ts(ts_raw):
+    """Return (ist_iso, original_iso) for an ISO timestamp string."""
+    if not ts_raw:
+        return None, ""
+    try:
+        ts = datetime.fromisoformat(ts_raw)
+        return ts.astimezone(IST).isoformat(), ts.isoformat()
+    except (ValueError, TypeError):
+        return None, ts_raw
+
+
+def _session_seconds(first_raw, last_raw):
+    """Length of a session in whole seconds, or None when either end can't be read."""
+    try:
+        seconds = (datetime.fromisoformat(last_raw) - datetime.fromisoformat(first_raw)).total_seconds()
+    except (ValueError, TypeError):
+        return None
+    return max(0, int(seconds))
+
+
+def _attach_session(alert):
+    """Add IST first/last occurrence and the session length to an events-API row.
+
+    Each row of /api/events/ is one session. ``event_timestamp`` is its last occurrence. Vendors
+    that do not track sessions leave first/last out, so those fall back to ``event_timestamp``
+    (a session of zero length). Mutates `alert`.
+    """
+    last_raw = alert.get("last_occurrence") or alert.get("event_timestamp")
+    first_raw = alert.get("first_occurrence") or last_raw
+    alert["first_occurrence_dt"], _ = _parse_ts(first_raw)
+    alert["last_occurrence_dt"], _ = _parse_ts(last_raw)
+    alert["triggered_at_dt"], _ = _parse_ts(alert.get("triggered_at"))
+    alert["received_at_dt"], _ = _parse_ts(alert.get("received_at"))
+    alert["duration_seconds"] = _session_seconds(first_raw, last_raw) if first_raw and last_raw else None
+    return alert
+
+
+def _attach_symptoms(alert, symptoms):
+    """Events no longer carry symptoms/causes: add them from the DTC catalogue by unified code.
+    Text already on the row (older API) is kept. Mutates `alert`."""
+    entry = (symptoms or {}).get((alert.get("unified_dtc_code") or "").strip().upper()) or {}
+    if not isinstance(alert.get("symptoms"), list) or not alert["symptoms"]:
+        alert["symptoms"] = entry.get("symptoms", [])
+    if not isinstance(alert.get("causes"), list) or not alert["causes"]:
+        alert["causes"] = entry.get("causes", [])
+    if not alert.get("precautions"):
+        alert["precautions"] = entry.get("precautions", "")
+    return alert
+
+
+def _normalise_alert(alert, vendor, counts_by_code, symptoms=None):
+    """Normalise severity, parse timestamps, attach count, session bounds and symptoms.
+    Mutates `alert`."""
     alert["severity"] = _norm_severity(alert.get("severity"), vendor)
 
     ts_raw = alert.get("event_timestamp")
@@ -96,19 +167,10 @@ def _normalise_alert(alert, vendor, counts_by_code):
         alert["event_timestamp_dt"]  = None
         alert["event_timestamp_iso"] = ""
 
+    _attach_session(alert)
+    _attach_symptoms(alert, symptoms)
     alert["alarm_count"] = counts_by_code.get(alert.get("dtc_code", ""), None)
     return alert
-
-
-def _parse_ts(ts_raw):
-    """Return (ist_iso, original_iso) for an ISO timestamp string."""
-    if not ts_raw:
-        return None, ""
-    try:
-        ts = datetime.fromisoformat(ts_raw)
-        return ts.astimezone(IST).isoformat(), ts.isoformat()
-    except (ValueError, TypeError):
-        return None, ts_raw
 
 
 def _normalise_summary_row(row, vendor):
@@ -121,6 +183,7 @@ def _normalise_summary_row(row, vendor):
     # "First Occ." column work unchanged in summary mode.
     row["event_timestamp_dt"]  = first_dt
     row["event_timestamp_iso"] = first_iso
+    row["first_occurrence_dt"] = first_dt
     row["last_occurrence_dt"]  = last_dt
     return row
 
@@ -143,9 +206,12 @@ def _parse_counts(counts_result, vendor):
         for item in raw_results:
             code  = item.get("dtc_code") or item.get("code") or ""
             count = item.get("count", 0)
-            name  = item.get("name") or item.get("fault_name") or code
+            # The counts API names an alarm in `description` (older versions: `name`).
+            name  = item.get("description") or item.get("name") or item.get("fault_name") or code
             if code:
-                counts_by_code[code] = count
+                # A code can come back several times (one row per description + severity) and each
+                # count is distinct vehicles, so rows must not be added together -- keep the largest.
+                counts_by_code[code] = max(count, counts_by_code.get(code, 0))
                 counts_list.append({
                     "dtc_code": code,
                     "name":     name,
@@ -195,6 +261,10 @@ def vehicle_alerts(request):
         # vehicle shows its raw events.
         "summary_mode":   not bool(vehicle_number),
         "no_data":        spv in NO_DATA_PROJECTS,
+        # The page's own requests (data, search, downloads) carry the project in their URL. Without
+        # it they use the session's project, and the session is shared by every tab: another tab on
+        # a different project would silently switch what this page loads and downloads.
+        "project_prefix": f"/{project_to_slug(spv)}" if project_to_slug(spv) else "",
         "spv_label":      spv.replace("_", " "),
         # Empty placeholders — the real dataset arrives via AJAX
         "results":        [],
@@ -232,7 +302,7 @@ def vehicle_alerts_summary_data(request):
         return JsonResponse({
             "success": True, "alerts": [], "counts_list": [],
             "counts_summary": {}, "counts_by_code": {},
-            "severity_counts": {"critical": 0, "high": 0, "medium": 0, "low": 0},
+            "severity_counts": _new_severity_counts(),
             "error": None,
         })
 
@@ -241,7 +311,7 @@ def vehicle_alerts_summary_data(request):
 
     def _load_summary():
         rows, error, cursor = [], None, None
-        for _ in range(20):  # safety cap
+        for _ in range(MAX_EVENT_PAGES):  # safety cap
             page = fetch_events_summary(
                 vendor=vendor, spv=spv,
                 start_date=start_date, end_date=end_date,
@@ -256,28 +326,33 @@ def vehicle_alerts_summary_data(request):
             cursor = page["next_cursor"]
         return rows, error
 
-    with ThreadPoolExecutor(max_workers=2) as ex:
+    with ThreadPoolExecutor(max_workers=3) as ex:
         counts_future  = ex.submit(
             fetch_dtc_alarm_counts,
             vendor=vendor, spv=spv,
             start_date=start_date, end_date=end_date,
         )
+        symptoms_future = ex.submit(fetch_dtc_symptoms)
         summary_future = ex.submit(_load_summary)
         counts_result          = counts_future.result()
         raw_rows, alerts_error = summary_future.result()
+        symptoms               = symptoms_future.result()
 
     counts_by_code, counts_list, counts_summary = _parse_counts(counts_result, vendor)
 
     results = []
-    critical_count = high_count = medium_count = low_count = 0
+    severity_counts = _new_severity_counts()
     for row in raw_rows:
         _normalise_summary_row(row, vendor)
-        sev = row["severity"]
-        if sev == "Critical":          critical_count += 1
-        elif sev == "High":            high_count     += 1
-        elif sev in ("Medium", "Med"): medium_count   += 1
-        elif sev == "Low":             low_count      += 1
+        _count_severity(severity_counts, row["severity"])
         results.append(row)
+
+    # Symptoms/causes for the details dialog, once per code rather than copied onto every row.
+    symptoms_by_code = {}
+    for row in results:
+        code = (row.get("unified_dtc_code") or "").strip().upper()
+        if code and code in symptoms:
+            symptoms_by_code[code] = symptoms[code]
 
     return HttpResponse(
         json.dumps({
@@ -286,12 +361,8 @@ def vehicle_alerts_summary_data(request):
             "counts_list":    counts_list,
             "counts_summary": counts_summary,
             "counts_by_code": counts_by_code,
-            "severity_counts": {
-                "critical": critical_count,
-                "high":     high_count,
-                "medium":   medium_count,
-                "low":      low_count,
-            },
+            "severity_counts": severity_counts,
+            "symptoms_by_code": symptoms_by_code,
             "error": alerts_error,
         }, default=str),
         content_type="application/json",
@@ -327,16 +398,17 @@ def vehicle_alerts_next_page(request):
     end_date       = request.GET.get("end_date",   "").strip() or None
     vehicle_number = request.GET.get("vehicle_number", "").strip() or None
     try:
-        page_size = int(request.GET.get("page_size", 5000))
+        page_size = int(request.GET.get("page_size", EVENTS_MAX_PAGE_SIZE))
     except (ValueError, TypeError):
-        page_size = 5000
+        page_size = EVENTS_MAX_PAGE_SIZE
 
     if not cursor:
         return JsonResponse({"success": False, "error": "Missing cursor", "results": [], "has_next": False}, status=400)
 
-    # Counts (kept for the count column) and the events page are independent
-    # upstream calls — fetch them in parallel.
-    with ThreadPoolExecutor(max_workers=2) as ex:
+    # Counts (kept for the count column), the symptoms catalogue and the events page are
+    # independent upstream calls — fetch them in parallel.
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        symptoms_future = ex.submit(fetch_dtc_symptoms)
         counts_future = ex.submit(
             fetch_dtc_alarm_counts,
             vendor=vendor, spv=spv,
@@ -352,6 +424,7 @@ def vehicle_alerts_next_page(request):
         )
         counts_result = counts_future.result()
         page          = page_future.result()
+        symptoms      = symptoms_future.result()
 
     counts_by_code, _, _ = _parse_counts(counts_result, vendor)
 
@@ -366,7 +439,7 @@ def vehicle_alerts_next_page(request):
 
     results = []
     for alert in page.get("results", []):
-        _normalise_alert(alert, vendor, counts_by_code)
+        _normalise_alert(alert, vendor, counts_by_code, symptoms)
         results.append(alert)
 
     return JsonResponse({
@@ -405,7 +478,7 @@ def vehicle_alerts_search(request):
         return JsonResponse({
             "success": True, "alerts": [], "counts_list": [],
             "counts_summary": {}, "counts_by_code": {},
-            "severity_counts": {"critical": 0, "high": 0, "medium": 0, "low": 0},
+            "severity_counts": _new_severity_counts(),
             "error": None,
         })
 
@@ -417,43 +490,44 @@ def vehicle_alerts_search(request):
     if not vehicle_number:
         return JsonResponse({"success": False, "error": "vehicle_number required"}, status=400)
 
-    # The counts fetch runs concurrently with the (sequential) events pagination.
-    with ThreadPoolExecutor(max_workers=1) as ex:
+    # The counts and symptoms fetches run concurrently with the (sequential) events pagination.
+    with ThreadPoolExecutor(max_workers=2) as ex:
         counts_future = ex.submit(
             fetch_dtc_alarm_counts,
             vendor=vendor, spv=spv,
             start_date=start_date, end_date=end_date,
             vehicle_number=vehicle_number,
         )
+        symptoms_future = ex.submit(fetch_dtc_symptoms)
 
         results = []
-        critical_count = high_count = medium_count = low_count = 0
+        severity_counts = _new_severity_counts()
+        raw_events     = []
         alerts_error   = None
         cursor         = None
 
-        for _ in range(20):
+        for _ in range(MAX_EVENT_PAGES):
             page = fetch_alerts_page(
                 vendor=vendor, spv=spv,
                 vehicle_number=vehicle_number,
                 start_date=start_date, end_date=end_date,
-                page_size=5000, cursor=cursor, dtc_code=dtc_code,
+                page_size=EVENTS_MAX_PAGE_SIZE, cursor=cursor, dtc_code=dtc_code,
             )
             if not page.get("success"):
                 alerts_error = page.get("error")
                 break
-            for alert in page.get("results", []):
-                _normalise_alert(alert, vendor, {})
-                sev = alert["severity"]
-                if sev == "Critical":          critical_count += 1
-                elif sev == "High":            high_count     += 1
-                elif sev in ("Medium", "Med"): medium_count   += 1
-                elif sev == "Low":             low_count      += 1
-                results.append(alert)
+            raw_events.extend(page.get("results", []))
             if not page.get("has_next") or not page.get("next_cursor"):
                 break
             cursor = page["next_cursor"]
 
         counts_result = counts_future.result()
+        symptoms      = symptoms_future.result()
+
+    for alert in raw_events:
+        _normalise_alert(alert, vendor, {}, symptoms)
+        _count_severity(severity_counts, alert["severity"])
+        results.append(alert)
 
     counts_by_code, counts_list, counts_summary = _parse_counts(counts_result, vendor)
     # Attach per-code counts now that they are available
@@ -467,12 +541,7 @@ def vehicle_alerts_search(request):
             "counts_list":    counts_list,
             "counts_summary": counts_summary,
             "counts_by_code": counts_by_code,
-            "severity_counts": {
-                "critical": critical_count,
-                "high":     high_count,
-                "medium":   medium_count,
-                "low":      low_count,
-            },
+            "severity_counts": severity_counts,
             "error": alerts_error,
         }, default=str),
         content_type="application/json",
@@ -508,18 +577,19 @@ def vehicle_alerts_events(request):
     results      = []
     alerts_error = None
     cursor       = None
-    for _ in range(20):  # safety cap
+    symptoms     = fetch_dtc_symptoms()
+    for _ in range(MAX_EVENT_PAGES):  # safety cap
         page = fetch_alerts_page(
             vendor=vendor, spv=spv,
             vehicle_number=vehicle_number,
             start_date=start_date, end_date=end_date,
-            page_size=5000, cursor=cursor, dtc_code=dtc_code,
+            page_size=EVENTS_MAX_PAGE_SIZE, cursor=cursor, dtc_code=dtc_code,
         )
         if not page.get("success"):
             alerts_error = page.get("error")
             break
         for alert in page.get("results", []):
-            _normalise_alert(alert, vendor, {})
+            _normalise_alert(alert, vendor, {}, symptoms)
             results.append(alert)
         if not page.get("has_next") or not page.get("next_cursor"):
             break

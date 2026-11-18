@@ -1,11 +1,42 @@
 import logging
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import requests
 from django.conf import settings
+from django.core.cache import cache
 
 logger = logging.getLogger(__name__)
 
 FRIENDLY_ERROR = "The alerts service couldn't complete the request. Please try again in a few minutes."
+
+IST = ZoneInfo("Asia/Kolkata")
+
+# /api/events/ never returns more than this per page (a larger page_size is silently cut to it).
+EVENTS_MAX_PAGE_SIZE = 1000
+
+SYMPTOMS_CACHE_KEY = "webhook_dtc_symptoms_v1"
+SYMPTOMS_CACHE_SECONDS = 60 * 60
+SYMPTOMS_FAILURE_CACHE_SECONDS = 45     # after a failed lookup, don't retry for a moment
+SYMPTOMS_TIMEOUT = 10
+
+
+def _ist_day_to_utc(value, end=False):
+    """An IST calendar day (YYYY-MM-DD) as the UTC datetime string /api/events/ expects.
+
+    /api/events/ reads its dates as UTC, while the page (and /events-summary/, /dtc-alarm-counts/)
+    work in IST days. Sent as-is, an IST day would miss its first 5h30m and include 5h30m of the
+    next day, so convert the day's edges: start = IST midnight, end = the next IST midnight.
+    Values that already carry a time, or are not a plain date, are passed through untouched.
+    """
+    try:
+        day = date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return value
+    if end:
+        day += timedelta(days=1)
+    edge = datetime.combine(day, time.min, tzinfo=IST).astimezone(timezone.utc)
+    return edge.strftime("%Y-%m-%dT%H:%M:%S")
 
 
 def _friendly_error(where, exc):
@@ -47,9 +78,12 @@ def fetch_alerts_page(vendor, spv=None, vehicle_number=None,
 
     API: GET /api/events
     Params:
-        vendor, spv, page_size,
-        start_date_raw (YYYY-MM-DD), end_date_raw (YYYY-MM-DD),
-        vehicle_number (optional), cursor (optional)
+        vendor, spv, page_size (max 1000),
+        start_date, end_date (IST days given here; sent to the API as UTC datetimes),
+        registration_number (optional), cursor (optional)
+
+    Each result is one *session*: ``first_occurrence`` .. ``last_occurrence`` (``event_timestamp``
+    is the last one). Vendors that do not track sessions leave first/last out.
 
     Returns:
         {
@@ -64,12 +98,12 @@ def fetch_alerts_page(vendor, spv=None, vehicle_number=None,
         params = {
             "vendor": vendor,
             "spv": spv,
-            "page_size": page_size,
+            "page_size": max(1, min(int(page_size or EVENTS_MAX_PAGE_SIZE), EVENTS_MAX_PAGE_SIZE)),
         }
         if start_date:
-            params["start_date"] = start_date
+            params["start_date"] = _ist_day_to_utc(start_date)
         if end_date:
-            params["end_date"] = end_date
+            params["end_date"] = _ist_day_to_utc(end_date, end=True)
         if vehicle_number:
             params["registration_number"] = vehicle_number
         if dtc_code:
@@ -212,3 +246,51 @@ def fetch_dtc_alarm_counts(vendor, spv=None, start_date=None, end_date=None,vehi
 
     except Exception as e:
         return {"success": False, "data": [], "error": _friendly_error("dtc-alarm-counts", e)}
+
+
+def fetch_dtc_symptoms():
+    """Precautions, symptoms and causes per unified DTC code, from the DTC catalogue.
+
+    API: GET /api/dtc-symptoms/  (not paginated; ~760 records). Events no longer carry this text,
+    so the alerts page looks it up by ``unified_dtc_code``. The catalogue barely changes, so it is
+    cached for an hour; a failure returns {} (the page just shows no symptoms) and is remembered for only a few seconds.
+
+    Returns { "<UNIFIED-CODE>": {"symptoms": [...], "causes": [...], "precautions": str} }
+    """
+    try:
+        cached = cache.get(SYMPTOMS_CACHE_KEY)
+    except Exception:
+        cached = None
+    if cached is not None:
+        return cached
+
+    try:
+        headers = {"Authorization": f"Bearer {settings.WEBHOOK_URL_ALERT_KEY}"}
+        url = f"{settings.WEBHOOK_URL_ALERT}/dtc-symptoms/"
+        response = requests.get(url, headers=headers, timeout=SYMPTOMS_TIMEOUT)
+        response.raise_for_status()
+        data = _json_body(response, "dtc-symptoms")
+    except Exception as e:
+        _friendly_error("dtc-symptoms", e)
+        # Remember the outage briefly, so each request doesn't wait out the timeout again.
+        try:
+            cache.set(SYMPTOMS_CACHE_KEY, {}, SYMPTOMS_FAILURE_CACHE_SECONDS)
+        except Exception:
+            pass
+        return {}
+
+    by_code = {}
+    for row in (data or {}).get("results", []):
+        code = (row.get("unified_dtc_code") or "").strip().upper()
+        if not code:
+            continue
+        by_code[code] = {
+            "symptoms": row.get("symptoms") if isinstance(row.get("symptoms"), list) else [],
+            "causes": row.get("causes") if isinstance(row.get("causes"), list) else [],
+            "precautions": row.get("precautions") or "",
+        }
+    try:
+        cache.set(SYMPTOMS_CACHE_KEY, by_code, SYMPTOMS_CACHE_SECONDS)
+    except Exception:
+        pass
+    return by_code

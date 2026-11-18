@@ -1682,5 +1682,15 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 {% endif %}
+// Coming back with the browser's Back button restores this page from its back/forward cache exactly
+// as it was left -- with the "loading" overlay (shown just before navigating away) still on screen,
+// and no script re-runs to hide it. Hide it whenever the page is shown again.
+window.addEventListener('pageshow', function () {
+    const overlay = document.getElementById('loadingOverlay');
+    if (overlay) {
+        overlay.classList.add('hidden');
+        overlay.classList.remove('flex');
+    }
+});
 </script>
 {% endblock %}

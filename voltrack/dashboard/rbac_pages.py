@@ -154,6 +154,7 @@ PAGE_CODE_BY_VIEW = {
     ("reports", "low_soc_live_api"): "405",
     ("reports", "low_soc_live_obd_api"): "405",
     ("reports", "soc_jumps_drops_report"): "406",
+    ("reports", "soc_jumps_drops_export"): "406",
     ("reports", "temperature_differential_report"): "407",
     ("reports", "temperature_fullday_api"): "407",
     ("reports", "high_temperature_events_report"): "408",

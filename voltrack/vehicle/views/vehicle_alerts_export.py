@@ -21,7 +21,7 @@ REPORT_TYPE_BY_KIND = {
 }
 MAX_PERIOD_DAYS = 366
 MAX_ACTIVE_JOBS = 2      # downloads one user can have building at once; each one pulls the whole period
-SEVERITIES = {'Critical', 'High', 'Medium', 'Low'}
+SEVERITIES = {'Critical', 'High', 'Medium', 'Low', 'Unknown'}
 
 
 def _job_view(job):
