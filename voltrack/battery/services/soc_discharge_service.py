@@ -26,7 +26,7 @@ PAGE_LIMIT = 1500
 HTTP_TIMEOUT = 30
 RECENT_TTL = 5 * 60          # a range that still includes yesterday/today
 FINAL_TTL = 60 * 60          # a range that ended before yesterday
-MAX_CACHED_ROWS = 200_000    # bigger than any real fleet-month; never cache something absurd
+MAX_CACHED_ROWS = 50_000     # keeps one entry to a few MB; a bigger range is simply fetched each time
 CACHE_PREFIX = "soc_discharge:v1"
 
 

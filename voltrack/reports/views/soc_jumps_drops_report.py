@@ -13,8 +13,18 @@ from collections import defaultdict
 import json
 import logging
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from dashboard.export_safety import safe_text
 
 logger = logging.getLogger(__name__)
+
+IST = ZoneInfo("Asia/Kolkata")
+MAX_EXPORT_DAYS = 93            # a download is built while the user waits, so the range is bounded
+
+
+class IncompleteFetch(Exception):
+    """A later page of the API failed, so what arrived is only part of the data."""
 
 
 def _soc_change_value(soc_change):
@@ -25,9 +35,10 @@ def _soc_change_value(soc_change):
         return float('-inf')
 
 
-def _fetch_merged_response(selected_project, start_date, end_date):
+def _fetch_merged_response(selected_project, start_date, end_date, strict=False):
     """Every page of the API for the project and dates, merged into one response (a dict with
-    'data', or a list). None when nothing came back."""
+    'data', or a list). None when nothing came back. With ``strict``, a page that fails after the first
+    raises IncompleteFetch instead of quietly ending the list there."""
     all_api_responses = []
     next_cursor = None
     has_next = True
@@ -48,7 +59,7 @@ def _fetch_merged_response(selected_project, start_date, end_date):
             params['cursor'] = next_cursor  # Pass cursor for pagination
 
         api_response = fetch_soc_jumps_and_drops(**params)
-        print(f"DEBUG: API response received: {api_response is not None}")
+        logger.debug("SOC jumps/drops API response received: %s", api_response is not None)
 
         if api_response:
             # Handle response - could be list or dict with 'data' and 'pagination' keys
@@ -63,8 +74,10 @@ def _fetch_merged_response(selected_project, start_date, end_date):
             else:
                 has_next = False
 
-            print(f"DEBUG: Fetched batch. has_next={has_next}")
+            logger.debug("SOC jumps/drops batch fetched. has_next=%s", has_next)
         else:
+            if strict and all_api_responses:
+                raise IncompleteFetch("a page of the SOC jumps/drops API failed")
             has_next = False
 
     if not all_api_responses:
@@ -117,15 +130,6 @@ EXPORT_COLUMNS = [
 ]
 
 
-def _csv_text(value):
-    """A text value for a CSV cell. Text from the API that starts with = + or @ could be run as a
-    formula when the file is opened in Excel, so it gets a leading quote. Numbers pass through
-    untouched (a negative change has to stay a number)."""
-    if isinstance(value, str) and value[:1] in ('=', '+', '@'):
-        return "'" + value
-    return value
-
-
 @login_required
 def soc_jumps_drops_export(request):
     """
@@ -133,15 +137,25 @@ def soc_jumps_drops_export(request):
     Excel opens. Same project, vehicle search and dates as the page; ``q`` is the page's search box.
     """
     selected_project = request.session.get("selected_project")
-    yesterday = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
-    week_ago = (datetime.now() - timedelta(days=6)).strftime('%Y-%m-%d')
+    yesterday = (datetime.now(IST) - timedelta(days=1)).strftime('%Y-%m-%d')
+    week_ago = (datetime.now(IST) - timedelta(days=6)).strftime('%Y-%m-%d')
     vehicle_search = request.GET.get('vehicle_search', '').strip()
     start_date = request.GET.get('start_date') or week_ago
     end_date = request.GET.get('end_date') or yesterday
     term = request.GET.get('q', '').strip().lower()
 
     try:
-        merged = _fetch_merged_response(selected_project, start_date, end_date)
+        first = datetime.strptime(start_date, '%Y-%m-%d')
+        last = datetime.strptime(end_date, '%Y-%m-%d')
+    except ValueError:
+        return HttpResponse("Please choose valid dates.", status=400, content_type='text/plain; charset=utf-8')
+    if last < first or (last - first).days >= MAX_EXPORT_DAYS:
+        return HttpResponse(f"Please choose a date range of up to {MAX_EXPORT_DAYS} days.", status=400,
+                            content_type='text/plain; charset=utf-8')
+
+    try:
+        # strict: a download must be all of the data or an error, never a quietly shortened file
+        merged = _fetch_merged_response(selected_project, start_date, end_date, strict=True)
     except Exception:
         logger.exception("soc_jumps_drops_export failed for %s %s..%s", selected_project, start_date, end_date)
         merged = None
@@ -159,7 +173,7 @@ def soc_jumps_drops_export(request):
         record['event_type'] = str(record.get('event_type') or '').upper()
         if term and term not in ' '.join(str(record.get(key, '')) for _h, key in EXPORT_COLUMNS).lower():
             continue
-        rows.append([_csv_text(record.get(key, '')) for _h, key in EXPORT_COLUMNS])
+        rows.append([safe_text(record.get(key, '')) for _h, key in EXPORT_COLUMNS])
 
     response = HttpResponse(content_type='text/csv; charset=utf-8')
     name = f"soc_jumps_drops_{selected_project or 'report'}_{start_date}_to_{end_date}.csv"
@@ -181,8 +195,8 @@ def soc_jumps_drops_report(request):
     print("selected_project in view:", selected_project)  # Debug log
 
     # Calculate default dates: last 7 days
-    yesterday = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
-    seven_days_ago = (datetime.now() - timedelta(days=6)).strftime('%Y-%m-%d')  # inclusive 7 days ending yesterday
+    yesterday = (datetime.now(IST) - timedelta(days=1)).strftime('%Y-%m-%d')
+    seven_days_ago = (datetime.now(IST) - timedelta(days=6)).strftime('%Y-%m-%d')  # inclusive 7 days ending yesterday
     
     vehicle_search = request.GET.get('vehicle_search', '')
     start_date = request.GET.get('start_date', seven_days_ago)

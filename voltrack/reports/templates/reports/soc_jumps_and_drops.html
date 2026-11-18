@@ -1220,7 +1220,35 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             const term = (searchInput ? searchInput.value : '').trim();
             if (term) params.set('q', term);
-            window.location.href = '{{ export_url|escapejs }}?' + params.toString();
+            // fetch + blob, so a failure is shown here instead of replacing the page with an error
+            const label = downloadBtn.innerHTML;
+            downloadBtn.disabled = true;
+            downloadBtn.textContent = 'Preparing…';
+            fetch('{{ export_url|escapejs }}?' + params.toString(), {credentials: 'same-origin'})
+                .then(function(resp) {
+                    if (!resp.ok) {
+                        return resp.text().then(function(msg) { throw new Error(msg || 'Download failed.'); });
+                    }
+                    const match = /filename="([^"]+)"/.exec(resp.headers.get('Content-Disposition') || '');
+                    const name = match ? match[1] : 'soc_jumps_drops.csv';
+                    return resp.blob().then(function(blob) {
+                        const url = URL.createObjectURL(blob);
+                        const link = document.createElement('a');
+                        link.href = url;
+                        link.download = name;
+                        document.body.appendChild(link);
+                        link.click();
+                        link.remove();
+                        setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+                    });
+                })
+                .catch(function(err) {
+                    alert(err && err.message ? err.message : "We couldn't prepare the download. Please try again.");
+                })
+                .finally(function() {
+                    downloadBtn.disabled = false;
+                    downloadBtn.innerHTML = label;
+                });
         });
     }
 });

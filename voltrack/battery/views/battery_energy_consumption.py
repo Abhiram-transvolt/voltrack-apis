@@ -82,7 +82,9 @@ def battery_energy_consumption(request):
         if energy_data and 'data' in energy_data:
             vehicles_data = energy_data.get('data', [])
             context['energy_data'] = energy_data
-                
+            if energy_data.get('incomplete'):
+                context['errors'].append('Some data could not be loaded, so figures may be incomplete. Please refresh in a few minutes.')
+
             # Filter by vehicle search if specified
             if vehicle_search:
                 filtered_by_search = [
@@ -311,20 +313,27 @@ def _fetch_energy_efficiency_data(project: str, start_date: date, end_date: date
         vendors = VENDOR_SPV_LIST.get(project, getattr(settings, 'COMMON_VENDORS', ['intangles']))
 
         all_vendor_data = []
+        incomplete = False
         for vendor in vendors:
             # A vendor that fails part-way still contributes what arrived; the others carry on.
             rows, complete = fetch_soc_discharge_rows(project, vendor, start_date, end_date)
             if not complete:
+                incomplete = True
                 logger.warning("Energy data for project %s, vendor %s is incomplete (%d records)",
                                project, vendor, len(rows))
             all_vendor_data.extend(rows)
 
+        if incomplete and not all_vendor_data:
+            return None                      # an outage is an error, not "no data"
         logger.info(f"Energy efficiency data: {len(all_vendor_data)} records from vendors: {vendors}")
-        return {
+        result = {
             'data': all_vendor_data,
             'total': len(all_vendor_data),
             'vendors_fetched': vendors,
         }
+        if incomplete:
+            result['incomplete'] = True      # some of the data is missing; the page says so
+        return result
     except Exception as e:
         logger.error(f"Error fetching energy efficiency data for project {project}: {e}")
         return None

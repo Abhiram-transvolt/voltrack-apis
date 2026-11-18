@@ -145,8 +145,13 @@ class SymptomsCatalogueTests(SimpleTestCase):
         self.assertEqual(second, first)
         self.assertEqual(get.call_count, 1)
 
-    def test_a_failure_gives_an_empty_lookup_and_is_not_cached(self):
-        with mock.patch.object(ws.requests, 'get', side_effect=ws.requests.exceptions.ConnectionError('down')):
+    def test_a_failure_gives_an_empty_lookup_remembered_only_briefly(self):
+        with mock.patch.object(ws.requests, 'get', side_effect=ws.requests.exceptions.ConnectionError('down')) as get:
             self.assertEqual(ws.fetch_dtc_symptoms(), {})
+            self.assertEqual(ws.fetch_dtc_symptoms(), {})        # no second wait on a dead service
+        self.assertEqual(get.call_count, 1)
+        self.assertEqual(get.call_args.kwargs['timeout'], ws.SYMPTOMS_TIMEOUT)
+        self.assertLessEqual(ws.SYMPTOMS_FAILURE_CACHE_SECONDS, 60)
+        ws.cache.delete(ws.SYMPTOMS_CACHE_KEY)                    # the short memory expires
         with mock.patch.object(ws.requests, 'get', return_value=_response(self.payload())):
             self.assertIn('VCU-BMSA-CURLIM', ws.fetch_dtc_symptoms())

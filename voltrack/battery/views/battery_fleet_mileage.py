@@ -94,6 +94,8 @@ def battery_fleet_mileage(request):
         if mileage_data and 'data' in mileage_data:
             vehicles_data = mileage_data.get('data', [])
             context['mileage_data'] = mileage_data
+            if mileage_data.get('incomplete'):
+                context['errors'].append('Some data could not be loaded, so figures may be incomplete. Please refresh in a few minutes.')
 
             # Filter by vehicle search if specified
             if vehicle_search:
@@ -293,12 +295,17 @@ def _fetch_fleet_mileage_data(project: str, start_date: date, end_date: date) ->
         if not complete:
             logger.warning("Mileage data for project %s, vendor %s is incomplete (%d records)",
                            project, vendor, len(rows))
+        if not complete and not rows:
+            return None                      # an outage is an error, not "no data"
         logger.info(f"Mileage data: {len(rows)} records from vendor: {vendor}")
-        return {
+        result = {
             'data': rows,
             'total': len(rows),
             'vendor_fetched': vendor,
         }
+        if not complete:
+            result['incomplete'] = True      # some of the data is missing; the page says so
+        return result
     except Exception as e:
         logger.error(f"Error fetching mileage data for project {project}: {e}")
         return None

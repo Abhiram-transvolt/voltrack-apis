@@ -38,6 +38,7 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.utils import get_column_letter
 
+from dashboard.export_safety import FORMULA_STARTS
 from reports.incidence_tracker import _BORDER, _CENTER, _HEADER_FILL, _HEADER_FONT, _LEFT_CENTER
 from reports.models.report_export_job import ReportExportJob
 from reports.report_exports import _write_xlsx_sheet
@@ -51,7 +52,8 @@ MAX_PAGES = 2000         # 2 million sessions -- a guard against a runaway curso
 DEDUPE_WINDOW = 20000    # how many recent event ids are remembered to catch a repeat across page borders
 PAGE_ATTEMPTS = 3        # tries per page of the events API before the report fails
 PAGE_RETRY_SECONDS = 2
-EVENTS_SHEET_MAX_ROWS = 1_000_000   # Excel allows 1,048,576 rows a sheet; leave room for the header and a note
+EVENTS_SHEET_MAX_ROWS = 250_000     # the workbook is saved in memory, so keep it to a size a worker can hold
+                                    # (Excel itself allows 1,048,576 rows a sheet)
 DATETIME_FORMAT = 'dd mmm yyyy hh:mm:ss'
 SEVERITY_ORDER = {'Critical': 0, 'High': 1, 'Medium': 2, 'Low': 3, 'Unknown': 4}
 DETAILED, SUMMARISED = 'detailed', 'summarised'
@@ -273,9 +275,9 @@ def aggregate(events, vendor, filters, symptoms=None):
 
 
 def _plain(ws, value):
-    """A data cell for a write-only sheet. Text from the events API that starts with ``=`` stays text
-    (never a formula); datetimes get a readable format."""
-    if isinstance(value, str) and value.startswith('='):
+    """A data cell for a write-only sheet. Text from the events API that starts with = + - @ tab or CR
+    is stored as a text cell (never a formula, and no stray quote shows); datetimes get a readable format."""
+    if isinstance(value, str) and value.startswith(FORMULA_STARTS):
         cell = WriteOnlyCell(ws, value=value)
         cell.data_type = 's'
         return cell

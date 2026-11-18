@@ -154,10 +154,27 @@ class PagesUseTheSharedFetchTests(SimpleTestCase):
             out = mileage._fetch_fleet_mileage_data('ULTRATECH', *OLD)
         self.assertEqual(out, {'data': [{'a': 1}], 'total': 1, 'vendor_fetched': 'intangles'})
 
-    def test_an_unreachable_api_still_gives_an_empty_result_not_a_crash(self):
+    def test_an_unreachable_api_gives_none_for_the_page_to_report(self):
         with with_http(FakeHttp(ConnectionError('down'))):
+            self.assertIsNone(energy._fetch_energy_efficiency_data('ULTRATECH', *OLD))
+
+
+@LOCMEM
+class OutageTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_an_outage_with_no_rows_is_an_error_not_empty_data(self):
+        with with_http(FakeHttp(ConnectionError('down'))):
+            self.assertIsNone(energy._fetch_energy_efficiency_data('ULTRATECH', *OLD))
+        with with_http(FakeHttp(ConnectionError('down'))):
+            self.assertIsNone(mileage._fetch_fleet_mileage_data('ULTRATECH', *OLD))
+
+    def test_a_partial_result_is_flagged(self):
+        with with_http(FakeHttp(page([{'a': 1}], cursor='c2'), ConnectionError('x'))):
             out = energy._fetch_energy_efficiency_data('ULTRATECH', *OLD)
-        self.assertEqual(out['data'], [])
+        self.assertEqual(out['data'], [{'a': 1}])
+        self.assertTrue(out['incomplete'])
 
 
 class BackButtonTests(SimpleTestCase):

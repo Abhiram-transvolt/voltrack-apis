@@ -120,6 +120,27 @@ class ExportTests(SimpleTestCase):
         self.assertEqual(len(table(response)), 1)
 
 
+class SafetyTests(SimpleTestCase):
+    def test_a_page_that_fails_after_the_first_is_an_error_not_a_shorter_file(self):
+        first = pages([event('MH01')], [event('MH02')])[0]            # says has_next
+        response, _ = download(api=[first, None])
+        self.assertEqual(response.status_code, 502)
+
+    def test_text_starting_with_minus_tab_or_cr_is_quoted_but_numbers_are_not(self):
+        from dashboard.export_safety import safe_text
+        for text in ('-cmd|x', chr(9) + 'x', chr(13) + 'x', '=1+1', '+SUM(1)', '@x'):
+            self.assertEqual(safe_text(text), "'" + text)
+        for plain in ('-5.0', '+25', 3, -2.5, 'MH01'):
+            self.assertEqual(safe_text(plain), plain)
+
+    def test_bad_or_huge_date_ranges_are_refused_before_calling_the_api(self):
+        for query in ({'start_date': 'nope'}, {'start_date': '2026-11-05', 'end_date': '2026-11-01'},
+                      {'start_date': '2026-01-01', 'end_date': '2026-11-01'}):
+            response, fetch = download(query, api=pages([event('MH01')]))
+            self.assertEqual(response.status_code, 400, query)
+            fetch.assert_not_called()
+
+
 class PageWiringTests(SimpleTestCase):
     def test_the_page_gets_a_project_prefixed_download_url(self):
         request = RequestFactory().get('/ultratech/reports/soc-jumps-drops/')

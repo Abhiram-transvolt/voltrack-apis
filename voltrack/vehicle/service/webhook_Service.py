@@ -17,6 +17,8 @@ EVENTS_MAX_PAGE_SIZE = 1000
 
 SYMPTOMS_CACHE_KEY = "webhook_dtc_symptoms_v1"
 SYMPTOMS_CACHE_SECONDS = 60 * 60
+SYMPTOMS_FAILURE_CACHE_SECONDS = 45     # after a failed lookup, don't retry for a moment
+SYMPTOMS_TIMEOUT = 10
 
 
 def _ist_day_to_utc(value, end=False):
@@ -251,7 +253,7 @@ def fetch_dtc_symptoms():
 
     API: GET /api/dtc-symptoms/  (not paginated; ~760 records). Events no longer carry this text,
     so the alerts page looks it up by ``unified_dtc_code``. The catalogue barely changes, so it is
-    cached for an hour; a failure returns {} (the page just shows no symptoms) and is not cached.
+    cached for an hour; a failure returns {} (the page just shows no symptoms) and is remembered for only a few seconds.
 
     Returns { "<UNIFIED-CODE>": {"symptoms": [...], "causes": [...], "precautions": str} }
     """
@@ -265,11 +267,16 @@ def fetch_dtc_symptoms():
     try:
         headers = {"Authorization": f"Bearer {settings.WEBHOOK_URL_ALERT_KEY}"}
         url = f"{settings.WEBHOOK_URL_ALERT}/dtc-symptoms/"
-        response = requests.get(url, headers=headers, timeout=60)
+        response = requests.get(url, headers=headers, timeout=SYMPTOMS_TIMEOUT)
         response.raise_for_status()
         data = _json_body(response, "dtc-symptoms")
     except Exception as e:
         _friendly_error("dtc-symptoms", e)
+        # Remember the outage briefly, so each request doesn't wait out the timeout again.
+        try:
+            cache.set(SYMPTOMS_CACHE_KEY, {}, SYMPTOMS_FAILURE_CACHE_SECONDS)
+        except Exception:
+            pass
         return {}
 
     by_code = {}
