@@ -360,12 +360,12 @@ class FetchEventsTests(TestCase):
         ]
         with mock.patch.object(export, 'fetch_alerts_page', side_effect=pages) as fetch:
             events, vendor = export.fetch_events({'spv': 'ULTRATECH', 'start_date': '2026-10-01', 'end_date': '2026-10-02',
-                                                  'vehicle_number': 'MH01', 'dtc_code': 'P1'})
+                                                  'vehicle_number': 'MH01'})
         self.assertEqual(events, [{'a': 1}, {'a': 2}])
         self.assertEqual(vendor, 'iplt')
         first, second = fetch.call_args_list
         self.assertEqual(first.kwargs['vehicle_number'], 'MH01')
-        self.assertEqual(first.kwargs['dtc_code'], 'P1')
+        self.assertNotIn('dtc_code', first.kwargs)               # the vendor-code filter is never sent upstream
         self.assertIsNone(first.kwargs['cursor'])
         self.assertEqual(second.kwargs['cursor'], 'c2')
 

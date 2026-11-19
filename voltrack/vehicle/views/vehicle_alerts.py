@@ -1,5 +1,7 @@
 import json
+import logging
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -7,6 +9,8 @@ from zoneinfo import ZoneInfo
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse, HttpResponse
+from vehicle.service import alerts_cache
+from vehicle.service.dtc_codes import public_code, scrub
 from vehicle.service.webhook_Service import (
     EVENTS_MAX_PAGE_SIZE,
     fetch_alerts_page,
@@ -16,6 +20,8 @@ from vehicle.service.webhook_Service import (
 )
 from vehicle.vendor_spv_list import SPV_VENDOR_MAP
 from dashboard.project_routing import project_to_slug
+
+logger = logging.getLogger(__name__)
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -170,7 +176,9 @@ def _normalise_alert(alert, vendor, counts_by_code, symptoms=None):
 
     _attach_session(alert)
     _attach_symptoms(alert, symptoms)
-    alert["alarm_count"] = counts_by_code.get(alert.get("dtc_code", ""), None)
+    alert["code"] = public_code(alert)
+    alert["alarm_count"] = counts_by_code.get(alert["code"], None)
+    scrub(alert)          # the vendor's own code / id are not sent to the browser
     return alert
 
 
@@ -186,13 +194,17 @@ def _normalise_summary_row(row, vendor):
     row["event_timestamp_iso"] = first_iso
     row["first_occurrence_dt"] = first_dt
     row["last_occurrence_dt"]  = last_dt
+    row["code"] = public_code(row)
+    scrub(row)            # the vendor's own code / id are not sent to the browser
     return row
 
 
 def _parse_counts(counts_result, vendor):
-    """Parse a dtc-alarm-counts result → (counts_by_code, counts_list, counts_summary)."""
-    counts_by_code = {}   # { dtc_code: count }
-    counts_list    = []   # [ {dtc_code, name, count, severity}, ... ] sorted desc
+    """Parse a dtc-alarm-counts result → (counts_by_code, counts_list, counts_summary).
+
+    Everything is keyed by the unified code (``code``); the vendor's code is not passed on."""
+    counts_by_code = {}   # { code: count }
+    counts_list    = []   # [ {code, name, count, severity}, ... ] sorted desc
     counts_summary = {}   # { total_events, unique_alarms }
     if counts_result.get("success"):
         raw = counts_result.get("data", {})
@@ -205,20 +217,21 @@ def _parse_counts(counts_result, vendor):
         else:
             raw_results = []
         for item in raw_results:
-            code  = item.get("dtc_code") or item.get("code") or ""
+            if not isinstance(item, dict):
+                continue
+            code  = public_code(item)
             count = item.get("count", 0)
             # The counts API names an alarm in `description` (older versions: `name`).
             name  = item.get("description") or item.get("name") or item.get("fault_name") or code
-            if code:
-                # A code can come back several times (one row per description + severity) and each
-                # count is distinct vehicles, so rows must not be added together -- keep the largest.
-                counts_by_code[code] = max(count, counts_by_code.get(code, 0))
-                counts_list.append({
-                    "dtc_code": code,
-                    "name":     name,
-                    "count":    count,
-                    "severity": _norm_severity(item.get("severity"), vendor),
-                })
+            # A code can come back several times (one row per description + severity) and each
+            # count is distinct vehicles, so rows must not be added together -- keep the largest.
+            counts_by_code[code] = max(count, counts_by_code.get(code, 0))
+            counts_list.append({
+                "code":     code,
+                "name":     name,
+                "count":    count,
+                "severity": _norm_severity(item.get("severity"), vendor),
+            })
         # Severity first (Critical → High → Medium → Low), count desc within
         sev_order = {"Critical": 0, "High": 1, "Medium": 2, "Med": 2, "Low": 3}
         counts_list.sort(key=lambda x: (sev_order.get(x["severity"], 4), -x["count"]))
@@ -286,36 +299,17 @@ def vehicle_alerts(request):
 
 # ── JSON API: fleet summary dataset (initial page load) ───────────────────────
 
-@login_required
-def vehicle_alerts_summary_data(request):
-    """
-    AJAX: the fleet dataset for the initial page load — per-(vehicle × dtc)
-    summary rows plus DTC alarm counts. The two upstream calls are
-    independent, so they run in parallel.
-
-    GET /vehicle/alerts/api/summary-data/?start_date=...&end_date=...
-
-    Returns JSON (same shape as the vehicle search endpoint):
-        { success, alerts, counts_list, counts_summary, counts_by_code,
-          severity_counts, error }
-    """
-    spv    = request.session.get("selected_project", "ULTRATECH")
-    vendor = _vendor_for(spv)
-
-    if spv in NO_DATA_PROJECTS:
-        return JsonResponse({
-            "success": True, "alerts": [], "counts_list": [],
-            "counts_summary": {}, "counts_by_code": {},
-            "severity_counts": _new_severity_counts(),
-            "error": None,
-        })
-
-    start_date = request.GET.get("start_date", "").strip() or None
-    end_date   = request.GET.get("end_date",   "").strip() or None
+def _build_summary(spv, vendor, start_date, end_date):
+    """Fetch and assemble the fleet dataset. -> (json_text, cacheable). Only a complete result (no failed
+    page, counts loaded, not cut at the page cap, not empty) is cacheable."""
+    started = time.monotonic()
+    timings = {}
 
     def _load_summary():
-        rows, error, cursor = [], None, None
+        t0 = time.monotonic()
+        rows, error, cursor, pages, complete = [], None, None, 0, False
         for _ in range(MAX_EVENT_PAGES):  # safety cap
+            pages += 1
             page = fetch_events_summary(
                 vendor=vendor, spv=spv,
                 start_date=start_date, end_date=end_date,
@@ -326,21 +320,25 @@ def vehicle_alerts_summary_data(request):
                 break
             rows.extend(page.get("results", []))
             if not page.get("has_next") or not page.get("next_cursor"):
+                complete = True
                 break
             cursor = page["next_cursor"]
-        return rows, error
+        timings["summary_s"], timings["pages"] = time.monotonic() - t0, pages
+        return rows, error, complete
+
+    def _timed_counts():
+        t0 = time.monotonic()
+        result = fetch_dtc_alarm_counts(vendor=vendor, spv=spv, start_date=start_date, end_date=end_date)
+        timings["counts_s"] = time.monotonic() - t0
+        return result
 
     with ThreadPoolExecutor(max_workers=3) as ex:
-        counts_future  = ex.submit(
-            fetch_dtc_alarm_counts,
-            vendor=vendor, spv=spv,
-            start_date=start_date, end_date=end_date,
-        )
+        counts_future   = ex.submit(_timed_counts)
         symptoms_future = ex.submit(fetch_dtc_symptoms)
-        summary_future = ex.submit(_load_summary)
-        counts_result          = counts_future.result()
-        raw_rows, alerts_error = summary_future.result()
-        symptoms               = symptoms_future.result()
+        summary_future  = ex.submit(_load_summary)
+        counts_result                       = counts_future.result()
+        raw_rows, alerts_error, all_pages   = summary_future.result()
+        symptoms                            = symptoms_future.result()
 
     counts_by_code, counts_list, counts_summary = _parse_counts(counts_result, vendor)
 
@@ -358,19 +356,65 @@ def vehicle_alerts_summary_data(request):
         if code and code in symptoms:
             symptoms_by_code[code] = symptoms[code]
 
-    return HttpResponse(
-        json.dumps({
-            "success":        not alerts_error or bool(results),
-            "alerts":         results,
-            "counts_list":    counts_list,
-            "counts_summary": counts_summary,
-            "counts_by_code": counts_by_code,
-            "severity_counts": severity_counts,
-            "symptoms_by_code": symptoms_by_code,
-            "error": alerts_error,
-        }, default=str),
-        content_type="application/json",
+    body = json.dumps({
+        "success":        not alerts_error or bool(results),
+        "alerts":         results,
+        "counts_list":    counts_list,
+        "counts_summary": counts_summary,
+        "counts_by_code": counts_by_code,
+        "severity_counts": severity_counts,
+        "symptoms_by_code": symptoms_by_code,
+        "error": alerts_error,
+        # when this copy was built, so the page can say how fresh it is
+        "generated_at":   datetime.now(IST).isoformat(),
+    }, default=str)
+
+    logger.info(
+        "dtc alarms summary built spv=%s range=%s..%s rows=%d pages=%s summary=%.1fs counts=%.1fs total=%.1fs",
+        spv, start_date, end_date, len(results), timings.get("pages"),
+        timings.get("summary_s", 0), timings.get("counts_s", 0), time.monotonic() - started,
     )
+    cacheable = bool(results) and not alerts_error and all_pages and bool(counts_result.get("success"))
+    return body, cacheable
+
+
+@login_required
+def vehicle_alerts_summary_data(request):
+    """
+    AJAX: the fleet dataset for the initial page load — per-(vehicle × dtc)
+    summary rows plus DTC alarm counts. The two upstream calls are
+    independent, so they run in parallel, and a finished result is cached on the server
+    (see ``vehicle.service.alerts_cache``) so repeat visits do not wait for the upstream API again.
+
+    GET /vehicle/alerts/api/summary-data/?start_date=...&end_date=...[&refresh=1]
+
+    Returns JSON (same shape as the vehicle search endpoint):
+        { success, alerts, counts_list, counts_summary, counts_by_code,
+          severity_counts, error, generated_at }
+    ``refresh=1`` skips the stored copy (unless it was built in the last few seconds).
+    """
+    started = time.monotonic()
+    spv    = request.session.get("selected_project", "ULTRATECH")
+    vendor = _vendor_for(spv)
+
+    if spv in NO_DATA_PROJECTS:
+        return JsonResponse({
+            "success": True, "alerts": [], "counts_list": [],
+            "counts_summary": {}, "counts_by_code": {},
+            "severity_counts": _new_severity_counts(),
+            "error": None,
+        })
+
+    start_date = request.GET.get("start_date", "").strip() or None
+    end_date   = request.GET.get("end_date",   "").strip() or None
+    refresh    = request.GET.get("refresh") == "1"
+
+    key = alerts_cache.make_key("summary", vendor, spv, start_date, end_date)
+    body, how = alerts_cache.cached_json(
+        key, alerts_cache.ttl_for(end_date),
+        lambda: _build_summary(spv, vendor, start_date, end_date), refresh=refresh,
+    )
+    return alerts_cache.json_response(body, how, started)
 
 
 # ── JSON API: fetch next page ─────────────────────────────────────────────────
@@ -457,43 +501,8 @@ def vehicle_alerts_next_page(request):
 
 # ── JSON API: live vehicle search (all pages) ─────────────────────────────────
 
-@login_required
-def vehicle_alerts_search(request):
-    """
-    AJAX: fetch ALL alerts for a specific vehicle across all cursor pages.
-
-    GET /vehicle/alerts/api/search/?vehicle_number=...&start_date=...&end_date=...
-
-    Returns JSON:
-        {
-            "success":        bool,
-            "alerts":         list,
-            "counts_list":    list,
-            "counts_summary": dict,
-            "counts_by_code": dict,
-            "severity_counts": {critical, high, medium, low},
-            "error":          str | None,
-        }
-    """
-    spv    = request.session.get("selected_project", "ULTRATECH")
-    vendor = _vendor_for(spv)
-
-    if spv in NO_DATA_PROJECTS:
-        return JsonResponse({
-            "success": True, "alerts": [], "counts_list": [],
-            "counts_summary": {}, "counts_by_code": {},
-            "severity_counts": _new_severity_counts(),
-            "error": None,
-        })
-
-    vehicle_number = request.GET.get("vehicle_number", "").strip() or None
-    start_date     = request.GET.get("start_date", "").strip() or None
-    end_date       = request.GET.get("end_date",   "").strip() or None
-    dtc_code       = request.GET.get("dtc_code",   "").strip() or None
-
-    if not vehicle_number:
-        return JsonResponse({"success": False, "error": "vehicle_number required"}, status=400)
-
+def _build_search(spv, vendor, vehicle_number, start_date, end_date):
+    """All events for one vehicle plus its counts. -> (json_text, cacheable)."""
     # The counts and symptoms fetches run concurrently with the (sequential) events pagination.
     with ThreadPoolExecutor(max_workers=2) as ex:
         counts_future = ex.submit(
@@ -508,6 +517,7 @@ def vehicle_alerts_search(request):
         severity_counts = _new_severity_counts()
         raw_events     = []
         alerts_error   = None
+        complete       = False
         cursor         = None
 
         for _ in range(MAX_EVENT_PAGES):
@@ -515,13 +525,14 @@ def vehicle_alerts_search(request):
                 vendor=vendor, spv=spv,
                 vehicle_number=vehicle_number,
                 start_date=start_date, end_date=end_date,
-                page_size=EVENTS_MAX_PAGE_SIZE, cursor=cursor, dtc_code=dtc_code,
+                page_size=EVENTS_MAX_PAGE_SIZE, cursor=cursor,
             )
             if not page.get("success"):
                 alerts_error = page.get("error")
                 break
             raw_events.extend(page.get("results", []))
             if not page.get("has_next") or not page.get("next_cursor"):
+                complete = True
                 break
             cursor = page["next_cursor"]
 
@@ -536,50 +547,75 @@ def vehicle_alerts_search(request):
     counts_by_code, counts_list, counts_summary = _parse_counts(counts_result, vendor)
     # Attach per-code counts now that they are available
     for alert in results:
-        alert["alarm_count"] = counts_by_code.get(alert.get("dtc_code", ""), None)
+        alert["alarm_count"] = counts_by_code.get(alert.get("code"), None)
 
-    return HttpResponse(
-        json.dumps({
-            "success":        not alerts_error or bool(results),
-            "alerts":         results,
-            "counts_list":    counts_list,
-            "counts_summary": counts_summary,
-            "counts_by_code": counts_by_code,
-            "severity_counts": severity_counts,
-            "error": alerts_error,
-        }, default=str),
-        content_type="application/json",
-    )
+    body = json.dumps({
+        "success":        not alerts_error or bool(results),
+        "alerts":         results,
+        "counts_list":    counts_list,
+        "counts_summary": counts_summary,
+        "counts_by_code": counts_by_code,
+        "severity_counts": severity_counts,
+        "error": alerts_error,
+        "generated_at":   datetime.now(IST).isoformat(),
+    }, default=str)
+    cacheable = bool(results) and not alerts_error and complete and bool(counts_result.get("success"))
+    return body, cacheable
 
-
-# ── JSON API: events for one vehicle / DTC code (summary-row expand) ──────────
 
 @login_required
-def vehicle_alerts_events(request):
+def vehicle_alerts_search(request):
     """
-    AJAX: fetch the raw events for one vehicle (optionally one DTC code).
-    Used by the summary table's expand dropdown — skips the counts fetch.
+    AJAX: fetch ALL alerts for a specific vehicle across all cursor pages (cached like the summary).
 
-    GET /vehicle/alerts/api/events/?vehicle_number=...&dtc_code=...&start_date=...&end_date=...
+    GET /vehicle/alerts/api/search/?vehicle_number=...&start_date=...&end_date=...
 
-    Returns JSON: { "success": bool, "alerts": list, "error": str | None }
+    Returns JSON:
+        {
+            "success":        bool,
+            "alerts":         list,
+            "counts_list":    list,
+            "counts_summary": dict,
+            "counts_by_code": dict,
+            "severity_counts": {critical, high, medium, low},
+            "error":          str | None,
+        }
     """
+    started = time.monotonic()
     spv    = request.session.get("selected_project", "ULTRATECH")
     vendor = _vendor_for(spv)
 
     if spv in NO_DATA_PROJECTS:
-        return JsonResponse({"success": True, "alerts": [], "error": None})
+        return JsonResponse({
+            "success": True, "alerts": [], "counts_list": [],
+            "counts_summary": {}, "counts_by_code": {},
+            "severity_counts": _new_severity_counts(),
+            "error": None,
+        })
 
     vehicle_number = request.GET.get("vehicle_number", "").strip() or None
-    dtc_code       = request.GET.get("dtc_code",   "").strip() or None
     start_date     = request.GET.get("start_date", "").strip() or None
     end_date       = request.GET.get("end_date",   "").strip() or None
 
     if not vehicle_number:
-        return JsonResponse({"success": False, "error": "vehicle_number required", "alerts": []}, status=400)
+        return JsonResponse({"success": False, "error": "vehicle_number required"}, status=400)
 
+    key = alerts_cache.make_key("search", vendor, spv, vehicle_number, start_date, end_date)
+    body, how = alerts_cache.cached_json(
+        key, alerts_cache.ttl_for(end_date),
+        lambda: _build_search(spv, vendor, vehicle_number, start_date, end_date),
+    )
+    return alerts_cache.json_response(body, how, started)
+
+
+# ── JSON API: events for one vehicle / DTC code (summary-row expand) ──────────
+
+def _build_events(spv, vendor, vehicle_number, start_date, end_date):
+    """All raw events for one vehicle. -> (json_text, cacheable). One copy serves every code the user
+    expands, so the code filter is applied afterwards (the vendor's code is never asked for)."""
     results      = []
     alerts_error = None
+    complete     = False
     cursor       = None
     symptoms     = fetch_dtc_symptoms()
     for _ in range(MAX_EVENT_PAGES):  # safety cap
@@ -587,7 +623,7 @@ def vehicle_alerts_events(request):
             vendor=vendor, spv=spv,
             vehicle_number=vehicle_number,
             start_date=start_date, end_date=end_date,
-            page_size=EVENTS_MAX_PAGE_SIZE, cursor=cursor, dtc_code=dtc_code,
+            page_size=EVENTS_MAX_PAGE_SIZE, cursor=cursor,
         )
         if not page.get("success"):
             alerts_error = page.get("error")
@@ -596,14 +632,50 @@ def vehicle_alerts_events(request):
             _normalise_alert(alert, vendor, {}, symptoms)
             results.append(alert)
         if not page.get("has_next") or not page.get("next_cursor"):
+            complete = True
             break
         cursor = page["next_cursor"]
 
-    return HttpResponse(
-        json.dumps({
-            "success": not alerts_error or bool(results),
-            "alerts":  results,
-            "error":   alerts_error,
-        }, default=str),
-        content_type="application/json",
+    body = json.dumps({
+        "success": not alerts_error or bool(results),
+        "alerts":  results,
+        "error":   alerts_error,
+    }, default=str)
+    return body, bool(results) and not alerts_error and complete
+
+
+@login_required
+def vehicle_alerts_events(request):
+    """
+    AJAX: fetch the raw events for one vehicle (optionally one DTC code).
+    Used by the summary table's expand dropdown — skips the counts fetch. Cached like the summary.
+
+    GET /vehicle/alerts/api/events/?vehicle_number=...&code=<unified code>&start_date=...&end_date=...
+
+    Returns JSON: { "success": bool, "alerts": list, "error": str | None }
+    """
+    started = time.monotonic()
+    spv    = request.session.get("selected_project", "ULTRATECH")
+    vendor = _vendor_for(spv)
+
+    if spv in NO_DATA_PROJECTS:
+        return JsonResponse({"success": True, "alerts": [], "error": None})
+
+    vehicle_number = request.GET.get("vehicle_number", "").strip() or None
+    code           = request.GET.get("code", "").strip().upper() or None
+    start_date     = request.GET.get("start_date", "").strip() or None
+    end_date       = request.GET.get("end_date",   "").strip() or None
+
+    if not vehicle_number:
+        return JsonResponse({"success": False, "error": "vehicle_number required", "alerts": []}, status=400)
+
+    key = alerts_cache.make_key("events", vendor, spv, vehicle_number, start_date, end_date)
+    body, how = alerts_cache.cached_json(
+        key, alerts_cache.ttl_for(end_date),
+        lambda: _build_events(spv, vendor, vehicle_number, start_date, end_date),
     )
+    if code:
+        data = json.loads(body)
+        data["alerts"] = [a for a in data.get("alerts", []) if a.get("code") == code]
+        body = json.dumps(data, default=str)
+    return alerts_cache.json_response(body, how, started)
