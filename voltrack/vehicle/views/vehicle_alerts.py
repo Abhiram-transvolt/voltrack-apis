@@ -13,7 +13,7 @@ from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse, HttpResponse
 from vehicle.service import alerts_cache
-from vehicle.service.dtc_codes import public_code, scrub
+from vehicle.service.dtc_codes import keep_largest, public_code, scrub
 from vehicle.service.webhook_Service import (
     EVENTS_MAX_PAGE_SIZE,
     fetch_alerts_page,
@@ -228,7 +228,7 @@ def _parse_counts(counts_result, vendor):
             name  = item.get("description") or item.get("name") or item.get("fault_name") or code
             # A code can come back several times (one row per description + severity) and each
             # count is distinct vehicles, so rows must not be added together -- keep the largest.
-            counts_by_code[code] = max(count, counts_by_code.get(code, 0))
+            counts_by_code[code] = keep_largest(counts_by_code.get(code), count)
             counts_list.append({
                 "code":     code,
                 "name":     name,

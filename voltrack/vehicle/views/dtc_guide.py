@@ -17,12 +17,15 @@ import re
 from datetime import datetime, timedelta
 
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponse, JsonResponse
+from django.http import JsonResponse
 from django.shortcuts import render
 from django.utils.cache import patch_cache_control
 
 from dashboard.project_routing import project_to_slug
+import time
+
 from vehicle.service import alerts_cache
+from vehicle.service.dtc_codes import keep_largest
 from vehicle.service.webhook_Service import IST, fetch_dtc_alarm_counts, fetch_dtc_catalogue
 from vehicle.views.vehicle_alerts import NO_DATA_PROJECTS, _norm_severity, _vendor_for
 
@@ -31,7 +34,6 @@ logger = logging.getLogger(__name__)
 WINDOW_CHOICES = (7, 30, 90)          # days of fleet history the page offers
 DEFAULT_WINDOW = 7
 FLEET_CACHE_SECONDS = 10 * 60
-FLEET_CACHE_PREFIX = "dtc_guide_fleet:v1"
 CATALOGUE_BROWSER_SECONDS = 60 * 60
 SEVERITY_RANK = {"Critical": 0, "High": 1, "Medium": 2, "Med": 2, "Low": 3}
 
@@ -116,7 +118,7 @@ def build_fleet(counts_result, vendor):
         entry = codes.setdefault(code, {"vehicles": 0, "description": "", "severity": ""})
         if count >= entry["vehicles"] and (item.get("description") or entry["description"] == ""):
             entry["description"] = item.get("description") or entry["description"]
-        entry["vehicles"] = max(entry["vehicles"], count)
+        entry["vehicles"] = keep_largest(entry["vehicles"], count)
         if SEVERITY_RANK.get(severity, 4) < SEVERITY_RANK.get(entry["severity"], 5):
             entry["severity"] = severity               # the most serious one seen
     return codes, summary
@@ -193,5 +195,8 @@ def dtc_guide_fleet(request):
         return json.dumps(payload), bool(codes)
 
     key = alerts_cache.make_key("guide-fleet", vendor, spv, start, end)
-    body, _how = alerts_cache.cached_json(key, FLEET_CACHE_SECONDS, build)
-    return HttpResponse(body, content_type="application/json")
+    started = time.monotonic()
+    body, how = alerts_cache.cached_json(key, FLEET_CACHE_SECONDS, build)
+    response = alerts_cache.json_response(body, how, started)
+    patch_cache_control(response, private=True, no_cache=True)      # per project and user session; never shared
+    return response

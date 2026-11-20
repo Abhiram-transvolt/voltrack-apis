@@ -493,6 +493,12 @@ def build_workbook_from_counts(groups, days, total, filters, mode=DETAILED, sess
                  for row in sessions.iter_sessions()),
                 widths=SESSION_WIDTHS, note=note)
 
+    if filters.get('symptoms_unavailable'):
+        if mode == SUMMARISED:
+            _write_sheet(wb, 'Notes', ['Note'], [[SYMPTOMS_DOWN_NOTE]])
+        else:
+            _stream_sheet(wb, 'Notes', ['Note'], [[SYMPTOMS_DOWN_NOTE]])
+
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue(), total
@@ -512,15 +518,22 @@ def _symptoms_for_export():
     return symptoms
 
 
+SYMPTOMS_DOWN_NOTE = ('The DTC symptoms catalogue could not be reached while this report was built, so the '
+                      'Symptoms and Causes columns are empty. This is not a statement about the alarms. '
+                      'Please generate the report again later.')
+
+
 def _build_job(job, mode):
-    agg = Aggregator(_vendor_for(job.filters.get('spv')), job.filters, _symptoms_for_export(),
+    symptoms = _symptoms_for_export()
+    agg = Aggregator(_vendor_for(job.filters.get('spv')), job.filters, symptoms,
                      keep_sessions=(mode == DETAILED))
     try:
         # Touching the job after every page shows it is still alive, so a long pull is not mistaken for a dead one.
         heartbeat = lambda: ReportExportJob.objects.filter(pk=job.pk).update(updated_at=timezone.now())
         for ev in iter_events(job.filters, on_page=heartbeat):    # counted as they arrive; never all held
             agg.add(ev)
-        return build_workbook_from_counts(*agg.result(), job.filters, mode, sessions=agg)
+        filters = dict(job.filters, symptoms_unavailable=True) if not symptoms else job.filters
+        return build_workbook_from_counts(*agg.result(), filters, mode, sessions=agg)
     finally:
         agg.close()
 
