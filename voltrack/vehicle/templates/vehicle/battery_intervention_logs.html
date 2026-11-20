@@ -696,7 +696,8 @@
                         </svg>
                         New Log
                     </button>
-                    <a href="{% url 'vehicle:battery_intervention_logs_download_csv' %}" id="downloadCsvBtn"
+                    {# The export carries the filters and date range the page is showing (query_string), so the file matches the table. #}
+                    <a href="{% url 'vehicle:battery_intervention_logs_download_csv' %}{% if query_string %}?{{ query_string }}{% endif %}" id="downloadCsvBtn"
                         class="bg-green-600 hover:bg-green-700 text-white text-xs font-medium px-3 py-1.5 rounded-md transition inline-flex items-center gap-1.5">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>

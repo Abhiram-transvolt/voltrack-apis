@@ -37,3 +37,10 @@ def scrub(row):
     for field in MASTER_FIELDS:
         row.pop(field, None)
     return row
+
+
+def keep_largest(current, new):
+    """One code can come back from the counts API several times (one row per description and severity),
+    each count being distinct vehicles, so rows are not added together: the largest is kept. Used by
+    both the DTC Alarms page and the DTC Resolution Guide so they agree."""
+    return max(new or 0, current or 0)

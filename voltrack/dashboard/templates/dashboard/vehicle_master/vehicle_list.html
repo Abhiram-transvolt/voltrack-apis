@@ -152,9 +152,16 @@
                     <i data-lucide="x" class="w-4 h-4"></i>
                 </a>
                 {% endif %}
+                <!-- Download: every vehicle in the list (the search and sort applied), not only the rows on screen. -->
+                <a href="?export=csv&sort={{ current_sort|urlencode }}{% if search_query %}&search={{ search_query|urlencode }}{% endif %}"
+                    id="downloadVehiclesBtn" title="Download the vehicle list as CSV (opens in Excel)"
+                    class="h-9 px-3 inline-flex items-center justify-center gap-1.5 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md shadow-sm transition-colors">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    Download
+                </a>
             </form>
         </div>
-        
+
         <!-- Table Content -->
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">

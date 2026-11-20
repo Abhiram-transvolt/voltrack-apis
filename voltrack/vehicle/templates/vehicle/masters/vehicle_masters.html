@@ -154,6 +154,17 @@ body.theme-dark .vm-table code {
     Search
   </button>
 
+  <!-- Download: every vehicle matching the search, not only the page on screen. -->
+  <a
+    href="?export=csv{% if search %}&q={{ search|urlencode }}{% endif %}"
+    id="vm-download"
+    title="Download the vehicle list as CSV (opens in Excel)"
+    class="h-10 px-3 inline-flex items-center gap-1.5 bg-green-600 text-white text-sm font-medium rounded-md hover:bg-green-700 transition-colors"
+  >
+    <i data-lucide="download" class="w-4 h-4"></i>
+    Download
+  </a>
+
 </form>
 
   <!-- ── Table Card ── -->
@@ -212,6 +223,9 @@ body.theme-dark .vm-table code {
       if (matchEl) matchEl.textContent = data.total_count;
       if (matchCard) matchCard.classList.toggle("hidden", !data.search);
       clearBtn?.classList.toggle("hidden", !data.search);
+      // The download follows the search that is on screen.
+      const dl = document.getElementById("vm-download");
+      if (dl) dl.href = "?export=csv" + (data.search ? "&q=" + encodeURIComponent(data.search) : "");
       if (input) {
         input.classList.toggle("pr-9", !!data.search);
         input.classList.toggle("pr-3", !data.search);

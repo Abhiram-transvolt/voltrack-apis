@@ -28,7 +28,7 @@ from django.http import HttpResponse, JsonResponse
 logger = logging.getLogger(__name__)
 
 IST = ZoneInfo("Asia/Kolkata")
-KEY_PREFIX = "dtc_alarms:v2"      # v2: responses no longer carry the vendor codes
+KEY_PREFIX = "dtc_alarms:v3"      # v3: keyed stand-in codes and a `complete` flag (older copies lack both)
 RECENT_TTL = 5 * 60            # a range that includes yesterday / today
 FINAL_TTL = 60 * 60            # a range that ended before yesterday
 MAX_STORED_BYTES = 10 * 1024 * 1024    # compressed; bigger than any real fleet-month
@@ -169,6 +169,10 @@ def cached_json(key, ttl, build, refresh=False):
 
     if builder:
         try:
+            try:
+                cache.delete(key + ":nc")          # a failure from an earlier build must not reach this build's waiters
+            except Exception:
+                pass
             body, cacheable = build()
             if cacheable:
                 _write(key, body, ttl)
@@ -215,4 +219,6 @@ def json_response(body, how, started):
     response = HttpResponse(body, content_type="application/json")
     total_ms = (time.monotonic() - started) * 1000
     response["Server-Timing"] = f'cache;desc="{how}", total;dur={total_ms:.0f}'
+    if how == "stale":
+        response["X-Data-Stale"] = "1"          # the refresh failed, so this is the earlier copy
     return response

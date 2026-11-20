@@ -490,3 +490,48 @@ class FleetScopeTests(SimpleTestCase):
         self.assertIn('FLEET_SCOPE', text)
         self.assertIn('purgeOtherScopes', text)
         self.assertIn('data.complete === false', text)
+
+
+@LOCMEM
+class SecondReviewTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+        self.key = ac.make_key('summary', 'eka', 'NAGPUR', '2026-11-01', '2026-11-02')
+
+    def test_a_new_build_does_not_hand_waiters_an_older_failure(self):
+        ac._write_negative(self.key, '{"old": "failure"}')
+        seen = {}
+
+        def build():
+            seen['nc'] = ac._read(self.key + ':nc')
+            return '{"fresh": 1}', True
+        ac.cached_json(self.key, 60, build)
+        self.assertIsNone(seen['nc'])
+
+    def test_a_stale_answer_is_flagged_in_a_header_the_page_can_read(self):
+        resp = ac.json_response('{}', 'stale', 0)
+        self.assertEqual(resp['X-Data-Stale'], '1')
+        self.assertNotIn('X-Data-Stale', ac.json_response('{}', 'hit', 0))
+
+    def test_the_cache_version_was_bumped_past_the_unkeyed_stand_in_copies(self):
+        self.assertNotIn(':v2', ac.KEY_PREFIX)
+
+    def test_the_page_explains_a_refused_range_and_checks_the_limit_before_fetching(self):
+        text = (Path(__file__).parent / 'templates' / 'vehicle' / 'vehicle_alerts.html').read_text(encoding='utf-8')
+        self.assertIn('resp.status === 400', text)
+        self.assertIn('MAX_RANGE_DAYS = 93', text)
+        self.assertIn('X-Data-Stale', text)
+
+    def test_real_registration_formats_pass_the_vehicle_check(self):
+        for v in ('MH40BG1234', 'MH 40 BG 1234', 'MH-40-BG-1234', 'mh40bg1234', 'MH40_1234', 'UP32.1'):
+            self.assertEqual(ac.clean_vehicle(v), v)
+
+    def test_a_dtc_export_says_so_when_the_symptoms_catalogue_stayed_down(self):
+        from vehicle import dtc_alerts_export as ex
+        for mode in (ex.DETAILED, ex.SUMMARISED):
+            data, _ = ex.build_workbook_from_counts({}, {}, 0, {'spv': 'NAGPUR', 'symptoms_unavailable': True}, mode)
+            from io import BytesIO
+            from openpyxl import load_workbook
+            wb = load_workbook(BytesIO(data))
+            self.assertIn('Notes', wb.sheetnames)
+            self.assertIn('catalogue could not be reached', wb['Notes']['A2'].value)

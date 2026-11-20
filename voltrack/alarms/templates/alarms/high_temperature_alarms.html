@@ -452,6 +452,14 @@
     let highTempQrCanvas = null;
     let highTempQrInitialized = false;
     let highTempGraphDiv = null;
+    // What the chart was first drawn with, so it can be drawn again exactly as it was (see pageshow below).
+    let highTempInitial = null;
+    let highTempNavigating = false;
+
+    // The QR badge is drawn in the chart's top-right corner: the branding layer starts 20px in and the badge
+    // 10px below that. The chart frame is 400px high, so the badge is its 34px minimum (+4px border each
+    // side). The plot must start below it, with a little air.
+    const HIGH_TEMP_CHART_TOP_MARGIN = 20 + 10 + 34 + 4 + 8;
 
     function generateQRImage(payload) {
         return new Promise((resolve, reject) => {
@@ -506,9 +514,12 @@
         const layer = document.getElementById('temperatureChartBrandingLayer');
         if (!chartEl || !layer) return;
 
-        const cssWidth = Math.max(1, chartEl.clientWidth || 0);
-        const cssHeight = Math.max(1, chartEl.clientHeight || 0);
-        if (!cssWidth || !cssHeight) return;
+        // The layer sits 20px inside the chart on every side (CSS inset), so it is 40px smaller than the
+        // chart each way. Sized to the full chart it would stick 20px out past the right and bottom edges.
+        const INSET = 20;
+        const cssWidth = Math.max(1, (chartEl.clientWidth || 0) - 2 * INSET);
+        const cssHeight = Math.max(1, (chartEl.clientHeight || 0) - 2 * INSET);
+        if (cssWidth <= 1 || cssHeight <= 1) return;
 
         const dpr = window.devicePixelRatio || 1;
         layer.width = Math.floor(cssWidth * dpr);
@@ -741,6 +752,24 @@
 
     window.addEventListener('beforeunload', function() {
         showLoading();
+    });
+
+    // Coming back with the browser's Back button restores this page from its back/forward cache exactly as
+    // it was left: with the "loading" overlay (shown just before leaving) still on screen, and no script
+    // re-running to hide it. Hide it whenever the page is shown again, and draw the chart afresh from what
+    // it was first drawn with so a restored chart is always complete.
+    window.addEventListener('pageshow', function(event) {
+        highTempNavigating = false;
+        hideLoading();
+        if (!event.persisted || !highTempInitial || typeof Plotly === 'undefined') return;
+        const div = document.getElementById('temperatureChart');
+        if (!div) return;
+        const fresh = JSON.parse(JSON.stringify(highTempInitial));      // react() would write state into the stored copy too
+        Plotly.react(div, fresh.data, fresh.layout, fresh.config).then(function(graphDiv) {
+            highTempGraphDiv = graphDiv || div;
+            applyHighTempChartTheme();
+            drawHighTempChartBranding();
+        });
     });
 
     // Helper function to format dates
@@ -1047,7 +1076,7 @@
     function highTempBarWidth(nCategories, maxBarPx, unitCap) {
         const el = document.getElementById('temperatureChart');
         // Subtract the l/r margins used by the layouts below.
-        const plotPx = Math.max(160, (el ? el.clientWidth : 900) - 100);
+        const plotPx = Math.max(160, (el ? el.clientWidth : 900) - 90);
         const slotPx = plotPx / Math.max(1, nCategories);
         if (!isFinite(slotPx) || slotPx <= 0) return unitCap;
         return Math.min(unitCap, maxBarPx / slotPx);
@@ -1099,10 +1128,10 @@
                         title: 'Date',
                         tickfont: { size: 9, color: isDarkTheme ? '#cbd5e1' : '#374151' },
                         titlefont: { color: isDarkTheme ? '#94a3b8' : '#4b5563' },
-                        tickangle: -45
+                        tickangle: -45, automargin: true
                     },
                     yaxis: {
-                        title: 'Temperature (°C)',
+                        title: 'Temperature (°C)', automargin: true,
                         tickfont: { size: 11, color: isDarkTheme ? '#cbd5e1' : '#374151' },
                         titlefont: { color: isDarkTheme ? '#94a3b8' : '#4b5563' },
                         gridcolor: isDarkTheme ? '#334155' : '#e2e8f0',
@@ -1113,11 +1142,14 @@
                     bargroupgap: 0.08,
                     plot_bgcolor: isDarkTheme ? 'rgba(15, 23, 42, 0.7)' : 'rgba(249, 250, 251, 0.5)',
                     paper_bgcolor: isDarkTheme ? '#0f172a' : 'white',
-                    margin: { l: 60, r: 40, t: 50, b: 100 },
+                    // t leaves a band above the plot for the QR badge (drawn 30-68px from the top), so it never covers the data.
+                    margin: { l: 30, r: 20, t: HIGH_TEMP_CHART_TOP_MARGIN, b: 20 },
                     hovermode: 'closest',
                     font: { family: 'system-ui, -apple-system, sans-serif', size: 11, color: isDarkTheme ? '#cbd5e1' : '#374151' }
                 };
                 
+                // a copy: Plotly writes axis ranges / zoom back into the objects it is given
+                highTempInitial = JSON.parse(JSON.stringify({data: [trace1, trace2], layout: layout, config: {responsive: true, displayModeBar: false}}));
                 Plotly.newPlot('temperatureChart', [trace1, trace2], layout, {responsive: true, displayModeBar: false})
                     .then((graphDiv) => {
                         highTempGraphDiv = graphDiv;
@@ -1172,6 +1204,7 @@
                     hovertemplate: '<b>%{x}</b><br>Max Temp: %{y:.1f}°C<extra></extra>',
                     text: maxTemps.map(t => t.toFixed(1) + '°C'),
                     textposition: 'outside',
+                    cliponaxis: false,
                     textfont: {
                         size: 11,
                         color: '#374151'
@@ -1186,11 +1219,11 @@
                     xaxis: {
                         title: 'Vehicle Registration',
                         tickfont: { size: 10, color: isDarkTheme ? '#cbd5e1' : '#374151' },
-                        tickangle: -45,
+                        tickangle: -45, automargin: true,
                         title_font: { size: 12, color: isDarkTheme ? '#94a3b8' : '#4b5563' }
                     },
                     yaxis: {
-                        title: 'Temperature (°C)',
+                        title: 'Temperature (°C)', automargin: true,
                         tickfont: { size: 11, color: isDarkTheme ? '#cbd5e1' : '#374151' },
                         title_font: { size: 12, color: isDarkTheme ? '#94a3b8' : '#4b5563' },
                         zeroline: true,
@@ -1200,7 +1233,7 @@
                     },
                     plot_bgcolor: isDarkTheme ? 'rgba(15, 23, 42, 0.7)' : 'rgba(249, 250, 251, 0.5)',
                     paper_bgcolor: isDarkTheme ? '#0f172a' : 'white',
-                    margin: { l: 60, r: 40, t: 50, b: 150 },
+                    margin: { l: 30, r: 20, t: HIGH_TEMP_CHART_TOP_MARGIN, b: 20 },
                     hovermode: 'closest',
                     font: { family: 'system-ui, -apple-system, sans-serif', size: 11, color: isDarkTheme ? '#cbd5e1' : '#374151' }
                 };
@@ -1210,6 +1243,7 @@
                     displayModeBar: false
                 };
 
+                highTempInitial = JSON.parse(JSON.stringify({data: [trace], layout: layout, config: config}));   // a copy, see above
                 Plotly.newPlot('temperatureChart', [trace], layout, config).then((graphDiv) => {
                     highTempGraphDiv = graphDiv;
                     renderHighTempChartBranding();
@@ -1221,6 +1255,8 @@
                 const chartContainer = document.getElementById('temperatureChart');
                 if (chartContainer && typeof chartContainer.on === 'function') {
                     chartContainer.on('plotly_click', function(data) {
+                        if (highTempNavigating || !data.points || !data.points.length) return;   // a double click must not navigate twice
+                        highTempNavigating = true;
                         const vehicleName = data.points[0].x;
                         
                         // Update the vehicle search input

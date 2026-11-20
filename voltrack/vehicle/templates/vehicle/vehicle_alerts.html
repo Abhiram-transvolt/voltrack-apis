@@ -611,13 +611,19 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
     // Start date must never be later than end date — validate live and again
     // on submit, so a bad range never reaches the server as a silent no-op.
     const errEl = document.getElementById('dateRangeError');
-    function isRangeInvalid() {
-        return !!(startIn?.value && endIn?.value && parse(startIn.value) > parse(endIn.value));
+    const MAX_RANGE_DAYS = 93;          // the server refuses longer ranges
+    function rangeProblem() {
+        if (!(startIn?.value && endIn?.value)) return '';
+        const s = parse(startIn.value), e = parse(endIn.value);
+        if (s > e) return 'Start date cannot be later than end date.';
+        if (Math.round((e - s) / DAY_MS) + 1 > MAX_RANGE_DAYS) return `Choose a range of at most ${MAX_RANGE_DAYS} days.`;
+        return '';
     }
     function validateRange() {
-        const invalid = isRangeInvalid();
-        errEl?.classList.toggle('hidden', !invalid);
-        return !invalid;
+        const problem = rangeProblem();
+        if (errEl && problem) errEl.textContent = problem;
+        errEl?.classList.toggle('hidden', !problem);
+        return !problem;
     }
 
     startIn?.addEventListener('change', () => { updateArrowStates(); validateRange(); });
@@ -1827,6 +1833,14 @@ async function _doVehicleSearch(vehicleNumber){
     try{
         const params = new URLSearchParams({vehicle_number: vehicleNumber, start_date: startDate, end_date: endDate});
         const resp   = await fetch(VEHICLE_SEARCH_URL + '?' + params, {signal: _vehicleSearchCtrl.signal});
+        if(resp.status === 400){
+            const bad = await resp.json().catch(() => ({}));
+            hidePager(); document.getElementById('alertsTbody').innerHTML =
+                `<tr><td colspan="${TABLE_COLS}" class="px-6 py-8 text-center text-red-500 text-sm"></td></tr>`;
+            document.querySelector('#alertsTbody td').textContent = bad.error || 'That search is not valid.';
+            _updateSeverityCounts({critical:0,high:0,medium:0,low:0});
+            return;
+        }
         if(!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
 
@@ -1846,7 +1860,8 @@ async function _doVehicleSearch(vehicleNumber){
         if(data.error && !ALL_ALERTS.length){
             console.error('Vehicle alerts search returned an error', data.error);
             hidePager(); document.getElementById('alertsTbody').innerHTML =
-                `<tr><td colspan="${TABLE_COLS}" class="px-6 py-8 text-center text-red-500 text-sm">We couldn't find alerts for this vehicle right now. Please try again.</td></tr>`;
+                `<tr><td colspan="${TABLE_COLS}" class="px-6 py-8 text-center text-red-500 text-sm"></td></tr>`;
+            document.querySelector('#alertsTbody td').textContent = "We couldn't find alerts for this vehicle right now. Please try again.";
             _updateSeverityCounts({critical:0,high:0,medium:0,low:0});
             return;
         }
@@ -2063,15 +2078,28 @@ async function loadFleetData(force){
         const params = new URLSearchParams({start_date: START_DATE, end_date: END_DATE});
         if(force) params.set('refresh', '1');
         const resp = await fetch(SUMMARY_DATA_URL + '?' + params);
-        if(!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const text = await resp.text();
-        const data = JSON.parse(text);
+        let data = null;
+        try{ data = JSON.parse(text); }catch(_){ /* not JSON: treated as a failure below */ }
+        if(resp.status === 400 && data && data.error){
+            // a request the server refused (e.g. a range that is too long): say why; Retry could not help
+            if(!onScreen){
+                hidePager(); document.getElementById('alertsTbody').innerHTML =
+                    `<tr><td colspan="${TABLE_COLS}" class="px-6 py-8 text-center text-red-500 text-sm"></td></tr>`;
+                document.querySelector('#alertsTbody td').textContent = data.error + ' Change the dates and try again.';
+            } else { showFreshness(data.error, false); }
+            return;
+        }
+        if(!resp.ok || !data) throw new Error(`HTTP ${resp.status}`);
         if(!data.success && !(data.alerts||[]).length) throw new Error(data.error||'Unknown error');
+        const servedStale = resp.headers.get('X-Data-Stale') === '1';
 
         const unchanged = shown && data.generated_at && data.generated_at === shown.generated_at;
         if(!unchanged) applyFleetData(data, onScreen);
         if(data.complete === true) await saveFleet(text);     // only a complete result is kept
-        if(data.complete === false){
+        if(servedStale){
+            showFreshness('Showing the previous copy from ' + fmtClock(data.generated_at) + ' because the refresh could not finish. Try again in a moment.', false);
+        } else if(data.complete === false){
             showFreshness('Some alarms may be missing: the data could not be loaded in full. Press Refresh to try again.', false);
         } else {
             showFreshness(data.generated_at ? 'Updated ' + fmtClock(data.generated_at) : '', false);

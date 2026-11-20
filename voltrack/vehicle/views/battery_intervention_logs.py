@@ -13,6 +13,8 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 import csv
 
+from dashboard.export_safety import safe_text
+
 from email_service.services.emailservice import cns_email_service
 from vehicle.forms import (
     BatteryInterventionLogForm,
@@ -96,6 +98,12 @@ __all__ = [
     'battery_intervention_wizard_data',
     'battery_intervention_add_resolver',
 ]
+
+
+def _overdue_q():
+    """Past its target closure date and not yet resolved. The page and its CSV both use this one rule."""
+    return (Q(target_closure_date__lt=timezone.localdate())
+            & ~Q(status__in=BatteryInterventionLog.RESOLUTION_STATUSES))
 
 
 @login_required
@@ -569,8 +577,7 @@ def _get_filtered_logs(request):
     overdue_filter = request.GET.get('overdue') == '1'
 
     # Past the target closure date and not yet resolved or closed.
-    overdue_q = Q(target_closure_date__lt=timezone.localdate()) & ~Q(
-        status__in=BatteryInterventionLog.RESOLUTION_STATUSES)
+    overdue_q = _overdue_q()
 
     if overdue_filter:
         qs = qs.filter(overdue_q)
@@ -1231,15 +1238,19 @@ def battery_intervention_logs_download_csv(request):
     date_to = request.GET.get('date_to', '')
     search = request.GET.get('search', '').strip()
 
+    # Same filters as the page, so the file holds exactly the rows the table is showing.
+    if request.GET.get('overdue') == '1':
+        qs = qs.filter(_overdue_q())
     if status_filter:
         qs = qs.filter(status=status_filter)
     if severity_filter:
         qs = qs.filter(severity=severity_filter)
     if alarm_filter:
         qs = qs.filter(alarm_type__icontains=alarm_filter)
-    if date_from:
+    # An unparsable date is ignored rather than failing the download.
+    if _parse_date(date_from, None):
         qs = qs.filter(issue_reported_date__gte=date_from)
-    if date_to:
+    if _parse_date(date_to, None):
         qs = qs.filter(issue_reported_date__lte=date_to)
     if search:
         qs = qs.filter(
@@ -1254,13 +1265,23 @@ def battery_intervention_logs_download_csv(request):
             | Q(reported_by__last_name__icontains=search)
         )
 
-    logs = qs.order_by('-issue_reported_date')
+    logs = qs.order_by('-issue_reported_date', '-id')
 
     # Create CSV response
-    response = HttpResponse(content_type='text/csv')
+    response = HttpResponse(content_type='text/csv; charset=utf-8')
     response['Content-Disposition'] = 'attachment; filename="battery_intervention_logs.csv"'
+    response.write('\uFEFF')        # BOM: Excel reads the file as UTF-8
 
     writer = csv.writer(response)
+
+    def cell(value):
+        """One CSV cell. Most of these are typed by users, so text that starts like a formula is neutralised."""
+        if value is None:
+            return ''
+        if hasattr(value, 'isoformat'):
+            value = value.isoformat()
+        return safe_text(value)
+
     writer.writerow([
         'No.',
         'Reported Date',
@@ -1285,7 +1306,7 @@ def battery_intervention_logs_download_csv(request):
     ])
 
     for idx, log in enumerate(logs, 1):
-        writer.writerow([
+        writer.writerow([cell(v) for v in [
             idx,
             log.issue_reported_date,
             log.vehicle_number,
@@ -1306,7 +1327,7 @@ def battery_intervention_logs_download_csv(request):
             log.get_status_display(),
             log.reported_by.get_full_name() if log.reported_by else '',
             log.remarks or ''
-        ])
+        ]])
 
     return response
 

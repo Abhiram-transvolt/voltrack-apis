@@ -5,10 +5,22 @@ from alarms.services.over_and_under_voltage_service import fetch_over_and_under_
 import logging
 import json
 import csv
+import re
 from datetime import datetime, timedelta
 from collections import Counter
 
+import math
+
+from dashboard.export_safety import download_unavailable, safe_text
+
 logger = logging.getLogger(__name__)
+
+# The status as the page shows it.
+STATUS_LABELS = {'over': 'Over Voltage', 'under': 'Under Voltage', 'normal': 'Normal'}
+
+
+def _safe_filename_part(value):
+    return re.sub(r'[^a-zA-Z0-9_-]+', '_', str(value or '').strip()).strip('_') or 'na'
 
 
 def get_voltage_thresholds(spv):
@@ -66,30 +78,39 @@ def generate_csv_download(records, start_date, end_date):
     Returns:
         HttpResponse: CSV file download response
     """
-    response = HttpResponse(content_type='text/csv')
-    filename = f"over_under_voltage_{start_date}_to_{end_date}.csv"
+    response = HttpResponse(content_type='text/csv; charset=utf-8')
+    filename = f"over_under_voltage_{_safe_filename_part(start_date)}_to_{_safe_filename_part(end_date)}.csv"
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
-    
+    response.write('\uFEFF')        # BOM: Excel reads the file as UTF-8
+
     writer = csv.writer(response)
-    
+
     # Write header
-    headers = ['Vehicle', 'Status', 'Voltage Min (V)', 'Voltage Max (V)', 
+    headers = ['Vehicle', 'Status', 'Voltage Min (V)', 'Voltage Max (V)',
                'Current Min', 'Current Max', 'Date']
     writer.writerow(headers)
-    
+
+    def number(value):
+        # 0 is a real reading; only a missing / non-numeric value is left blank.
+        try:
+            number_value = float(value)
+        except (TypeError, ValueError):
+            return ''
+        return f"{number_value:.2f}" if math.isfinite(number_value) else ''      # nan / inf are not readings
+
     # Write data rows
     for record in records:
         row = [
-            record.get('registration_number', ''),
-            record.get('voltage_status', ''),
-            f"{record.get('voltage_min', ''):.2f}" if record.get('voltage_min') else '',
-            f"{record.get('voltage_max', ''):.2f}" if record.get('voltage_max') else '',
-            f"{record.get('current_min', ''):.2f}" if record.get('current_min') else '',
-            f"{record.get('current_max', ''):.2f}" if record.get('current_max') else '',
-            record.get('dt', '')
+            safe_text(str(record.get('registration_number') or '')),
+            STATUS_LABELS.get(record.get('voltage_status'), record.get('voltage_status', '')),
+            number(record.get('voltage_min')),
+            number(record.get('voltage_max')),
+            number(record.get('current_min')),
+            number(record.get('current_max')),
+            safe_text(str(record.get('dt') or '')),
         ]
         writer.writerow(row)
-    
+
     return response
 
 
@@ -215,9 +236,15 @@ def over_and_under_voltage(request):
                 total_records = len(cleaned_records)
                 context['total_records'] = total_records
                 
-                # Handle CSV download
+                # Handle CSV download: every record in the range (not just the page on screen),
+                # narrowed to Over / Under when the page's status filter is set.
                 if download_csv:
-                    return generate_csv_download(cleaned_records, start_date, end_date)
+                    status = request.GET.get('status', 'all')
+                    export_records = (
+                        [r for r in cleaned_records if r.get('voltage_status') == status]
+                        if status in ('over', 'under') else cleaned_records
+                    )
+                    return generate_csv_download(export_records, start_date, end_date)
                 
                 # Calculate pagination
                 total_pages = (total_records + items_per_page - 1) // items_per_page
@@ -291,4 +318,7 @@ def over_and_under_voltage(request):
     else:
         context['error'] = "No project selected. Please select a project first."
     
+    if download_csv:
+        # Falling through would just re-draw the page and look like nothing happened.
+        return download_unavailable(context.get('error'))
     return render(request, 'alarms/over_and_under_voltage.html', context)
