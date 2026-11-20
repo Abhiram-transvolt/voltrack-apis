@@ -498,8 +498,22 @@ def build_workbook_from_counts(groups, days, total, filters, mode=DETAILED, sess
     return buf.getvalue(), total
 
 
+def _symptoms_for_export():
+    """The symptoms lookup for a workbook. A catalogue outage would leave the Symptoms / Causes columns
+    silently blank, so ask again a couple of times (bypassing the short "it just failed" memory)."""
+    symptoms = fetch_dtc_symptoms()
+    for attempt in range(2):
+        if symptoms:
+            break
+        time.sleep(2 * (attempt + 1))
+        symptoms = fetch_dtc_symptoms(force=True)
+    if not symptoms:
+        logger.warning('dtc export: the symptoms catalogue is unavailable; Symptoms/Causes will be blank')
+    return symptoms
+
+
 def _build_job(job, mode):
-    agg = Aggregator(_vendor_for(job.filters.get('spv')), job.filters, fetch_dtc_symptoms(),
+    agg = Aggregator(_vendor_for(job.filters.get('spv')), job.filters, _symptoms_for_export(),
                      keep_sessions=(mode == DETAILED))
     try:
         # Touching the job after every page shows it is still alive, so a long pull is not mistaken for a dead one.

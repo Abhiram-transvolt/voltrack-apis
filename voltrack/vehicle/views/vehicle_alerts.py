@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import json
 import logging
 import re
@@ -6,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse, HttpResponse
@@ -238,6 +241,15 @@ def _parse_counts(counts_result, vendor):
     return counts_by_code, counts_list, counts_summary
 
 
+def _fleet_scope(request, spv):
+    """Who and what a browser-saved copy of the fleet data belongs to: this user, this login session and
+    this project. A saved copy is only reused under the same scope, so another person signing in on the
+    same tab (a new session) can never be shown the previous person's data."""
+    raw = f"{request.user.pk}|{request.session.session_key or ''}|{spv}"
+    key = ("dtc-alarms-browser-copy|" + str(settings.SECRET_KEY)).encode("utf-8")
+    return hmac.new(key, raw.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+
+
 # ── Main page view ────────────────────────────────────────────────────────────
 
 @login_required
@@ -282,6 +294,7 @@ def vehicle_alerts(request):
         # it they use the session's project, and the session is shared by every tab: another tab on
         # a different project would silently switch what this page loads and downloads.
         "project_prefix": f"/{project_to_slug(spv)}" if project_to_slug(spv) else "",
+        "fleet_scope":    _fleet_scope(request, spv),
         "spv_label":      spv.replace("_", " "),
         # Empty placeholders — the real dataset arrives via AJAX
         "results":        [],
@@ -356,6 +369,7 @@ def _build_summary(spv, vendor, start_date, end_date):
         if code and code in symptoms:
             symptoms_by_code[code] = symptoms[code]
 
+    cacheable = bool(results) and not alerts_error and all_pages and bool(counts_result.get("success"))
     body = json.dumps({
         "success":        not alerts_error or bool(results),
         "alerts":         results,
@@ -365,6 +379,9 @@ def _build_summary(spv, vendor, start_date, end_date):
         "severity_counts": severity_counts,
         "symptoms_by_code": symptoms_by_code,
         "error": alerts_error,
+        # False when the result was cut short (page cap, a failed page or counts call): the page says so
+        # and does not keep it in the browser
+        "complete":       cacheable,
         # when this copy was built, so the page can say how fresh it is
         "generated_at":   datetime.now(IST).isoformat(),
     }, default=str)
@@ -374,7 +391,6 @@ def _build_summary(spv, vendor, start_date, end_date):
         spv, start_date, end_date, len(results), timings.get("pages"),
         timings.get("summary_s", 0), timings.get("counts_s", 0), time.monotonic() - started,
     )
-    cacheable = bool(results) and not alerts_error and all_pages and bool(counts_result.get("success"))
     return body, cacheable
 
 
@@ -405,9 +421,11 @@ def vehicle_alerts_summary_data(request):
             "error": None,
         })
 
-    start_date = request.GET.get("start_date", "").strip() or None
-    end_date   = request.GET.get("end_date",   "").strip() or None
-    refresh    = request.GET.get("refresh") == "1"
+    try:
+        start_date, end_date = alerts_cache.clean_range(request.GET.get("start_date"), request.GET.get("end_date"))
+    except alerts_cache.BadRequest as exc:
+        return alerts_cache.bad_request(exc)
+    refresh    = request.GET.get("refresh") == "1" and alerts_cache.may_refresh(request)
 
     key = alerts_cache.make_key("summary", vendor, spv, start_date, end_date)
     body, how = alerts_cache.cached_json(
@@ -442,9 +460,11 @@ def vehicle_alerts_next_page(request):
         return JsonResponse({"success": True, "results": [], "has_next": False, "next_cursor": None, "error": None})
 
     cursor         = request.GET.get("cursor", "").strip() or None
-    start_date     = request.GET.get("start_date", "").strip() or None
-    end_date       = request.GET.get("end_date",   "").strip() or None
-    vehicle_number = request.GET.get("vehicle_number", "").strip() or None
+    try:
+        start_date, end_date = alerts_cache.clean_range(request.GET.get("start_date"), request.GET.get("end_date"))
+        vehicle_number = alerts_cache.clean_vehicle(request.GET.get("vehicle_number"))
+    except alerts_cache.BadRequest as exc:
+        return alerts_cache.bad_request(exc)
     try:
         page_size = int(request.GET.get("page_size", EVENTS_MAX_PAGE_SIZE))
     except (ValueError, TypeError):
@@ -549,6 +569,7 @@ def _build_search(spv, vendor, vehicle_number, start_date, end_date):
     for alert in results:
         alert["alarm_count"] = counts_by_code.get(alert.get("code"), None)
 
+    cacheable = bool(results) and not alerts_error and complete and bool(counts_result.get("success"))
     body = json.dumps({
         "success":        not alerts_error or bool(results),
         "alerts":         results,
@@ -557,9 +578,9 @@ def _build_search(spv, vendor, vehicle_number, start_date, end_date):
         "counts_by_code": counts_by_code,
         "severity_counts": severity_counts,
         "error": alerts_error,
+        "complete":       cacheable,
         "generated_at":   datetime.now(IST).isoformat(),
     }, default=str)
-    cacheable = bool(results) and not alerts_error and complete and bool(counts_result.get("success"))
     return body, cacheable
 
 
@@ -593,9 +614,11 @@ def vehicle_alerts_search(request):
             "error": None,
         })
 
-    vehicle_number = request.GET.get("vehicle_number", "").strip() or None
-    start_date     = request.GET.get("start_date", "").strip() or None
-    end_date       = request.GET.get("end_date",   "").strip() or None
+    try:
+        vehicle_number = alerts_cache.clean_vehicle(request.GET.get("vehicle_number"))
+        start_date, end_date = alerts_cache.clean_range(request.GET.get("start_date"), request.GET.get("end_date"))
+    except alerts_cache.BadRequest as exc:
+        return alerts_cache.bad_request(exc)
 
     if not vehicle_number:
         return JsonResponse({"success": False, "error": "vehicle_number required"}, status=400)
@@ -636,12 +659,14 @@ def _build_events(spv, vendor, vehicle_number, start_date, end_date):
             break
         cursor = page["next_cursor"]
 
+    cacheable = bool(results) and not alerts_error and complete
     body = json.dumps({
         "success": not alerts_error or bool(results),
         "alerts":  results,
         "error":   alerts_error,
+        "complete": cacheable,
     }, default=str)
-    return body, bool(results) and not alerts_error and complete
+    return body, cacheable
 
 
 @login_required
@@ -661,21 +686,32 @@ def vehicle_alerts_events(request):
     if spv in NO_DATA_PROJECTS:
         return JsonResponse({"success": True, "alerts": [], "error": None})
 
-    vehicle_number = request.GET.get("vehicle_number", "").strip() or None
-    code           = request.GET.get("code", "").strip().upper() or None
-    start_date     = request.GET.get("start_date", "").strip() or None
-    end_date       = request.GET.get("end_date",   "").strip() or None
+    code           = request.GET.get("code", "").strip().upper()[:80] or None
+    try:
+        vehicle_number = alerts_cache.clean_vehicle(request.GET.get("vehicle_number"))
+        start_date, end_date = alerts_cache.clean_range(request.GET.get("start_date"), request.GET.get("end_date"))
+    except alerts_cache.BadRequest as exc:
+        return alerts_cache.bad_request(exc)
 
     if not vehicle_number:
         return JsonResponse({"success": False, "error": "vehicle_number required", "alerts": []}, status=400)
 
     key = alerts_cache.make_key("events", vendor, spv, vehicle_number, start_date, end_date)
+    ttl = alerts_cache.ttl_for(end_date)
+    if code:
+        # The filtered answer is kept too, so expanding the same row again does not re-read and
+        # re-write the vehicle's whole event list.
+        code_key = alerts_cache.make_key("events-code", vendor, spv, vehicle_number, start_date, end_date, code)
+        body = alerts_cache.read_cached(code_key)
+        if body is not None:
+            return alerts_cache.json_response(body, "hit", started)
     body, how = alerts_cache.cached_json(
-        key, alerts_cache.ttl_for(end_date),
-        lambda: _build_events(spv, vendor, vehicle_number, start_date, end_date),
+        key, ttl, lambda: _build_events(spv, vendor, vehicle_number, start_date, end_date),
     )
     if code:
         data = json.loads(body)
         data["alerts"] = [a for a in data.get("alerts", []) if a.get("code") == code]
         body = json.dumps(data, default=str)
+        if data.get("complete"):
+            alerts_cache.write_cached(code_key, body, ttl)
     return alerts_cache.json_response(body, how, started)

@@ -1927,7 +1927,20 @@ function _setupVehicleSearchDebounce(){
 //  * this tab keeps the last copy it received (sessionStorage: gone when the tab closes, never shared
 //    between people). Coming back, reloading or pressing Back paints it at once, and the page then
 //    refreshes behind it. Only a COMPLETE result is ever kept.
-const FLEET_SAVE_KEY = 'dtcAlarms:v2:' + PROJECT_PREFIX + ':' + START_DATE + ':' + END_DATE;
+// The key carries a scope made on the server from this user, this login session and this project, so a
+// saved copy is never shown to anyone else who uses the tab later (a new login is a new scope) and never
+// crosses projects. Copies saved under any other scope are deleted when the page opens.
+const FLEET_SCOPE = "{{ fleet_scope|escapejs }}";
+const FLEET_SAVE_PREFIX = 'dtcAlarms:v3:' + FLEET_SCOPE + ':';
+const FLEET_SAVE_KEY = FLEET_SAVE_PREFIX + START_DATE + ':' + END_DATE;
+(function purgeOtherScopes(){
+    try{
+        for(let i = sessionStorage.length - 1; i >= 0; i--){
+            const k = sessionStorage.key(i);
+            if(k && k.indexOf('dtcAlarms:') === 0 && k.indexOf(FLEET_SAVE_PREFIX) !== 0) sessionStorage.removeItem(k);
+        }
+    }catch(e){}
+})();
 const FLEET_SAVE_MAX_AGE_MS = 30 * 60 * 1000;
 const FLEET_SAVE_MAX_CHARS = 4000000;   // after compression; a tab may store roughly 5 MB in all
 
@@ -2034,6 +2047,7 @@ async function loadFleetData(force){
     if(saved){
         try{
             shown = JSON.parse(saved.body);
+            if(shown.complete !== true) throw new Error('saved copy is not complete');
             applyFleetData(shown, false);
             showFreshness('Showing saved data from ' + fmtClock(shown.generated_at || saved.savedAt) + ' — refreshing…', true);
         }catch(e){ shown = null; }
@@ -2056,8 +2070,12 @@ async function loadFleetData(force){
 
         const unchanged = shown && data.generated_at && data.generated_at === shown.generated_at;
         if(!unchanged) applyFleetData(data, onScreen);
-        if(!data.error && (data.alerts||[]).length) await saveFleet(text);     // only a complete result is kept
-        showFreshness(data.generated_at ? 'Updated ' + fmtClock(data.generated_at) : '', false);
+        if(data.complete === true) await saveFleet(text);     // only a complete result is kept
+        if(data.complete === false){
+            showFreshness('Some alarms may be missing: the data could not be loaded in full. Press Refresh to try again.', false);
+        } else {
+            showFreshness(data.generated_at ? 'Updated ' + fmtClock(data.generated_at) : '', false);
+        }
     }catch(err){
         console.error('Failed to load fleet alerts', err);
         if(onScreen){

@@ -303,7 +303,7 @@ class BrowserCopyTests(SimpleTestCase):
         text = (Path(__file__).parent / 'templates' / 'vehicle' / 'vehicle_alerts.html').read_text(encoding='utf-8')
         self.assertIn('sessionStorage', text)                       # per tab: never shared between people
         self.assertNotIn('localStorage.setItem(FLEET', text)
-        self.assertIn('if(!data.error && (data.alerts||[]).length) await saveFleet(text)', text)
+        self.assertIn('if(data.complete === true) await saveFleet(text)', text)
         self.assertIn("new CompressionStream('gzip')", text)           # a multi-MB fleet is compressed to fit the tab's storage
         self.assertIn('id="refreshDataBtn"', text)
         self.assertIn("params.set('refresh', '1')", text)
@@ -405,3 +405,88 @@ class PaginationMarkupTests(SimpleTestCase):
         csv = csv[:csv.index('const blob')]
         self.assertIn('FILTERED.forEach(grp=>', csv)
         self.assertNotIn("querySelectorAll('#alertsTbody tr.group-row')", csv)
+
+
+# ── review hardening ──────────────────────────────────────────────────────────
+
+@LOCMEM
+class RequestValidationTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_bad_dates_and_vehicles_are_refused_before_any_cache_key_or_upstream_call(self):
+        with mock.patch.object(va, 'fetch_events_summary') as up:
+            for q in ({'start_date': 'x', 'end_date': 'y'},
+                      {'start_date': '2026-11-05', 'end_date': '2026-11-01'},
+                      {'start_date': '2026-01-01', 'end_date': '2026-11-01'},
+                      {'start_date': '2026-11-01'}):
+                self.assertEqual(call(va.vehicle_alerts_summary_data, q).status_code, 400, q)
+            up.assert_not_called()
+        for v in ('a' * 80, 'MH 40;DROP', '../x'):
+            r = call(va.vehicle_alerts_search, {'vehicle_number': v, 'start_date': '2026-11-01', 'end_date': '2026-11-02'})
+            self.assertEqual(r.status_code, 400, v)
+
+    def test_clean_range_normalises_empty_values(self):
+        self.assertEqual(ac.clean_range('', None), (None, None))
+        self.assertEqual(ac.clean_range(' 2026-11-01 ', '2026-11-02'), ('2026-11-01', '2026-11-02'))
+
+    def test_refresh_is_limited_per_user(self):
+        request = RequestFactory().get('/x/')
+        request.user = _User()
+        self.assertTrue(ac.may_refresh(request))
+        self.assertFalse(ac.may_refresh(request))
+
+
+@LOCMEM
+class StaleAndNegativeCacheTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+        self.key = ac.make_key('summary', 'eka', 'NAGPUR', '2026-11-01', '2026-11-02')
+
+    def test_a_failed_refresh_serves_the_good_stored_copy(self):
+        ac.cached_json(self.key, 60, lambda: ('{"good": 1}', True))
+        cache.delete(self.key + ':recent')
+        text, how = ac.cached_json(self.key, 60, lambda: ('{"error": "x"}', False), refresh=True)
+        self.assertEqual((text, how), ('{"good": 1}', 'stale'))
+        self.assertEqual(ac.cached_json(self.key, 60, lambda: ('{}', True))[0], '{"good": 1}')
+
+    def test_waiters_reuse_a_builders_partial_result_instead_of_building_their_own(self):
+        cache.set(self.key + ':lock', '1', 30)                   # someone else is building
+        ac._write_negative(self.key, '{"partial": 1}')
+        build = mock.Mock(return_value=('{"mine": 1}', True))
+        with mock.patch.object(ac.time, 'sleep'):
+            text, how = ac.cached_json(self.key, 60, build)
+        self.assertEqual((text, how), ('{"partial": 1}', 'wait'))
+        build.assert_not_called()
+        self.assertIsNone(ac._read(self.key))                    # and it was never stored as the real copy
+
+
+class StandInCodeTests(SimpleTestCase):
+    def test_the_stand_in_is_keyed_so_a_vendor_code_cannot_be_brute_forced(self):
+        import hashlib
+        from vehicle.service.dtc_codes import public_code
+        row = {'dtc_code': '87.91', 'dtc_id': ''}
+        code = public_code(row)
+        self.assertTrue(code.startswith('UNMAPPED-'))
+        plain = hashlib.sha1('87.91|'.encode()).hexdigest()[:8].upper()
+        self.assertNotIn(plain, code)
+        self.assertEqual(code, public_code(dict(row)))           # stable
+        self.assertNotEqual(code, public_code({'dtc_code': '87.92', 'dtc_id': ''}))
+
+
+class FleetScopeTests(SimpleTestCase):
+    def test_the_saved_copy_is_scoped_to_user_session_and_project(self):
+        def scope(user, session, spv):
+            request = RequestFactory().get('/x/')
+            request.user = type('U', (), {'pk': user})()
+            request.session = type('S', (), {'session_key': session})()
+            return va._fleet_scope(request, spv)
+        a = scope(1, 'sess-a', 'NAGPUR')
+        self.assertEqual(a, scope(1, 'sess-a', 'NAGPUR'))
+        self.assertNotEqual(a, scope(2, 'sess-a', 'NAGPUR'))     # another user
+        self.assertNotEqual(a, scope(1, 'sess-b', 'NAGPUR'))     # the same user after a new login
+        self.assertNotEqual(a, scope(1, 'sess-a', 'ULTRATECH'))  # another project
+        text = (Path(__file__).parent / 'templates' / 'vehicle' / 'vehicle_alerts.html').read_text(encoding='utf-8')
+        self.assertIn('FLEET_SCOPE', text)
+        self.assertIn('purgeOtherScopes', text)
+        self.assertIn('data.complete === false', text)

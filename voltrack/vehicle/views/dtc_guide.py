@@ -11,17 +11,18 @@ Two data sources, kept apart so each can be cached on its own:
 The page shell makes no upstream calls; the browser loads the two JSON endpoints in parallel and does
 the searching itself.
 """
+import json
 import logging
 import re
 from datetime import datetime, timedelta
 
 from django.contrib.auth.decorators import login_required
-from django.core.cache import cache
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.utils.cache import patch_cache_control
 
 from dashboard.project_routing import project_to_slug
+from vehicle.service import alerts_cache
 from vehicle.service.webhook_Service import IST, fetch_dtc_alarm_counts, fetch_dtc_catalogue
 from vehicle.views.vehicle_alerts import NO_DATA_PROJECTS, _norm_severity, _vendor_for
 
@@ -178,25 +179,19 @@ def dtc_guide_fleet(request):
     if spv in NO_DATA_PROJECTS:
         return JsonResponse({"success": True, "available": False, "days": days, "codes": {}, "summary": {}, "error": None})
 
-    key = f"{FLEET_CACHE_PREFIX}:{vendor}:{spv}:{start}:{end}"
-    try:
-        cached = cache.get(key)
-    except Exception:
-        cached = None
-    if cached is not None:
-        return JsonResponse(cached)
+    # One fetch per project and window however many people open the guide at once, and only a real
+    # (non-empty) answer is kept -- an empty one may just be data that has not arrived yet.
+    def build():
+        result = fetch_dtc_alarm_counts(vendor=vendor, spv=spv, start_date=start, end_date=end)
+        if not result.get("success"):
+            # The guide still works without fleet context; say so instead of failing the page.
+            return json.dumps({"success": False, "available": True, "days": days, "codes": {}, "summary": {},
+                               "error": "Fleet activity couldn't be loaded right now."}), False
+        codes, summary = build_fleet(result, vendor)
+        payload = {"success": True, "available": True, "days": days, "start": start, "end": end,
+                   "codes": codes, "summary": summary, "error": None}
+        return json.dumps(payload), bool(codes)
 
-    result = fetch_dtc_alarm_counts(vendor=vendor, spv=spv, start_date=start, end_date=end)
-    if not result.get("success"):
-        # The guide still works without fleet context; say so instead of failing the page.
-        return JsonResponse({"success": False, "available": True, "days": days, "codes": {}, "summary": {},
-                             "error": "Fleet activity couldn't be loaded right now."})
-
-    codes, summary = build_fleet(result, vendor)
-    payload = {"success": True, "available": True, "days": days, "start": start, "end": end,
-               "codes": codes, "summary": summary, "error": None}
-    try:
-        cache.set(key, payload, FLEET_CACHE_SECONDS)
-    except Exception:
-        logger.warning("dtc guide fleet cache write failed for %s", key, exc_info=True)
-    return JsonResponse(payload)
+    key = alerts_cache.make_key("guide-fleet", vendor, spv, start, end)
+    body, _how = alerts_cache.cached_json(key, FLEET_CACHE_SECONDS, build)
+    return HttpResponse(body, content_type="application/json")
