@@ -9,7 +9,9 @@ import re
 from datetime import datetime, timedelta
 from collections import Counter
 
-from dashboard.export_safety import safe_text
+import math
+
+from dashboard.export_safety import download_unavailable, safe_text
 
 logger = logging.getLogger(__name__)
 
@@ -91,9 +93,10 @@ def generate_csv_download(records, start_date, end_date):
     def number(value):
         # 0 is a real reading; only a missing / non-numeric value is left blank.
         try:
-            return f"{float(value):.2f}"
+            number_value = float(value)
         except (TypeError, ValueError):
             return ''
+        return f"{number_value:.2f}" if math.isfinite(number_value) else ''      # nan / inf are not readings
 
     # Write data rows
     for record in records:
@@ -315,4 +318,7 @@ def over_and_under_voltage(request):
     else:
         context['error'] = "No project selected. Please select a project first."
     
+    if download_csv:
+        # Falling through would just re-draw the page and look like nothing happened.
+        return download_unavailable(context.get('error'))
     return render(request, 'alarms/over_and_under_voltage.html', context)

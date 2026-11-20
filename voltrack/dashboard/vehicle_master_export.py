@@ -32,6 +32,26 @@ def _row(vehicle):
     return ["" if c is None else safe_text(c if not hasattr(c, "isoformat") else c.isoformat()) for c in cells]
 
 
+MAX_ROWS = 50_000      # a master list is a few thousand vehicles; this stops a runaway request
+BATCH = 500
+
+
+def _batches(vehicles):
+    """The vehicles, BATCH at a time, in the queryset's own order. Ids first, then the rows by id: no
+    server-side cursor (``.iterator()`` fails behind the connection pooler) and no whole-fleet list of
+    model objects held in memory at once. -> (batches, truncated)"""
+    ids = list(vehicles.values_list("pk", flat=True)[:MAX_ROWS + 1])
+    truncated = len(ids) > MAX_ROWS
+    ids = ids[:MAX_ROWS]
+
+    def gen():
+        for start in range(0, len(ids), BATCH):
+            chunk = ids[start:start + BATCH]
+            by_pk = {v.pk: v for v in vehicles.prefetch_related(None).filter(pk__in=chunk)}
+            yield [by_pk[pk] for pk in chunk if pk in by_pk]
+    return gen(), truncated
+
+
 def vehicle_master_csv_response(vehicles, label):
     """Every vehicle in ``vehicles`` (not just one page) as a CSV that opens correctly in Excel."""
     stamp = timezone.localtime().strftime("%Y%m%d_%H%M")
@@ -41,7 +61,10 @@ def vehicle_master_csv_response(vehicles, label):
     response.write("\uFEFF")        # BOM: Excel reads the file as UTF-8
     writer = csv.writer(response)
     writer.writerow(HEADERS)
-    # A plain loop, not .iterator(): that opens a server-side cursor, which fails behind a connection pooler.
-    for vehicle in vehicles.prefetch_related(None):
-        writer.writerow(_row(vehicle))
+    batches, truncated = _batches(vehicles)
+    for batch in batches:
+        for vehicle in batch:
+            writer.writerow(_row(vehicle))
+    if truncated:
+        writer.writerow([f"Only the first {MAX_ROWS:,} vehicles are listed. Filter the list to download the rest."])
     return response

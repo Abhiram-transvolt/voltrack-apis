@@ -13,6 +13,7 @@ the searching itself.
 """
 import json
 import logging
+import time
 import re
 from datetime import datetime, timedelta
 
@@ -22,8 +23,6 @@ from django.shortcuts import render
 from django.utils.cache import patch_cache_control
 
 from dashboard.project_routing import project_to_slug
-import time
-
 from vehicle.service import alerts_cache
 from vehicle.service.dtc_codes import keep_largest
 from vehicle.service.webhook_Service import IST, fetch_dtc_alarm_counts, fetch_dtc_catalogue

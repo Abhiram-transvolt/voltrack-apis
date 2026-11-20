@@ -11,7 +11,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import render
 
-from dashboard.export_safety import safe_text
+from dashboard.export_safety import download_unavailable, safe_text
 from vehicle.vendor_spv_list import SPV_VENDOR_MAP
 
 logger = logging.getLogger(__name__)
@@ -236,4 +236,6 @@ def vehicle_fleet_high_motor_temperature(request):
         logger.exception("vehicle_fleet_high_motor_temperature: unexpected error")
         context["error"] = LOAD_ERROR_MESSAGE
 
+    if request.GET.get("export_csv"):
+        return download_unavailable(context.get("error"))       # not a silent page reload
     return render(request, "vehicle/vehicle_fleet_high_motor_temperature.html", context)

@@ -764,7 +764,8 @@
         if (!event.persisted || !highTempInitial || typeof Plotly === 'undefined') return;
         const div = document.getElementById('temperatureChart');
         if (!div) return;
-        Plotly.react(div, highTempInitial.data, highTempInitial.layout, highTempInitial.config).then(function(graphDiv) {
+        const fresh = JSON.parse(JSON.stringify(highTempInitial));      // react() would write state into the stored copy too
+        Plotly.react(div, fresh.data, fresh.layout, fresh.config).then(function(graphDiv) {
             highTempGraphDiv = graphDiv || div;
             applyHighTempChartTheme();
             drawHighTempChartBranding();
@@ -1147,7 +1148,8 @@
                     font: { family: 'system-ui, -apple-system, sans-serif', size: 11, color: isDarkTheme ? '#cbd5e1' : '#374151' }
                 };
                 
-                highTempInitial = {data: [trace1, trace2], layout: layout, config: {responsive: true, displayModeBar: false}};
+                // a copy: Plotly writes axis ranges / zoom back into the objects it is given
+                highTempInitial = JSON.parse(JSON.stringify({data: [trace1, trace2], layout: layout, config: {responsive: true, displayModeBar: false}}));
                 Plotly.newPlot('temperatureChart', [trace1, trace2], layout, {responsive: true, displayModeBar: false})
                     .then((graphDiv) => {
                         highTempGraphDiv = graphDiv;
@@ -1241,7 +1243,7 @@
                     displayModeBar: false
                 };
 
-                highTempInitial = {data: [trace], layout: layout, config: config};
+                highTempInitial = JSON.parse(JSON.stringify({data: [trace], layout: layout, config: config}));   // a copy, see above
                 Plotly.newPlot('temperatureChart', [trace], layout, config).then((graphDiv) => {
                     highTempGraphDiv = graphDiv;
                     renderHighTempChartBranding();

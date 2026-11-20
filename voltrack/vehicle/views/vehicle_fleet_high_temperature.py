@@ -311,6 +311,9 @@ def vehicle_fleet_high_temperature(request):
         logger.exception("vehicle_fleet_high_temperature: unexpected error: %s", e)
         context["error"] = "No data found."
 
+    if export_csv:
+        from dashboard.export_safety import download_unavailable
+        return download_unavailable(context.get("error"))       # not a silent page reload
     return render(request, "vehicle/vehicle_fleet_high_temperature.html", context)
 
 
