@@ -629,44 +629,16 @@
         });
     }
 
+    // The file is built by the server from every record in the range, not from the table on screen
+    // (which holds only the current page). The page's date range, vehicle search and Over / Under
+    // filter are passed along; the page number is not.
     function downloadTableAsCSV() {
-        const table = document.getElementById('voltageEventsTable');
-        if (!table) return;
-
-        const csv = [];
-
-        const headers = [];
-        table.querySelectorAll('thead th').forEach(th => {
-            headers.push('"' + th.textContent.trim().replace(/"/g, '""') + '"');
-        });
-        csv.push(headers.join(','));
-
-        table.querySelectorAll('tbody tr').forEach(row => {
-            if (row.style.display === 'none') return;
-            if (row.querySelector('[colspan]')) return;
-
-            const cells = [];
-            row.querySelectorAll('td').forEach(td => {
-                const text = td.textContent.trim().replace(/"/g, '""');
-                cells.push('"' + text + '"');
-            });
-
-            if (cells.length > 0) {
-                csv.push(cells.join(','));
-            }
-        });
-
-        const blob = new Blob([csv.join('\n')], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement('a');
-        const url = URL.createObjectURL(blob);
-
-        link.setAttribute('href', url);
-        link.setAttribute('download', 'over_under_voltage_' + new Date().toISOString().split('T')[0] + '.csv');
-        link.style.visibility = 'hidden';
-
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        const params = new URLSearchParams(window.location.search);
+        ['page', 'download_csv', 'status'].forEach(k => params.delete(k));
+        const status = document.getElementById('statusFilter')?.value || 'all';
+        if (status !== 'all') params.set('status', status);
+        params.set('download_csv', '1');
+        window.location.href = window.location.pathname + '?' + params.toString();
     }
 
     // Initialize on page load

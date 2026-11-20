@@ -6,12 +6,10 @@ from django.http import JsonResponse
 from django.template.loader import render_to_string
 
 from dashboard.models.vehicleTypeMaster.vehicleMaster import Vehicle
+from dashboard.vehicle_master_export import vehicle_master_csv_response
 
 
-def _vehicle_master_context(request):
-    search = request.GET.get("q", "").strip()
-    page = request.GET.get("page", 1)
-
+def _filtered_vehicles(search):
     vehicles = Vehicle.objects.select_related("model__vendor").order_by(
         "project_name", "registration_number"
     )
@@ -28,6 +26,14 @@ def _vehicle_master_context(request):
             | Q(battery_type__icontains=search)
             | Q(mac_id__icontains=search)
         )
+    return vehicles
+
+
+def _vehicle_master_context(request):
+    search = request.GET.get("q", "").strip()
+    page = request.GET.get("page", 1)
+
+    vehicles = _filtered_vehicles(search)
 
     total_count = vehicles.count()
 
@@ -50,6 +56,9 @@ def _vehicle_master_context(request):
 
 @login_required
 def vehicle_master(request):
+    # Download: every vehicle matching the search, not just the page on screen.
+    if request.GET.get("export") == "csv":
+        return vehicle_master_csv_response(_filtered_vehicles(request.GET.get("q", "").strip()), "all_depots")
     context = _vehicle_master_context(request)
     return render(request, "vehicle/masters/vehicle_masters.html", context)
 

@@ -5,6 +5,7 @@ from django.http import JsonResponse
 import json
 from dashboard.models import Vehicle
 from dashboard.project_routing import get_default_project_code, normalize_project_code
+from dashboard.vehicle_master_export import vehicle_master_csv_response
 
 
 def _normalize_spec_value(value):
@@ -185,6 +186,11 @@ def vehicle_list(request):
         )
 
     vehicles = vehicles.order_by(sort_by)
+
+    # Download: every vehicle the page is listing (this project, with the search and sort applied),
+    # not just what is on screen.
+    if request.GET.get("export") == "csv":
+        return vehicle_master_csv_response(vehicles, selected_project)
 
     context = {
         "vehicles": vehicles,

@@ -823,11 +823,11 @@
         function _chartValueForCsv(entry) {
             if (entry == null) return '';
             if (typeof entry === 'object') {
-                if (entry.y != null) return entry.y;
-                if (entry.x != null) return entry.x;
-                return '';
+                // A gap in the series is {x: time, y: null}. It must stay an empty cell: falling back
+                // to x would put the timestamp in the data column.
+                return (entry.y != null && !Number.isNaN(entry.y)) ? entry.y : '';
             }
-            return entry;
+            return Number.isNaN(entry) ? '' : entry;
         }
 
         function _bucketTimestamp(x, bucketMs) {
@@ -840,8 +840,12 @@
             const labels = chart.data.labels || [];
             const datasets = chart.data.datasets || [];
             const rows = [];
+            const csvCell = value => {
+                const s = String(value == null ? '' : value);
+                return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+            };
             const header = ['Timestamp', ...datasets.map(ds => ds.label || 'series')];
-            rows.push(header.join(','));
+            rows.push(header.map(csvCell).join(','));
 
             if (labels.length) {
                 for (let i = 0; i < labels.length; i++) {
@@ -880,7 +884,8 @@
             }
 
             const csv = rows.join('\n');
-            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            // The BOM makes Excel read the file as UTF-8; without it "°C" in the headers comes out garbled.
+            const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a');
             link.href = url;

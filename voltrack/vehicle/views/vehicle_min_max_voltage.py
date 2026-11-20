@@ -267,7 +267,6 @@ def vehicle_min_max_voltage(request):
                 "Date", "Registration", "SPV", "Vendor",
                 "Avg Voltage Min (V)", "Avg Voltage Max (V)", "Voltage Delta (V)",
                 "Avg Cell Volt Min (V)", "Avg Cell Volt Max (V)",
-                "Avg Temp Min (°C)", "Avg Temp Max (°C)",
             ])
             for row in enriched:
                 writer.writerow([
@@ -280,8 +279,6 @@ def vehicle_min_max_voltage(request):
                     row.get("voltage_delta", ""),
                     row.get("avg_cell_volt_min", ""),
                     row.get("avg_cell_volt_max", ""),
-                    row.get("avg_temp_min", ""),
-                    row.get("avg_temp_max", ""),
                 ])
             return response
 

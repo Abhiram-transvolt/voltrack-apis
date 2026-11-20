@@ -1231,15 +1231,21 @@ def battery_intervention_logs_download_csv(request):
     date_to = request.GET.get('date_to', '')
     search = request.GET.get('search', '').strip()
 
+    # Same filters as the page, so the file holds exactly the rows the table is showing.
+    if request.GET.get('overdue') == '1':
+        qs = qs.filter(
+            Q(target_closure_date__lt=timezone.localdate())
+            & ~Q(status__in=BatteryInterventionLog.RESOLUTION_STATUSES))
     if status_filter:
         qs = qs.filter(status=status_filter)
     if severity_filter:
         qs = qs.filter(severity=severity_filter)
     if alarm_filter:
         qs = qs.filter(alarm_type__icontains=alarm_filter)
-    if date_from:
+    # An unparsable date is ignored rather than failing the download.
+    if _parse_date(date_from, None):
         qs = qs.filter(issue_reported_date__gte=date_from)
-    if date_to:
+    if _parse_date(date_to, None):
         qs = qs.filter(issue_reported_date__lte=date_to)
     if search:
         qs = qs.filter(
@@ -1254,7 +1260,7 @@ def battery_intervention_logs_download_csv(request):
             | Q(reported_by__last_name__icontains=search)
         )
 
-    logs = qs.order_by('-issue_reported_date')
+    logs = qs.order_by('-issue_reported_date', '-id')
 
     # Create CSV response
     response = HttpResponse(content_type='text/csv')

@@ -1,3 +1,4 @@
+import csv
 import json
 import logging
 import re
@@ -7,8 +8,10 @@ from zoneinfo import ZoneInfo
 import requests
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
+from django.http import HttpResponse
 from django.shortcuts import render
 
+from dashboard.export_safety import safe_text
 from vehicle.vendor_spv_list import SPV_VENDOR_MAP
 
 logger = logging.getLogger(__name__)
@@ -54,6 +57,35 @@ def _bar_color(t):
     if t >= WARNING_TEMP:
         return "rgba(217,119,6,0.8)"
     return "rgba(34,197,94,0.8)"
+
+
+def _safe_filename_part(value):
+    return re.sub(r"[^a-zA-Z0-9_-]+", "_", (value or "").strip()).strip("_") or "na"
+
+
+def _csv_response(rows, spv, vendor, query_date):
+    """The Fleet High Motor Temperature table as a CSV that opens correctly in Excel."""
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    filename = f"fleet_high_motor_temp_{_safe_filename_part(spv)}_{_safe_filename_part(query_date)}.csv"
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response.write("\uFEFF")        # BOM: Excel reads the file as UTF-8, so "°C" in the headers is intact
+    writer = csv.writer(response)
+    writer.writerow([
+        "Registration", "SPV", "Vendor", "Date",
+        "Max Motor Temp (°C)", "Max Motor Power (kW)", "Max Motor Torque (Nm)", "Severity",
+    ])
+    for row in rows:
+        writer.writerow([
+            safe_text(row["registration_number"]),
+            safe_text(row.get("spv") or ""),
+            safe_text(vendor or ""),
+            safe_text(str(row.get("date") or query_date)),
+            row["motor_temp"],
+            "" if row.get("motor_power") is None else row["motor_power"],
+            "" if row.get("motor_torque") is None else row["motor_torque"],
+            row["severity"].capitalize(),
+        ])
+    return response
 
 
 @login_required
@@ -150,6 +182,10 @@ def vehicle_fleet_high_motor_temperature(request):
             rows.append(entry)
 
         rows.sort(key=lambda r: r["motor_temp"], reverse=True)
+
+        # Download: the vehicles in the table, for the date the page is showing.
+        if request.GET.get("export_csv") and rows:
+            return _csv_response(rows, spv, vendor, query_date)
 
         temps = [r["motor_temp"] for r in rows]
         overall_max = max(temps) if temps else None
