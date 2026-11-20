@@ -16,6 +16,12 @@ pipeline {
     options {
         timestamps()
         disableConcurrentBuilds()
+        // Build retention: keep builds for at most 7 days and at most 5 builds
+        // (applied per branch job in the Multibranch Pipeline).
+        buildDiscarder(logRotator(
+            daysToKeepStr: '7',
+            numToKeepStr: '5'
+        ))
     }
 
     environment {
