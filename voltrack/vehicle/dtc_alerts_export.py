@@ -23,7 +23,7 @@ earliest start and the latest end. Two flavours:
 * Daily Totals      one row per day across everything in the file
 
 The job's ``filters`` carry what the page had selected: ``spv``, ``start_date``, ``end_date`` and
-optionally ``vehicle_number``, ``dtc_code`` (a filter only, never printed), ``severities`` (list) and ``system``.
+optionally ``vehicle_number``, ``dtc_code`` (the unified code; a filter only, never printed), ``severities`` (list) and ``system``.
 """
 import io
 import logging
@@ -43,6 +43,7 @@ from reports.incidence_tracker import _BORDER, _CENTER, _HEADER_FILL, _HEADER_FO
 from reports.models.report_export_job import ReportExportJob
 from reports.report_exports import _write_xlsx_sheet
 from vehicle.service.webhook_Service import EVENTS_MAX_PAGE_SIZE, fetch_alerts_page, fetch_dtc_symptoms
+from vehicle.service.dtc_codes import public_code
 from vehicle.views.vehicle_alerts import IST, _norm_severity, _vendor_for
 
 logger = logging.getLogger(__name__)
@@ -77,7 +78,7 @@ def _fetch_page(filters, vendor, cursor):
             vendor=vendor, spv=spv,
             vehicle_number=filters.get('vehicle_number') or None,
             start_date=filters.get('start_date') or None, end_date=filters.get('end_date') or None,
-            page_size=PAGE_SIZE, cursor=cursor, dtc_code=filters.get('dtc_code') or None,
+            page_size=PAGE_SIZE, cursor=cursor,
         )
         if page.get('success'):
             return page
@@ -92,12 +93,18 @@ def iter_events(filters, on_page=None):
     ``on_page`` is called after each page is fetched. Raises RuntimeError if the events API keeps
     failing, or if there are more than ``MAX_PAGES`` pages (a partial file must not look complete)."""
     vendor = _vendor_for(filters.get('spv'))
+    # The page filters by the unified code. The events API's own ``dtc_code`` filter takes the vendor's
+    # code, which the page does not have, so the filter is applied here instead.
+    wanted_code = str(filters.get('dtc_code') or '').strip().upper()
     cursor = None
     for _ in range(MAX_PAGES):
         page = _fetch_page(filters, vendor, cursor)
         if on_page:
             on_page()
-        yield from page.get('results', [])
+        results = page.get('results', [])
+        if wanted_code:
+            results = [r for r in results if public_code(r) == wanted_code]
+        yield from results
         if not page.get('has_next') or not page.get('next_cursor'):
             return
         cursor = page['next_cursor']
@@ -196,7 +203,7 @@ class Aggregator:
             started = ended
         if ended is None:
             self.untimed += 1
-        vehicle, code = ev.get('vehicle_number') or '?', ev.get('dtc_code') or '?'
+        vehicle, code = ev.get('vehicle_number') or '?', public_code(ev)
         self.total += 1
 
         unified = (ev.get('unified_dtc_code') or '').strip()
@@ -491,8 +498,22 @@ def build_workbook_from_counts(groups, days, total, filters, mode=DETAILED, sess
     return buf.getvalue(), total
 
 
+def _symptoms_for_export():
+    """The symptoms lookup for a workbook. A catalogue outage would leave the Symptoms / Causes columns
+    silently blank, so ask again a couple of times (bypassing the short "it just failed" memory)."""
+    symptoms = fetch_dtc_symptoms()
+    for attempt in range(2):
+        if symptoms:
+            break
+        time.sleep(2 * (attempt + 1))
+        symptoms = fetch_dtc_symptoms(force=True)
+    if not symptoms:
+        logger.warning('dtc export: the symptoms catalogue is unavailable; Symptoms/Causes will be blank')
+    return symptoms
+
+
 def _build_job(job, mode):
-    agg = Aggregator(_vendor_for(job.filters.get('spv')), job.filters, fetch_dtc_symptoms(),
+    agg = Aggregator(_vendor_for(job.filters.get('spv')), job.filters, _symptoms_for_export(),
                      keep_sessions=(mode == DETAILED))
     try:
         # Touching the job after every page shows it is still alive, so a long pull is not mistaken for a dead one.

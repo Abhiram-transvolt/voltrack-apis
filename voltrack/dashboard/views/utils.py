@@ -14,6 +14,13 @@ def generate_otp():
     return "".join(random.choices(string.digits, k=6))
 
 
+# (path fragment, query parameters that must not follow the user to another project)
+PROJECT_SCOPED_QUERY_PARAMS = (
+    ("/vehicle/alerts", ("dtc_code",)),             # DTC Alarms: ?dtc_code=<unified code>
+    ("/vehicle/dtc-guide", ("code", "q")),          # DTC Resolution Guide: ?code=<code>&q=<search>
+)
+
+
 @login_required
 @require_POST
 def set_project(request):
@@ -68,6 +75,12 @@ def set_project(request):
     query_params = parse_qs(parsed_url.query)
     if 'page' in query_params:
         del query_params['page']
+    # A DTC code (or a search on one) belongs to the project it was looked up in: carrying it over would
+    # open the other project already narrowed to it. Only the DTC pages' own parameters are dropped.
+    for path_part, params in PROJECT_SCOPED_QUERY_PARAMS:
+        if path_part in parsed_url.path:
+            for name in params:
+                query_params.pop(name, None)
     new_query = urlencode(query_params, doseq=True)
     current_path = urlunparse(parsed_url._replace(query=new_query))
 

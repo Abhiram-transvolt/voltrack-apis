@@ -95,6 +95,13 @@ body.theme-dark .dtc-card.sev-blue:hover,body.theme-dark .dtc-card.sev-blue.acti
 body.theme-dark .dtc-name{color:#cbd5e1;}
 
 /* ── Table rows ───────────────────────────────────────────────────────────── */
+.pg-btn{min-width:30px;height:30px;padding:0 8px;font-size:12px;border:1px solid #d1d5db;border-radius:6px;background:#fff;color:#374151;cursor:pointer;}
+.pg-btn:hover:not(:disabled){background:#f3f4f6;}
+.pg-btn.current{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:600;}
+.pg-btn:disabled{opacity:.4;cursor:default;}
+body.theme-dark .pg-btn{background:#0f172a;border-color:#334155;color:#cbd5e1;}
+body.theme-dark .pg-btn:hover:not(:disabled){background:#1e293b;}
+body.theme-dark .pg-btn.current{background:#1d4ed8;border-color:#1d4ed8;color:#fff;}
 .group-row{cursor:pointer;transition:background .12s;}
 .group-row:hover td{background:#f0f9ff !important;}
 body.theme-dark .group-row:hover td{background:#1e293b !important;}
@@ -134,17 +141,20 @@ body.theme-dark .expand-btn:hover{background:rgba(29,78,216,.4);}
 .expand-btn.open .chevron-icon { transform:rotate(90deg); }
 
 
-/* ── Chips ─────────────────────────────────────────────────────────────────── */
-.symptom-chip,.cause-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;
-    border-radius:9999px;font-size:.8rem;cursor:pointer;user-select:none;border:1.5px solid transparent;transition:all .18s;}
-.symptom-chip{background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;}
-.symptom-chip.selected{background:#1d4ed8;color:#fff;}
-.cause-chip{background:#fff7ed;color:#c2410c;border-color:#fed7aa;}
-.cause-chip.selected{background:#c2410c;color:#fff;}
-body.theme-dark .symptom-chip{background:rgba(29,78,216,.15);color:#93c5fd;border-color:#1d4ed8;}
-body.theme-dark .symptom-chip.selected{background:#1d4ed8;color:#fff;}
-body.theme-dark .cause-chip{background:rgba(194,65,12,.15);color:#fdba74;border-color:#c2410c;}
-body.theme-dark .cause-chip.selected{background:#c2410c;color:#fff;}
+/* ── Guidance cards in the Alert Details dialog (same look as the guide page) ── */
+.dg-card{border:1px solid var(--c-border);border-left:4px solid var(--c-accent);border-radius:8px;background:var(--c-bg);padding:8px 12px 9px;}
+.dg-symptoms{--c-accent:#d97706;--c-bg:#fffbeb;--c-border:#fde68a;--c-title:#92400e;}
+.dg-causes{--c-accent:#e11d48;--c-bg:#fff1f2;--c-border:#fecdd3;--c-title:#9f1239;}
+.dg-todo{--c-accent:#059669;--c-bg:#ecfdf5;--c-border:#a7f3d0;--c-title:#065f46;}
+.dg-h{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--c-title);margin:0 0 4px;}
+.dg-h .n{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9999px;background:var(--c-accent);color:#fff;font-size:10px;font-weight:700;letter-spacing:0;}
+.dg-card ul,.dg-card ol{margin:0;padding-left:17px;font-size:13px;color:#1f2937;line-height:1.4;overflow-wrap:anywhere;}
+.dg-card li{margin:0 0 2px;}
+.dg-card li::marker{color:var(--c-accent);font-weight:700;}
+body.theme-dark .dg-card ul,body.theme-dark .dg-card ol{color:#e2e8f0;}
+body.theme-dark .dg-symptoms{--c-bg:rgba(217,119,6,.12);--c-border:rgba(217,119,6,.35);--c-title:#fcd34d;}
+body.theme-dark .dg-causes{--c-bg:rgba(225,29,72,.12);--c-border:rgba(225,29,72,.35);--c-title:#fda4af;}
+body.theme-dark .dg-todo{--c-bg:rgba(5,150,105,.14);--c-border:rgba(5,150,105,.4);--c-title:#6ee7b7;}
 
 /* ── Chart panel ───────────────────────────────────────────────────────────── */
 .chart-panel{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);}
@@ -153,7 +163,6 @@ body.theme-dark .chart-panel{background:#0f172a;border-color:#334155;}
 body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
 
 #loadMoreBtn:disabled{opacity:.6;cursor:not-allowed;}
-.feedback-sent-badge{animation:fadeIn .4s;}
 @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 </style>
 
@@ -214,6 +223,7 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
                 </button>
                 <div>
                     <label class="block text-xs font-medium text-gray-600 mb-1">Start Date</label>
+                    {% if dtc_code %}<input type="hidden" name="dtc_code" value="{{ dtc_code }}">{% endif %}
                     <input type="date" name="start_date" id="startDateInput" value="{{ start_date }}"
                            class="border border-gray-300 rounded-md px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
@@ -236,7 +246,7 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
             <div class="flex items-end gap-1.5 flex-wrap">
                 <span class="text-xs font-medium text-gray-500 self-center mr-0.5">Quick:</span>
                 {% for label, val in quick_ranges %}
-                <a href="?quick_range={{ val }}&vehicle_number={{ vehicle_number }}"
+                <a href="?quick_range={{ val }}&vehicle_number={{ vehicle_number }}{% if dtc_code %}&dtc_code={{ dtc_code|urlencode }}{% endif %}"
                    onclick="document.getElementById('loadingOverlay').classList.remove('hidden')"
                    class="quick-btn text-xs px-3 py-1.5 rounded-md border font-medium transition
                           {% if quick_range == val %}active bg-blue-600 text-white border-blue-600
@@ -368,6 +378,10 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
                     </span>
                 </h2>
                 {% if vehicle_number %}<p class="text-xs text-blue-600 mt-0.5">Vehicle: <strong>{{ vehicle_number }}</strong></p>{% endif %}
+                <p id="dataFreshness" class="hidden text-xs text-gray-400 mt-0.5" aria-live="polite">
+                    <span id="dataFreshnessText"></span>
+                    <button type="button" id="refreshDataBtn" onclick="refreshFleetData()" class="ml-1 text-blue-600 hover:text-blue-800 hover:underline disabled:opacity-50 disabled:no-underline" title="Fetch the latest data now">Refresh</button>
+                </p>
             </div>
             <div class="flex flex-wrap gap-2 items-center">
                 <div class="relative">
@@ -420,6 +434,13 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
             </div>
         </div>
 
+        <!-- Shown while the table is narrowed to one DTC code (guide link / ?dtc_code=) -->
+        <div id="unifiedBanner" class="{% if not dtc_code %}hidden{% endif %} px-4 py-2 border-b bg-blue-50 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-blue-800">
+            <span class="whitespace-nowrap">Showing only DTC code <strong class="font-mono" id="unifiedBannerCode">{{ dtc_code }}</strong></span>
+            <a id="unifiedBannerGuide" href="#" class="hidden whitespace-nowrap underline hover:text-blue-900">Resolution guide</a>
+            <button type="button" onclick="clearUnifiedFilter()" class="whitespace-nowrap font-semibold hover:text-blue-900" title="Show all codes">&times; Show all</button>
+        </div>
+
         <div class="overflow-x-auto">
             <table class="w-full text-sm" id="alertsTable">
                 <colgroup>
@@ -454,6 +475,19 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
                     </tr>
                 </tbody>
             </table>
+        </div>
+
+        <!-- Pagination -->
+        <div id="tablePager" class="hidden px-4 py-3 border-t flex flex-wrap items-center justify-between gap-3 text-xs text-gray-500">
+            <div id="pagerInfo" aria-live="polite"></div>
+            <div class="flex flex-wrap items-center gap-3">
+                <label class="flex items-center gap-1.5">Rows per page
+                    <select id="pageSizeSel" class="border border-gray-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option>10</option><option selected>25</option><option>50</option><option>100</option>
+                    </select>
+                </label>
+                <div id="pagerPages" class="flex items-center gap-1"></div>
+            </div>
         </div>
 
         <!-- Load More -->
@@ -503,27 +537,16 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
                 <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Description</p>
                 <p class="text-gray-700 text-sm" id="modalDescription">--</p>
             </div>
-            <div id="symptomsSection">
-                <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Symptoms <span class="normal-case font-normal text-gray-400">(select all that apply)</span></p>
-                <div class="flex flex-wrap gap-2" id="symptomsContainer"></div>
+            <div id="modalGuide" class="space-y-2.5">
+                <div id="symptomsSection" class="dg-card dg-symptoms"><h3 class="dg-h">Symptoms <span class="n" id="symptomsCount"></span></h3><div id="symptomsContainer"></div></div>
+                <div id="causesSection" class="dg-card dg-causes"><h3 class="dg-h">Possible causes <span class="n" id="causesCount"></span></h3><div id="causesContainer"></div></div>
+                <div id="stepsSection" class="dg-card dg-todo"><h3 class="dg-h">What to do <span class="n" id="stepsCount"></span></h3><div id="stepsContainer"></div></div>
+                <p id="noGuidance" class="hidden text-sm text-gray-500 bg-gray-50 rounded-lg px-3 py-2">There is no guidance for this code in the catalogue yet.</p>
             </div>
-            <div id="causesSection">
-                <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Possible Causes <span class="normal-case font-normal text-gray-400">(select all that apply)</span></p>
-                <div class="flex flex-wrap gap-2" id="causesContainer"></div>
-            </div>
-            <div id="feedbackStatus" class="hidden"></div>
         </div>
-        <div class="px-6 py-4 border-t flex-shrink-0 flex items-center justify-between">
-            <p class="text-xs text-gray-400">Select symptoms/causes, then send feedback</p>
-            <div class="flex gap-2">
-                <button onclick="closeAlertDetail()" class="px-4 py-2 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg">Close</button>
-                <button onclick="submitFeedback()" id="feedbackBtn"
-                        class="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-lg flex items-center gap-2">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/>
-                    </svg> Send Feedback
-                </button>
-            </div>
+        <div class="px-6 py-3 border-t flex-shrink-0 flex items-center justify-between">
+            <a id="modalGuideLink" href="#" class="hidden text-sm text-blue-600 hover:text-blue-800 hover:underline">Open in the resolution guide</a>
+            <button onclick="closeAlertDetail()" class="ml-auto px-4 py-2 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg">Close</button>
         </div>
     </div>
 </div>
@@ -649,6 +672,13 @@ const VEHICLE_NUMBER= "{{ vehicle_number|escapejs }}";
 // Project-prefixed, so this page always loads and downloads for ITS project, whatever another
 // browser tab has since switched the shared session to.
 const PROJECT_PREFIX     = "{{ project_prefix|escapejs }}";
+// Codes link to their guidance page (only for users who have that page).
+const GUIDE_URL         = "{% if '311' in user_page_codes %}{{ project_prefix|escapejs }}{% url 'vehicle:dtc_guide' %}{% endif %}";
+function guideLink(code){
+    const c = String(code||'').trim();
+    if(!c || !GUIDE_URL) return escHtml(c||'--');
+    return `<a href="${GUIDE_URL}?code=${encodeURIComponent(c)}" onclick="event.stopPropagation()" target="_blank" rel="noopener" class="text-blue-600 hover:text-blue-800 hover:underline" title="Open the resolution guide for ${escHtml(c)}">${escHtml(c)}</a>`;
+}
 const NEXT_PAGE_URL      = PROJECT_PREFIX + "{% url 'vehicle:vehicle_alerts_next_page' %}";
 const VEHICLE_SEARCH_URL = PROJECT_PREFIX + "{% url 'vehicle:vehicle_alerts_search' %}";
 const VEHICLE_EVENTS_URL = PROJECT_PREFIX + "{% url 'vehicle:vehicle_alerts_events' %}";
@@ -660,13 +690,15 @@ const NO_DATA = {{ no_data|yesno:"true,false" }};
 // column (Subsystem); every other project has none. The vendor's own code is never shown.
 const SPV = "{{ spv|escapejs }}";
 const IS_NAGPUR = SPV === 'NAGPUR';
-// The vendor's dtc_code is still used internally (grouping rows, the alarm filter cards and the
-// events request) but is never displayed. (HIDE_DTC_COL really means "no Subsystem column".)
+// Rows, the alarm filter cards and the events request are keyed by `code` (the unified DTC code). The
+// vendor's own code is not even sent to the browser. (HIDE_DTC_COL really means "no Subsystem column".)
 const HIDE_DTC_COL = !IS_NAGPUR;
 const TABLE_COLS = HIDE_DTC_COL ? 9 : 10;
 
 // ── State ────────────────────────────────────────────────────────────────────
 let activeDtcCode    = null;   // filter by DTC code card
+// ?dtc_code=<unified code> (from the guide page): show only that code until cleared
+let activeUnified    = "{{ dtc_code|escapejs }}".trim().toUpperCase() || null;
 let dtcPanelVisible  = true;
 let expandedKeys     = new Set(); // "VN__DTC" keys that are expanded
 // "Unknown" = the fault has no severity yet (common for EKA VCU/HVAC faults).
@@ -684,6 +716,25 @@ function defaultSeverities(sc){
 }
 // Symptoms/causes come from the DTC catalogue by unified code (events don't carry them).
 let SYMPTOMS_BY_CODE = {};
+// The catalogue writes precautions as one run-on text ("1. Reset. 2. Check the wiring."): split it into steps.
+function splitSteps(text){
+    text = String(text||'').trim();
+    if(!text) return [];
+    if(!text.startsWith('1.')) return [text];
+    const re = /(\d{1,2})\.\s+([\s\S]*?)(?=\s+\d{1,2}\.\s+|\s*$)/g, found = [];
+    let m;
+    while((m = re.exec(text))) found.push([+m[1], m[2].trim()]);
+    if(found.length < 2 || found.some((f,i)=>f[0] !== i+1)) return [text];
+    return found.map(f=>f[1]).filter(Boolean);
+}
+function stepsFor(a){
+    const e = SYMPTOMS_BY_CODE[String(a.unified_dtc_code||'').toUpperCase()];
+    return splitSteps(a.precautions || (e && e.precautions) || '');
+}
+function guidanceList(items, ordered){
+    const tag = ordered ? 'ol' : 'ul', style = ordered ? 'decimal' : 'disc';
+    return `<${tag} style="list-style:${style}">${items.map(i=>`<li>${escHtml(i)}</li>`).join('')}</${tag}>`;
+}
 function symptomsFor(a, key){
     if(Array.isArray(a[key]) && a[key].length) return a[key];
     const e = SYMPTOMS_BY_CODE[String(a.unified_dtc_code||'').toUpperCase()];
@@ -763,13 +814,13 @@ function sessionBounds(o){
 // no name; a code is never shown, so label it generically instead.
 function _isUnnamed(i){
     const n=(i&&i.name||'').toString().trim();
-    return !n || n===i.dtc_code;
+    return !n || n===i.code;
 }
 function alarmLabel(item){
     if(!_isUnnamed(item)) return formatDtcName(item.name.toString().trim());
     // Codes are hidden, so number unnamed alarms to keep the cards distinguishable.
     const unnamed=(typeof COUNTS_LIST!=='undefined'&&COUNTS_LIST||[]).filter(_isUnnamed);
-    const idx=unnamed.findIndex(i=>i.dtc_code===item.dtc_code);
+    const idx=unnamed.findIndex(i=>i.code===item.code);
     return (unnamed.length>1 && idx>=0) ? 'Unnamed alarm '+(idx+1) : 'Unnamed alarm';
 }
 function formatDtcName(name){
@@ -786,16 +837,16 @@ function formatDtcName(name){
     return s;
 }
 
-// ── Build grouped index: (vehicle × dtc_code) ────────────────────────────────
-// Returns Map<"VN__DTC", {vehicle, dtc_code, description, severity, system, subsystem, occurrences:[alertObj], symptoms, causes}>
+// ── Build grouped index: (vehicle × code) ────────────────────────────────
+// Returns Map<"VN__DTC", {vehicle, code, description, severity, system, subsystem, occurrences:[alertObj], symptoms, causes}>
 function buildGroupIndex(alerts){
     const map = new Map();
     alerts.forEach((a,idx) => {
-        const key = (a.vehicle_number||'?') + '__' + (a.dtc_code||'?');
+        const key = (a.vehicle_number||'?') + '__' + (a.code||'?');
         if(!map.has(key)){
             map.set(key, {
                 vehicle:    a.vehicle_number||'?',
-                dtc_code:   a.dtc_code||'?',
+                code:       a.code||'?',
                 description:a.description||'',
                 unified:    a.unified_dtc_code||'',
                 severity:   a.severity||'',
@@ -846,13 +897,13 @@ function renderDtcPanel(list, summaryOverride){
 
     displayList.forEach(item=>{
         const c=document.createElement('div');
-        c.className='dtc-card '+sevRagClass(item.severity)+(activeDtcCode===item.dtc_code?' active':'');
-        c.dataset.code=item.dtc_code;
+        c.className='dtc-card '+sevRagClass(item.severity)+(activeDtcCode===item.code?' active':'');
+        c.dataset.code=item.code;
         c.innerHTML=`<div class="dtc-count">${item.count.toLocaleString()}</div>
             <div class="dtc-info">
                 <div class="dtc-name" title="${escHtml(alarmLabel(item))}">${escHtml(alarmLabel(item))}</div>
             </div>`;
-        c.onclick=()=>clickDtcCard(item.dtc_code);
+        c.onclick=()=>clickDtcCard(item.code);
         wrap.appendChild(c);
     });
 }
@@ -918,6 +969,7 @@ function setChartVisible(on){
 // chart and an empty-but-headered table.
 function showNoDataForRange(msg){
     setChartVisible(false);
+    hidePager();
     const tbody=document.getElementById('alertsTbody');
     if(tbody) tbody.innerHTML=`<tr><td colspan="${TABLE_COLS}" class="px-6 py-16 text-center text-gray-400 text-sm">
         <div class="flex flex-col items-center gap-3">
@@ -942,6 +994,7 @@ function setChartLoading(on){
 }
 
 function showTableLoading(msg){
+    hidePager();
     const tbody=document.getElementById('alertsTbody');
     if(tbody) tbody.innerHTML=`<tr><td colspan="${TABLE_COLS}" class="px-6 py-10 text-center text-blue-500 text-sm">
         <span class="inline-flex items-center gap-2">
@@ -955,7 +1008,7 @@ function buildFleetChartData(groupIndex){
     const vehicleSev = {};
     groupIndex.forEach(grp => {
         // Respect the active DTC card filter so the chart matches the table
-        if(activeDtcCode && !_dtcMatch(grp.dtc_code, activeDtcCode)) return;
+        if(activeDtcCode && !_dtcMatch(grp.code, activeDtcCode)) return;
         const v = grp.vehicle;
         if(!vehicleSev[v]) vehicleSev[v] = {Critical:0,High:0,Medium:0,Low:0,Unknown:0};
         const sev = (grp.severity==='Med'?'Medium':grp.severity)||'Unknown';
@@ -1069,18 +1122,21 @@ function renderFleetChart(){
 }
 
 // ── Table Rendering ───────────────────────────────────────────────────────────
-function renderTable(){
-    const tbody=document.getElementById('alertsTbody');
-    const lr=document.getElementById('loadingRow'); if(lr) lr.remove();
-    tbody.innerHTML='';
-    expandedKeys.clear();
-    _lazyLoaded.clear();
+// Earliest / latest timestamp of a group (summary rows carry both directly)
+const grpFirst = g => g.first_ts || g.occurrences.reduce((m,o)=>{const t=o.event_timestamp_dt||o.event_timestamp_iso||'';return(t&&(!m||t<m))?t:m;},'');
+const grpLast  = g => g.last_ts  || g.occurrences.reduce((m,o)=>{const t=o.event_timestamp_dt||o.event_timestamp_iso||'';return(t&&(!m||t>m))?t:m;},'');
 
-    // Earliest / latest timestamp of a group (summary rows carry both directly)
-    const grpFirst = g => g.first_ts || g.occurrences.reduce((m,o)=>{const t=o.event_timestamp_dt||o.event_timestamp_iso||'';return(t&&(!m||t<m))?t:m;},'');
-    const grpLast  = g => g.last_ts  || g.occurrences.reduce((m,o)=>{const t=o.event_timestamp_dt||o.event_timestamp_iso||'';return(t&&(!m||t>m))?t:m;},'');
+// ── Table: sort + filter over ALL rows, draw one page of them ──────────────────
+// Filtering works on the data (not on the drawn rows), so a search or filter always covers every page,
+// and only one page of rows is ever in the page itself.
+const PAGE_SIZES = [10, 25, 50, 100];
+let tablePageSize = 25;
+try{ const saved = +sessionStorage.getItem('dtcAlarmsPageSize'); if(PAGE_SIZES.includes(saved)) tablePageSize = saved; }catch(e){}
+let tablePage = 1;
+let FILTERED = [];      // every row passing the filters, in display order (all pages)
+let _sysKey = '';
 
-    // Sort groups: default by occurrence count (event mode) / last occurrence (summary mode) desc
+function _sortedGroups(){
     const groups = [...GROUP_INDEX.values()];
     if(currentSort.key==='count'){
         if(summaryMode) groups.sort((a,b)=>currentSort.dir==='asc'?(a.last_ts||'').localeCompare(b.last_ts||''):(b.last_ts||'').localeCompare(a.last_ts||''));
@@ -1114,6 +1170,67 @@ function renderTable(){
         if(summaryMode) groups.sort((a,b)=>(b.last_ts||'').localeCompare(a.last_ts||''));
         else groups.sort((a,b)=>b.occurrences.length-a.occurrences.length);
     }
+    return groups;
+}
+
+// What the table search matches: vehicle, description, DTC code, severity, system and subsystem.
+function _groupText(grp){
+    if(grp._text === undefined){
+        grp._text = [grp.vehicle, grp.description, grp.unified, grp.severity,
+                     String(grp.system||'').replace(/_/g,' '), String(grp.subsystem||'').replace(/_/g,' ')]
+            .join(' ').toLowerCase();
+    }
+    return grp._text;
+}
+const KNOWN_SEVS = new Set(['Critical','High','Medium','Med','Low','Unknown']);
+function _groupVisible(grp, sysF, q){
+    const sev = grp.severity || '';
+    const sevOk = !KNOWN_SEVS.has(sev) || activeSeverities.size===0 || activeSeverities.has(sev) || (activeSeverities.has('Medium') && sev==='Med');
+    if(!sevOk) return false;
+    if(sysF!=='all' && (grp.system||'')!==sysF) return false;
+    if(activeDtcCode && !_dtcMatch(grp.code, activeDtcCode)) return false;
+    if(activeUnified && String(grp.unified||'').toUpperCase()!==activeUnified) return false;
+    return !q || _groupText(grp).includes(q);
+}
+
+// Re-sort and re-filter everything, then draw. ``resetPage``: filters/sort changed, so go back to page 1.
+function rebuildTable(resetPage){
+    const sysEl = document.getElementById('systemFilter');
+    const q = (document.getElementById('tableSearch')?.value||'').toLowerCase().trim();
+    const all = _sortedGroups();
+
+    // The System dropdown lists every system in the data (not only those passing the other filters).
+    const systems = [...new Set(all.map(g=>g.system).filter(Boolean))].sort();
+    const key = systems.join('|');
+    if(sysEl && key !== _sysKey){
+        const keep = sysEl.value;
+        while(sysEl.options.length>1) sysEl.remove(1);
+        systems.forEach(s=>{const o=document.createElement('option');o.value=s;o.textContent=s.replace(/_/g,' ');sysEl.appendChild(o);});
+        sysEl.value = systems.includes(keep) ? keep : 'all';
+        _sysKey = key;
+    }
+    const sysF = sysEl ? sysEl.value : 'all';
+
+    FILTERED = all.filter(g=>_groupVisible(g, sysF, q));
+    if(resetPage) tablePage = 1;
+    drawPage(q, sysF);
+}
+
+function hidePager(){ document.getElementById('tablePager')?.classList.add('hidden'); }
+
+function drawPage(q, sysF){
+    const tbody=document.getElementById('alertsTbody'); if(!tbody) return;
+    const lr=document.getElementById('loadingRow'); if(lr) lr.remove();
+    tbody.innerHTML='';
+    expandedKeys.clear();
+    _lazyLoaded.clear();
+
+    const total = FILTERED.length;
+    const pages = Math.max(1, Math.ceil(total / tablePageSize));
+    if(tablePage > pages) tablePage = pages;
+    if(tablePage < 1) tablePage = 1;
+    const start = (tablePage-1) * tablePageSize;
+    const slice = FILTERED.slice(start, start + tablePageSize);
 
     // Last column shows Occurrences (event mode) or Time Since (summary
     // mode) — summary rows have no count, only first/last occurrence, and
@@ -1128,18 +1245,18 @@ function renderTable(){
     // Sub-rows are shown expanded immediately instead.
     const isVehicleView = !!(VEHICLE_NUMBER || _liveSearchActive);
 
-    const sevSet=new Set(); const sysSet=new Set();
-    groups.forEach(grp=>{
-        if(grp.severity) sevSet.add(grp.severity);
-        if(grp.system) sysSet.add(grp.system);
-        const key=grp.vehicle+'__'+grp.dtc_code;
+    // thousands of rows: build them off-screen and attach once, instead of touching the live table per row
+    const frag=document.createDocumentFragment();
+    slice.forEach(grp=>{
+        const key=grp.vehicle+'__'+grp.code;
         // Primary group row
         const tr=document.createElement('tr');
         tr.className='group-row';
         tr.dataset.grpKey=key;
         tr.dataset.severity=grp.severity;
         tr.dataset.system=grp.system;
-        tr.dataset.dtcCode=grp.dtc_code;
+        tr.dataset.code=grp.code;
+        tr.dataset.unified=String(grp.unified||'').toUpperCase();
         tr.dataset.vehicle=grp.vehicle;
         const sev=grp.severity||'--';
         const firstTs = grpFirst(grp);
@@ -1178,7 +1295,7 @@ function renderTable(){
                    class="text-blue-600 hover:text-blue-800 hover:underline">${escHtml(grp.vehicle)}</a>
             </td>
             <td class="px-3 py-3 text-gray-700 wrap-cell" title="${escHtml(grp.description)}">${escHtml(grp.description||'--')}</td>
-            <td class="px-3 py-3 font-mono text-xs text-gray-600 wrap-cell" title="${escHtml(grp.unified)}">${escHtml(grp.unified||'--')}</td>
+            <td class="px-3 py-3 font-mono text-xs text-gray-600 wrap-cell" title="${escHtml(grp.unified)}">${guideLink(grp.unified)}</td>
             <td class="px-3 py-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-xs font-semibold ${sevClass(sev)}">${escHtml(sev)}</span></td>
             <td class="px-3 py-3 text-xs text-gray-500 capitalize whitespace-nowrap">${escHtml((grp.system||'--').replace(/_/g,' '))}</td>
             ${extraCell}
@@ -1189,26 +1306,89 @@ function renderTable(){
         tr.addEventListener('click', e=>{
             if(!e.target.closest('.expand-btn')) openAlertDetail(grp.occurrences[0]._idx);
         });
-        tbody.appendChild(tr);
+        frag.appendChild(tr);
 
         // Event mode: occurrence sub-rows are available immediately.
         // Summary mode: they are lazily fetched on expand (see toggleGroup).
         // Single-vehicle results show just the group row — no per-occurrence
         // breakdown underneath.
         if(!summaryMode && !isVehicleView){
-            makeSubRows(key, grp.occurrences, o=>'a'+o._idx).forEach(sub=>tbody.appendChild(sub));
+            makeSubRows(key, grp.occurrences, o=>'a'+o._idx).forEach(sub=>frag.appendChild(sub));
         }
     });
+    tbody.appendChild(frag);
 
-    // Update system filter options
-    const sel=document.getElementById('systemFilter');
-    while(sel.options.length>1) sel.remove(1);
-    [...sysSet].sort().forEach(s=>{const o=document.createElement('option');o.value=s;o.textContent=s.replace(/_/g,' ');sel.appendChild(o);});
+    // Counts describe everything that passes the filters, not just this page
+    updateUnifiedBanner();
+    const vc=document.getElementById('visibleCount'); if(vc) vc.textContent=total;
+    const vvc=document.getElementById('vehicleCount'); if(vvc) vvc.textContent=new Set(FILTERED.map(g=>g.vehicle)).size;
 
-    applyFilters();
+    // Empty-state row: say WHY nothing is visible instead of a blank table
+    document.getElementById('noResultsRow')?.remove();
+    if(total===0 && GROUP_INDEX.size>0){
+        const hints=[];
+        if(activeUnified) hints.push(`DTC code ${escHtml(activeUnified)}`);
+        if(activeDtcCode){ const sel=(COUNTS_LIST||[]).find(i=>_dtcMatch(i.code,activeDtcCode)); hints.push(sel ? `alarm “${escHtml(alarmLabel(sel))}”` : 'the selected alarm'); }
+        if(activeSeverities.size && activeSeverities.size<ALL_SEVS.length) hints.push([...activeSeverities].join('/')+' severity');
+        if(sysF!=='all') hints.push(`system “${escHtml(sysF)}”`);
+        if(q) hints.push(`search “${escHtml(q)}”`);
+        const noRow=document.createElement('tr');
+        noRow.id='noResultsRow';
+        noRow.innerHTML=`<td colspan="${TABLE_COLS}" class="px-6 py-10 text-center text-gray-400 text-sm">
+            No alarms match the current filters${hints.length?` (${hints.join(' + ')})`:''}.
+            <button onclick="resetAllFilters()" class="ml-2 text-blue-500 hover:text-blue-700 hover:underline text-sm">Reset filters</button>
+        </td>`;
+        tbody.appendChild(noRow);
+    }
+    drawPager(total, pages, start, slice.length);
+}
+
+// 1 … 4 5 6 … 20: at most seven slots
+function _pageItems(page, pages){
+    if(pages <= 7) return Array.from({length: pages}, (_, i)=>i+1);
+    const items=[1], from=Math.max(2,page-1), to=Math.min(pages-1,page+1);
+    if(from>2) items.push('…');
+    for(let p=from;p<=to;p++) items.push(p);
+    if(to<pages-1) items.push('…');
+    items.push(pages);
+    return items;
+}
+function drawPager(total, pages, start, shown){
+    const box=document.getElementById('tablePager'); if(!box) return;
+    if(!total){ box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    document.getElementById('pagerInfo').textContent =
+        `Showing ${(start+1).toLocaleString()}–${(start+shown).toLocaleString()} of ${total.toLocaleString()} alarm type${total===1?'':'s'}`;
+    const host=document.getElementById('pagerPages');
+    if(pages<=1){ host.innerHTML=''; return; }
+    const btn=(label,page,opts={})=>`<button type="button" class="pg-btn${opts.current?' current':''}" data-page="${page}"${opts.disabled?' disabled':''}${opts.current?' aria-current="page"':''}${opts.aria?` aria-label="${opts.aria}"`:''}>${label}</button>`;
+    host.innerHTML = btn('‹', tablePage-1, {disabled: tablePage===1, aria:'Previous page'}) +
+        _pageItems(tablePage, pages).map(p=> p==='…' ? '<span class="px-1 text-gray-400">…</span>' : btn(p, p, {current: p===tablePage})).join('') +
+        btn('›', tablePage+1, {disabled: tablePage===pages, aria:'Next page'});
+}
+function goToPage(p){
+    tablePage = p;
+    drawPage((document.getElementById('tableSearch')?.value||'').toLowerCase().trim(), document.getElementById('systemFilter')?.value||'all');
+    document.getElementById('alertsTable')?.scrollIntoView({block:'start', behavior:'smooth'});
+}
+document.getElementById('pagerPages')?.addEventListener('click', e=>{
+    const b=e.target.closest('[data-page]');
+    if(b && !b.disabled) goToPage(parseInt(b.dataset.page,10));
+});
+document.getElementById('pageSizeSel')?.addEventListener('change', function(){
+    tablePageSize = parseInt(this.value,10) || 25;
+    try{ sessionStorage.setItem('dtcAlarmsPageSize', String(tablePageSize)); }catch(e){}
+    tablePage = 1;
+    rebuildTable(true);
+});
+{ const sel=document.getElementById('pageSizeSel'); if(sel) sel.value = String(tablePageSize); }
+
+// Data changed (loaded, searched, sorted...): rebuild, keep the current page, then update the chart.
+function renderTable(){
+    rebuildTable(false);
     // Chart only exists for the fleet summary view — a single vehicle or an
     // active DTC card selection shows just the table.
-    if(VEHICLE_NUMBER || _liveSearchActive || activeDtcCode){
+    if(VEHICLE_NUMBER || _liveSearchActive || activeDtcCode || activeUnified){
         setChartVisible(false);
     } else {
         setChartVisible(true);
@@ -1275,14 +1455,14 @@ async function lazyLoadOccurrences(key, btn){
             vehicle_number: grp.vehicle,
             start_date: startDate,
             end_date:   endDate,
-            dtc_code:   grp.dtc_code,
+            code:       grp.code,
         });
         const resp = await fetch(VEHICLE_EVENTS_URL + '?' + params);
         if(!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
         if(!data.success) throw new Error(data.error || 'Failed to load events');
-        // Endpoint filters by dtc_code server-side; filter again in case the API ignored it
-        const events = (data.alerts || []).filter(a => (a.dtc_code||'') === grp.dtc_code);
+        // The endpoint filters by code server-side; filter again to be safe
+        const events = (data.alerts || []).filter(a => (a.code||'') === grp.code);
         const withRefs = events.map(ev => { LAZY_STORE.push(ev); return {...ev, _lazyIdx: LAZY_STORE.length-1}; });
         if(row){
             const subs = makeSubRows(key, withRefs, o=>'l'+o._lazyIdx);
@@ -1366,55 +1546,29 @@ function clearSeverityFilter(){
     updateChartSeverityVisibility();
     applyFilters();
 }
-function applyFilters(){
-    const sysF=document.getElementById('systemFilter').value;
-    const q=(document.getElementById('tableSearch')?.value||'').toLowerCase().trim();
-    const tbody=document.getElementById('alertsTbody'); if(!tbody) return;
+// A filter or the search changed: filter every row, back to page 1.
+function applyFilters(){ rebuildTable(true); }
 
-    const primaryRows=tbody.querySelectorAll('tr.group-row');
-    let visible=0; const visibleVehicles=new Set();
-    primaryRows.forEach(pr=>{
-        const sev=pr.dataset.severity||'';
-        const sys=pr.dataset.system||'';
-        const dtc=pr.dataset.dtcCode||'';
-        const veh=pr.dataset.vehicle||'';
-        const text=pr.textContent.toLowerCase();
-        const KNOWN_SEVS=new Set(['Critical','High','Medium','Med','Low','Unknown']);
-        const sevOk=!KNOWN_SEVS.has(sev)||activeSeverities.size===0||activeSeverities.has(sev)||(activeSeverities.has('Medium')&&sev==='Med');
-        const sysOk=sysF==='all'||sys===sysF;
-        const dtcOk=!activeDtcCode||_dtcMatch(dtc,activeDtcCode);
-        const qOk=!q||text.includes(q)||veh.toLowerCase().includes(q);
-        const show=sevOk&&sysOk&&dtcOk&&qOk;
-        pr.style.display=show?'':'none';
-        if(show){visible++;visibleVehicles.add(veh);}
-        const key=pr.dataset.grpKey;
-        tbody.querySelectorAll(`tr.sub-row[data-grp-key="${key}"]`).forEach(sr=>{
-            sr.style.display=(show&&expandedKeys.has(key))?'':'none';
-        });
-    });
-    const vc=document.getElementById('visibleCount'); if(vc) vc.textContent=visible;
-    const vvc=document.getElementById('vehicleCount'); if(vvc) vvc.textContent=visibleVehicles.size;
-
-    // Empty-state row: say WHY nothing is visible instead of a blank table
-    document.getElementById('noResultsRow')?.remove();
-    if(visible===0 && primaryRows.length>0){
-        const hints=[];
-        if(activeDtcCode){ const sel=(COUNTS_LIST||[]).find(i=>_dtcMatch(i.dtc_code,activeDtcCode)); hints.push(sel ? `alarm “${escHtml(alarmLabel(sel))}”` : 'the selected alarm'); }
-        if(activeSeverities.size && activeSeverities.size<ALL_SEVS.length) hints.push([...activeSeverities].join('/')+' severity');
-        if(sysF!=='all') hints.push(`system “${escHtml(sysF)}”`);
-        if(q) hints.push(`search “${escHtml(q)}”`);
-        const noRow=document.createElement('tr');
-        noRow.id='noResultsRow';
-        noRow.innerHTML=`<td colspan="${TABLE_COLS}" class="px-6 py-10 text-center text-gray-400 text-sm">
-            No alarms match the current filters${hints.length?` (${hints.join(' + ')})`:''}.
-            <button onclick="resetAllFilters()" class="ml-2 text-blue-500 hover:text-blue-700 hover:underline text-sm">Reset filters</button>
-        </td>`;
-        tbody.appendChild(noRow);
-    }
+// Banner shown while the page is narrowed to one DTC code (the guide link, or ?dtc_code=)
+function updateUnifiedBanner(){
+    const box=document.getElementById('unifiedBanner'); if(!box) return;
+    box.classList.toggle('hidden',!activeUnified);
+    if(!activeUnified) return;
+    document.getElementById('unifiedBannerCode').textContent=activeUnified;
+    const g=document.getElementById('unifiedBannerGuide');
+    if(g){ if(GUIDE_URL){ g.href=GUIDE_URL+'?code='+encodeURIComponent(activeUnified); g.classList.remove('hidden'); } else g.classList.add('hidden'); }
+}
+function clearUnifiedFilter(){
+    activeUnified=null;
+    document.querySelector('#filterForm input[name="dtc_code"]')?.remove();   // so the date controls don't bring it back
+    try{ const u=new URL(window.location.href); u.searchParams.delete('dtc_code'); window.history.replaceState(null,'',u.toString()); }catch(e){}
+    if(!VEHICLE_NUMBER && !_liveSearchActive && !activeDtcCode){ setChartVisible(true); renderFleetChart(); }
+    applyFilters();
 }
 
 function resetAllFilters(){
     activeDtcCode=null;
+    activeUnified=null;
     document.getElementById('clearDtcBtn')?.classList.add('hidden');
     document.querySelectorAll('.dtc-card').forEach(c=>c.classList.remove('active'));
     activeSeverities=new Set(ALL_SEVS);
@@ -1432,6 +1586,7 @@ let currentSort={key:'sev',dir:'asc'};   // default: Critical → High → Mediu
 function sortTable(key){
     currentSort.dir=(currentSort.key===key&&currentSort.dir==='desc')?'asc':'desc';
     currentSort.key=key;
+    tablePage=1;
     renderTable();
 }
 
@@ -1476,7 +1631,7 @@ function _openDetail(a){
     document.getElementById('modalSubtitle').textContent=a.vehicle_number||'';
     document.getElementById('modalVehicle').textContent=a.vehicle_number||'--';
     document.getElementById('modalDescription').textContent=a.description||'--';
-    document.getElementById('modalUnified').textContent=a.unified_dtc_code||'--';
+    document.getElementById('modalUnified').innerHTML=guideLink(a.unified_dtc_code);
     document.getElementById('modalSystem').textContent=(a.system||'--').replace(/_/g,' ');
     document.getElementById('modalSubsystem').textContent=(a.subsystem||'--').replace(/_/g,' ');
     const sev=a.severity||'--';
@@ -1495,20 +1650,17 @@ function _openDetail(a){
     document.getElementById('modalReceivedWrap').classList.toggle('hidden', !a.received_at);
     document.getElementById('modalReceived').textContent=a.received_at?fmtDateTime(a.received_at):'--';
 
-    const symsEl=document.getElementById('symptomsContainer'); symsEl.innerHTML='';
-    const syms=symptomsFor(a,'symptoms');
-    document.getElementById('symptomsSection').classList.toggle('hidden',!syms.length);
-    syms.forEach(s=>{const c=document.createElement('button');c.type='button';c.className='symptom-chip';c.innerHTML=`<span>${escHtml(s)}</span>`;c.onclick=()=>c.classList.toggle('selected');symsEl.appendChild(c);});
-
-    const causesEl=document.getElementById('causesContainer'); causesEl.innerHTML='';
-    const caus=symptomsFor(a,'causes');
-    document.getElementById('causesSection').classList.toggle('hidden',!caus.length);
-    caus.forEach(c=>{const ch=document.createElement('button');ch.type='button';ch.className='cause-chip';ch.innerHTML=`<span>${escHtml(c)}</span>`;ch.onclick=()=>ch.classList.toggle('selected');causesEl.appendChild(ch);});
-
-    document.getElementById('feedbackStatus').innerHTML=''; document.getElementById('feedbackStatus').classList.add('hidden');
-    const fbBtn=document.getElementById('feedbackBtn');
-    fbBtn.disabled=false; fbBtn.classList.remove('opacity-50','cursor-not-allowed');
-    fbBtn.innerHTML=`<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg> Send Feedback`;
+    // Symptoms, possible causes and what to do: the same three blocks as the guide page.
+    const syms = symptomsFor(a,'symptoms'), caus = symptomsFor(a,'causes'), steps = stepsFor(a);
+    [['symptoms', syms, false], ['causes', caus, false], ['steps', steps, true]].forEach(([k, items, ordered])=>{
+        document.getElementById(k+'Section').classList.toggle('hidden', !items.length);
+        document.getElementById(k+'Count').textContent = items.length || '';
+        document.getElementById(k+'Container').innerHTML = items.length ? guidanceList(items, ordered) : '';
+    });
+    document.getElementById('noGuidance').classList.toggle('hidden', !!(syms.length || caus.length || steps.length));
+    const gl = document.getElementById('modalGuideLink'), uc = String(a.unified_dtc_code||'').trim();
+    gl.classList.toggle('hidden', !(GUIDE_URL && uc));
+    if(GUIDE_URL && uc) gl.href = GUIDE_URL + '?code=' + encodeURIComponent(uc);
     document.getElementById('alertDetailModal').classList.remove('hidden');
     document.body.style.overflow='hidden';
 }
@@ -1516,32 +1668,16 @@ function closeAlertDetail(){
     document.getElementById('alertDetailModal').classList.add('hidden');
     document.body.style.overflow=''; currentAlert=null;
 }
-function submitFeedback(){
-    if(!currentAlert) return;
-    const a=currentAlert;
-    const selS=[...document.querySelectorAll('.symptom-chip.selected')].map(c=>c.querySelector('span').textContent);
-    const selC=[...document.querySelectorAll('.cause-chip.selected')].map(c=>c.querySelector('span').textContent);
-    console.log('[DTC Feedback]',{alert_id:a.id,vehicle_number:a.vehicle_number,dtc_code:a.dtc_code,selected_symptoms:selS,selected_causes:selC});
-    document.getElementById('feedbackStatus').classList.remove('hidden');
-    document.getElementById('feedbackStatus').innerHTML=`<div class="feedback-sent-badge flex items-center gap-2 bg-green-50 border border-green-200 text-green-700 rounded-lg px-4 py-2.5 text-sm"><svg class="w-4 h-4 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>Feedback submitted!</div>`;
-    const fbBtn=document.getElementById('feedbackBtn'); fbBtn.disabled=true; fbBtn.classList.add('opacity-50','cursor-not-allowed');
-}
-
 document.getElementById('alertDetailModal')?.addEventListener('click',function(e){if(e.target===this)closeAlertDetail();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeAlertDetail();});
 
 // ── CSV Download ─────────────────────────────────────────────────────────────
 function downloadTableCSV(){
-    const rows = document.querySelectorAll('#alertsTbody tr.group-row');
     // Mirrors the table: Subsystem for NAGPUR only, no DTC code anywhere. Event rows are sessions.
     const headers = ['Vehicle','Description','DTC Code','Severity','System', ...(HIDE_DTC_COL ? [] : ['Subsystem']), 'First Occurrence','Last Occurrence', ...(summaryMode ? [] : ['Sessions']),'Symptoms','Causes'];
     const lines = [headers.map(h=>`"${h}"`).join(',')];
 
-    rows.forEach(tr=>{
-        if(tr.style.display==='none') return;
-        const key  = tr.dataset.grpKey;
-        const grp  = GROUP_INDEX.get(key);
-        if(!grp) return;
+    FILTERED.forEach(grp=>{                     // every row passing the filters, on every page
         const firstTs = grp.first_ts;
         const cell = v => `"${String(v||'').replace(/"/g,'""')}"`;
         const extraVal = ((grp.subsystem||'').trim().toLowerCase() === (grp.system||'').trim().toLowerCase()) ? '' : grp.subsystem;
@@ -1709,7 +1845,7 @@ async function _doVehicleSearch(vehicleNumber){
 
         if(data.error && !ALL_ALERTS.length){
             console.error('Vehicle alerts search returned an error', data.error);
-            document.getElementById('alertsTbody').innerHTML =
+            hidePager(); document.getElementById('alertsTbody').innerHTML =
                 `<tr><td colspan="${TABLE_COLS}" class="px-6 py-8 text-center text-red-500 text-sm">We couldn't find alerts for this vehicle right now. Please try again.</td></tr>`;
             _updateSeverityCounts({critical:0,high:0,medium:0,low:0});
             return;
@@ -1738,7 +1874,7 @@ async function _doVehicleSearch(vehicleNumber){
     } catch(err){
         if(err.name==='AbortError') return;
         console.error('Vehicle alerts search failed', err);
-        document.getElementById('alertsTbody').innerHTML =
+        hidePager(); document.getElementById('alertsTbody').innerHTML =
             `<tr><td colspan="${TABLE_COLS}" class="px-6 py-8 text-center text-red-500 text-sm">Something went wrong while searching. Please try again.</td></tr>`;
     } finally{
         _setVehicleSpinner(false);
@@ -1785,53 +1921,169 @@ function _setupVehicleSearchDebounce(){
 }
 
 // ── Initial data load (deferred — the upstream API is slow) ──────────────────
-async function loadFleetData(){
-    setChartLoading(true);
-    showTableLoading('Building alarm summary…');
+// Two caches sit in front of the slow upstream API:
+//  * the server keeps a finished copy of each project + date range for a few minutes, so a second
+//    visit (anyone's) is a quick read;
+//  * this tab keeps the last copy it received (sessionStorage: gone when the tab closes, never shared
+//    between people). Coming back, reloading or pressing Back paints it at once, and the page then
+//    refreshes behind it. Only a COMPLETE result is ever kept.
+// The key carries a scope made on the server from this user, this login session and this project, so a
+// saved copy is never shown to anyone else who uses the tab later (a new login is a new scope) and never
+// crosses projects. Copies saved under any other scope are deleted when the page opens.
+const FLEET_SCOPE = "{{ fleet_scope|escapejs }}";
+const FLEET_SAVE_PREFIX = 'dtcAlarms:v3:' + FLEET_SCOPE + ':';
+const FLEET_SAVE_KEY = FLEET_SAVE_PREFIX + START_DATE + ':' + END_DATE;
+(function purgeOtherScopes(){
     try{
-        const params = new URLSearchParams({start_date: START_DATE, end_date: END_DATE});
-        const resp = await fetch(SUMMARY_DATA_URL + '?' + params);
-        if(!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const data = await resp.json();
-        if(!data.success && !(data.alerts||[]).length) throw new Error(data.error||'Unknown error');
-
-        ALL_ALERTS     = (data.alerts || []).map((a,i)=>({...a, _idx:i}));
-        SYMPTOMS_BY_CODE = data.symptoms_by_code || {};
-        COUNTS_LIST    = data.counts_list    || [];
-        COUNTS_BY_CODE = data.counts_by_code || {};
-        GROUP_INDEX    = buildGroupIndex(ALL_ALERTS);
-        loadedCount    = ALL_ALERTS.length;
-
-        // Fresh baseline for restoring after a live vehicle search
-        ORIG_ALERTS  = ALL_ALERTS.slice();
-        ORIG_COUNTS  = COUNTS_LIST.slice();
-        ORIG_BY_CODE = Object.assign({}, COUNTS_BY_CODE);
-
-        if(!ALL_ALERTS.length){
-            _updateSeverityCounts({critical:0,high:0,medium:0,low:0});
-            showNoDataForRange('No DTC events available for the selected date range.');
-            return;
+        for(let i = sessionStorage.length - 1; i >= 0; i--){
+            const k = sessionStorage.key(i);
+            if(k && k.indexOf('dtcAlarms:') === 0 && k.indexOf(FLEET_SAVE_PREFIX) !== 0) sessionStorage.removeItem(k);
         }
+    }catch(e){}
+})();
+const FLEET_SAVE_MAX_AGE_MS = 30 * 60 * 1000;
+const FLEET_SAVE_MAX_CHARS = 4000000;   // after compression; a tab may store roughly 5 MB in all
 
-        const sc = data.severity_counts || {};
-        _updateSeverityCounts(sc);
+// A busy fleet is several MB of JSON, more than a tab may store as-is, so it is gzipped (and base64'd
+// to fit a string). Browsers without CompressionStream keep only a small copy, or none.
+async function _gzipB64(text){
+    const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    let bin = '';
+    for(let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+}
+async function _gunzipB64(b64){
+    const bin = atob(b64);
+    const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(stream).text();
+}
+
+async function readSavedFleet(){
+    try{
+        const raw = sessionStorage.getItem(FLEET_SAVE_KEY);
+        if(!raw) return null;
+        const o = JSON.parse(raw);
+        if(!o || !o.body || Date.now() - o.savedAt > FLEET_SAVE_MAX_AGE_MS){ sessionStorage.removeItem(FLEET_SAVE_KEY); return null; }
+        return {savedAt: o.savedAt, body: o.enc === 'gz' ? await _gunzipB64(o.body) : o.body};
+    }catch(e){ try{ sessionStorage.removeItem(FLEET_SAVE_KEY); }catch(_){} return null; }
+}
+async function saveFleet(text){
+    try{
+        let enc = 'raw', body = text;
+        if(typeof CompressionStream === 'function'){ enc = 'gz'; body = await _gzipB64(text); }
+        if(body.length > FLEET_SAVE_MAX_CHARS){ sessionStorage.removeItem(FLEET_SAVE_KEY); return; }
+        sessionStorage.setItem(FLEET_SAVE_KEY, JSON.stringify({savedAt: Date.now(), enc: enc, body: body}));
+    }catch(e){ /* storage full or blocked: the page works without it */ }
+}
+function fmtClock(iso){
+    const d = new Date(iso);
+    if(!iso || isNaN(d)) return '';
+    return d.toLocaleTimeString('en-IN', {hour:'2-digit', minute:'2-digit', timeZone:'Asia/Kolkata'});
+}
+function showFreshness(text, busy){
+    const box = document.getElementById('dataFreshness'); if(!box) return;
+    box.classList.toggle('hidden', !text);
+    document.getElementById('dataFreshnessText').textContent = text || '';
+    const btn = document.getElementById('refreshDataBtn'); if(btn) btn.disabled = !!busy;
+}
+
+// Put a fleet payload on the page. ``refreshing`` = something is already on screen and the user may be
+// using it, so keep their severity choice and don't replace a live vehicle search.
+function applyFleetData(data, refreshing){
+    const alerts = (data.alerts || []).map((a,i)=>({...a, _idx:i}));
+    const counts = data.counts_list || [];
+    const byCode = data.counts_by_code || {};
+
+    if(refreshing && _liveSearchActive){
+        // a vehicle search is showing: only update what "clear search" will restore
+        ORIG_ALERTS = alerts.slice(); ORIG_COUNTS = counts.slice(); ORIG_BY_CODE = Object.assign({}, byCode);
+        return;
+    }
+
+    ALL_ALERTS     = alerts;
+    SYMPTOMS_BY_CODE = data.symptoms_by_code || {};
+    COUNTS_LIST    = counts;
+    COUNTS_BY_CODE = byCode;
+    GROUP_INDEX    = buildGroupIndex(ALL_ALERTS);
+    loadedCount    = ALL_ALERTS.length;
+
+    // Fresh baseline for restoring after a live vehicle search
+    ORIG_ALERTS  = ALL_ALERTS.slice();
+    ORIG_COUNTS  = COUNTS_LIST.slice();
+    ORIG_BY_CODE = Object.assign({}, COUNTS_BY_CODE);
+
+    if(!ALL_ALERTS.length){
+        _updateSeverityCounts({critical:0,high:0,medium:0,low:0});
+        showNoDataForRange('No DTC events available for the selected date range.');
+        return;
+    }
+
+    const sc = data.severity_counts || {};
+    _updateSeverityCounts(sc);
+    if(!refreshing){
         // Default severity focus: Critical/High when present, else Medium/Low
         activeSeverities = defaultSeverities(sc);
         syncSeverityToggles();
+    }
 
-        const summary = data.counts_summary || {};
-        const summaryEl = document.getElementById('dtcSummaryText');
-        if(summaryEl){
-            summaryEl.innerHTML = summary.total_events !== undefined
-                ? `${summary.total_events} total events &bull; ${summary.unique_alarms ?? COUNTS_LIST.length} unique alarms`
-                : '';
-            FLEET_DTC_SUMMARY = summaryEl.innerHTML;
+    const summary = data.counts_summary || {};
+    const summaryEl = document.getElementById('dtcSummaryText');
+    if(summaryEl){
+        summaryEl.innerHTML = summary.total_events !== undefined
+            ? `${summary.total_events} total events &bull; ${summary.unique_alarms ?? COUNTS_LIST.length} unique alarms`
+            : '';
+        FLEET_DTC_SUMMARY = summaryEl.innerHTML;
+    }
+    renderDtcPanel(COUNTS_LIST);
+    renderTable();
+}
+
+async function loadFleetData(force){
+    // ``force`` = the user pressed Refresh: keep what is on screen and ask the server for fresh data.
+    const saved = force ? null : await readSavedFleet();
+    let shown = null;
+    if(saved){
+        try{
+            shown = JSON.parse(saved.body);
+            if(shown.complete !== true) throw new Error('saved copy is not complete');
+            applyFleetData(shown, false);
+            showFreshness('Showing saved data from ' + fmtClock(shown.generated_at || saved.savedAt) + ' — refreshing…', true);
+        }catch(e){ shown = null; }
+    }
+    if(force){
+        showFreshness('Refreshing…', true);
+    } else if(!shown){
+        setChartLoading(true);
+        showTableLoading('Building alarm summary…');
+    }
+    const onScreen = !!shown || !!force;
+    try{
+        const params = new URLSearchParams({start_date: START_DATE, end_date: END_DATE});
+        if(force) params.set('refresh', '1');
+        const resp = await fetch(SUMMARY_DATA_URL + '?' + params);
+        if(!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const text = await resp.text();
+        const data = JSON.parse(text);
+        if(!data.success && !(data.alerts||[]).length) throw new Error(data.error||'Unknown error');
+
+        const unchanged = shown && data.generated_at && data.generated_at === shown.generated_at;
+        if(!unchanged) applyFleetData(data, onScreen);
+        if(data.complete === true) await saveFleet(text);     // only a complete result is kept
+        if(data.complete === false){
+            showFreshness('Some alarms may be missing: the data could not be loaded in full. Press Refresh to try again.', false);
+        } else {
+            showFreshness(data.generated_at ? 'Updated ' + fmtClock(data.generated_at) : '', false);
         }
-        renderDtcPanel(COUNTS_LIST);
-        renderTable();
     }catch(err){
         console.error('Failed to load fleet alerts', err);
-        document.getElementById('alertsTbody').innerHTML =
+        if(onScreen){
+            // something good is already on screen: keep it and say it may be out of date
+            showFreshness('Couldn’t refresh — showing the data loaded earlier.', false);
+            return;
+        }
+        hidePager(); document.getElementById('alertsTbody').innerHTML =
             `<tr><td colspan="${TABLE_COLS}" class="px-6 py-8 text-center text-red-500 text-sm">
                 We couldn't load the alerts right now. Please try again.
                 <button onclick="loadFleetData()" class="ml-2 text-blue-500 hover:text-blue-700 hover:underline">Retry</button>
@@ -1840,6 +2092,7 @@ async function loadFleetData(){
         setChartLoading(false);
     }
 }
+function refreshFleetData(){ loadFleetData(true); }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded',()=>{

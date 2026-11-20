@@ -102,21 +102,24 @@ class SessionFieldTests(SimpleTestCase):
 class CountsTests(SimpleTestCase):
     def test_alarms_are_named_from_description(self):
         result = {'success': True, 'data': {'results': [
-            {'dtc_code': '87.91', 'description': 'Ecompressor CMD Response Fault', 'severity': 'Unknown', 'count': 265}],
+            {'dtc_code': '87.91', 'unified_dtc_code': 'VCU-ECMP-CMDRSP', 'description': 'Ecompressor CMD Response Fault',
+             'severity': 'Unknown', 'count': 265}],
             'summary': {'total_events': 265, 'unique_alarms': 1}}}
         by_code, listing, summary = va._parse_counts(result, 'eka')
         self.assertEqual(listing[0]['name'], 'Ecompressor CMD Response Fault')
         self.assertEqual(listing[0]['severity'], 'Unknown')
         self.assertEqual(summary['unique_alarms'], 1)
-        self.assertEqual(by_code, {'87.91': 265})
+        self.assertEqual(by_code, {'VCU-ECMP-CMDRSP': 265})          # keyed by the unified code, not 87.91
+        self.assertEqual(listing[0]['code'], 'VCU-ECMP-CMDRSP')
+        self.assertNotIn('dtc_code', listing[0])
 
     def test_a_code_returned_twice_is_not_added_together(self):
         # each count is distinct vehicles, so the same vehicles would be counted twice
         result = {'success': True, 'data': {'results': [
-            {'dtc_code': 'X', 'description': 'A', 'severity': 'High', 'count': 7},
-            {'dtc_code': 'X', 'description': 'B', 'severity': 'Low', 'count': 9}]}}
+            {'unified_dtc_code': 'X-Y-Z', 'description': 'A', 'severity': 'High', 'count': 7},
+            {'unified_dtc_code': 'X-Y-Z', 'description': 'B', 'severity': 'Low', 'count': 9}]}}
         by_code, _, _ = va._parse_counts(result, 'eka')
-        self.assertEqual(by_code, {'X': 9})
+        self.assertEqual(by_code, {'X-Y-Z': 9})
 
     def test_severity_counts_keep_unknown(self):
         counts = va._new_severity_counts()

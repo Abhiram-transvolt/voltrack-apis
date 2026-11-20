@@ -1,0 +1,705 @@
+{% extends 'dashboard/base/base.html' %}
+{% load static %}
+
+{% block title %}DTC Resolution Guide - Voltrack{% endblock %}
+
+{% block content %}
+<style>
+/* ── Severity (same palette as the DTC Alarms page) ───────────────────────── */
+.sev-critical{background:#fee2e2;color:#b91c1c;}
+.sev-high    {background:#ffedd5;color:#c2410c;}
+.sev-medium  {background:#fef9c3;color:#a16207;}
+.sev-low     {background:#e0f2fe;color:#0369a1;}
+.sev-unknown {background:#f3f4f6;color:#4b5563;}
+
+.g-panel{background:#fff;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 1px 2px rgba(16,24,40,.05);}
+#guideRoot .hidden{display:none !important;}
+.g-toolbar{padding:12px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:10px;border-bottom:1px solid #e5e7eb;}
+.g-field{height:36px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#374151;font-size:13px;padding:0 10px;}
+.g-field:focus{outline:none;border-color:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.15);}
+.g-search{position:relative;flex:0 1 300px;min-width:200px;}
+.g-search input{width:100%;padding-left:34px;padding-right:30px;}
+.g-search .ico{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:#9ca3af;pointer-events:none;}
+#guideSearch::-webkit-search-cancel-button{display:none;}
+.g-seg{display:inline-flex;border:1px solid #d1d5db;border-radius:8px;overflow:hidden;height:36px;}
+.g-seg button{padding:0 12px;font-size:13px;font-weight:600;background:#fff;color:#4b5563;border:0;cursor:pointer;white-space:nowrap;}
+.g-seg button + button{border-left:1px solid #d1d5db;}
+.g-seg button.active{background:#1d4ed8;color:#fff;}
+.g-link{font-size:13px;color:#2563eb;background:none;border:0;cursor:pointer;padding:0 4px;}
+.g-link:hover{text-decoration:underline;}
+
+.g-table{width:100%;border-collapse:collapse;table-layout:fixed;}
+.g-table th{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#6b7280;text-align:left;padding:10px 14px;background:#f9fafb;border-bottom:1px solid #e5e7eb;}
+.g-table td{padding:12px 14px;vertical-align:top;border-bottom:1px solid #f0f1f3;font-size:13px;color:#374151;}
+.g-row{cursor:pointer;}
+.g-row:hover td{background:#f8fafc;}
+.g-row:focus-visible{outline:2px solid #3b82f6;outline-offset:-2px;}
+.g-row.open td{background:#eff6ff;border-bottom-color:#dbeafe;}
+.g-detail td{background:#fbfdff;padding:10px 14px 12px;}
+.g-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:600;color:#111827;font-size:13px;overflow-wrap:anywhere;}
+.g-sub{font-size:11px;color:#6b7280;margin-top:2px;}
+.g-wrap{overflow-wrap:anywhere;word-break:break-word;}
+.g-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;}
+.g-facts{font-size:12px;color:#6b7280;}
+.g-actions{display:flex;align-items:center;gap:6px;}
+.g-cards{display:grid;grid-template-columns:1fr 1fr 1.35fr;gap:10px;align-items:start;}
+@media (max-width:900px){.g-cards{grid-template-columns:1fr;}}
+.g-card{border:1px solid var(--c-border);border-left:4px solid var(--c-accent);border-radius:8px;background:var(--c-bg);padding:8px 12px 9px;}
+.g-card-symptoms{--c-accent:#d97706;--c-bg:#fffbeb;--c-border:#fde68a;--c-title:#92400e;}
+.g-card-causes{--c-accent:#e11d48;--c-bg:#fff1f2;--c-border:#fecdd3;--c-title:#9f1239;}
+.g-card-todo{--c-accent:#059669;--c-bg:#ecfdf5;--c-border:#a7f3d0;--c-title:#065f46;}
+.g-h{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--c-title);margin:0 0 4px;}
+.g-h .n{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9999px;background:var(--c-accent);color:#fff;font-size:10px;font-weight:700;letter-spacing:0;}
+.g-card ul,.g-card ol{margin:0;padding-left:17px;font-size:13px;color:#1f2937;line-height:1.4;}
+.g-card li{margin:0 0 2px;}
+.g-card li::marker{color:var(--c-accent);font-weight:700;}
+.badge{display:inline-flex;align-items:center;padding:2px 9px;border-radius:9999px;font-size:11px;font-weight:600;white-space:nowrap;}
+.badge-sys{background:#eef2ff;color:#4338ca;}
+.badge-new{background:#fef3c7;color:#92400e;}
+.vehicles{font-weight:600;color:#065f46;}
+.vehicles.none{font-weight:400;color:#9ca3af;}
+.g-btn{display:inline-flex;align-items:center;height:30px;padding:0 12px;font-size:12px;font-weight:500;border:1px solid #d1d5db;border-radius:7px;background:#fff;color:#374151;cursor:pointer;}
+.g-btn:hover{background:#f3f4f6;}
+.g-btn:disabled{opacity:.45;cursor:default;}
+mark.hit{background:#fde68a;color:inherit;border-radius:2px;padding:0 1px;}
+a.g-code{text-decoration:none;color:#1d4ed8;}
+a.g-code:hover{text-decoration:underline;}
+.g-codeline{display:flex;align-items:flex-start;gap:6px;}
+.g-copy{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-top:-2px;border:1px solid transparent;border-radius:6px;background:none;color:#9ca3af;cursor:pointer;}
+.g-copy:hover{background:#e5e7eb;color:#374151;}
+.g-copy.done{color:#059669;}
+.g-copy svg{width:14px;height:14px;}
+
+/* ── Loading: spinner + skeleton rows ─────────────────────────────────────── */
+@keyframes g-spin{to{transform:rotate(360deg);}}
+@keyframes g-shimmer{0%{background-position:200% 0;}100%{background-position:-200% 0;}}
+.g-spinner{width:18px;height:18px;border:2.5px solid #bfdbfe;border-top-color:#2563eb;border-radius:50%;animation:g-spin .8s linear infinite;flex:none;}
+.g-skel{height:12px;border-radius:6px;background:linear-gradient(90deg,#eef0f3 25%,#f8f9fb 37%,#eef0f3 63%);background-size:400% 100%;animation:g-shimmer 1.4s ease infinite;}
+.g-skel-row{display:grid;grid-template-columns:26% 1fr 13% 90px 70px;gap:18px;align-items:center;padding:16px 14px;border-bottom:1px solid #f0f1f3;}
+.g-loading-head{display:flex;align-items:center;gap:10px;padding:14px;font-size:13px;color:#4b5563;border-bottom:1px solid #f0f1f3;}
+.g-busy{opacity:.45;pointer-events:none;transition:opacity .15s;}
+@media (prefers-reduced-motion:reduce){.g-spinner,.g-skel{animation:none;}}
+@media (max-width:767px){.g-skel-row{grid-template-columns:1fr 80px;}.g-skel-row .sk-hide{display:none;}}
+
+.g-pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-top:1px solid #e5e7eb;}
+.g-pages{display:flex;align-items:center;gap:4px;}
+.g-pages button{min-width:32px;height:32px;padding:0 8px;font-size:13px;border:1px solid #d1d5db;border-radius:7px;background:#fff;color:#374151;cursor:pointer;}
+.g-pages button:hover:not(:disabled){background:#f3f4f6;}
+.g-pages button.current{background:#1d4ed8;border-color:#1d4ed8;color:#fff;font-weight:600;}
+.g-pages button:disabled{opacity:.4;cursor:default;}
+.g-pages .gap{padding:0 4px;color:#9ca3af;}
+
+.g-stat{padding:8px 14px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;min-width:110px;}
+.g-stat b{display:block;font-size:18px;line-height:1.2;color:#111827;}
+.g-stat span{font-size:11px;color:#6b7280;}
+
+@media (max-width:767px){
+    .g-table .col-sys,.g-table .col-veh{display:none;}
+    .g-search{flex:1 1 100%;}
+}
+
+/* ── Dark mode ─────────────────────────────────────────────────────────────── */
+body.theme-dark .g-panel,body.theme-dark .g-stat,body.theme-dark .g-field,body.theme-dark .g-seg button,
+body.theme-dark .g-btn,body.theme-dark .g-pages button{background:#0f172a;border-color:#334155;color:#cbd5e1;}
+body.theme-dark .g-seg,body.theme-dark .g-seg button + button{border-color:#334155;}
+body.theme-dark .g-seg button.active,body.theme-dark .g-pages button.current{background:#1d4ed8;border-color:#1d4ed8;color:#fff;}
+body.theme-dark .g-table th{background:#111827;border-color:#334155;color:#94a3b8;}
+body.theme-dark .g-table td{border-color:#1e293b;color:#cbd5e1;}
+body.theme-dark .g-row:hover td{background:#1e293b;}
+body.theme-dark .g-row.open td{background:#172554;}
+body.theme-dark .g-detail td{background:#0b1220;}
+body.theme-dark .g-code,body.theme-dark .g-stat b{color:#f1f5f9;}
+body.theme-dark a.g-code{color:#93c5fd;}
+body.theme-dark .g-copy:hover{background:#1e293b;color:#e2e8f0;}
+body.theme-dark .g-card ul,body.theme-dark .g-card ol{color:#e2e8f0;}
+body.theme-dark .g-card-symptoms{--c-bg:rgba(217,119,6,.12);--c-border:rgba(217,119,6,.35);--c-title:#fcd34d;}
+body.theme-dark .g-card-causes{--c-bg:rgba(225,29,72,.12);--c-border:rgba(225,29,72,.35);--c-title:#fda4af;}
+body.theme-dark .g-card-todo{--c-bg:rgba(5,150,105,.14);--c-border:rgba(5,150,105,.4);--c-title:#6ee7b7;}
+body.theme-dark .g-facts{color:#94a3b8;}
+body.theme-dark .g-pager,body.theme-dark .g-toolbar{border-color:#334155;}
+body.theme-dark .g-btn:hover,body.theme-dark .g-pages button:hover:not(:disabled){background:#1e293b;}
+body.theme-dark .text-gray-900,body.theme-dark .text-gray-800,body.theme-dark .text-gray-700,
+body.theme-dark .text-gray-600,body.theme-dark .text-gray-500{color:#cbd5e1 !important;}
+body.theme-dark .sev-critical{background:rgba(239,68,68,.18);color:#fca5a5;}
+body.theme-dark .sev-high{background:rgba(249,115,22,.18);color:#fdba74;}
+body.theme-dark .sev-medium{background:rgba(234,179,8,.18);color:#fcd34d;}
+body.theme-dark .sev-low{background:rgba(14,165,233,.18);color:#7dd3fc;}
+body.theme-dark .sev-unknown{background:rgba(148,163,184,.18);color:#cbd5e1;}
+body.theme-dark .badge-sys{background:rgba(99,102,241,.2);color:#c7d2fe;}
+body.theme-dark .badge-new{background:rgba(245,158,11,.2);color:#fcd34d;}
+body.theme-dark .vehicles{color:#6ee7b7;}
+body.theme-dark mark.hit{background:rgba(250,204,21,.35);color:#fff;}
+body.theme-dark .g-spinner{border-color:#1e3a8a;border-top-color:#60a5fa;}
+body.theme-dark .g-skel{background:linear-gradient(90deg,#1e293b 25%,#273449 37%,#1e293b 63%);background-size:400% 100%;}
+body.theme-dark .g-skel-row,body.theme-dark .g-loading-head{border-color:#1e293b;color:#cbd5e1;}
+</style>
+
+<div class="p-4 md:p-6 max-w-6xl mx-auto" id="guideRoot"
+     data-catalogue-url="{{ project_prefix }}{% url 'vehicle:dtc_guide_catalogue' %}"
+     data-fleet-url="{{ project_prefix }}{% url 'vehicle:dtc_guide_fleet' %}"
+     data-default-window="{{ default_window }}"
+     data-no-fleet="{{ no_fleet_data|yesno:'1,0' }}"
+     data-alerts-url="{% if not no_fleet_data and '301' in user_page_codes %}{{ project_prefix }}{% url 'vehicle:vehicle_alerts' %}{% endif %}">
+
+    <!-- Header -->
+    <div class="flex flex-wrap items-end justify-between gap-4 mb-4">
+        <div>
+            <h1 class="text-xl font-semibold text-gray-800">DTC Resolution Guide</h1>
+            <p class="text-sm text-gray-500 mt-0.5">What a fault code means, the likely causes and what to do &middot; <span class="font-medium">{{ spv_label }}</span></p>
+        </div>
+        <div class="flex gap-2 hidden" id="guideStats">
+            <div class="g-stat"><b id="statCodes">–</b><span>Codes in catalogue</span></div>
+            <div class="g-stat" id="statSeenBox"><b id="statSeen">–</b><span id="statSeenLabel">Seen in fleet</span></div>
+        </div>
+    </div>
+
+    <div class="g-panel">
+        <!-- Toolbar: search with its filters beside it -->
+        <div class="g-toolbar">
+            <div class="g-search">
+                <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="9" r="6"/><path d="M14 14l4 4" stroke-linecap="round"/></svg>
+                <input id="guideSearch" type="search" class="g-field" autocomplete="off" spellcheck="false"
+                       placeholder="Search code, symptom or cause…" aria-label="Search the DTC guide">
+                <button id="guideClear" type="button" class="hidden" aria-label="Clear search"
+                        style="position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;background:none;color:#9ca3af;font-size:18px;line-height:1;cursor:pointer">&times;</button>
+            </div>
+            <div class="g-seg" id="scopeSeg" role="group" aria-label="Which codes">
+                <button type="button" class="active" id="scopeSeen">Seen in fleet</button>
+                <button type="button" id="scopeAll">All codes</button>
+            </div>
+            <select id="systemSel" class="g-field" aria-label="System"><option value="">All systems</option></select>
+            <select id="sevSel" class="g-field" aria-label="Severity">
+                <option value="">All severities</option>
+                <option>Critical</option><option>High</option><option>Medium</option><option>Low</option><option>Unknown</option>
+            </select>
+            <select id="windowSel" class="g-field" aria-label="Fleet activity window">
+                {% for d in window_choices %}<option value="{{ d }}"{% if d == default_window %} selected{% endif %}>Last {{ d }} days</option>{% endfor %}
+            </select>
+            <select id="sortSel" class="g-field" aria-label="Sort">
+                <option value="relevance">Sort: Best match</option>
+                <option value="vehicles">Sort: Most vehicles</option>
+                <option value="severity">Sort: Severity</option>
+                <option value="code">Sort: Code A–Z</option>
+            </select>
+            <button type="button" class="g-link hidden" id="clearFilters">Clear filters</button>
+        </div>
+
+        <p id="guideNotice" class="hidden text-xs px-4 py-2 bg-amber-50 text-amber-800" style="border-bottom:1px solid #fde68a"></p>
+
+        <div id="guideLoading" role="status" aria-live="polite">
+            <div class="g-loading-head"><span class="g-spinner" aria-hidden="true"></span>Loading the DTC guide…</div>
+            <div aria-hidden="true">
+                <div class="g-skel-row"><div class="g-skel" style="width:80%"></div><div class="g-skel" style="width:70%"></div><div class="g-skel sk-hide" style="width:70%"></div><div class="g-skel sk-hide" style="width:60%"></div><div class="g-skel sk-hide" style="width:40%;justify-self:end"></div></div>
+                <div class="g-skel-row"><div class="g-skel" style="width:65%"></div><div class="g-skel" style="width:85%"></div><div class="g-skel sk-hide" style="width:60%"></div><div class="g-skel sk-hide" style="width:60%"></div><div class="g-skel sk-hide" style="width:40%;justify-self:end"></div></div>
+                <div class="g-skel-row"><div class="g-skel" style="width:75%"></div><div class="g-skel" style="width:60%"></div><div class="g-skel sk-hide" style="width:75%"></div><div class="g-skel sk-hide" style="width:60%"></div><div class="g-skel sk-hide" style="width:40%;justify-self:end"></div></div>
+                <div class="g-skel-row"><div class="g-skel" style="width:70%"></div><div class="g-skel" style="width:78%"></div><div class="g-skel sk-hide" style="width:55%"></div><div class="g-skel sk-hide" style="width:60%"></div><div class="g-skel sk-hide" style="width:40%;justify-self:end"></div></div>
+                <div class="g-skel-row"><div class="g-skel" style="width:85%"></div><div class="g-skel" style="width:66%"></div><div class="g-skel sk-hide" style="width:65%"></div><div class="g-skel sk-hide" style="width:60%"></div><div class="g-skel sk-hide" style="width:40%;justify-self:end"></div></div>
+                <div class="g-skel-row"><div class="g-skel" style="width:60%"></div><div class="g-skel" style="width:80%"></div><div class="g-skel sk-hide" style="width:70%"></div><div class="g-skel sk-hide" style="width:60%"></div><div class="g-skel sk-hide" style="width:40%;justify-self:end"></div></div>
+            </div>
+        </div>
+        <div id="guideError" class="hidden text-sm text-red-700 py-12 text-center">
+            <p id="guideErrorText"></p>
+            <button type="button" id="guideRetry" class="g-btn mt-3">Try again</button>
+        </div>
+
+        <div id="guideTableWrap" class="hidden" style="overflow-x:auto">
+            <table class="g-table">
+                <thead>
+                    <tr>
+                        <th style="width:26%">Code</th>
+                        <th>Description</th>
+                        <th class="col-sys" style="width:13%">System</th>
+                        <th style="width:104px">Severity</th>
+                        <th class="col-veh" style="width:104px;text-align:right">Vehicles</th>
+                        <th style="width:36px"></th>
+                    </tr>
+                </thead>
+                <tbody id="guideBody"></tbody>
+            </table>
+        </div>
+
+        <div class="g-pager hidden" id="guidePager">
+            <div class="text-xs text-gray-500" id="guideCount" aria-live="polite"></div>
+            <div class="flex flex-wrap items-center gap-3">
+                <label class="text-xs text-gray-500 flex items-center gap-1.5">Rows per page
+                    <select id="sizeSel" class="g-field" style="height:32px">
+                        <option>10</option><option selected>25</option><option>50</option>
+                    </select>
+                </label>
+                <div class="g-pages" id="guidePages"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    'use strict';
+    const root = document.getElementById('guideRoot');
+    const URLS = {catalogue: root.dataset.catalogueUrl, fleet: root.dataset.fleetUrl};
+    const NO_FLEET = root.dataset.noFleet === '1';
+    const ALERTS_URL = root.dataset.alertsUrl || '';          // empty when the user has no DTC Alarms page
+    const SEV_RANK = {Critical: 0, High: 1, Medium: 2, Med: 2, Low: 3};
+    const SEV_CLASS = {Critical: 'critical', High: 'high', Medium: 'medium', Med: 'medium', Low: 'low'};
+    const el = id => document.getElementById(id);
+
+    const state = {
+        catalogue: [], entries: [], byCode: {}, fleet: {}, fleetOk: false, range: null, exact: null,
+        days: parseInt(root.dataset.defaultWindow, 10) || 30,
+        scope: 'seen', query: '', system: '', sev: '', sort: 'relevance',
+        page: 1, size: 25, open: null,
+    };
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+    }
+    function sevClass(s) { return 'sev-' + (SEV_CLASS[s] || 'unknown'); }
+    function sevName(s) { return s === 'Med' ? 'Medium' : (s || ''); }
+    function plural(n, word) { return n.toLocaleString() + ' ' + word + (n === 1 ? '' : 's'); }
+    function tokens(q) { return q.toLowerCase().split(/\s+/).filter(Boolean); }
+    function squash(s) { return s.toLowerCase().replace(/[\s\-_.]/g, ''); }
+
+    // ── data ────────────────────────────────────────────────────────────────
+    function fetchJson(url) {
+        return fetch(url, {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
+            .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    }
+
+    function buildEntries() {
+        const byCode = {};
+        state.entries = state.catalogue.map(c => {
+            const e = {code: c.code, system: c.system, subsystem: c.subsystem, symptoms: c.symptoms, causes: c.causes,
+                       steps: c.steps, known: true, vehicles: 0, description: '', severity: ''};
+            byCode[c.code] = e;
+            return e;
+        });
+        // A code the fleet raised that the catalogue doesn't know yet: still listed, flagged.
+        Object.keys(state.fleet).forEach(code => {
+            if (!byCode[code]) {
+                const parts = code.split('-');
+                const e = {code: code, system: parts[0], subsystem: parts.length > 2 ? parts[1] : '', symptoms: [], causes: [],
+                           steps: [], known: false, vehicles: 0, description: '', severity: ''};
+                byCode[code] = e;
+                state.entries.push(e);
+            }
+        });
+        Object.keys(byCode).forEach(code => {
+            const e = byCode[code], f = state.fleet[code];
+            if (f) {
+                e.vehicles = f.vehicles || 0; e.description = f.description || '';
+                e.severity = sevName(f.severity || '');
+            }
+            // lower-cased copies, made once, so each keystroke is only string searches
+            e.h = {
+                code: e.code.toLowerCase(), codeSq: squash(e.code),
+                desc: e.description.toLowerCase(),
+                symptoms: e.symptoms.join(' | ').toLowerCase(),
+                causes: e.causes.join(' | ').toLowerCase(),
+                steps: e.steps.join(' | ').toLowerCase(),
+            };
+        });
+        state.byCode = byCode;
+    }
+
+    // ── search: across every code, never just the visible page ──────────────
+    // Every word must match somewhere; the score favours a code match, then the description, then
+    // symptoms, causes and steps. `where` lists the fields that matched, shown on the row.
+    function match(e, toks) {
+        let score = 0; const where = new Set();
+        for (const t of toks) {
+            const sq = squash(t);
+            let s = 0;
+            if (e.h.code === t || e.h.codeSq === sq) { s = 100; where.add('Code'); }
+            else if (e.h.code.startsWith(t) || e.h.codeSq.startsWith(sq)) { s = 60; where.add('Code'); }
+            else if (e.h.code.includes(t) || (sq && e.h.codeSq.includes(sq))) { s = 40; where.add('Code'); }
+            else if (e.h.desc.includes(t)) { s = 25; where.add('Description'); }
+            else if (e.h.symptoms.includes(t)) { s = 15; where.add('Symptoms'); }
+            else if (e.h.causes.includes(t)) { s = 8; where.add('Causes'); }
+            else if (e.h.steps.includes(t)) { s = 4; where.add('What to do'); }
+            if (!s) return null;
+            score += s;
+        }
+        return {score: score, where: Array.from(where)};
+    }
+
+    function filtersActive() { return !!(state.system || state.sev || state.query || state.exact); }
+
+    function visibleList() {
+        const toks = tokens(state.query);
+        const searching = toks.length > 0;
+        const rows = [];
+        for (const e of state.entries) {
+            if (state.exact && e.code !== state.exact) continue;           // a shared link shows that one code
+            if (state.system && e.system !== state.system) continue;
+            if (state.sev && (e.severity || '') !== state.sev && !(state.sev === 'Unknown' && e.vehicles > 0 && !e.severity)) continue;
+            // "Seen in fleet" only narrows the browse list. A search always covers every code.
+            if (!searching && state.scope === 'seen' && state.fleetOk && !(e.vehicles > 0)) continue;
+            const m = searching ? match(e, toks) : {score: 0, where: []};
+            if (!m) continue;
+            rows.push({e: e, score: m.score, where: m.where});
+        }
+        let by = state.sort;
+        if (by === 'relevance') by = searching ? 'relevance' : (state.fleetOk ? 'vehicles' : 'code');
+        rows.sort((a, b) => {
+            if (by === 'relevance' && b.score !== a.score) return b.score - a.score;
+            if (by === 'severity') {
+                const d = (SEV_RANK[a.e.severity] != null ? SEV_RANK[a.e.severity] : 9) - (SEV_RANK[b.e.severity] != null ? SEV_RANK[b.e.severity] : 9);
+                if (d) return d;
+            }
+            if (by !== 'code' && b.e.vehicles !== a.e.vehicles) return b.e.vehicles - a.e.vehicles;
+            return a.e.code < b.e.code ? -1 : 1;
+        });
+        return {rows: rows, toks: toks, searching: searching};
+    }
+
+    function mark(text, toks) {
+        const safe = esc(text);
+        if (!toks.length) return safe;
+        let out = safe;
+        toks.forEach(t => {
+            const re = new RegExp('(' + esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig');
+            out = out.replace(re, (m0, p1, off, whole) => {
+                // never wrap text inside an HTML tag or entity we already produced
+                const before = whole.lastIndexOf('<', off), closed = whole.lastIndexOf('>', off);
+                const amp = whole.lastIndexOf('&', off), semi = whole.lastIndexOf(';', off);
+                return (before > closed || amp > semi) ? m0 : '<mark class="hit">' + p1 + '</mark>';
+            });
+        });
+        return out;
+    }
+
+    // ── rendering ───────────────────────────────────────────────────────────
+    function listHtml(items, toks, ordered) {
+        if (!items.length) return '<p class="text-xs text-gray-500">Not listed in the catalogue.</p>';
+        const tag = ordered ? 'ol' : 'ul';
+        return '<' + tag + ' class="g-wrap" style="list-style:' + (ordered ? 'decimal' : 'disc') + '">' +
+            items.map(i => '<li>' + mark(i, toks) + '</li>').join('') + '</' + tag + '>';
+    }
+
+    const COPY_ICON = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="7" y="7" width="9" height="9" rx="2"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg>';
+    const CHECK_ICON = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 10.5l4 4 8-9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+    // The code opens the DTC Alarms page narrowed to that code, for the same dates as the fleet figures.
+    function alertsLink(code) {
+        const q = new URLSearchParams({dtc_code: code});
+        if (state.fleetOk && state.range) { q.set('start_date', state.range.start); q.set('end_date', state.range.end); }
+        return ALERTS_URL + '?' + q.toString();
+    }
+    function codeHtml(e, toks) {
+        return ALERTS_URL
+            ? '<a class="g-code" href="' + esc(alertsLink(e.code)) + '" title="Show only ' + esc(e.code) + ' on the DTC Alarms page">' + mark(e.code, toks) + '</a>'
+            : '<span class="g-code">' + mark(e.code, toks) + '</span>';
+    }
+    function copyBtnHtml(code) {
+        return '<button type="button" class="g-copy" data-act="copycode" data-code="' + esc(code) + '" title="Copy code" aria-label="Copy ' + esc(code) + '">' + COPY_ICON + '</button>';
+    }
+
+    function rowHtml(r, toks) {
+        const e = r.e, isOpen = state.open === e.code;
+        const title = e.description || (e.symptoms[0] || (e.known ? '—' : 'Not in the catalogue yet'));
+        const sev = e.severity ? '<span class="badge ' + sevClass(e.severity) + '">' + esc(e.severity) + '</span>'
+            : (state.fleetOk && e.vehicles > 0 ? '<span class="badge sev-unknown">Unknown</span>' : '<span class="text-gray-400">—</span>');
+        const veh = state.fleetOk
+            ? (e.vehicles > 0 ? '<span class="vehicles">' + e.vehicles.toLocaleString() + '</span>' : '<span class="vehicles none">0</span>')
+            : '<span class="text-gray-400">—</span>';
+        const sub = (toks.length && r.where.length) ? 'Matched in ' + r.where.join(', ')
+            : '';
+        let html = '<tr class="g-row' + (isOpen ? ' open' : '') + '" role="button" tabindex="0" aria-expanded="' + isOpen + '" data-toggle="' + esc(e.code) + '" id="row-' + esc(e.code) + '">' +
+            '<td><div class="g-codeline">' + codeHtml(e, toks) + copyBtnHtml(e.code) + '</div>' + (e.known ? '' : '<div class="mt-1"><span class="badge badge-new">Not in catalogue</span></div>') + '</td>' +
+            '<td class="g-wrap"><div>' + mark(title, toks) + '</div>' + (sub ? '<div class="g-sub">' + esc(sub) + '</div>' : '') + '</td>' +
+            '<td class="col-sys"><span class="badge badge-sys">' + esc(e.system) + (e.subsystem ? ' · ' + esc(e.subsystem) : '') + '</span></td>' +
+            '<td>' + sev + '</td>' +
+            '<td class="col-veh" style="text-align:right">' + veh + '</td>' +
+            '<td style="text-align:center;color:#9ca3af" aria-hidden="true">' + (isOpen ? '▲' : '▼') + '</td></tr>';
+        if (isOpen) {
+            const note = e.known ? '' : '<p class="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-1.5 mb-2">This code is raised by your fleet but has no guidance in the catalogue yet.</p>';
+            const facts = [];
+            if (state.fleetOk && e.vehicles) facts.push(plural(e.vehicles, 'vehicle') + ' in the last ' + state.days + ' days');
+            const card = (cls, title, items, ordered) =>
+                '<div class="g-card ' + cls + '"><h3 class="g-h">' + title + (items.length ? '<span class="n">' + items.length + '</span>' : '') + '</h3>' + listHtml(items, toks, ordered) + '</div>';
+            html += '<tr class="g-detail"><td colspan="6">' + note +
+                '<div class="g-bar"><div class="g-facts">' + facts.join(' &middot; ') + '</div>' +
+                '<div class="g-actions"><span class="text-xs text-gray-400" data-feedback="' + esc(e.code) + '"></span>' +
+                '<button type="button" class="g-btn" data-act="copy" data-code="' + esc(e.code) + '">Copy details</button>' +
+                '<button type="button" class="g-btn" data-act="link" data-code="' + esc(e.code) + '">Copy link</button></div></div>' +
+                '<div class="g-cards">' +
+                card('g-card-symptoms', 'Symptoms', e.symptoms, false) +
+                card('g-card-causes', 'Likely causes', e.causes, false) +
+                card('g-card-todo', 'What to do', e.steps, true) + '</div></td></tr>';
+        }
+        return html;
+    }
+
+    function pageItems(page, pages) {
+        // 1 … 4 5 6 … 20, never more than 7 slots
+        if (pages <= 7) return Array.from({length: pages}, (_, i) => i + 1);
+        const items = [1];
+        const from = Math.max(2, page - 1), to = Math.min(pages - 1, page + 1);
+        if (from > 2) items.push('…');
+        for (let p = from; p <= to; p++) items.push(p);
+        if (to < pages - 1) items.push('…');
+        items.push(pages);
+        return items;
+    }
+
+    function render() {
+        const res = visibleList();
+        const total = res.rows.length;
+        const pages = Math.max(1, Math.ceil(total / state.size));
+        if (state.page > pages) state.page = pages;
+        if (state.page < 1) state.page = 1;
+        const start = (state.page - 1) * state.size;
+        const slice = res.rows.slice(start, start + state.size);
+
+        el('guideLoading').classList.add('hidden');
+        el('guideTableWrap').classList.remove('hidden');
+        el('guidePager').classList.remove('hidden');
+        el('clearFilters').classList.toggle('hidden', !filtersActive());
+
+        if (!total) {
+            el('guideBody').innerHTML = '<tr><td colspan="6" style="text-align:center;padding:48px 14px" class="text-gray-500">' +
+                (state.query ? 'No code matches “' + esc(state.query) + '”.' : 'No codes match these filters.') +
+                '<div class="mt-1 text-xs text-gray-400">Try fewer words, part of a code, or clear the filters.</div></td></tr>';
+        } else {
+            el('guideBody').innerHTML = slice.map(r => rowHtml(r, res.toks)).join('');
+        }
+
+        let scopeText = '';
+        if (res.searching) scopeText = ' · searched all ' + state.entries.length.toLocaleString() + ' codes';
+        else if (state.scope === 'seen' && state.fleetOk) scopeText = ' seen in the last ' + state.days + ' days';
+        el('guideCount').textContent = total
+            ? 'Showing ' + (start + 1).toLocaleString() + '–' + (start + slice.length).toLocaleString() + ' of ' + plural(total, 'code') + scopeText
+            : '0 codes' + scopeText;
+
+        const pg = el('guidePages');
+        if (pages <= 1) {
+            pg.innerHTML = '';
+        } else {
+            pg.innerHTML = '<button type="button" data-page="' + (state.page - 1) + '"' + (state.page === 1 ? ' disabled' : '') + ' aria-label="Previous page">‹</button>' +
+                pageItems(state.page, pages).map(p => p === '…' ? '<span class="gap">…</span>'
+                    : '<button type="button" data-page="' + p + '" class="' + (p === state.page ? 'current' : '') + '"' + (p === state.page ? ' aria-current="page"' : '') + '>' + p + '</button>').join('') +
+                '<button type="button" data-page="' + (state.page + 1) + '"' + (state.page === pages ? ' disabled' : '') + ' aria-label="Next page">›</button>';
+        }
+    }
+
+    function syncControls() {
+        const seen = state.entries.filter(e => e.vehicles > 0).length;
+        el('guideStats').classList.remove('hidden');
+        el('statCodes').textContent = state.catalogue.length.toLocaleString();
+        el('statSeen').textContent = state.fleetOk ? seen.toLocaleString() : '–';
+        el('statSeenLabel').textContent = state.fleetOk ? 'Seen in last ' + state.days + ' days' : 'Fleet activity n/a';
+        el('scopeSeen').classList.toggle('active', state.scope === 'seen');
+        el('scopeAll').classList.toggle('active', state.scope === 'all');
+        el('scopeSeg').classList.toggle('hidden', !state.fleetOk);
+        el('sevSel').classList.toggle('hidden', !state.fleetOk);
+        el('windowSel').classList.toggle('hidden', !state.fleetOk);
+        const sortSel = el('sortSel');
+        Array.from(sortSel.options).forEach(o => { if (o.value === 'vehicles' || o.value === 'severity') o.hidden = !state.fleetOk; });
+        if (!state.fleetOk && (state.sort === 'vehicles' || state.sort === 'severity')) { state.sort = 'relevance'; sortSel.value = 'relevance'; }
+        if (!state.fleetOk) { state.sev = ''; el('sevSel').value = ''; }
+    }
+
+    function buildSystemOptions() {
+        const sel = el('systemSel'), keep = sel.value;
+        const systems = Array.from(new Set(state.entries.map(e => e.system))).sort();
+        sel.innerHTML = '<option value="">All systems</option>' + systems.map(s => '<option value="' + esc(s) + '">' + esc(s) + '</option>').join('');
+        sel.value = systems.includes(keep) ? keep : '';
+        state.system = sel.value;
+    }
+
+    function notice(text) {
+        const n = el('guideNotice');
+        n.textContent = text || '';
+        n.classList.toggle('hidden', !text);
+    }
+
+    // ── url state (so a code or a search can be shared) ─────────────────────
+    function pushUrl() {
+        try {
+            const u = new URL(window.location.href);
+            if (state.exact) { u.searchParams.set('code', state.exact); u.searchParams.delete('q'); }
+            else {
+                state.query ? u.searchParams.set('q', state.query) : u.searchParams.delete('q');
+                state.open ? u.searchParams.set('code', state.open) : u.searchParams.delete('code');
+            }
+            window.history.replaceState(null, '', u.toString());
+        } catch (e) { /* the URL is a convenience only */ }
+    }
+
+    function shareUrl(code) {
+        const u = new URL(window.location.href);
+        u.search = ''; u.searchParams.set('code', code);
+        return u.toString();
+    }
+
+    function entryText(e) {
+        const lines = [e.code + (e.description ? ' — ' + e.description : '')];
+        const facts = [];
+        if (e.severity) facts.push('Severity: ' + e.severity);
+        if (state.fleetOk && e.vehicles) facts.push('Vehicles affected (last ' + state.days + ' days): ' + e.vehicles);
+        if (facts.length) lines.push(facts.join(' · '));
+        const block = (name, items, numbered) => { if (items.length) { lines.push('', name + ':'); items.forEach((i, n) => lines.push(numbered ? (n + 1) + '. ' + i : '- ' + i)); } };
+        block('Symptoms', e.symptoms, false); block('Likely causes', e.causes, false); block('What to do', e.steps, true);
+        return lines.join('\n');
+    }
+
+    function writeClipboard(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(text).then(() => true, () => false);
+        }
+        const ta = document.createElement('textarea');
+        ta.value = text; document.body.appendChild(ta); ta.select();
+        let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        ta.remove();
+        return Promise.resolve(ok);
+    }
+
+    function copy(text, code, label) {
+        writeClipboard(text).then(ok => {
+            const f = document.querySelector('[data-feedback="' + code.replace(/"/g, '') + '"]');
+            if (f) { f.textContent = ok ? label : 'Copy failed'; setTimeout(() => { f.textContent = ''; }, 2000); }
+        });
+    }
+
+    // the small icon beside a code: copies the code and shows a tick for a moment
+    function copyCode(btn, code) {
+        writeClipboard(code).then(ok => {
+            btn.innerHTML = ok ? CHECK_ICON : COPY_ICON;
+            btn.classList.toggle('done', ok);
+            btn.title = ok ? 'Copied' : 'Copy failed';
+            setTimeout(() => { btn.innerHTML = COPY_ICON; btn.classList.remove('done'); btn.title = 'Copy code'; }, 1500);
+        });
+    }
+
+    function toggle(code) {
+        state.open = state.open === code ? null : code;
+        pushUrl();
+        render();
+    }
+
+    function goToPage(p) {
+        state.page = p;
+        render();
+        const wrap = el('guideTableWrap');
+        if (wrap && wrap.scrollIntoView) wrap.scrollIntoView({block: 'start', behavior: 'smooth'});
+    }
+
+    function resetPage() { state.page = 1; }
+
+    // ── events ──────────────────────────────────────────────────────────────
+    let timer = null;
+    el('guideSearch').addEventListener('input', function () {
+        clearTimeout(timer);
+        const v = this.value;
+        el('guideClear').classList.toggle('hidden', !v);
+        timer = setTimeout(() => { state.query = v.trim(); state.exact = null; state.open = null; resetPage(); pushUrl(); render(); }, 120);
+    });
+    el('guideClear').addEventListener('click', () => {
+        el('guideSearch').value = ''; state.query = ''; state.exact = null; resetPage();
+        el('guideClear').classList.add('hidden'); pushUrl(); render(); el('guideSearch').focus();
+    });
+    el('clearFilters').addEventListener('click', () => {
+        state.query = ''; state.exact = null; state.system = ''; state.sev = ''; resetPage();
+        el('guideSearch').value = ''; el('systemSel').value = ''; el('sevSel').value = '';
+        el('guideClear').classList.add('hidden'); pushUrl(); render();
+    });
+    el('scopeSeen').addEventListener('click', () => { state.scope = 'seen'; resetPage(); syncControls(); render(); });
+    el('scopeAll').addEventListener('click', () => { state.scope = 'all'; resetPage(); syncControls(); render(); });
+    el('systemSel').addEventListener('change', function () { state.system = this.value; resetPage(); render(); });
+    el('sevSel').addEventListener('change', function () { state.sev = this.value; resetPage(); render(); });
+    el('sortSel').addEventListener('change', function () { state.sort = this.value; resetPage(); render(); });
+    el('sizeSel').addEventListener('change', function () { state.size = parseInt(this.value, 10) || 25; resetPage(); render(); });
+    el('windowSel').addEventListener('change', function () { state.days = parseInt(this.value, 10); loadFleet(); });
+    el('guidePages').addEventListener('click', ev => {
+        const b = ev.target.closest('[data-page]');
+        if (b && !b.disabled) goToPage(parseInt(b.dataset.page, 10));
+    });
+    el('guideRetry').addEventListener('click', start);
+    el('guideBody').addEventListener('click', ev => {
+        const act = ev.target.closest('[data-act]');
+        if (act) {
+            const e = state.byCode[act.dataset.code]; if (!e) return;
+            if (act.dataset.act === 'copycode') { copyCode(act, e.code); return; }
+            if (act.dataset.act === 'copy') copy(entryText(e), e.code, 'Copied');
+            if (act.dataset.act === 'link') copy(shareUrl(e.code), e.code, 'Link copied');
+            return;
+        }
+        if (ev.target.closest('a')) return;                       // the code link navigates; it must not toggle the row
+        const row = ev.target.closest('[data-toggle]');
+        if (row) toggle(row.dataset.toggle);
+    });
+    el('guideBody').addEventListener('keydown', ev => {
+        if (ev.key !== 'Enter' && ev.key !== ' ') return;
+        const row = ev.target.closest('[data-toggle]');
+        if (row && ev.target === row) { ev.preventDefault(); toggle(row.dataset.toggle); }
+    });
+    document.addEventListener('keydown', ev => {
+        const tag = (ev.target.tagName || '').toLowerCase();
+        if (ev.key === '/' && tag !== 'input' && tag !== 'textarea' && tag !== 'select') { ev.preventDefault(); el('guideSearch').focus(); }
+    });
+
+    // ── loading ─────────────────────────────────────────────────────────────
+    function loadFleet() {
+        if (NO_FLEET) {
+            state.fleetOk = false; state.fleet = {}; state.scope = 'all';
+            notice('Fleet activity isn’t available for this project yet, so every code is listed.');
+            buildEntries(); buildSystemOptions(); syncControls(); render(); return Promise.resolve();
+        }
+        el('guideTableWrap').classList.add('g-busy');
+        return fetchJson(URLS.fleet + '?days=' + state.days).then(d => {
+            state.fleetOk = !!(d && d.success && d.available);
+            state.fleet = state.fleetOk ? d.codes : {};
+            state.range = state.fleetOk && d.start && d.end ? {start: d.start, end: d.end} : null;
+            notice(d && d.success === false ? d.error : '');
+        }).catch(() => {
+            state.fleetOk = false; state.fleet = {};
+            notice('Fleet activity couldn’t be loaded, so every code is listed. The guidance itself is unaffected.');
+        }).then(() => {
+            buildEntries(); buildSystemOptions();
+            if (!state.fleetOk || !state.entries.some(e => e.vehicles > 0)) state.scope = 'all';   // nothing seen: don't open on an empty list
+            resetPage(); syncControls(); render();
+            el('guideTableWrap').classList.remove('g-busy');
+        });
+    }
+
+    function start() {
+        el('guideError').classList.add('hidden');
+        el('guideLoading').classList.remove('hidden');
+        // the catalogue is browser-cached; the fleet context is one small call
+        fetchJson(URLS.catalogue).then(d => {
+            if (!d || !d.success) throw new Error((d && d.error) || 'unavailable');
+            state.catalogue = d.codes;
+            return loadFleet();
+        }).then(() => {
+            const params = new URLSearchParams(window.location.search);
+            const q = (params.get('q') || '').trim(), code = (params.get('code') || '').trim().toUpperCase();
+            if (code) {
+                state.query = code;
+                state.exact = state.byCode[code] ? code : null;
+                state.open = state.byCode[code] ? code : null;
+                el('guideSearch').value = code; el('guideClear').classList.remove('hidden');
+            } else if (q) {
+                el('guideSearch').value = q; el('guideClear').classList.remove('hidden'); state.query = q;
+            }
+            if (q || code) {
+                if (state.open) {
+                    // open on the page that holds the code
+                    const idx = visibleList().rows.findIndex(r => r.e.code === state.open);
+                    if (idx >= 0) state.page = Math.floor(idx / state.size) + 1;
+                }
+                render();
+                const row = state.open && document.getElementById('row-' + state.open);
+                if (row && row.scrollIntoView) row.scrollIntoView({block: 'center'});
+            }
+        }).catch(err => {
+            el('guideLoading').classList.add('hidden');
+            el('guideErrorText').textContent = (err && err.message && err.message !== 'unavailable' && !/^HTTP|Failed to fetch/.test(err.message))
+                ? err.message : 'The DTC guide couldn’t be loaded. Please check your connection and try again.';
+            el('guideError').classList.remove('hidden');
+        });
+    }
+
+    start();
+})();
+</script>
+{% endblock %}

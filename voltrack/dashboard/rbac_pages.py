@@ -106,6 +106,10 @@ PAGE_CODE_BY_VIEW = {
     ("vehicle", "vehicle_alerts_export_start"): "301",
     ("vehicle", "vehicle_alerts_export_status"): "301",
     ("vehicle", "vehicle_alerts_export_download"): "301",
+    # DTC Resolution Guide (311): the page and the two data endpoints it loads
+    ("vehicle", "dtc_guide"): "311",
+    ("vehicle", "dtc_guide_catalogue"): "311",
+    ("vehicle", "dtc_guide_fleet"): "311",
     ("vehicle", "vehicle_all_alerts"): "307",
     ("vehicle", "vehicle_fleet_high_temperature"): "302",
     ("vehicle", "vehicle_live_high_temp_api"): "302",

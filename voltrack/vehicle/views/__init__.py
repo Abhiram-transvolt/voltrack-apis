@@ -12,3 +12,4 @@ from .vehicle_all_alerts import *
 from .battery_intervention_logs import *
 from .masters.vehicle_masters import vehicle_master, vehicle_master_table_partial
 from .vehicle_timestamps_view import *
+from .dtc_guide import *

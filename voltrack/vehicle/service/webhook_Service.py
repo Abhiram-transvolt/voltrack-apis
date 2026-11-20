@@ -15,10 +15,11 @@ IST = ZoneInfo("Asia/Kolkata")
 # /api/events/ never returns more than this per page (a larger page_size is silently cut to it).
 EVENTS_MAX_PAGE_SIZE = 1000
 
-SYMPTOMS_CACHE_KEY = "webhook_dtc_symptoms_v1"
+SYMPTOMS_CACHE_KEY = "webhook_dtc_catalogue_v2"   # holds the raw catalogue rows
 SYMPTOMS_CACHE_SECONDS = 60 * 60
 SYMPTOMS_FAILURE_CACHE_SECONDS = 45     # after a failed lookup, don't retry for a moment
 SYMPTOMS_TIMEOUT = 10
+SYMPTOMS_MAP_CACHE_KEY = "webhook_dtc_symptoms_map_v2"   # the per-code lookup built from the catalogue
 
 
 def _ist_day_to_utc(value, end=False):
@@ -248,17 +249,18 @@ def fetch_dtc_alarm_counts(vendor, spv=None, start_date=None, end_date=None,vehi
         return {"success": False, "data": [], "error": _friendly_error("dtc-alarm-counts", e)}
 
 
-def fetch_dtc_symptoms():
-    """Precautions, symptoms and causes per unified DTC code, from the DTC catalogue.
+def fetch_dtc_catalogue(force=False):
+    """The raw DTC catalogue: one record per unified code (~1,000), as the API returns them.
 
-    API: GET /api/dtc-symptoms/  (not paginated; ~760 records). Events no longer carry this text,
-    so the alerts page looks it up by ``unified_dtc_code``. The catalogue barely changes, so it is
-    cached for an hour; a failure returns {} (the page just shows no symptoms) and is remembered for only a few seconds.
-
-    Returns { "<UNIFIED-CODE>": {"symptoms": [...], "causes": [...], "precautions": str} }
+    API: GET /api/dtc-symptoms/  (not paginated). Each record has ``unified_dtc_code``,
+    ``symptoms`` (list), ``causes`` (list) and ``precautions`` (text). The catalogue barely changes,
+    so it is cached for an hour and shared by the alerts page, the exports and the DTC Resolution
+    Guide. A failure returns [] and is remembered for only a few seconds, so a dead service does not
+    make every request wait out the timeout. ``force`` ignores a remembered failure and asks again
+    (used by exports, which must not silently run with an empty catalogue).
     """
     try:
-        cached = cache.get(SYMPTOMS_CACHE_KEY)
+        cached = None if force else cache.get(SYMPTOMS_CACHE_KEY)
     except Exception:
         cached = None
     if cached is not None:
@@ -272,25 +274,48 @@ def fetch_dtc_symptoms():
         data = _json_body(response, "dtc-symptoms")
     except Exception as e:
         _friendly_error("dtc-symptoms", e)
-        # Remember the outage briefly, so each request doesn't wait out the timeout again.
         try:
-            cache.set(SYMPTOMS_CACHE_KEY, {}, SYMPTOMS_FAILURE_CACHE_SECONDS)
+            cache.set(SYMPTOMS_CACHE_KEY, [], SYMPTOMS_FAILURE_CACHE_SECONDS)
         except Exception:
             pass
-        return {}
+        return []
 
+    rows = [r for r in (data or {}).get("results", []) if isinstance(r, dict)]
+    try:
+        cache.set(SYMPTOMS_CACHE_KEY, rows, SYMPTOMS_CACHE_SECONDS)
+        cache.delete(SYMPTOMS_MAP_CACHE_KEY)      # the derived lookup is rebuilt from the new rows
+    except Exception:
+        pass
+    return rows
+
+
+def fetch_dtc_symptoms(force=False):
+    """Precautions, symptoms and causes per unified DTC code, from the DTC catalogue.
+
+    Events no longer carry this text, so the alerts page looks it up by ``unified_dtc_code``.
+    A failure returns {} (the page just shows no symptoms).
+
+    Returns { "<UNIFIED-CODE>": {"symptoms": [...], "causes": [...], "precautions": str} }
+    """
+    try:
+        cached = None if force else cache.get(SYMPTOMS_MAP_CACHE_KEY)
+    except Exception:
+        cached = None
+    if cached:
+        return cached
     by_code = {}
-    for row in (data or {}).get("results", []):
+    for row in fetch_dtc_catalogue(force=force):
         code = (row.get("unified_dtc_code") or "").strip().upper()
-        if not code:
-            continue
+        if not code or code in by_code:
+            continue                       # first record wins, as in the guide
         by_code[code] = {
             "symptoms": row.get("symptoms") if isinstance(row.get("symptoms"), list) else [],
             "causes": row.get("causes") if isinstance(row.get("causes"), list) else [],
             "precautions": row.get("precautions") or "",
         }
-    try:
-        cache.set(SYMPTOMS_CACHE_KEY, by_code, SYMPTOMS_CACHE_SECONDS)
-    except Exception:
-        pass
+    if by_code:                                   # a failed lookup is not remembered here
+        try:
+            cache.set(SYMPTOMS_MAP_CACHE_KEY, by_code, SYMPTOMS_CACHE_SECONDS)
+        except Exception:
+            pass
     return by_code
