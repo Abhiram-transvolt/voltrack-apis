@@ -311,7 +311,8 @@ async def get_high_temperature(
             "max_temperature", "min_temperature",
             "max_temp_pack_a", "max_temp_pack_b", "max_temp_pack_c",
             "min_temp_pack_a", "min_temp_pack_b", "min_temp_pack_c",
-            "high_temp_readings_count"
+            "high_temp_readings_count", "high_temp_duration",
+            "high_temp_longest_session_min"
         ]
 
         rows = [

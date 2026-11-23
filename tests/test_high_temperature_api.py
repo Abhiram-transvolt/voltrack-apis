@@ -88,6 +88,57 @@ class TestHighTemperature:
         assert item["max_temperature"] == 65.5
         assert item["depot"] == "Mumbai Depot"
 
+    def test_schema_columns_are_returned_with_numeric_durations_converted(
+        self, client, mock_athena, mock_db_session
+    ):
+        mock_athena.return_value = [{
+            "registration_number": "MH12AB1234",
+            "max_temperature": "65.5",
+            "min_temperature": "20.0",
+            "max_temp_pack_a": "60.0",
+            "max_temp_pack_b": "61.0",
+            "max_temp_pack_c": "62.0",
+            "min_temp_pack_a": "18.0",
+            "min_temp_pack_b": "19.0",
+            "min_temp_pack_c": "20.0",
+            "max_temp_time": "2026-06-30 10:00:00",
+            "max_temp_time_pack_a": "2026-06-30 10:00:00",
+            "max_temp_time_pack_b": "2026-06-30 10:01:00",
+            "max_temp_time_pack_c": "2026-06-30 10:02:00",
+            "status": "CRITICAL",
+            "high_temp_readings_count": "3",
+            "high_temp_duration": "12.5",
+            "source": "raw_parsed",
+            "battery_id": "BAT123",
+            "high_temp_longest_session_min": "8.5",
+            "high_temp_longest_session_start": "2026-06-30 10:00:00",
+            "high_temp_longest_session_end": "2026-06-30 10:08:30",
+            "high_temp_longest_session_status": "CRITICAL",
+            "dt": "2026-06-30",
+            "vendor": "intangles",
+            "spv": "ULTRATECH",
+        }]
+        _empty_depot(mock_db_session)
+
+        response = client.get("/api/v1/analytics/high-temperature?registration_number=MH12AB1234")
+
+        assert response.status_code == 200
+        item = response.json()["data"][0]
+        expected_columns = {
+            "registration_number", "max_temperature", "min_temperature",
+            "max_temp_pack_a", "max_temp_pack_b", "max_temp_pack_c",
+            "min_temp_pack_a", "min_temp_pack_b", "min_temp_pack_c",
+            "max_temp_time", "max_temp_time_pack_a", "max_temp_time_pack_b",
+            "max_temp_time_pack_c", "status", "high_temp_readings_count",
+            "high_temp_duration", "source", "battery_id",
+            "high_temp_longest_session_min", "high_temp_longest_session_start",
+            "high_temp_longest_session_end", "high_temp_longest_session_status",
+            "dt", "vendor", "spv",
+        }
+        assert expected_columns.issubset(item)
+        assert item["high_temp_duration"] == 12.5
+        assert item["high_temp_longest_session_min"] == 8.5
+
     def test_default_source_from_vendor_spv(self, client, mock_athena, mock_db_session):
         mock_athena.return_value = []
         client.get("/api/v1/analytics/high-temperature?vendor=eka&spv=nagpur")

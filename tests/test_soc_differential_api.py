@@ -98,6 +98,55 @@ def test_valid_data(client, mock_athena):
     assert item["dt"] == "2026-06-30"
 
 
+def test_schema_columns_are_returned_and_session_fields_converted(client, mock_athena):
+    mock_athena.return_value = [{
+        "registration_number": "MH12AB1234",
+        "max_imbalance_pack": "A",
+        "diff_time": "2026-06-30T10:00:00.000",
+        "pack_a_soc": "50.5",
+        "pack_b_soc": "48.0",
+        "pack_c_soc": "49.0",
+        "max_soc": "50.5",
+        "min_soc": "48.0",
+        "soc_pack_diff": "2.5",
+        "status": "HIGH",
+        "source": "raw_parsed",
+        "imbalance_duration_min": "15.0",
+        "imbalance_longest_session_min": "12.5",
+        "imbalance_longest_session_start": "2026-06-30T10:00:00.000",
+        "imbalance_longest_session_end": "2026-06-30T10:12:30.000",
+        "imbalance_longest_session_status": "HIGH",
+        "dt": "2026-06-30",
+        "vendor": "intangles",
+        "spv": "ULTRATECH",
+    }]
+
+    response = client.get("/api/v1/analytics/soc-imbalance?registration_number=MH12AB1234")
+
+    assert response.status_code == 200
+    item = response.json()["data"][0]
+    expected_columns = {
+        "registration_number", "max_imbalance_pack", "diff_time",
+        "pack_a_soc", "pack_b_soc", "pack_c_soc", "max_soc", "min_soc",
+        "soc_pack_diff", "status", "source", "imbalance_duration_min",
+        "imbalance_longest_session_min", "imbalance_longest_session_start",
+        "imbalance_longest_session_end", "imbalance_longest_session_status",
+        "dt", "vendor", "spv",
+    }
+    assert expected_columns.issubset(item)
+    assert item["imbalance_duration_min"] == 15.0
+    assert item["imbalance_longest_session_min"] == 12.5
+    assert item["imbalance_longest_session_start"] == "2026-06-30T10:00:00"
+    assert item["imbalance_longest_session_end"] == "2026-06-30T10:12:30"
+
+    query = mock_athena.call_args[0][0]
+    assert "imbalance_duration_min" in query
+    assert "imbalance_longest_session_min" in query
+    assert "imbalance_longest_session_start" in query
+    assert "imbalance_longest_session_end" in query
+    assert "imbalance_longest_session_status" in query
+
+
 # ---------------------------------------------------------------------------
 # start_date / end_date (regression: previously unsupported entirely)
 # ---------------------------------------------------------------------------

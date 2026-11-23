@@ -167,10 +167,15 @@ def convert_row_types(row: Dict[str, Any]) -> Dict[str, Any]:
 
     numeric_fields = [
         "pack_a_soc", "pack_b_soc", "pack_c_soc",
-        "max_soc", "min_soc", "soc_pack_diff"
+        "max_soc", "min_soc", "soc_pack_diff",
+        "imbalance_duration_min", "imbalance_longest_session_min"
     ]
 
-    timestamp_fields = ["diff_time"]
+    timestamp_fields = [
+        "diff_time",
+        "imbalance_longest_session_start",
+        "imbalance_longest_session_end",
+    ]
 
     for f in numeric_fields:
         if f in new_row and new_row[f] is not None:
@@ -280,6 +285,11 @@ async def get_soc_imbalance(
         soc_pack_diff,
         status,
         source,
+        imbalance_duration_min,
+        imbalance_longest_session_min,
+        imbalance_longest_session_start,
+        imbalance_longest_session_end,
+        imbalance_longest_session_status,
         dt,
         vendor,
         spv
