@@ -236,6 +236,16 @@ body.theme-dark .g-skel-row,body.theme-dark .g-loading-head{border-color:#1e293b
 (function () {
     'use strict';
     const root = document.getElementById('guideRoot');
+
+    // The white card around the page always reaches the bottom of the window, however short the list is.
+    // (28px = the card's and the page's own bottom padding.)
+    function fitHeight() {
+        const top = root.getBoundingClientRect().top + window.pageYOffset;
+        root.style.minHeight = Math.max(0, window.innerHeight - top - 28) + 'px';
+    }
+    fitHeight();
+    window.addEventListener('resize', fitHeight);
+    window.addEventListener('load', fitHeight);
     const URLS = {catalogue: root.dataset.catalogueUrl, fleet: root.dataset.fleetUrl};
     const NO_FLEET = root.dataset.noFleet === '1';
     const ALERTS_URL = root.dataset.alertsUrl || '';          // empty when the user has no DTC Alarms page
@@ -475,10 +485,11 @@ body.theme-dark .g-skel-row,body.theme-dark .g-loading-head{border-color:#1e293b
         if (pages <= 1) {
             pg.innerHTML = '';
         } else {
-            pg.innerHTML = '<button type="button" data-page="' + (state.page - 1) + '"' + (state.page === 1 ? ' disabled' : '') + ' aria-label="Previous page">‹</button>' +
+            // Previous / Next only exist where they lead somewhere: no dimmed arrow on the first or last page.
+            pg.innerHTML = (state.page > 1 ? '<button type="button" data-page="' + (state.page - 1) + '" aria-label="Previous page">«</button>' : '') +
                 pageItems(state.page, pages).map(p => p === '…' ? '<span class="gap">…</span>'
                     : '<button type="button" data-page="' + p + '" class="' + (p === state.page ? 'current' : '') + '"' + (p === state.page ? ' aria-current="page"' : '') + '>' + p + '</button>').join('') +
-                '<button type="button" data-page="' + (state.page + 1) + '"' + (state.page === pages ? ' disabled' : '') + ' aria-label="Next page">›</button>';
+                (state.page < pages ? '<button type="button" data-page="' + (state.page + 1) + '" aria-label="Next page">»</button>' : '');
         }
     }
 
