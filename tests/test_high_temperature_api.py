@@ -138,6 +138,28 @@ class TestHighTemperature:
         assert expected_columns.issubset(item)
         assert item["high_temp_duration"] == 12.5
         assert item["high_temp_longest_session_min"] == 8.5
+        assert type(item["high_temp_readings_count"]) is int
+
+    def test_bad_numeric_values_do_not_fail_the_page(
+        self, client, mock_athena, mock_db_session
+    ):
+        mock_athena.return_value = [{
+            "registration_number": "MH12AB1234",
+            "max_temperature": "NaN",
+            "high_temp_readings_count": "3.0",
+            "high_temp_duration": "",
+        }]
+        _empty_depot(mock_db_session)
+
+        response = client.get(
+            "/api/v1/analytics/high-temperature?registration_number=MH12AB1234"
+        )
+
+        assert response.status_code == 200
+        item = response.json()["data"][0]
+        assert item["max_temperature"] is None
+        assert item["high_temp_readings_count"] == 3
+        assert item["high_temp_duration"] is None
 
     def test_default_source_from_vendor_spv(self, client, mock_athena, mock_db_session):
         mock_athena.return_value = []

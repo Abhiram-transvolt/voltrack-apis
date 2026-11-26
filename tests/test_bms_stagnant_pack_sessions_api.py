@@ -89,15 +89,36 @@ def test_data_includes_schema_fields_and_converts_types(client, mock_athena):
     assert all(field in query for field in schema_fields)
 
 
+def test_invalid_numeric_values_are_null_and_high_imbalance_is_boolean(
+    client, mock_athena
+):
+    mock_athena.return_value = [{
+        "registration_number": "MH12AB1234",
+        "duration_seconds": "3600.0",
+        "pack_a_start": "NaN",
+        "high_imbalance": "false",
+    }]
+
+    response = client.get(f"{ENDPOINT}?registration_number=MH12AB1234")
+
+    assert response.status_code == 200
+    item = response.json()["data"][0]
+    assert item["duration_seconds"] == 3600
+    assert item["pack_a_start"] is None
+    assert item["high_imbalance"] is False
+
+
 def test_pagination_cursor_uses_last_returned_row(client, mock_athena):
     mock_athena.return_value = [
         {
             "registration_number": "AA1111AA11",
-            "start_time": "2026-06-30 10:00:00",
+            "start_time": "2026-06-30 10:00:00.123456",
+            "dt": "2026-06-30",
         },
         {
             "registration_number": "BB2222BB22",
             "start_time": "2026-06-29 10:00:00",
+            "dt": "2026-06-29",
         },
     ]
 
@@ -107,7 +128,7 @@ def test_pagination_cursor_uses_last_returned_row(client, mock_athena):
     data = response.json()
     assert data["pagination"]["has_next"] is True
     decoded_cursor = base64.b64decode(data["pagination"]["next_cursor"]).decode()
-    assert decoded_cursor == "2026-06-30T10:00:00|AA1111AA11"
+    assert decoded_cursor == "2026-06-30T10:00:00.123456|AA1111AA11|2026-06-30"
     assert "FROM \"voltrack_jobs\".bms_stagnant_pack_sessions" in mock_athena.call_args[0][0]
 
     mock_athena.return_value = []
@@ -116,5 +137,6 @@ def test_pagination_cursor_uses_last_returned_row(client, mock_athena):
     )
     assert next_page.status_code == 200
     query = mock_athena.call_args[0][0]
-    assert "start_time < TIMESTAMP '2026-06-30 10:00:00.000000'" in query
-    assert "registration_number < 'AA1111AA11'" in query
+    assert "start_time < TIMESTAMP '2026-06-30 10:00:00.123456'" in query
+    assert "registration_number = 'AA1111AA11'" in query
+    assert "dt < DATE '2026-06-30'" in query

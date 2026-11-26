@@ -1,4 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+import math
 from typing import Any, Dict, List, Optional
 import base64
 import logging
@@ -58,21 +60,25 @@ def validate_date_range(
     return start_date, end_date, False
 
 
-def encode_cursor(start_time: str, registration_number: str) -> str:
+def encode_cursor(start_time: str, registration_number: str, dt: str) -> str:
     return base64.b64encode(
-        f"{start_time}|{registration_number}".encode()
+        f"{start_time}|{registration_number}|{dt}".encode()
     ).decode()
 
 
 def decode_cursor(cursor: str) -> tuple:
     try:
-        start_time, registration_number = base64.b64decode(cursor).decode().split("|", 1)
+        parts = base64.b64decode(cursor).decode().split("|")
+        if len(parts) not in (2, 3):
+            raise ValueError("Invalid cursor fields")
+        start_time, registration_number = parts[:2]
         start_time = datetime.fromisoformat(start_time).strftime("%Y-%m-%d %H:%M:%S.%f")
         registration_number = validate_registration(registration_number)
+        partition_date = date.fromisoformat(parts[2]).isoformat() if len(parts) == 3 else None
     except (ValueError, UnicodeDecodeError):
         raise HTTPException(status_code=400, detail="Invalid cursor")
 
-    return start_time, registration_number
+    return start_time, registration_number, partition_date
 
 
 def build_filters(
@@ -126,10 +132,21 @@ def convert_row_types(row: Dict[str, Any]) -> Dict[str, Any]:
 
     for field in integer_fields:
         value = converted.get(field)
-        converted[field] = int(value) if value not in (None, "") else None
+        converted[field] = _convert_numeric(value, field, integer=True)
     for field in float_fields:
         value = converted.get(field)
-        converted[field] = float(value) if value not in (None, "") else None
+        converted[field] = _convert_numeric(value, field, integer=False)
+
+    value = converted.get("high_imbalance")
+    if isinstance(value, bool):
+        pass
+    elif isinstance(value, str) and value.strip().lower() in ("true", "false"):
+        converted["high_imbalance"] = value.strip().lower() == "true"
+    elif value is None:
+        pass
+    else:
+        logger.warning("Invalid boolean value for high_imbalance; returning null")
+        converted["high_imbalance"] = None
 
     for field in ("start_time", "end_time"):
         value = converted.get(field)
@@ -149,7 +166,35 @@ def convert_row_types(row: Dict[str, Any]) -> Dict[str, Any]:
     return converted
 
 
-@router.get("/bms-stagnant-pack-sessions")
+def _convert_numeric(value: Any, field: str, integer: bool) -> Optional[Any]:
+    if value in (None, ""):
+        return None
+
+    try:
+        number = Decimal(str(value).strip())
+        if not number.is_finite():
+            raise InvalidOperation
+        if integer:
+            if number != number.to_integral_value():
+                raise InvalidOperation
+            return int(number)
+        converted = float(number)
+        if not math.isfinite(converted):
+            raise InvalidOperation
+        return converted
+    except (InvalidOperation, ValueError, TypeError, OverflowError):
+        logger.warning("Invalid numeric value for %s; returning null", field)
+        return None
+
+
+@router.get(
+    "/bms-stagnant-pack-sessions",
+    description=(
+        "Returns BMS stagnant pack sessions. If both dates are omitted, "
+        "the endpoint defaults to yesterday in IST. stagnant_packs is a "
+        "comma-separated string."
+    ),
+)
 async def get_bms_stagnant_pack_sessions(
     request: Request,
     registration_number: Optional[str] = Query(None),
@@ -161,7 +206,7 @@ async def get_bms_stagnant_pack_sessions(
     limit: int = Query(200, ge=1, le=2000),
 ) -> Dict[str, Any]:
     started_at = time.time()
-    client_host = request.client.host
+    client_host = request.client.host if request.client else "unknown"
     provided_params = {
         key: value
         for key, value in {
@@ -182,16 +227,33 @@ async def get_bms_stagnant_pack_sessions(
 
         cursor_filter = ""
         if cursor:
-            cursor_start_time, cursor_registration = decode_cursor(cursor)
-            cursor_filter = f"""
-            AND (
-                start_time < TIMESTAMP '{cursor_start_time}'
-                OR (
-                    start_time = TIMESTAMP '{cursor_start_time}'
-                    AND registration_number < '{cursor_registration}'
+            cursor_start_time, cursor_registration, cursor_dt = decode_cursor(cursor)
+            if cursor_dt:
+                cursor_filter = f"""
+                AND (
+                    start_time < TIMESTAMP '{cursor_start_time}'
+                    OR (
+                        start_time = TIMESTAMP '{cursor_start_time}'
+                        AND (
+                            registration_number < '{cursor_registration}'
+                            OR (
+                                registration_number = '{cursor_registration}'
+                                AND dt < DATE '{cursor_dt}'
+                            )
+                        )
+                    )
                 )
-            )
-            """
+                """
+            else:
+                cursor_filter = f"""
+                AND (
+                    start_time < TIMESTAMP '{cursor_start_time}'
+                    OR (
+                        start_time = TIMESTAMP '{cursor_start_time}'
+                        AND registration_number < '{cursor_registration}'
+                    )
+                )
+                """
 
         query = f"""
         SELECT
@@ -222,7 +284,7 @@ async def get_bms_stagnant_pack_sessions(
         FROM {TABLE}
         WHERE {" AND ".join(filters)}
         {cursor_filter}
-        ORDER BY start_time DESC, registration_number DESC
+        ORDER BY start_time DESC, registration_number DESC, dt DESC
         LIMIT {limit + 1}
         """
 
@@ -232,7 +294,9 @@ async def get_bms_stagnant_pack_sessions(
         if has_next:
             cursor_row = rows[limit - 1]
             next_cursor = encode_cursor(
-                cursor_row["start_time"], cursor_row["registration_number"]
+                cursor_row["start_time"],
+                cursor_row["registration_number"],
+                cursor_row["dt"],
             )
             rows = rows[:limit]
 
@@ -249,6 +313,6 @@ async def get_bms_stagnant_pack_sessions(
         }
     except HTTPException:
         raise
-    except Exception as error:
-        logger.error("%s - Failed to fetch BMS stagnant pack sessions: %s", client_host, error)
+    except Exception:
+        logger.exception("%s - Failed to fetch BMS stagnant pack sessions", client_host)
         raise HTTPException(status_code=500, detail="Internal server error")
