@@ -31,6 +31,12 @@ ENDPOINT_PARAMETERS = {
         "required": set(),
         "optional": {"registration_number", "vendor", "spv", "source", "start_date", "end_date", "cursor", "limit"},
     },
+
+    # BMS Stagnant Pack Sessions APIs
+    "bms-stagnant-pack-sessions": {
+        "required": set(),
+        "optional": {"registration_number", "vendor", "spv", "start_date", "end_date", "cursor", "limit"},
+    },
     
     # High Temperature APIs
     "high-temperature": {

@@ -255,6 +255,11 @@ class TestEndpointParametersRegistry:
         for name in ("soc-differential", "pack-voltage-differential"):
             assert {"start_date", "end_date"}.issubset(ENDPOINT_PARAMETERS[name]["optional"])
 
+    def test_bms_stagnant_pack_sessions_allows_date_filters(self):
+        assert {"start_date", "end_date"}.issubset(
+            ENDPOINT_PARAMETERS["bms-stagnant-pack-sessions"]["optional"]
+        )
+
 
 # ---------------------------------------------------------------------------
 # validate_date_range (re-exported/local copy used by daily_soh_apis & siblings)

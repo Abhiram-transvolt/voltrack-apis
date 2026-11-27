@@ -95,6 +95,52 @@ def test_valid_data(client, mock_athena):
     assert item["voltage_pack_diff"] == 2.5
 
 
+def test_schema_columns_are_returned_and_session_fields_converted(client, mock_athena):
+    mock_athena.return_value = [{
+        "registration_number": "MH12AB1234",
+        "max_imbalance_pack": "B",
+        "diff_time": "2026-06-30T10:00:00.000",
+        "pack_a_voltage": "400.5",
+        "pack_b_voltage": "398.0",
+        "pack_c_voltage": "399.0",
+        "max_voltage": "400.5",
+        "min_voltage": "398.0",
+        "voltage_pack_diff": "2.5",
+        "status": "HIGH",
+        "source": "raw_parsed",
+        "imbalance_longest_session_min": "12.5",
+        "imbalance_longest_session_start": "2026-06-30T10:00:00.000",
+        "imbalance_longest_session_end": "2026-06-30T10:12:30.000",
+        "imbalance_longest_session_status": "HIGH",
+        "dt": "2026-06-30",
+        "vendor": "intangles",
+        "spv": "ULTRATECH",
+    }]
+
+    response = client.get("/api/v1/analytics/pack-voltage-imbalance?registration_number=MH12AB1234")
+
+    assert response.status_code == 200
+    item = response.json()["data"][0]
+    expected_columns = {
+        "registration_number", "max_imbalance_pack", "diff_time",
+        "pack_a_voltage", "pack_b_voltage", "pack_c_voltage", "max_voltage",
+        "min_voltage", "voltage_pack_diff", "status", "source",
+        "imbalance_longest_session_min", "imbalance_longest_session_start",
+        "imbalance_longest_session_end", "imbalance_longest_session_status",
+        "dt", "vendor", "spv",
+    }
+    assert expected_columns.issubset(item)
+    assert item["imbalance_longest_session_min"] == 12.5
+    assert item["imbalance_longest_session_start"] == "2026-06-30T10:00:00"
+    assert item["imbalance_longest_session_end"] == "2026-06-30T10:12:30"
+
+    query = mock_athena.call_args[0][0]
+    assert "imbalance_longest_session_min" in query
+    assert "imbalance_longest_session_start" in query
+    assert "imbalance_longest_session_end" in query
+    assert "imbalance_longest_session_status" in query
+
+
 # ---------------------------------------------------------------------------
 # Registry-key regression (unknown-parameter check used to be a silent no-op)
 # ---------------------------------------------------------------------------

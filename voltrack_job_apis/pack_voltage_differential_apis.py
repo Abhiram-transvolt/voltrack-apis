@@ -167,10 +167,15 @@ def convert_row_types(row: Dict[str, Any]) -> Dict[str, Any]:
 
     numeric_fields = [
         "pack_a_voltage", "pack_b_voltage", "pack_c_voltage",
-        "max_voltage", "min_voltage", "voltage_pack_diff"
+        "max_voltage", "min_voltage", "voltage_pack_diff",
+        "imbalance_longest_session_min"
     ]
 
-    timestamp_fields = ["diff_time"]
+    timestamp_fields = [
+        "diff_time",
+        "imbalance_longest_session_start",
+        "imbalance_longest_session_end",
+    ]
 
     for f in numeric_fields:
         if f in new_row and new_row[f] is not None:
@@ -283,6 +288,10 @@ async def get_pack_voltage_imbalance(
         voltage_pack_diff,
         status,
         source,
+        imbalance_longest_session_min,
+        imbalance_longest_session_start,
+        imbalance_longest_session_end,
+        imbalance_longest_session_status,
         dt,
         vendor,
         spv

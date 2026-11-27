@@ -30,6 +30,9 @@ def test_battery_voltage_integration(client):
 def test_charging_sessions_integration(client):
     run_combinations(client, "/api/v1/analytics/charging-sessions")
 
+def test_bms_stagnant_pack_sessions_integration(client):
+    run_combinations(client, "/api/v1/analytics/bms-stagnant-pack-sessions")
+
 def test_high_temperature_integration(client):
     run_combinations(client, "/api/v1/analytics/high-temperature")
 

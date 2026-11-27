@@ -3,6 +3,7 @@ from fastapi.responses import JSONResponse
 from typing import Optional, List, Dict, Any
 from datetime import datetime, timedelta, timezone, date
 import base64
+import math
 import re
 import logging
 import time
@@ -47,6 +48,25 @@ handler = logging.StreamHandler()
 formatter = logging.Formatter("%(asctime)s - %(levelname)s - %(message)s")
 handler.setFormatter(formatter)
 logger.addHandler(handler)
+
+
+def _convert_numeric(value: Any, field: str, integer: bool = False) -> Any:
+    if value in (None, ""):
+        return None
+
+    try:
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError
+        if integer:
+            if not number.is_integer():
+                raise ValueError
+            return int(number)
+        return number
+    except (ValueError, TypeError, OverflowError):
+        logger.warning("Invalid numeric value for %s; returning null", field)
+        return None
+
 
 # ---------------------------------------------------------
 # Validation Utilities
@@ -311,13 +331,20 @@ async def get_high_temperature(
             "max_temperature", "min_temperature",
             "max_temp_pack_a", "max_temp_pack_b", "max_temp_pack_c",
             "min_temp_pack_a", "min_temp_pack_b", "min_temp_pack_c",
-            "high_temp_readings_count"
+            "high_temp_duration",
+            "high_temp_longest_session_min"
         ]
 
-        rows = [
-            {k: float(v) if k in numeric_fields and v is not None else v for k, v in r.items()}
-            for r in rows
-        ]
+        for row in rows:
+            for field in numeric_fields:
+                if field in row:
+                    row[field] = _convert_numeric(row[field], field)
+            if "high_temp_readings_count" in row:
+                row["high_temp_readings_count"] = _convert_numeric(
+                    row["high_temp_readings_count"],
+                    "high_temp_readings_count",
+                    integer=True,
+                )
 
         regs = list({r["registration_number"] for r in rows})
         depot_map = get_depot_mapping(db, regs)
