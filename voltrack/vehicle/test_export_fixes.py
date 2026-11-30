@@ -96,12 +96,12 @@ class MotorFleetDownloadTests(SimpleTestCase):
         self.assertEqual(resp['Content-Type'], 'text/csv; charset=utf-8')
         self.assertIn('fleet_high_motor_temp_ULTRATECH_2026-11-18.csv', resp['Content-Disposition'])
         table = rows_of(resp)
-        self.assertEqual(table[0], ['Registration', 'SPV', 'Vendor', 'Date', 'Max Motor Temp (°C)',
-                                    'Max Motor Power (kW)', 'Max Motor Torque (Nm)', 'Severity'])
+        self.assertEqual(table[0], ['Registration', 'SPV', 'Vendor', 'Date', 'Max Motor Temp (°C)', 'Severity'])
         self.assertEqual([r[0] for r in table[1:]], ["MH05FJ6569", "'=CMD()"])     # no-temperature vehicle left out
         first = table[1]
-        self.assertEqual(first[4:], ['104.3', '70.0', '310.0', 'Critical'])        # peaks across the day's rows
-        self.assertEqual(table[2][5:7], ['', ''])                                  # no power / torque: blank, not 0
+        self.assertEqual(first[4:], ['104.3', 'Critical'])                         # the day's peak temperature
+        self.assertNotIn('Max Motor Power (kW)', table[0])                         # power / torque are not in the download
+        self.assertNotIn('Max Motor Torque (Nm)', table[0])
 
     def test_text_that_looks_like_a_formula_stays_text(self):
         self.assertIn("'=CMD()", [r[0] for r in rows_of(self.download())])
