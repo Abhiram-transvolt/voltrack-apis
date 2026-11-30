@@ -72,7 +72,7 @@ def _csv_response(rows, spv, vendor, query_date):
     writer = csv.writer(response)
     writer.writerow([
         "Registration", "SPV", "Vendor", "Date",
-        "Max Motor Temp (°C)", "Max Motor Power (kW)", "Max Motor Torque (Nm)", "Severity",
+        "Max Motor Temp (°C)", "Severity",
     ])
     for row in rows:
         writer.writerow([
@@ -81,8 +81,6 @@ def _csv_response(rows, spv, vendor, query_date):
             safe_text(vendor or ""),
             safe_text(str(row.get("date") or query_date)),
             row["motor_temp"],
-            "" if row.get("motor_power") is None else row["motor_power"],
-            "" if row.get("motor_torque") is None else row["motor_torque"],
             row["severity"].capitalize(),
         ])
     return response
