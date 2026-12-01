@@ -12,6 +12,10 @@ class ModelImage(models.Model):
 
     def clean(self):
         """Limit images per vehicle type to 2"""
+        # A brand-new ModelType (admin "add" page with inline images) has no pk yet, so it
+        # cannot have related images; the inline's max_num=2 limits that case.
+        if self.model_type_id is None or self.model_type.pk is None:
+            return
         if self.model_type.images.count() >= 2 and not self.pk:
             raise ValidationError("A vehicle type can have a maximum of 2 images.")
 
