@@ -82,16 +82,39 @@ def test_valid_data(client, mock_athena):
     mock_athena.return_value = [{
         "registration_number": "MH12AB1234", "max_imbalance_pack": "A",
         "pack_a_max_cell_volt": "4.2", "pack_a_min_cell_volt": "4.0", "pack_a_diff": "0.2",
+        "pack_a_diff_time": "2026-06-30T10:00:00",
         "pack_b_max_cell_volt": None, "pack_b_min_cell_volt": None, "pack_b_diff": None,
+        "pack_b_diff_time": None,
         "pack_c_max_cell_volt": None, "pack_c_min_cell_volt": None, "pack_c_diff": None,
-        "high_diff_count": "3", "high_diff_duration_min": "15.5", "source": "raw_parsed",
+        "pack_c_diff_time": None,
+        "high_diff_count": "3", "high_diff_duration_min": "15.5",
+        "high_diff_longest_session_min": "12.5",
+        "high_diff_longest_session_start": "2026-06-30T10:00:00",
+        "high_diff_longest_session_end": "2026-06-30T10:12:30",
+        "high_diff_longest_session_status": "completed", "source": "raw_parsed",
         "dt": "2026-06-30", "vendor": "intangles", "spv": "ULTRATECH",
     }]
     response = client.get("/api/v1/analytics/voltage-differential?registration_number=MH12AB1234")
     assert response.status_code == 200
     item = response.json()["data"][0]
     assert item["pack_a_diff"] == 0.2
+    assert item["pack_a_diff_time"] == "2026-06-30T10:00:00"
     assert item["high_diff_count"] == 3.0
+    assert item["high_diff_longest_session_min"] == 12.5
+    assert item["high_diff_longest_session_start"] == "2026-06-30T10:00:00"
+    assert item["high_diff_longest_session_end"] == "2026-06-30T10:12:30"
+    assert item["high_diff_longest_session_status"] == "completed"
+    query = mock_athena.call_args[0][0]
+    for field in (
+        "pack_a_diff_time",
+        "pack_b_diff_time",
+        "pack_c_diff_time",
+        "high_diff_longest_session_min",
+        "high_diff_longest_session_start",
+        "high_diff_longest_session_end",
+        "high_diff_longest_session_status",
+    ):
+        assert field in query
 
 
 def test_vendor_spv_normalized(client, mock_athena):
