@@ -182,6 +182,7 @@ def convert_row_types(row: Dict[str, Any]) -> Dict[str, Any]:
         "pack_c_diff_time",
         "high_diff_longest_session_start",
         "high_diff_longest_session_end",
+        "diff_time"
     ]
 
     for f in numeric_fields:
