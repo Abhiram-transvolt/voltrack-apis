@@ -12,11 +12,12 @@ class ModelImage(models.Model):
 
     def clean(self):
         """Limit images per vehicle type to 2"""
-        # A brand-new ModelType (admin "add" page with inline images) has no pk yet, so it
-        # cannot have related images; the inline's max_num=2 limits that case.
-        if self.model_type_id is None:
+        # On the admin "add" page the ModelType is not saved yet, so model_type_id is None and
+        # the parent cannot have images; the inline formset (max_num / validate_max) limits that
+        # case. Query by id so the unsaved parent's related manager is never touched.
+        if self.model_type_id is None or self.pk:
             return
-        if self.model_type.images.count() >= 2 and not self.pk:
+        if ModelImage.objects.filter(model_type_id=self.model_type_id).count() >= 2:
             raise ValidationError("A vehicle type can have a maximum of 2 images.")
 
     def __str__(self):
