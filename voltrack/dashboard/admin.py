@@ -233,6 +233,11 @@ class VehicleImageInline(admin.TabularInline):
     readonly_fields = ("uploaded_at", "image_preview")
     fields = ("image", "image_preview", "uploaded_at")
 
+    def get_formset(self, request, obj=None, **kwargs):
+        # max_num only limits the rows shown; validate_max makes the server reject a 3rd image too
+        kwargs["validate_max"] = True
+        return super().get_formset(request, obj, **kwargs)
+
     def image_preview(self, obj):
         """Display a compact preview of the uploaded image"""
         if obj.image:

@@ -1216,6 +1216,8 @@ function _groupVisible(grp, sysF, q){
 
 // Re-sort and re-filter everything, then draw. ``resetPage``: filters/sort changed, so go back to page 1.
 function rebuildTable(resetPage){
+    // fleet load failed and no vehicle search is showing results: keep the error, don't blank the table
+    if(FLEET_FAILED && !_liveSearchActive){ renderFleetFailureTable(); return; }
     const sysEl = document.getElementById('systemFilter');
     const q = (document.getElementById('tableSearch')?.value||'').toLowerCase().trim();
     const all = _sortedGroups();
@@ -1808,6 +1810,13 @@ function _updateSeverityCounts(c){
 
 function restoreOriginalData(){
     _liveSearchActive = false;
+    if(FLEET_FAILED){
+        // the baseline is empty because the load failed: show the failure again, never "0 alerts"
+        setFleetFailure(true);
+        renderFleetFailureTable();
+        document.getElementById('loadMoreSection')?.classList.add('hidden');
+        return;
+    }
     summaryMode   = SUMMARY_MODE;
     ALL_ALERTS    = ORIG_ALERTS.slice();
     COUNTS_LIST   = ORIG_COUNTS.slice();
@@ -1871,6 +1880,9 @@ async function _doVehicleSearch(vehicleNumber){
 
         document.getElementById('loadMoreSection')?.classList.add('hidden');
         document.getElementById('clearVehicleBtn')?.classList.remove('hidden');
+        // search results are on screen: hide the fleet-failure banner/chart notice (FLEET_FAILED stays set)
+        document.getElementById('fleetErrorBanner')?.classList.add('hidden');
+        const _ce = document.getElementById('chartError'); if(_ce) _ce.style.display = 'none';
 
         if(data.error && !ALL_ALERTS.length){
             console.error('Vehicle alerts search returned an error', data.error);
@@ -2106,6 +2118,7 @@ async function loadFleetData(force){
         if(resp.status === 400 && data && data.error){
             // a request the server refused (e.g. a range that is too long): say why; Retry could not help
             if(!onScreen){
+                showFreshness('', false);
                 hidePager(); document.getElementById('alertsTbody').innerHTML =
                     `<tr><td colspan="${TABLE_COLS}" class="px-6 py-8 text-center text-red-500 text-sm"></td></tr>`;
                 document.querySelector('#alertsTbody td').textContent = data.error + ' Change the dates and try again.';
@@ -2133,13 +2146,9 @@ async function loadFleetData(force){
             showFreshness('Couldn’t refresh — showing the data loaded earlier.', false);
             return;
         }
+        showFreshness('', false);   // clear a stuck "Refreshing…" and re-enable the Refresh button
         setFleetFailure(true);
-        hidePager(); document.getElementById('alertsTbody').innerHTML =
-            `<tr><td colspan="${TABLE_COLS}" class="px-6 py-10 text-center text-sm text-gray-600">
-                <p class="font-medium text-gray-700">Alerts couldn't be loaded</p>
-                <p class="mt-1 text-gray-500">The alerts service isn't responding right now. Please try again in a few minutes.</p>
-                <button onclick="loadFleetData(true)" class="mt-3 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium px-3 py-1.5 rounded-md transition">Try again</button>
-            </td></tr>`;
+        renderFleetFailureTable();
     }finally{
         setChartLoading(false);
     }
@@ -2147,7 +2156,19 @@ async function loadFleetData(force){
 function refreshFleetData(){ loadFleetData(true); }
 
 // Alerts service unreachable and nothing is on screen: say so everywhere instead of leaving zeros / "loading…".
+var FLEET_FAILED = false;   // true while the fleet load has failed and nothing real is on screen
+function renderFleetFailureTable(){
+    hidePager();
+    const tbody = document.getElementById('alertsTbody'); if(!tbody) return;
+    tbody.innerHTML =
+        `<tr><td colspan="${TABLE_COLS}" class="px-6 py-10 text-center text-sm text-gray-600">
+            <p class="font-medium text-gray-700">Alerts couldn't be loaded</p>
+            <p class="mt-1 text-gray-500">The alerts service isn't responding right now. Please try again in a few minutes.</p>
+            <button onclick="loadFleetData(true)" class="mt-3 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium px-3 py-1.5 rounded-md transition">Try again</button>
+        </td></tr>`;
+}
 function setFleetFailure(on){
+    FLEET_FAILED = !!on;
     document.getElementById('fleetErrorBanner')?.classList.toggle('hidden', !on);
     const chartErr = document.getElementById('chartError');
     if(chartErr) chartErr.style.display = on ? 'flex' : 'none';
@@ -2156,7 +2177,7 @@ function setFleetFailure(on){
         if(wrap) wrap.innerHTML = '<p class="text-xs text-gray-500 py-2">Breakdown unavailable right now.</p>';
         const s = document.getElementById('dtcSummaryText');
         if(s) s.textContent = 'unavailable';
-        ['criticalCountBadge','highCountBadge','mediumCountBadge','lowCountBadge'].forEach(id=>{
+        ['criticalCountBadge','highCountBadge','mediumCountBadge','lowCountBadge','unknownCountBadge'].forEach(id=>{
             const el = document.getElementById(id); if(el) el.textContent = '–';
         });
     }
