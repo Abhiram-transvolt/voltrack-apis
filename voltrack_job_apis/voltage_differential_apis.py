@@ -173,10 +173,17 @@ def convert_row_types(row: Dict[str, Any]) -> Dict[str, Any]:
         "pack_a_max_cell_volt", "pack_a_min_cell_volt", "pack_a_diff",
         "pack_b_max_cell_volt", "pack_b_min_cell_volt", "pack_b_diff",
         "pack_c_max_cell_volt", "pack_c_min_cell_volt", "pack_c_diff",
-        "high_diff_count"
+        "high_diff_count", "high_diff_longest_session_min"
     ]
 
-    timestamp_fields = ["pack_a_diff_time", "pack_b_diff_time", "pack_c_diff_time"]
+    timestamp_fields = [
+        "pack_a_diff_time",
+        "pack_b_diff_time",
+        "pack_c_diff_time",
+        "high_diff_longest_session_start",
+        "high_diff_longest_session_end",
+        "diff_time"
+    ]
 
     for f in numeric_fields:
         if f in new_row and new_row[f] is not None:
@@ -277,11 +284,15 @@ async def get_voltage_differential(
 
         pack_a_diff,
 
+        pack_a_diff_time,
+
         pack_b_max_cell_volt,
 
         pack_b_min_cell_volt,
 
         pack_b_diff,
+
+        pack_b_diff_time,
 
         pack_c_max_cell_volt,
 
@@ -289,9 +300,19 @@ async def get_voltage_differential(
 
         pack_c_diff,
 
+        pack_c_diff_time,
+
         high_diff_count,
 
         high_diff_duration_min,
+
+        high_diff_longest_session_min,
+
+        high_diff_longest_session_start,
+
+        high_diff_longest_session_end,
+
+        high_diff_longest_session_status,
 
         source,     
 
