@@ -82,11 +82,26 @@ class VehicleResource(resources.ModelResource):
     class Meta:
         model = Vehicle
         import_id_fields = ("registration_number",)
+        # The database id differs between environments; rows are matched on registration_number
+        # only, so an "id" column in the file must never be applied to the row.
+        exclude = ("id",)
         skip_unchanged = True
         report_skipped = True
 
     def before_import_row(self, row, **kwargs):
-       
+        # Match an existing vehicle even when the file has stray spaces or a different case
+        # (the lookup is exact). Without this such a row looks "new" and fails the unique
+        # registration_number rule with "already exists" instead of updating.
+        reg = row.get("registration_number")
+        if reg is not None and str(reg).strip():
+            reg = str(reg).strip()
+            existing = (
+                Vehicle.objects.filter(registration_number__iexact=reg)
+                .values_list("registration_number", flat=True)
+                .first()
+            )
+            row["registration_number"] = existing or reg
+
         project_name = row.get("project_name")
         if project_name:
             row["project_name"] = str(project_name).strip()
