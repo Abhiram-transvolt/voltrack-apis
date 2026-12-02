@@ -463,8 +463,8 @@
 
 <!-- Plotly Script -->
 {% if chart_data %}
-<script src="https://unpkg.com/plotly.js@latest/dist/plotly.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
+<script src="https://unpkg.com/plotly.js@4.3.1/dist/plotly.min.js" integrity="sha384-2dY9TdhIWbG8s33TJPPNN2Yo8Bn2ix8Ju4MmH3wjMYGsISIpKhitUz5QB1NO15i4" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js" integrity="sha384-HGmnkDZJy7mRkoARekrrj0VjEFSh9a0Z8qxGri/kTTAJkgR8hqD1lHsYSh3JdzRi" crossorigin="anonymous"></script>
 <script>
     const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
     const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
@@ -945,7 +945,7 @@
 {% endif %}
 
 <!-- Lucide Icons -->
-<script src="https://cdn.jsdelivr.net/npm/lucide@0.263.1/dist/umd/lucide.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lucide@1.86.0/dist/umd/lucide.min.js" integrity="sha384-slUpiX/wD0xiwBx3fzdk41qoxkTy/z0WQjvASv8Sg2DgYXXS3U35sKv1mRND3zfp" crossorigin="anonymous"></script>
 <script src="{% static 'js/vehicle-suggester.js' %}"></script>
 <script>
     if (window.lucide) {

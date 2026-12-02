@@ -8,7 +8,7 @@ This service handles all OTP-related operations including:
 - Email sending integration
 """
 
-import random
+import secrets
 import string
 from django.core.cache import cache
 from django.contrib.auth.models import User
@@ -39,7 +39,7 @@ class OTPService:
         """
         if length is None:
             length = OTPService.OTP_LENGTH
-        return "".join(random.choices(string.digits, k=length))
+        return "".join(secrets.choice(string.digits) for _ in range(length))
 
     @staticmethod
     def _get_cache_key(template, **kwargs):

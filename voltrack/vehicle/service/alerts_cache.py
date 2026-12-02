@@ -101,7 +101,7 @@ def ttl_for(end_date):
 
 def make_key(kind, *parts):
     """A cache key that is safe for any backend whatever the parts contain (vehicle numbers, spaces)."""
-    digest = hashlib.sha1("|".join("" if p is None else str(p) for p in parts).encode("utf-8")).hexdigest()[:24]
+    digest = hashlib.sha1("|".join("" if p is None else str(p) for p in parts).encode("utf-8"), usedforsecurity=False).hexdigest()[:24]
     return f"{KEY_PREFIX}:{kind}:{digest}"
 
 

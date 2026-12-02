@@ -92,7 +92,7 @@ def vehicle_timestamps_view(request):
                 headers=headers,
                 params=api_params,
                 timeout=10,
-                verify=False
+                verify=getattr(settings, "TWINS_API_VERIFY_SSL", True)
             )
             response.raise_for_status()
             current_data = response.json()
