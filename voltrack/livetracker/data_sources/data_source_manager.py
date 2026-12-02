@@ -337,7 +337,7 @@ class DataSourceManager:
                         DataSourceManager.TELEMETRY_API_URL,
                         params=page_params,
                         headers=headers,
-                        timeout=None
+                        timeout=120
                     )
 
                     if response.status_code != 200:

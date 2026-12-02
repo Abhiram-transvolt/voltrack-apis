@@ -21,6 +21,9 @@ AUTH = HTTPBasicAuth(
     JIRA_API_TOKEN
 )
 
+# Seconds to wait for Jira before giving up, so a hung server cannot block a worker forever.
+JIRA_TIMEOUT = 30
+
 JSON_HEADERS = {
     "Accept": "application/json",
     "Content-Type": "application/json"
@@ -104,7 +107,8 @@ def _create_jira_issue_raw(
         issue_url,
         json=payload,
         headers=JSON_HEADERS,
-        auth=AUTH
+        auth=AUTH,
+        timeout=JIRA_TIMEOUT
     )
 
     if response.status_code != 201:
@@ -154,7 +158,8 @@ def assign_jira_issue(
         url,
         json=payload,
         headers=JSON_HEADERS,
-        auth=AUTH
+        auth=AUTH,
+        timeout=JIRA_TIMEOUT
     )
 
     if response.status_code == 204:
@@ -226,7 +231,8 @@ def update_jira_issue(
         url,
         json=payload,
         headers=JSON_HEADERS,
-        auth=AUTH
+        auth=AUTH,
+        timeout=JIRA_TIMEOUT
     )
 
     if response.status_code == 204:
@@ -278,7 +284,8 @@ def add_jira_comment(
         url,
         json=payload,
         headers=JSON_HEADERS,
-        auth=AUTH
+        auth=AUTH,
+        timeout=JIRA_TIMEOUT
     )
 
     if response.status_code == 201:
@@ -328,7 +335,8 @@ def transition_jira_issue(
         url,
         json=payload,
         headers=JSON_HEADERS,
-        auth=AUTH
+        auth=AUTH,
+        timeout=JIRA_TIMEOUT
     )
 
     if response.status_code == 204:
@@ -358,7 +366,8 @@ def get_jira_transitions(issue_key):
     response = requests.get(
         url,
         headers=JSON_HEADERS,
-        auth=AUTH
+        auth=AUTH,
+        timeout=JIRA_TIMEOUT
     )
 
     if response.status_code != 200:
@@ -397,7 +406,8 @@ def get_jira_issue_status(issue_key):
     response = requests.get(
         url,
         headers=JSON_HEADERS,
-        auth=AUTH
+        auth=AUTH,
+        timeout=JIRA_TIMEOUT
     )
     
     if response.status_code != 200:
@@ -535,7 +545,8 @@ def upload_attachment(
             url,
             headers=headers,
             files=files,
-            auth=AUTH
+            auth=AUTH,
+            timeout=JIRA_TIMEOUT
         )
 
     if response.status_code == 200:

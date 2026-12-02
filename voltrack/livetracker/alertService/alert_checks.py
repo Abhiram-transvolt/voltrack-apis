@@ -135,7 +135,7 @@ def process_vehicle_record(
         import hashlib
 
         context_str = str(context)
-        context_hash = hashlib.md5(context_str.encode()).hexdigest()
+        context_hash = hashlib.md5(context_str.encode(), usedforsecurity=False).hexdigest()
         last = state._last_alerts.get(alert_type)
         if last and last[0] == context_hash:
             return False  # Suppress duplicate

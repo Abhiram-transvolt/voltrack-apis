@@ -16,7 +16,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
 
     <!-- Lucide Icons CDN -->
-    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+    <script src="https://unpkg.com/lucide@1.86.0/dist/umd/lucide.js" integrity="sha384-aBruuL0ttyjpqhEAEGYO9w/Go3USNv5HPFWQyrn/mrkddi3hwtybyaUqiqhhII0I" crossorigin="anonymous"></script>
 
     <!-- Chart watermark + traceability QR.
          Must load BEFORE any page's Chart.js include: it hooks the assignment
@@ -35,7 +35,7 @@
     <!-- Additional CSS -->
     <link rel="stylesheet" href="{% static 'dashboard/css/base.css' %}">
     <!-- Toastr notifications CSS -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/2.1.4/toastr.min.css" integrity="sha384-YzEqZ2pBV0i9OmlTyoz75PqwTR8If8GsXBv7HLQclEVqIC3VxIt98/U94ES6CJTR" crossorigin="anonymous">
 
     <!-- Expanded Chart View CSS -->
     <style>
@@ -211,8 +211,8 @@
     </script>
 
     <!-- jQuery + Toastr (for admin-style toasts) -->
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.js"></script>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js" integrity="sha384-vtXRMe3mGCbOeY7l30aIg8H9p3GdeSe4IFlP6G8JMa7o7lXvnz3GFKzPxzJdPfGK" crossorigin="anonymous"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/2.1.4/toastr.min.js" integrity="sha384-VDls8ImYGI8SwVxpmjX2Bn27U2TcNodzTNROTusVEWO55+lmL+H9NczoQJk6mwZR" crossorigin="anonymous"></script>
     <script>
         // Initialize Toastr and display Django messages as toast notifications
         document.addEventListener('DOMContentLoaded', function () {

@@ -83,6 +83,7 @@ class MicrosoftAuthService:
             response = requests.get(
                 "https://graph.microsoft.com/v1.0/me",
                 headers={"Authorization": f"Bearer {access_token}"},
+                timeout=10,
             )
 
             if response.status_code == 200:

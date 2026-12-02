@@ -218,6 +218,9 @@ CNS_BASE_URL = os.getenv("CNS_BASE_URL")
 VOLTRACK_API_BASE_URL = os.getenv("VOLTRACK_API_BASE_URL")
 VOLTRACK_API_TOKEN = os.getenv("VOLTRACK_API_TOKEN")
 SESSION_COOKIE_AGE = 24 * 60 * 60
+# Session cookie is never readable from JavaScript. (CSRF cookie stays readable: the front-end JS sends it as a header.)
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
 # Sessions are read from Redis and written through to the database, so a normal page does not query for the session.
 SESSION_ENGINE = "django.contrib.sessions.backends.cached_db"
 # Database
@@ -310,6 +313,10 @@ CONTENT_SECURITY_POLICY = {
         ],
         "frame-src": ["'self'", "www.google.com", "www.gstatic.com"],
         "frame-ancestors": ["'self'"],
+        # These three do not fall back to default-src, so they must be set explicitly.
+        "form-action": ["'self'", "login.microsoftonline.com"],
+        "base-uri": ["'self'"],
+        "object-src": ["'none'"],
         "worker-src": ["'self'", "blob:"],
     }
 }
@@ -351,6 +358,9 @@ if env_common_vendors:
 
 # TWINS API Configuration
 TWINS_API_URL = os.getenv("TWINS_API_URL")
+# TLS certificate checking for TWINS calls. On by default; set TWINS_API_VERIFY_SSL=false only
+# as a stop-gap if the TWINS certificate cannot be validated yet.
+TWINS_API_VERIFY_SSL = os.getenv("TWINS_API_VERIFY_SSL", "true").strip().lower() not in ("false", "0", "no")
 TWINS_API_TOKEN = os.getenv("TWINS_API_TOKEN", "")
 TWINS_VENDOR = os.getenv("TWINS_VENDOR", "intangles")
 # Primary (IPLT Live Tracker) project: ULTRATECH. Every TWINS_SPV reader expects this.

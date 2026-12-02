@@ -74,10 +74,12 @@ venv/
 .env/
 *.venv
 *.env
-
+bandit-env/
+*.bandit-env
 # IDE/editor files
 .vscode/
 .idea/
+bandit_report.html
 
 # Coverage and test reports
 .coverage

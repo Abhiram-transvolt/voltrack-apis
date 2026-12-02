@@ -11,7 +11,7 @@ class KeyValueWidget(forms.Widget):
     class Media:
         css = {
             "all": (
-                "https://cdn.jsdelivr.net/npm/lucide-static@latest/font/lucide.min.css",
+                "https://cdn.jsdelivr.net/npm/lucide-static@1.86.0/font/lucide.min.css",
             )
         }
 
@@ -164,7 +164,7 @@ class KeyValueWidget(forms.Widget):
         }})();
         </script>
         
-        <script src="https://unpkg.com/lucide@latest"></script>
+        <script src="https://unpkg.com/lucide@1.86.0/dist/umd/lucide.min.js" integrity="sha384-slUpiX/wD0xiwBx3fzdk41qoxkTy/z0WQjvASv8Sg2DgYXXS3U35sKv1mRND3zfp" crossorigin="anonymous"></script>
         """
 
         return mark_safe(html)

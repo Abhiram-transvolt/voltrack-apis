@@ -6,7 +6,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.contrib.auth.models import User
 from django.core.cache import cache
-import random
+import secrets
 import string
 import time
 from ..services.microsoftAuth import microsoft_auth_service
@@ -200,7 +200,7 @@ def privacy(request):
 
 def generate_otp():
     """Generate a 6-digit OTP"""
-    return "".join(random.choices(string.digits, k=6))
+    return "".join(secrets.choice(string.digits) for _ in range(6))
 
 def access_denied(request):
     """Render Access Denied page"""

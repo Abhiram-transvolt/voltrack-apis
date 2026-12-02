@@ -1,4 +1,4 @@
-import random
+import secrets
 import string
 from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
@@ -11,7 +11,7 @@ from django.contrib.sessions.models import Session
 
 def generate_otp():
     """Generate a 6-digit OTP"""
-    return "".join(random.choices(string.digits, k=6))
+    return "".join(secrets.choice(string.digits) for _ in range(6))
 
 
 # (path fragment, query parameters that must not follow the user to another project)
