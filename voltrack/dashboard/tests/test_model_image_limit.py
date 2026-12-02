@@ -14,6 +14,18 @@ from dashboard.models import ModelImage, ModelType, Vendor
 
 MEDIA = tempfile.mkdtemp(prefix="voltrack_test_media_")
 
+# Forcing local filesystem storage here, not just MEDIA_ROOT: settings.py
+# switches the *default* storage to S3 (voltrack.storage_backends.MediaStorage)
+# whenever AWS_STATIC_BUCKET_NAME is set in the environment -- true for anyone
+# whose .env mirrors the deployed config. Without this override, a real AWS
+# account would see this test upload live images to the real S3 bucket on
+# every run instead of to MEDIA_ROOT, and fail outright wherever the bucket
+# isn't reachable (e.g. no AWS credentials in CI).
+_LOCAL_STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
+
 
 def _png(name):
     buf = io.BytesIO()
@@ -21,7 +33,7 @@ def _png(name):
     return SimpleUploadedFile(name, buf.getvalue(), content_type="image/png")
 
 
-@override_settings(MEDIA_ROOT=MEDIA)
+@override_settings(MEDIA_ROOT=MEDIA, STORAGES=_LOCAL_STORAGES)
 class ModelImageLimitTests(TestCase):
     @classmethod
     def setUpTestData(cls):

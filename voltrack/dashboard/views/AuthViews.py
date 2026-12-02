@@ -6,10 +6,9 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.contrib.auth.models import User
 from django.core.cache import cache
-import secrets
-import string
 import time
 from ..services.microsoftAuth import microsoft_auth_service
+from ..services.otpservice import OTPService
 from email_service.services.emailservice import cns_email_service
 from ..forms import LoginCaptchaForm
 from .utils import session_login
@@ -87,6 +86,20 @@ OTP_VERIFY_ATTEMPT_LIMIT = 5
 
 
 def _reset_client_ip(request) -> str:
+    # In every deployed environment this app sits directly behind the shared
+    # AWS ALB (ALB -> ECS Fargate target, no other proxy in between -- see
+    # cloudformation/voltrack-dashboard-service.yaml), so REMOTE_ADDR here is
+    # the ALB's own address for almost every request, not the visitor's. The
+    # ALB appends the real source IP as the LAST entry of X-Forwarded-For
+    # (any earlier entries come from the client itself and are attacker-
+    # controlled, so only the last one can be trusted). Without this, every
+    # visitor would share one counter and a handful of reset requests from
+    # anyone would lock the endpoint for the whole environment.
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR")
+    if forwarded:
+        parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+        if parts:
+            return parts[-1]
     return request.META.get("REMOTE_ADDR") or "unknown"
 
 
@@ -97,12 +110,29 @@ def _reset_throttle_remaining_seconds(key: str) -> int:
     return max(int(locked_until - time.time()), 0)
 
 
+def _incr_windowed_counter(key: str) -> int:
+    """cache.add-then-incr, safe against the key expiring in between.
+
+    On Redis, cache.incr raises ValueError if the key is gone by the time it
+    runs -- rare, but the TTL window here is only up to 10 minutes, so a
+    request landing right on that boundary isn't negligible. One retry via
+    add is enough: either it wins (key was in fact gone, count starts at 1
+    again) or it loses because another request just recreated the key, in
+    which case incr on the retry succeeds normally.
+    """
+    if cache.add(key, 1, RESET_REQUEST_WINDOW_SECONDS):
+        return 1
+    try:
+        return cache.incr(key)
+    except ValueError:
+        if cache.add(key, 1, RESET_REQUEST_WINDOW_SECONDS):
+            return 1
+        return cache.incr(key)
+
+
 def _record_reset_throttle_hit(count_key: str, locked_key: str, limit: int) -> bool:
     """Record one hit against a windowed counter; returns True if now over the limit."""
-    if cache.add(count_key, 1, RESET_REQUEST_WINDOW_SECONDS):
-        count = 1
-    else:
-        count = cache.incr(count_key)
+    count = _incr_windowed_counter(count_key)
     if count >= limit:
         cache.set(locked_key, time.time() + RESET_REQUEST_WINDOW_SECONDS, RESET_REQUEST_WINDOW_SECONDS)
         return True
@@ -139,10 +169,7 @@ def _otp_attempt_key(email: str) -> str:
 
 def _record_otp_attempt_failure(email: str) -> int:
     """Returns the attempt count after recording this failure."""
-    key = _otp_attempt_key(email)
-    if cache.add(key, 1, RESET_REQUEST_WINDOW_SECONDS):
-        return 1
-    return cache.incr(key)
+    return _incr_windowed_counter(_otp_attempt_key(email))
 
 
 def _clear_otp_attempts(email: str) -> None:
@@ -282,8 +309,12 @@ def privacy(request):
 
 
 def generate_otp():
-    """Generate a 6-digit OTP"""
-    return "".join(secrets.choice(string.digits) for _ in range(6))
+    """Generate a 6-digit OTP.
+
+    Thin wrapper, not a second implementation: OTPService.generate_otp (in
+    dashboard/services/otpservice.py) is the one place OTP generation lives.
+    """
+    return OTPService.generate_otp()
 
 def access_denied(request):
     """Render Access Denied page"""

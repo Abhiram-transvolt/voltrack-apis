@@ -1,5 +1,3 @@
-import secrets
-import string
 from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
@@ -8,10 +6,16 @@ from ..project_routing import build_project_prefixed_path, project_to_slug
 from django.contrib.auth import login
 from django.core.cache import cache
 from django.contrib.sessions.models import Session
+from ..services.otpservice import OTPService
+
 
 def generate_otp():
-    """Generate a 6-digit OTP"""
-    return "".join(secrets.choice(string.digits) for _ in range(6))
+    """Generate a 6-digit OTP.
+
+    Kept as a thin wrapper, not a second implementation: OTPService.generate_otp
+    is the one place OTP generation is defined (dashboard/services/otpservice.py).
+    """
+    return OTPService.generate_otp()
 
 
 # (path fragment, query parameters that must not follow the user to another project)
