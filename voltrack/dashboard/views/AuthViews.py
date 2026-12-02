@@ -66,6 +66,89 @@ def _format_lockout_message(remaining_seconds: int) -> str:
     )
 
 
+# ── Forgot-password throttling ──────────────────────────────────────────────
+# Unlike login, this endpoint has no CAPTCHA, and a request here sends a real
+# email (and, for an unknown address, costs nothing but still responds
+# identically -- so these limits also blunt scripted enumeration of which
+# emails have accounts). Two separate limits:
+#   - per email: stops an attacker email-bombing one victim's inbox.
+#   - per client IP (REMOTE_ADDR only -- X-Forwarded-For is attacker-supplied
+#     and not validated against a trusted proxy list here, so honoring it
+#     would let the limit be bypassed by sending a fake header): stops one
+#     source hammering many different addresses to search for valid accounts.
+RESET_REQUEST_EMAIL_LIMIT = 3
+RESET_REQUEST_IP_LIMIT = 10
+RESET_REQUEST_WINDOW_SECONDS = 10 * 60  # matches the OTP's own validity window
+
+# OTP guesses: a 6-digit code is only ~1,000,000 possibilities, well within
+# reach of an unthrottled script inside the 10-minute validity window, so
+# wrong guesses are capped independently of the request-side limit above.
+OTP_VERIFY_ATTEMPT_LIMIT = 5
+
+
+def _reset_client_ip(request) -> str:
+    return request.META.get("REMOTE_ADDR") or "unknown"
+
+
+def _reset_throttle_remaining_seconds(key: str) -> int:
+    locked_until = cache.get(key)
+    if not locked_until:
+        return 0
+    return max(int(locked_until - time.time()), 0)
+
+
+def _record_reset_throttle_hit(count_key: str, locked_key: str, limit: int) -> bool:
+    """Record one hit against a windowed counter; returns True if now over the limit."""
+    if cache.add(count_key, 1, RESET_REQUEST_WINDOW_SECONDS):
+        count = 1
+    else:
+        count = cache.incr(count_key)
+    if count >= limit:
+        cache.set(locked_key, time.time() + RESET_REQUEST_WINDOW_SECONDS, RESET_REQUEST_WINDOW_SECONDS)
+        return True
+    return False
+
+
+def _reset_request_throttle_keys(email: str, ip: str) -> tuple[str, str, str, str]:
+    email_key = (email or "").strip().lower()
+    return (
+        f"reset_req_count_email_{email_key}",
+        f"reset_req_locked_email_{email_key}",
+        f"reset_req_count_ip_{ip}",
+        f"reset_req_locked_ip_{ip}",
+    )
+
+
+def _reset_request_lockout_remaining(email: str, ip: str) -> int:
+    _, email_locked_key, _, ip_locked_key = _reset_request_throttle_keys(email, ip)
+    return max(
+        _reset_throttle_remaining_seconds(email_locked_key),
+        _reset_throttle_remaining_seconds(ip_locked_key),
+    )
+
+
+def _record_reset_request(email: str, ip: str) -> None:
+    email_count_key, email_locked_key, ip_count_key, ip_locked_key = _reset_request_throttle_keys(email, ip)
+    _record_reset_throttle_hit(email_count_key, email_locked_key, RESET_REQUEST_EMAIL_LIMIT)
+    _record_reset_throttle_hit(ip_count_key, ip_locked_key, RESET_REQUEST_IP_LIMIT)
+
+
+def _otp_attempt_key(email: str) -> str:
+    return f"otp_attempt_count_{(email or '').strip().lower()}"
+
+
+def _record_otp_attempt_failure(email: str) -> int:
+    """Returns the attempt count after recording this failure."""
+    key = _otp_attempt_key(email)
+    if cache.add(key, 1, RESET_REQUEST_WINDOW_SECONDS):
+        return 1
+    return cache.incr(key)
+
+
+def _clear_otp_attempts(email: str) -> None:
+    cache.delete(_otp_attempt_key(email))
+
+
 @never_cache
 @csrf_protect
 def login_view(request):
@@ -212,24 +295,43 @@ def forgot_password_request(request):
     """Handle forgot password email request"""
     if request.method == "POST":
         email = request.POST.get("email", "").strip()
+        client_ip = _reset_client_ip(request)
 
         if not email:
             messages.error(request, "Please enter your email address.")
             return render(request, "dashboard/auth/forgot_password.html")
 
+        remaining = _reset_request_lockout_remaining(email, client_ip)
+        if remaining:
+            # Same generic wording whether the lockout is per-email or per-IP,
+            # and whether or not the account exists, so this response never
+            # leaks which of those is true.
+            messages.error(
+                request,
+                "Too many password reset requests. Please try again in "
+                f"{max(1, (remaining + 59) // 60)} minute(s).",
+            )
+            return render(request, "dashboard/auth/forgot_password.html")
+
         try:
             user = User.objects.get(email=email)
         except User.DoesNotExist:
+            # Record the hit even for an unknown address: otherwise this branch
+            # gives an attacker an unlimited, unthrottled way to probe emails.
+            _record_reset_request(email, client_ip)
             messages.success(
                 request,
                 "If an account with this email exists, you will receive a password reset code.",
             )
             return render(request, "dashboard/auth/forgot_password.html")
 
+        _record_reset_request(email, client_ip)
+
         otp = generate_otp()
 
         cache_key = f"password_reset_otp_{email}"
         cache.set(cache_key, otp, 600)  # 10 minutes
+        _clear_otp_attempts(email)
 
         result = cns_email_service.send_password_reset_otp(email, otp)
 
@@ -290,10 +392,24 @@ def forgot_password_verify(request):
             messages.error(
                 request, "OTP has expired. Please request a new password reset."
             )
+            _clear_otp_attempts(email)
             del request.session["reset_email"]
             return redirect("dashboard:forgot_password_request")
 
         if otp != cached_otp:
+            attempts = _record_otp_attempt_failure(email)
+            if attempts >= OTP_VERIFY_ATTEMPT_LIMIT:
+                # A 6-digit OTP is brute-forceable within its validity window
+                # without a cap on wrong guesses, so the code is burned after
+                # too many misses and a fresh one must be requested.
+                cache.delete(cache_key)
+                _clear_otp_attempts(email)
+                messages.error(
+                    request,
+                    "Too many incorrect attempts. Please request a new password reset.",
+                )
+                del request.session["reset_email"]
+                return redirect("dashboard:forgot_password_request")
             messages.error(request, "Invalid OTP. Please try again.")
             return render(
                 request, "dashboard/auth/forgot_password_verify.html", {"email": email}
@@ -305,6 +421,7 @@ def forgot_password_verify(request):
             user.save()
 
             cache.delete(cache_key)
+            _clear_otp_attempts(email)
             del request.session["reset_email"]
 
             messages.success(
