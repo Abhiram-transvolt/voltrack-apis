@@ -63,11 +63,39 @@ if PROJECT_ENV == "dev":
 else:
     DEBUG = False  # Production Environment
 
-ALLOWED_HOSTS = [
+# Comma-separated; falls back to the defaults when unset.
+_DEFAULT_ALLOWED_HOSTS = [
     "voltrack.transvolt.org",
     "uat-voltrack.transvolt.org",
     "dev-voltrack.transvolt.org",
 ]
+ALLOWED_HOSTS = [
+    h.strip() for h in os.getenv("DJANGO_ALLOWED_HOSTS", "").split(",") if h.strip()
+] or _DEFAULT_ALLOWED_HOSTS
+
+
+def _ecs_task_ips():
+    """This ECS task's private IPs; the ALB health check uses one as the Host header."""
+    uri = os.getenv("ECS_CONTAINER_METADATA_URI_V4")
+    if not uri:
+        return []
+    import json as _json
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(uri, timeout=2) as resp:
+            meta = _json.load(resp)
+        return [
+            ip
+            for net in meta.get("Networks", [])
+            for ip in net.get("IPv4Addresses", [])
+        ]
+    except Exception as e:
+        logging.getLogger(__name__).warning("ECS metadata lookup failed: %s", e)
+        return []
+
+
+ALLOWED_HOSTS += [ip for ip in _ecs_task_ips() if ip not in ALLOWED_HOSTS]
 
 if DEBUG:
     # Local development only -- a bare '*' here disables Django's
