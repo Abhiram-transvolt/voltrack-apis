@@ -246,6 +246,8 @@ Resources:
               Value: !Ref SecretArn
             - Name: AWS_REGION
               Value: ap-south-1
+            - Name: DJANGO_ALLOWED_HOSTS
+              Value: !Ref HostHeader
           LogConfiguration:
             LogDriver: awslogs
             Options:
