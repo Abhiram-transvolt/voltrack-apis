@@ -133,6 +133,10 @@ print(' '.join(f'{k}={v}' for k, v in kv.items()))
         // their RBAC page grants silently never appeared on any environment
         // until someone noticed and ran `migrate` by hand.
         //
+        // Migrates every app, not just `dashboard`: `migrate dashboard` only
+        // applies dashboard's migrations and their dependencies, so new
+        // migrations in battery/email_service/reports/vehicle were skipped.
+        //
         // The CloudFormation deploy above already points the ECS service at
         // this build's task definition revision, so `--task-definition
         // "$STACK_NAME"` (bare family name, no revision) resolves to exactly
@@ -163,7 +167,7 @@ print(' '.join(f'{k}={v}' for k, v in kv.items()))
                           --launch-type FARGATE \
                           --task-definition "$STACK_NAME" \
                           --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SGS],assignPublicIp=ENABLED}" \
-                          --overrides '{"containerOverrides":[{"name":"dashboard","command":["python","manage.py","migrate","dashboard"]}]}' \
+                          --overrides '{"containerOverrides":[{"name":"dashboard","command":["python","manage.py","migrate"]}]}' \
                           --query 'tasks[0].taskArn' --output text)
 
                         echo "Migration task: $TASK_ARN"
