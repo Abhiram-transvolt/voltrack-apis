@@ -12,136 +12,27 @@ from django.core.cache import cache
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 from django.http import JsonResponse
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
+from battery.config.config import (
+    PACK_FIELD_MAP,
+    VENDOR_FIELD_MAP,
+    columns_for as _columns_for,
+)
+from dashboard.spv_registry import bms_api_for, twins_spv_for
 
 logger = logging.getLogger(__name__)
 
 IST = ZoneInfo("Asia/Kolkata")
 
-# ── TWINS SPV overrides (project code → value TWINS API expects) ───────────────
-# TWINS uses lowercase spv values; some projects need a different slug entirely.
-_TWINS_SPV_OVERRIDES = {
-    "NAGPUR": getattr(settings, "TWINS_NAGPUR_SPV", "nagpur"),
-}
-
+# SPV routing (which BMS API, which TWINS slug) comes from the registry; the column
+# lists and field maps live in battery/config. Nothing here is defined a second time.
 def _twins_spv(selected_project: str) -> str:
     """Return the SPV string the TWINS API expects for a given project code."""
-    return _TWINS_SPV_OVERRIDES.get(selected_project, selected_project.lower())
-
-IST = ZoneInfo("Asia/Kolkata")
-
-# ── API routing ────────────────────────────────────────────────────────────────
-#  BMS Raw Parsed  →  intangles/ULTRATECH  +  eka/NAGPUR
-#  BMS             →  intangles/MBMT, intangles/UMT, intangles/VECV
-# ──────────────────────────────────────────────────────────────────────────────
-
-BMS_RAW_PARSED_SPV = {"ULTRATECH", "NAGPUR"}   # uppercase SPV names
-BMS_SPV            = {"MBMT", "UMT", "VECV"}   # uppercase SPV names - VECV uses /bms endpoint
+    return twins_spv_for(selected_project)
 
 
 def _which_api(spv: str) -> str:
-    """Return 'bms_raw_parsed' or 'bms' based on SPV."""
-    spv_up = spv.upper()
-    if spv_up in BMS_RAW_PARSED_SPV:
-        return "bms_raw_parsed"
-    return "bms"
-
-
-# ── Column sets per API + vendor ───────────────────────────────────────────────
-
-_COMMON_TIME_COLS = [
-    "registration_number", "vendor", "spv",
-    "gps_time", "event_datetime",
-]
-
-# /raw-parsed/bms-raw-parsed  — intangles/ULTRATECH
-_BMS_RAW_INTANGLES_COLS = _COMMON_TIME_COLS + [
-    "soc", "soh",
-    "temperature_highest", "temperature_lowest",
-    "cell_temperature_highest", "cell_temperature_lowest",
-    "voltage", "current",
-    # Pack-level temps — fetch all so max_val can pick the true hottest
-    "a_cell_temperature_highest", "b_cell_temperature_highest", "c_cell_temperature_highest",
-    "a_cell_temperature_lowest",  "b_cell_temperature_lowest",  "c_cell_temperature_lowest",
-]
-
-# /raw-parsed/bms-raw-parsed  — eka/NAGPUR
-_BMS_RAW_EKA_COLS = _COMMON_TIME_COLS + [
-    "c_battery_pack_soc",     "b_battery_pack_soc",     "a_battery_pack_soc",
-    "c_cell_temperature_highest", "b_cell_temperature_highest", "a_cell_temperature_highest",
-    "c_cell_temperature_lowest",  "b_cell_temperature_lowest",  "a_cell_temperature_lowest",
-    "c_battery_pack_voltage", "b_battery_pack_voltage", "a_battery_pack_voltage",
-    "c_battery_pack_current", "b_battery_pack_current", "a_battery_pack_current",
-    "soh_c_battery",          "soh_b_battery",          "soh_a_battery",
-]
-
-_BMS_INTANGLES_COLS = _COMMON_TIME_COLS + [
-    "soc",
-    "cell_temperature_highest", "cell_temperature_lowest",
-    "a_battery_pack_soc",     "b_battery_pack_soc",
-    "a_cell_temperature_highest", "a_cell_temperature_lowest",
-    "b_cell_temperature_highest", "b_cell_temperature_lowest",
-    "c_cell_temperature_highest", "c_cell_temperature_lowest", 
-    "a_battery_pack_voltage", "b_battery_pack_voltage",
-    "a_battery_pack_current", "b_battery_pack_current",
-    "hves1_voltage_level",    "hves1_current",
-    "hves1_highest_cell_temperature",
-    "soh",
-]
-
-
-def _columns_for(api_key: str, vendor: str) -> list[str]:
-    if api_key == "bms_raw_parsed":
-        return _BMS_RAW_EKA_COLS if vendor == "eka" else _BMS_RAW_INTANGLES_COLS
-    return _BMS_INTANGLES_COLS
-
-
-# ── Field mappings — temp uses max/min across ALL pack fields ──────────────────
-
-VENDOR_FIELD_MAP = {
-    "eka": {
-        "temp_highest": ["c_cell_temperature_highest", "b_cell_temperature_highest", "a_cell_temperature_highest"],
-        "temp_lowest":  ["c_cell_temperature_lowest",  "b_cell_temperature_lowest",  "a_cell_temperature_lowest"],
-        "soc":          ["c_battery_pack_soc", "b_battery_pack_soc", "a_battery_pack_soc"],
-        "voltage":      ["c_battery_pack_voltage", "b_battery_pack_voltage", "a_battery_pack_voltage"],
-        "current":      ["c_battery_pack_current", "b_battery_pack_current", "a_battery_pack_current"],
-        "soh":          ["soh_c_battery", "soh_b_battery", "soh_a_battery"],
-    },
-    "intangles": {
-        "temp_highest": [
-            "temperature_highest",
-            "cell_temperature_highest",     # gti / jm_baxi / eim
-            "hves1_highest_cell_temperature",
-            "a_cell_temperature_highest",
-            "b_cell_temperature_highest",
-            "c_cell_temperature_highest",   
-        ],
-        "temp_lowest": [
-            "temperature_lowest",
-            "cell_temperature_lowest",      # gti / jm_baxi / eim
-            "a_cell_temperature_lowest",
-            "b_cell_temperature_lowest",
-            "c_cell_temperature_lowest",   
-        ],
-        "soc": [
-            "soc",
-            "a_battery_pack_soc",
-            "b_battery_pack_soc",
-        ],
-        "voltage": [
-            "voltage",
-            "hves1_voltage_level",
-            "a_battery_pack_voltage",
-            "b_battery_pack_voltage",
-        ],
-        "current": [
-            "current",
-            "hves1_current",
-            "a_battery_pack_current",
-            "b_battery_pack_current",
-        ],
-        "soh": ["soh"],
-    },
-}
+    """Return 'bms_raw_parsed' or 'bms' for an SPV."""
+    return bms_api_for(spv)
 
 
 # ── Timestamp helpers ──────────────────────────────────────────────────────────
@@ -262,58 +153,6 @@ def extract_fields(record, vendor):
 def is_complete(fields):
     """A record is 'complete' if it has temperature (at least one field)."""
     return fields["temp_highest"] is not None or fields["temp_lowest"] is not None
-
-
-# ── Pack-level field mapping ────────────────────────────────────────────────────
-# Per-pack temp & SOC field names, keyed by vendor.
-# Values are plain column names in the raw API response.
-
-PACK_FIELD_MAP = {
-    "eka": {
-        "packs": ["A", "B", "C"],
-        "temp": {
-            "A": "a_cell_temperature_highest",
-            "B": "b_cell_temperature_highest",
-            "C": "c_cell_temperature_highest",
-        },
-        "soc": {
-            "A": "a_battery_pack_soc",
-            "B": "b_battery_pack_soc",
-            "C": "c_battery_pack_soc",
-        },
-        "voltage": {
-            "A": "a_battery_pack_voltage",
-            "B": "b_battery_pack_voltage",
-            "C": "c_battery_pack_voltage",
-        },
-        "current": {
-            "A": "a_battery_pack_current",
-            "B": "b_battery_pack_current",
-            "C": "c_battery_pack_current",
-        },
-    },
-    "intangles": {
-        "packs": ["A", "B", "C"],
-        "temp": {
-            "A": "a_cell_temperature_highest",
-            "B": "b_cell_temperature_highest",
-            "C": "c_cell_temperature_highest",
-        },
-        "soc": {
-            "A": "a_battery_pack_soc",
-            "B": "b_battery_pack_soc",
-            # Pack C SOC not available for intangles
-        },
-        "voltage": {
-            "A": "a_battery_pack_voltage",
-            "B": "b_battery_pack_voltage",
-        },
-        "current": {
-            "A": "a_battery_pack_current",
-            "B": "b_battery_pack_current",
-        },
-    },
-}
 
 
 def _safe_float(val):
@@ -710,6 +549,27 @@ def battery_temp_vs_soc(request):
     return render(request, "battery/battery_temp_vs_soc.html", ctx)
 
 
+def _upstream_error_response(exc):
+    """JSON error for a failed upstream call.
+
+    A 4xx means the data service rejected this request (e.g. a registration number format
+    it does not accept), so its explanation is shown. Anything else is an outage, so the
+    user gets a generic message and the details stay in the logs.
+    """
+    response = getattr(exc, "response", None)
+    if getattr(response, "status_code", None) in (400, 404, 422):
+        try:
+            detail = (response.json() or {}).get("detail")
+        except ValueError:
+            detail = None
+        if isinstance(detail, str) and 0 < len(detail) < 300:
+            return JsonResponse({"error": f"Data isn't available for this vehicle. {detail}"}, status=400)
+    return JsonResponse(
+        {"error": "The data service is temporarily unavailable. Please try again in a few minutes."},
+        status=502,
+    )
+
+
 @login_required
 def battery_temp_vs_soc_api(request):
     """
@@ -938,12 +798,9 @@ def battery_temp_vs_soc_api(request):
             cache.set(cache_key, response_data, cache_timeout)
         return JsonResponse(response_data)
 
-    except requests.exceptions.RequestException:
+    except requests.exceptions.RequestException as exc:
         logger.exception("temp-vs-soc API: upstream data request failed")
-        return JsonResponse(
-            {"error": "The data service is temporarily unavailable. Please try again in a few minutes."},
-            status=502,
-        )
+        return _upstream_error_response(exc)
     except Exception:
         logger.exception("temp-vs-soc API: unexpected error")
         return JsonResponse(

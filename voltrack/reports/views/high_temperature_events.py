@@ -1,9 +1,11 @@
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.http import HttpResponse
 from reports.services.high_temperature_events_service import (
     fetch_high_temperature_events
 )
+import hashlib
 import logging
 import json
 import csv
@@ -12,7 +14,80 @@ from urllib.parse import urlencode
 
 logger = logging.getLogger(__name__)
 
-HIGH_TEMP_THRESHOLD = 40.0
+# The API returns 200 rows per call by default, which meant ~7 sequential calls (about 16 s)
+# for a month of data. It accepts a larger page; 5000 is rejected, so stay well under that.
+API_PAGE_SIZE = 2000
+# How long a fetched result is reused, so paging / filtering / CSV don't call the API again.
+RECORDS_CACHE_SECONDS = 300
+
+
+def _records_cache_key(project, vehicle_search, start_date, end_date):
+    raw = '|'.join(str(x or '') for x in (project, vehicle_search, start_date, end_date))
+    return 'hte:records:' + hashlib.md5(raw.encode('utf-8'), usedforsecurity=False).hexdigest()
+
+
+class ApiUnavailable(Exception):
+    """The records API did not answer (error or timeout)."""
+
+
+def _fetch_all_records(project, vehicle_search, start_date, end_date, strict=False):
+    """Every API record for the project/range, following the API's cursor pagination.
+
+    With strict=True an API failure raises ApiUnavailable instead of returning what was
+    fetched so far (the download uses this so a failure is never delivered as an empty file).
+
+    Results are cached briefly. Only a complete, successful fetch is cached, so an API
+    error can never be served back as "no data". Cache problems fall back to the API.
+    """
+    key = _records_cache_key(project, vehicle_search, start_date, end_date)
+    try:
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+    except Exception as exc:
+        logger.warning("High temp events cache read failed: %s", exc)
+
+    records = []
+    complete = True
+    next_cursor = None
+    while True:
+        params = {'spv': project, 'limit': API_PAGE_SIZE}
+        if vehicle_search:
+            params['registration_number'] = vehicle_search
+        if start_date:
+            params['start_date'] = start_date
+        if end_date:
+            params['end_date'] = end_date
+        if next_cursor:
+            params['cursor'] = next_cursor
+
+        api_response = fetch_high_temperature_events(**params)
+        if api_response is None:  # the service returns None when the request failed
+            if strict:
+                raise ApiUnavailable()
+            complete = False
+            break
+
+        if isinstance(api_response, dict):
+            batch = api_response.get('data', [])
+            pagination = api_response.get('pagination', {})
+            next_cursor = pagination.get('next_cursor')
+            has_next = bool(pagination.get('has_next')) and bool(next_cursor)
+        elif isinstance(api_response, list):
+            batch, has_next = api_response, False
+        else:
+            batch, has_next = [], False
+
+        records.extend(batch)
+        if not has_next:
+            break
+
+    if complete:
+        try:
+            cache.set(key, records, RECORDS_CACHE_SECONDS)
+        except Exception as exc:
+            logger.warning("High temp events cache write failed: %s", exc)
+    return records
 
 
 def _max_temp(record):
@@ -20,6 +95,34 @@ def _max_temp(record):
         return float(record.get('max_temperature'))
     except (TypeError, ValueError):
         return float('-inf')
+
+
+def _format_event_time(value):
+    """'2026-11-14 22:53:47.000' -> '14 Nov 2026, 10:53 PM'. Unparseable values are returned as-is."""
+    if value in (None, ''):
+        return None
+    text = str(value).strip()
+    try:
+        dt = datetime.fromisoformat(text.replace('Z', '+00:00'))
+    except ValueError:
+        return text
+    hour12 = dt.hour % 12 or 12
+    return f"{dt.day} {dt:%b %Y}, {hour12}:{dt:%M} {'AM' if dt.hour < 12 else 'PM'}"
+
+
+def _is_high_event(record):
+    """A high-temperature day is whatever the API flags: any status other than NORMAL.
+
+    Records without a status fall back to the API's own reading count. No temperature
+    threshold of our own is applied on top of the API response.
+    """
+    status = str(record.get('status') or '').strip().upper()
+    if status:
+        return status != 'NORMAL'
+    try:
+        return float(record.get('high_temp_readings_count') or 0) > 0
+    except (TypeError, ValueError):
+        return False
 
 
 def _duration_minutes(value):
@@ -91,62 +194,10 @@ def high_temperature_events_report(request):
         print(f"DEBUG: Fetching API data with vehicle_search={vehicle_search}, selected_project={selected_project}")
         
         try:
-            # Fetch all data with pagination support
-            all_records = []
-            next_cursor = None
-            has_next = True
-            
-            while has_next:
-                params = {}
-                
-                if selected_project:
-                    params['spv'] = selected_project  # Pass spv as params from context processor
-                if vehicle_search:
-                    params['registration_number'] = vehicle_search
-                if start_date:
-                    params['start_date'] = start_date
-                if end_date:
-                    params['end_date'] = end_date
-                if next_cursor:
-                    params['cursor'] = next_cursor  # Pass cursor for pagination
-                
-                api_response = fetch_high_temperature_events(**params)
-                
-                if api_response:
-                    # Handle response - could be list or dict with 'data' and 'pagination' keys
-                    if isinstance(api_response, dict):
-                        records_batch = api_response.get('data', [])
-                        pagination = api_response.get('pagination', {})
-                        has_next = pagination.get('has_next', False)
-                        next_cursor = pagination.get('next_cursor', None)
-                    elif isinstance(api_response, list):
-                        records_batch = api_response
-                        has_next = False  # No pagination info for list response
-                    else:
-                        records_batch = []
-                        has_next = False
-                    
-                    all_records.extend(records_batch)
-                    
-                    # If no cursor provided or has_next is False, stop fetching
-                    if not has_next or not next_cursor:
-                        has_next = False
-                else:
-                    has_next = False
-                
-                print(f"DEBUG: Fetched batch with {len(records_batch) if 'records_batch' in locals() else 0} records. has_next={has_next}")
-            
-            # High temp events: one per vehicle per day, only when the day's
-            # max temperature is above the threshold (not the API's raw count).
-            high_events = {}
-            for record in all_records:
-                if _max_temp(record) <= HIGH_TEMP_THRESHOLD:
-                    continue
-                key = (record.get('registration_number'), record.get('dt'))
-                existing = high_events.get(key)
-                if existing is None or _max_temp(record) > _max_temp(existing):
-                    high_events[key] = record
-            high_records = list(high_events.values())
+            all_records = _fetch_all_records(selected_project, vehicle_search, start_date, end_date)
+
+            # High temp events are the records the API itself flags (status != NORMAL).
+            high_records = [r for r in all_records if _is_high_event(r)]
 
             summary_total_records = len(all_records)
             summary_vehicles = len(set(r.get('registration_number') for r in all_records))
@@ -199,7 +250,11 @@ def high_temperature_events_report(request):
             start_idx = (page - 1) * items_per_page
             end_idx = start_idx + items_per_page
             paginated_records = [
-                {**r, 'high_temp_duration_min': _duration_minutes(r.get('high_temp_duration'))}
+                {
+                    **r,
+                    'high_temp_duration_min': _duration_minutes(r.get('high_temp_duration')),
+                    'max_temp_time_display': _format_event_time(r.get('max_temp_time')),
+                }
                 for r in all_records[start_idx:end_idx]
             ]
             context['records'] = paginated_records
@@ -210,13 +265,16 @@ def high_temperature_events_report(request):
                 'vehicles_affected': summary_vehicles,
             }
 
-            # Chart (multi-day ranges only): number of days each vehicle had a
-            # high temp event, counted from the records (one per vehicle/day).
+            # Chart (multi-day ranges only): number of distinct days each vehicle was
+            # flagged by the API as a high temp event.
             vehicle_days = {}
             for record in high_records:
                 reg_number = record.get('registration_number') or 'Unknown'
-                vehicle_days[reg_number] = vehicle_days.get(reg_number, 0) + 1
-            sorted_vehicles = sorted(vehicle_days.items(), key=lambda x: x[1], reverse=True)
+                vehicle_days.setdefault(reg_number, set()).add(record.get('dt'))
+            sorted_vehicles = sorted(
+                ((reg, len(days)) for reg, days in vehicle_days.items()),
+                key=lambda x: x[1], reverse=True,
+            )
 
             if sorted_vehicles and start_date != end_date:
                 context['chart_data'] = {
@@ -247,48 +305,25 @@ def high_temperature_events_download_csv(request):
     start_date = request.GET.get('start_date', yesterday)
     end_date = request.GET.get('end_date', yesterday)
 
-    all_records = []
+    def _message(text, status):
+        return HttpResponse(text, status=status, content_type='text/plain; charset=utf-8')
 
-    if selected_project:
-        try:
-            next_cursor = None
-            has_next = True
+    if not selected_project:
+        return _message("Please select a project first.", 400)
 
-            while has_next:
-                params = {'spv': selected_project}
-                if vehicle_search:
-                    params['registration_number'] = vehicle_search
-                if start_date:
-                    params['start_date'] = start_date
-                if end_date:
-                    params['end_date'] = end_date
-                if next_cursor:
-                    params['cursor'] = next_cursor
+    try:
+        all_records = _fetch_all_records(
+            selected_project, vehicle_search, start_date, end_date, strict=True
+        )
+    except ApiUnavailable:
+        logger.error("High temp events CSV: records API did not respond")
+        return _message("We couldn't fetch the data from the server. Please try again in a moment.", 502)
+    except Exception as e:
+        logger.error(f"Error fetching data for CSV export: {str(e)}")
+        return _message("Something went wrong while preparing the file. Please try again.", 500)
 
-                api_response = fetch_high_temperature_events(**params)
-
-                if api_response:
-                    if isinstance(api_response, dict):
-                        records_batch = api_response.get('data', [])
-                        pagination = api_response.get('pagination', {})
-                        has_next = pagination.get('has_next', False)
-                        next_cursor = pagination.get('next_cursor', None)
-                    elif isinstance(api_response, list):
-                        records_batch = api_response
-                        has_next = False
-                    else:
-                        records_batch = []
-                        has_next = False
-
-                    all_records.extend(records_batch)
-
-                    if not has_next or not next_cursor:
-                        has_next = False
-                else:
-                    has_next = False
-
-        except Exception as e:
-            logger.error(f"Error fetching data for CSV export: {str(e)}")
+    if not all_records:
+        return _message("No records were found for the selected date range, so there is nothing to download.", 404)
 
     filename = f"high_temperature_events_{selected_project or 'export'}_{start_date}_to_{end_date}.csv"
     response = HttpResponse(content_type='text/csv')

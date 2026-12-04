@@ -228,7 +228,7 @@
         </a>
 
         <!-- High Temp Vehicles -->
-        <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&temp_filter=high" title="Show high temperature (&gt; 40°C) vehicles"
+        <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&temp_filter=high" title="Show vehicles flagged with a high temperature event"
            class="block bg-white p-5 rounded-lg border shadow-sm hover:shadow-md transition {% if filter_params.temp_filter %}border-red-500 ring-1 ring-red-500{% else %}border-gray-200{% endif %}">
             <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">High Temp Vehicles</p>
             <p class="text-3xl font-bold text-red-600 text-right">{{ summary.high_temp_vehicles }}</p>
@@ -254,7 +254,7 @@
         <div class="mb-4 flex items-center justify-between">
             <div>
                 <h2 class="text-lg font-semibold text-gray-900">High Temperature Event Days by Vehicle</h2>
-                <p class="text-sm text-gray-500 mt-1">Click a bar to filter the table. Number of days each vehicle had a high temperature event (max &gt; 40°C) in the selected range</p>
+                <p class="text-sm text-gray-500 mt-1">Click a bar to filter the table. Number of days each vehicle was flagged with a high temperature event in the selected range</p>
             </div>
             <button id="resetChartBtn" class="px-3 py-1.5 bg-gray-200 hover:bg-gray-300 text-gray-800 text-sm rounded transition font-medium flex items-center gap-2">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -369,17 +369,11 @@
                         </th>
                         <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(8, 'number')">
                             <div class="flex items-center justify-end">
-                                <span>High Temp Count</span>
-                                <span class="sort-indicator text-gray-400 ml-2">⇅</span>
-                            </div>
-                        </th>
-                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(9, 'number')">
-                            <div class="flex items-center justify-end">
                                 <span>High Temp Duration (min)</span>
                                 <span class="sort-indicator text-gray-400 ml-2">⇅</span>
                             </div>
                         </th>
-                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(10, 'string')">
+                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(9, 'string')">
                             <div class="flex items-center justify-between">
                                 <span>Date</span>
                                 <span class="sort-indicator text-gray-400">⇅</span>
@@ -391,18 +385,17 @@
                     {% for record in records %}
                     <tr class="hover:bg-gray-50 transition-colors">
                         <td class="px-4 py-3 font-medium text-gray-900" data-vehicle-number="{{ record.registration_number }}">{{ record.registration_number }}</td>
-                        <td class="px-4 py-3 text-right font-semibold {% if record.max_temperature|floatformat:1|add:"0" > 40 %}text-red-600{% else %}text-gray-700{% endif %}">{% if record.max_temperature %}{{ record.max_temperature }}{% else %}-{% endif %}</td>
+                        <td class="px-4 py-3 text-right font-semibold {% if record.status != 'NORMAL' %}text-red-600{% else %}text-gray-700{% endif %}">{% if record.max_temperature %}{{ record.max_temperature }}{% else %}-{% endif %}</td>
                         <td class="px-4 py-3 text-right text-gray-700">{% if record.min_temperature %}{{ record.min_temperature }}{% else %}-{% endif %}</td>
                         <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_a %}{{ record.max_temp_pack_a }}{% else %}-{% endif %}</td>
                         <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_b %}{{ record.max_temp_pack_b }}{% else %}-{% endif %}</td>
                         <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_c %}{{ record.max_temp_pack_c }}{% else %}-{% endif %}</td>
-                        <td class="px-4 py-3 text-sm text-gray-500 whitespace-nowrap">{% if record.max_temp_time %}{{ record.max_temp_time|truncatewords:2 }}{% else %}-{% endif %}</td>
+                        <td class="px-4 py-3 text-sm text-gray-500 whitespace-nowrap" data-sort="{{ record.max_temp_time|default:'' }}" title="{{ record.max_temp_time|default:'' }}">{% if record.max_temp_time_display %}{{ record.max_temp_time_display }}{% else %}-{% endif %}</td>
                         <td class="px-4 py-3 text-sm">
                             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold {% if record.status == 'NORMAL' %}bg-green-100 text-green-800{% else %}bg-orange-100 text-orange-800{% endif %}">
                                 {{ record.status }}
                             </span>
                         </td>
-                        <td class="px-4 py-3 text-right font-semibold {% if record.high_temp_readings_count|add:"0" > 0 %}text-red-600{% else %}text-gray-700{% endif %}">{{ record.high_temp_readings_count }}</td>
                         <td class="px-4 py-3 text-right text-sm text-gray-700">{% if record.high_temp_duration_min is not None %}{{ record.high_temp_duration_min }}{% else %}-{% endif %}</td>
                         <td class="px-4 py-3 text-sm text-gray-500">{{ record.dt }}</td>
                     </tr>
@@ -906,8 +899,9 @@ function sortTable(columnIndex, type) {
     
     if (currentSort.direction !== 'none') {
         rows.sort((a, b) => {
-            const aVal = a.cells[columnIndex].textContent.trim();
-            const bVal = b.cells[columnIndex].textContent.trim();
+            // Cells that show friendly text (e.g. dates) keep a sortable raw value in data-sort
+            const aVal = (a.cells[columnIndex].dataset.sort ?? a.cells[columnIndex].textContent).trim();
+            const bVal = (b.cells[columnIndex].dataset.sort ?? b.cells[columnIndex].textContent).trim();
             
             const dir = currentSort.direction === 'asc' ? 1 : -1;
             if (type === 'number') {
@@ -924,6 +918,72 @@ function sortTable(columnIndex, type) {
     
     rows.forEach(row => tbody.appendChild(row));
 }
+
+// CSV download: fetch the file so the user sees progress and any failure, instead of a silent wait.
+// Without JavaScript the button is still a normal link that downloads the file.
+(function () {
+    const btn = document.getElementById('downloadCsvBtn');
+    if (!btn) return;
+    const idleHtml = btn.innerHTML;
+    const idleTitle = btn.title;
+    const busyHtml = '<svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>';
+    let busy = false;
+
+    // Only failures are announced, so a download that did not happen is never silent.
+    const notify = (type, message) => {
+        if (window.toastr) toastr[type](message);
+        else alert(message);
+    };
+
+    btn.addEventListener('click', function (event) {
+        event.preventDefault();
+        if (busy) return;
+        busy = true;
+        btn.setAttribute('aria-busy', 'true');
+        btn.classList.add('opacity-70', 'cursor-wait');
+        btn.innerHTML = busyHtml;
+        btn.title = 'Preparing your download…';
+
+        fetch(btn.href, { credentials: 'same-origin' })
+            .then(function (resp) {
+                if (!resp.ok) {
+                    return resp.text().then(function (text) {
+                        const error = new Error(text && text.length < 300 && !/<html/i.test(text)
+                            ? text : "We couldn't prepare the download. Please try again.");
+                        error.status = resp.status;
+                        throw error;
+                    });
+                }
+                if (!(resp.headers.get('Content-Type') || '').includes('text/csv')) {
+                    // e.g. an expired session answered with the login page
+                    throw new Error('Your session may have expired. Please refresh the page and try again.');
+                }
+                const match = /filename="([^"]+)"/.exec(resp.headers.get('Content-Disposition') || '');
+                const name = match ? match[1] : 'high_temperature_events.csv';
+                return resp.blob().then(function (blob) {
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = name;
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+                });
+            })
+            .catch(function (err) {
+                const message = (err && err.message) || "We couldn't prepare the download. Please try again.";
+                notify(err && err.status === 404 ? 'warning' : 'error', message);
+            })
+            .finally(function () {
+                busy = false;
+                btn.removeAttribute('aria-busy');
+                btn.classList.remove('opacity-70', 'cursor-wait');
+                btn.innerHTML = idleHtml;
+                btn.title = idleTitle;
+            });
+    });
+})();
 
 </script>
 

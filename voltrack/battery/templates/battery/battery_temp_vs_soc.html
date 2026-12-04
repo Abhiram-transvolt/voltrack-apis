@@ -486,6 +486,7 @@
                 <p class="text-xs text-gray-400 mt-0.5">
                     Left axis: Voltage (V) &nbsp;|&nbsp; Right axis: Current (A) &nbsp;·&nbsp; X-axis in IST
                 </p>
+                <p id="vcAvailabilityNote" class="hidden text-xs text-amber-600 mt-1"></p>
             </div>
             <div class="flex flex-wrap items-center gap-3 text-xs text-gray-600">
                 <label class="flex items-center gap-1 cursor-pointer">
@@ -2198,6 +2199,19 @@
             masterMotorTorque = merged.map(r => r.torq);
         }
 
+        // Tell the user why a series is empty: some data sources never report voltage/current.
+        function updateVcAvailabilityNote(volt, curr) {
+            const el = document.getElementById('vcAvailabilityNote');
+            if (!el) return;
+            const has = arr => arr.some(v => v !== null && v !== undefined);
+            const missing = [];
+            if (!has(volt)) missing.push('voltage');
+            if (!has(curr)) missing.push('current');
+            if (!missing.length) { el.classList.add('hidden'); return; }
+            el.textContent = "This vehicle's data source doesn't report " + missing.join(' or ') + ' for this period.';
+            el.classList.remove('hidden');
+        }
+
         // ── Apply data to charts (first load — resets to full 24h view) ───
         function applyToChartsFirstLoad() {
             LARGE = masterTS.length > 120;
@@ -2208,6 +2222,7 @@
             }
             const voltClean = _cachedVoltClean;
             const currClean = _cachedCurrClean;
+            updateVcAvailabilityNote(voltClean, currClean);
 
             mainChart.data.datasets[0].data = toXY(masterTS, masterSOC);
             mainChart.data.datasets[1].data = toXY(masterTS, masterTH);
@@ -2257,6 +2272,7 @@
             }
             const voltClean = _cachedVoltClean;
             const currClean = _cachedCurrClean;
+            updateVcAvailabilityNote(voltClean, currClean);
 
             mainChart.data.datasets[0].data = toXY(masterTS, masterSOC);
             mainChart.data.datasets[1].data = toXY(masterTS, masterTH);
