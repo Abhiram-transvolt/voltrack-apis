@@ -7,8 +7,10 @@ the SPV/vendor mapping being copied into several modules that then drifted apart
 import importlib
 import json
 from types import SimpleNamespace
+from unittest import mock
 
-from django.test import SimpleTestCase, override_settings
+import requests
+from django.test import RequestFactory, SimpleTestCase, override_settings
 
 from battery.config.config import (
     BMS_INTANGLES_COLS,
@@ -61,11 +63,6 @@ class SpvRegistryTests(SimpleTestCase):
         self.assertEqual(twins_spv_for("MBMT"), "mbmt")
         with override_settings(TWINS_NAGPUR_SPV="nagpur-x"):
             self.assertEqual(twins_spv_for("NAGPUR"), "nagpur-x")
-
-    def test_view_helpers_delegate_to_the_registry(self):
-        for spv in SPV_REGISTRY:
-            self.assertEqual(view._which_api(spv), bms_api_for(spv))
-            self.assertEqual(view._twins_spv(spv), twins_spv_for(spv))
 
 
 class ColumnListTests(SimpleTestCase):
@@ -146,3 +143,96 @@ class UpstreamErrorTests(SimpleTestCase):
         for payload in ({"detail": "x" * 500}, {"detail": ["not", "a", "string"]}):
             response = view._upstream_error_response(self._exc(400, payload))
             self.assertEqual(response.status_code, 502)
+
+
+class UpstreamNotFoundTests(SimpleTestCase):
+    @staticmethod
+    def _exc(status, payload):
+        return SimpleNamespace(response=SimpleNamespace(status_code=status, json=lambda: payload))
+
+    def test_a_bare_404_is_an_outage_not_no_data(self):
+        # A wrong base URL or a renamed route answers {"detail": "Not Found"}.
+        with self.assertLogs(view.logger, level="ERROR"):
+            response = view._upstream_error_response(self._exc(404, {"detail": "Not Found"}))
+        self.assertEqual(response.status_code, 502)
+
+    def test_a_404_that_explains_itself_is_shown(self):
+        response = view._upstream_error_response(self._exc(404, {"detail": "Vehicle MH12AB1234 is not registered."}))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("not registered", json.loads(response.content)["error"])
+
+
+class UpstreamRequestEncodingTests(SimpleTestCase):
+    def _capture(self, call):
+        seen = {}
+
+        def fake_get(url, headers=None, params=None, timeout=None):
+            seen["url"], seen["params"] = url, params
+            return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"data": []})
+
+        with mock.patch.object(view.requests, "get", fake_get), override_settings(VOLTRACK_API_BASE_URL="http://api/v1"):
+            call()
+        return seen, requests.Request("GET", seen["url"], params=seen["params"]).prepare().url
+
+    def test_a_registration_number_cannot_add_upstream_parameters(self):
+        seen, sent = self._capture(
+            lambda: view.fetch_bms("intangles", "MBMT", "X&spv=NAGPUR", "2026-12-03", columns=["a", "b"])
+        )
+        self.assertEqual(seen["params"]["registration_number"], "X&spv=NAGPUR")
+        self.assertEqual(seen["params"]["spv"], "MBMT")
+        self.assertEqual(sent.count("spv=MBMT"), 1)
+        self.assertNotIn("spv=NAGPUR", sent)
+        self.assertIn("registration_number=X%26spv%3DNAGPUR", sent)
+
+    def test_cursors_survive_the_round_trip(self):
+        # base64 cursors contain + / = which must not be read back as spaces or separators
+        cursor = "MjAyNi0xMS0yNiAwNjox+/=="
+        seen, sent = self._capture(
+            lambda: view.fetch_bms_raw_parsed("intangles", "ULTRATECH", "MH12AB1234", "2026-12-03", cursor=cursor)
+        )
+        self.assertEqual(seen["params"]["cursor"], cursor)
+        self.assertNotIn("cursor=MjAyNi0xMS0yNiAwNjox+/", sent)
+
+    def test_mcu_does_not_send_columns(self):
+        seen, _ = self._capture(
+            lambda: view.fetch_mcu_raw_parsed("intangles", "MBMT", "MH12AB1234", "2026-12-03", columns=["x"])
+        )
+        self.assertNotIn("columns", seen["params"])
+
+
+class ProjectOverrideTests(SimpleTestCase):
+    """?spv= must not let a user read a project they have no access to."""
+
+    @staticmethod
+    def _request(spv=None, session_project="MBMT", superuser=False):
+        request = RequestFactory().get("/battery/api/temp-vs-soc/", {"registration_number": "MH12AB1234", **({"spv": spv} if spv else {})})
+        request.session = {"selected_project": session_project}
+        request.user = SimpleNamespace(is_superuser=superuser, is_authenticated=True, username="u")
+        return request
+
+    def test_no_override_or_the_same_project_needs_no_check(self):
+        with mock.patch.object(view.RBACService, "can_access_project_url") as check:
+            self.assertEqual(view._requested_project(self._request()), "MBMT")
+            self.assertEqual(view._requested_project(self._request(spv="mbmt")), "MBMT")
+        check.assert_not_called()
+
+    def test_an_override_needs_access_to_that_project(self):
+        with mock.patch.object(view.RBACService, "can_access_project_url", return_value=True) as check:
+            self.assertEqual(view._requested_project(self._request(spv="nagpur")), "NAGPUR")
+        check.assert_called_once()
+        with mock.patch.object(view.RBACService, "can_access_project_url", return_value=False):
+            self.assertIsNone(view._requested_project(self._request(spv="nagpur")))
+
+    def test_superusers_may_use_any_project(self):
+        with mock.patch.object(view.RBACService, "can_access_project_url", return_value=False):
+            self.assertEqual(view._requested_project(self._request(spv="NAGPUR", superuser=True)), "NAGPUR")
+
+    def test_the_api_refuses_before_calling_the_data_service(self):
+        with mock.patch.object(view.RBACService, "can_access_project_url", return_value=False),                 mock.patch.object(view, "fetch_bms", side_effect=AssertionError("upstream must not be called")),                 mock.patch.object(view, "fetch_bms_raw_parsed", side_effect=AssertionError("upstream must not be called")),                 mock.patch.object(view, "fetch_twins_temp_soc", side_effect=AssertionError("upstream must not be called")):
+            response = view.battery_temp_vs_soc_api.__wrapped__(self._request(spv="NAGPUR"))
+        self.assertEqual(response.status_code, 403)
+
+    def test_the_page_refuses_too(self):
+        with mock.patch.object(view.RBACService, "can_access_project_url", return_value=False),                 mock.patch.object(view, "render") as render:
+            view.battery_temp_vs_soc.__wrapped__(self._request(spv="NAGPUR"))
+        self.assertEqual(render.call_args.kwargs.get("status"), 403)

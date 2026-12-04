@@ -9,6 +9,7 @@ import hashlib
 import logging
 import json
 import csv
+from collections import namedtuple
 from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
@@ -19,6 +20,27 @@ logger = logging.getLogger(__name__)
 API_PAGE_SIZE = 2000
 # How long a fetched result is reused, so paging / filtering / CSV don't call the API again.
 RECORDS_CACHE_SECONDS = 300
+# Larger result sets are served but not cached: one key can otherwise hold several MB of the
+# shared Redis (about 0.7 KB per record).
+CACHE_MAX_RECORDS = 10000
+# Upper bound on API pages per request (2000 rows each), so a pagination bug in the API that
+# keeps handing back a next page cannot hold a worker until gunicorn kills it.
+MAX_PAGES = 50
+
+FetchResult = namedtuple('FetchResult', 'records complete')
+
+
+def _normalise_search(value):
+    """Registration numbers are upper-case; 'mh12', 'MH12' and 'MH12 ' are one search."""
+    return (value or '').strip().upper()
+
+
+def _positive_int(value, default=1):
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return default
+    return number if number >= 1 else default
 
 
 def _records_cache_key(project, vehicle_search, start_date, end_date):
@@ -33,24 +55,28 @@ class ApiUnavailable(Exception):
 def _fetch_all_records(project, vehicle_search, start_date, end_date, strict=False):
     """Every API record for the project/range, following the API's cursor pagination.
 
-    With strict=True an API failure raises ApiUnavailable instead of returning what was
-    fetched so far (the download uses this so a failure is never delivered as an empty file).
+    Returns FetchResult(records, complete). complete is False when a page failed or the
+    pagination guard tripped, so the caller can say the results may be incomplete.
+    With strict=True that case raises ApiUnavailable instead (the download uses this so a
+    failure is never delivered as a short file).
 
-    Results are cached briefly. Only a complete, successful fetch is cached, so an API
-    error can never be served back as "no data". Cache problems fall back to the API.
+    Only a complete result is cached (and only if it is not huge), so an API error can never
+    be served back as "no data". Cache problems fall back to the API.
     """
+    vehicle_search = _normalise_search(vehicle_search)
     key = _records_cache_key(project, vehicle_search, start_date, end_date)
     try:
         cached = cache.get(key)
         if cached is not None:
-            return cached
+            return FetchResult(cached, True)
     except Exception as exc:
         logger.warning("High temp events cache read failed: %s", exc)
 
     records = []
     complete = True
     next_cursor = None
-    while True:
+    seen_cursors = set()
+    for _page in range(MAX_PAGES):
         params = {'spv': project, 'limit': API_PAGE_SIZE}
         if vehicle_search:
             params['registration_number'] = vehicle_search
@@ -63,8 +89,6 @@ def _fetch_all_records(project, vehicle_search, start_date, end_date, strict=Fal
 
         api_response = fetch_high_temperature_events(**params)
         if api_response is None:  # the service returns None when the request failed
-            if strict:
-                raise ApiUnavailable()
             complete = False
             break
 
@@ -81,13 +105,24 @@ def _fetch_all_records(project, vehicle_search, start_date, end_date, strict=Fal
         records.extend(batch)
         if not has_next:
             break
+        if next_cursor in seen_cursors:  # the API handed back a page we already have
+            logger.error("High temp events: repeated pagination cursor, stopping (project=%s)", project)
+            complete = False
+            break
+        seen_cursors.add(next_cursor)
+    else:
+        logger.error("High temp events: more than %s pages, stopping (project=%s)", MAX_PAGES, project)
+        complete = False
 
-    if complete:
+    if not complete and strict:
+        raise ApiUnavailable()
+
+    if complete and len(records) <= CACHE_MAX_RECORDS:
         try:
             cache.set(key, records, RECORDS_CACHE_SECONDS)
         except Exception as exc:
             logger.warning("High temp events cache write failed: %s", exc)
-    return records
+    return FetchResult(records, complete)
 
 
 def _max_temp(record):
@@ -149,7 +184,7 @@ def high_temperature_events_report(request):
     """
     # Get selected project from context processor
     selected_project = request.session.get("selected_project")
-    print("selected_project in view:", selected_project)  # Debug log
+    logger.debug("high temp events: selected_project=%s", selected_project)
 
     # Calculate yesterday's date for defaults
     yesterday = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
@@ -165,7 +200,7 @@ def high_temperature_events_report(request):
         min_temp_value = float(table_min_temp) if table_min_temp else None
     except ValueError:
         min_temp_value, table_min_temp = None, ''
-    page = int(request.GET.get('page', 1))
+    page = _positive_int(request.GET.get('page'))
     
     # Pagination settings
     items_per_page = 50
@@ -191,10 +226,10 @@ def high_temperature_events_report(request):
     }
     
     if selected_project:
-        print(f"DEBUG: Fetching API data with vehicle_search={vehicle_search}, selected_project={selected_project}")
-        
         try:
-            all_records = _fetch_all_records(selected_project, vehicle_search, start_date, end_date)
+            fetched = _fetch_all_records(selected_project, vehicle_search, start_date, end_date)
+            all_records = fetched.records
+            context['partial_data'] = not fetched.complete
 
             # High temp events are the records the API itself flags (status != NORMAL).
             high_records = [r for r in all_records if _is_high_event(r)]
@@ -254,6 +289,7 @@ def high_temperature_events_report(request):
                     **r,
                     'high_temp_duration_min': _duration_minutes(r.get('high_temp_duration')),
                     'max_temp_time_display': _format_event_time(r.get('max_temp_time')),
+                    'is_high_event': _is_high_event(r),
                 }
                 for r in all_records[start_idx:end_idx]
             ]
@@ -286,7 +322,8 @@ def high_temperature_events_report(request):
                     })
                 }
             
-            print(f"DEBUG: Records prepared - total: {total_records}, page: {page} of {total_pages}, chart vehicles: {len(sorted_vehicles)}")
+            logger.debug("high temp events: total=%s page=%s/%s chart vehicles=%s",
+                         total_records, page, total_pages, len(sorted_vehicles))
         
         except Exception as e:
             logger.error(f"Error in high_temperature_events_report view: {str(e)}")
@@ -314,7 +351,7 @@ def high_temperature_events_download_csv(request):
     try:
         all_records = _fetch_all_records(
             selected_project, vehicle_search, start_date, end_date, strict=True
-        )
+        ).records
     except ApiUnavailable:
         logger.error("High temp events CSV: records API did not respond")
         return _message("We couldn't fetch the data from the server. Please try again in a moment.", 502)

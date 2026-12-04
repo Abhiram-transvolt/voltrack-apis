@@ -16,10 +16,10 @@ from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 
 # Reuse the proven API-routing, fetching and series helpers from the
 # Temperature-vs-SOC view so routing/auth/parsing stay in one place.
+from dashboard.spv_registry import bms_api_for
 from battery.views.battery_temp_vs_soc import (
     IST,
     _records_to_chart_series,
-    _which_api,
     fetch_bms,
     fetch_bms_raw_parsed,
     get_ist_dt,
@@ -95,7 +95,7 @@ def vehicle_voltage_timeseries_api(request):
     if not vendor:
         return JsonResponse({"error": "No vendor configured for this project"}, status=400)
 
-    api_key = _which_api(spv)
+    api_key = bms_api_for(spv)
     cols = _volt_columns(api_key, vendor)
 
     try:

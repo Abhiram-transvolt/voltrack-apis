@@ -428,7 +428,7 @@
                         </svg>
                     </button>
                     <div
-                        class="absolute right-0 mt-0 w-48 bg-white border border-gray-200 rounded-lg shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-10">
+                        class="absolute right-0 mt-0 w-64 bg-white border border-gray-200 rounded-lg shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-10">
                         <button id="downloadMainImage"
                             class="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition flex items-center gap-2 border-b border-gray-100">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -438,12 +438,20 @@
                             Download as PNG
                         </button>
                         <button id="downloadMainData"
-                            class="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition flex items-center gap-2">
+                            class="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition flex items-center gap-2 border-b border-gray-100">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                             </svg>
                             <span class="downloadLabel">Download as CSV</span>
+                        </button>
+                        <button id="downloadMainPackData" title="Temperature, SOC, voltage and current of each pack, for the full day"
+                            class="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition flex items-center gap-2">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+                            </svg>
+                            <span class="downloadLabel">Download pack-wise data (CSV)</span>
                         </button>
                     </div>
                 </div>
@@ -897,6 +905,70 @@
             URL.revokeObjectURL(url);
         }
 
+        function _csvCell(value) {
+            const text = String(value == null ? '' : value);
+            return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+        }
+
+        function _saveCsv(csv, filename) {
+            // The BOM makes Excel read the file as UTF-8; without it "°C" in the headers comes out garbled.
+            const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        }
+
+        // One row per timestamp, one column per pack measurement. A pack or measurement the
+        // vehicle never reports gets no column; rows with no pack value at all are skipped.
+        // Returns null when there is nothing to export.
+        function buildPackWiseCsv(timestamps, packs) {
+            const hasAny = arr => Array.isArray(arr) && arr.some(v => v !== null && v !== undefined && !Number.isNaN(v));
+            const columns = [];
+            ['A', 'B', 'C'].forEach(pack => {
+                const data = packs[pack];
+                if (!data) return;
+                [
+                    ['temp', `Pack ${pack} Max Cell Temp (°C)`],
+                    ['soc', `Pack ${pack} SOC (%)`],
+                    ['volt', `Pack ${pack} Voltage (V)`],
+                    ['curr', `Pack ${pack} Current (A)`],
+                ].forEach(([key, label]) => {
+                    if (hasAny(data[key])) columns.push({ label, values: data[key] });
+                });
+            });
+            if (!columns.length) return null;
+
+            const rows = [['Timestamp (IST)', ...columns.map(c => c.label)].map(_csvCell).join(',')];
+            timestamps.forEach((stamp, i) => {
+                const cells = columns.map(c => {
+                    const v = c.values[i];
+                    return (v === null || v === undefined || Number.isNaN(v)) ? '' : v;
+                });
+                if (cells.every(c => c === '')) return;
+                rows.push([_csvCell(String(stamp).replace('T', ' ')), ...cells].join(','));
+            });
+            return rows.join('\n');
+        }
+
+        function downloadPackWiseData(filename) {
+            // Raw values: the voltage/current outlier filter is deliberately not applied to exports.
+            const csv = buildPackWiseCsv(masterTS, {
+                A: { temp: masterPackTempA, soc: masterPackSocA, volt: masterPackVoltA, curr: masterPackCurrA },
+                B: { temp: masterPackTempB, soc: masterPackSocB, volt: masterPackVoltB, curr: masterPackCurrB },
+                C: { temp: masterPackTempC, soc: masterPackSocC, volt: masterPackVoltC, curr: masterPackCurrC },
+            });
+            if (csv === null) {
+                alert('No pack-wise data is available for this vehicle on this date.');
+                return;
+            }
+            _saveCsv(csv, filename);
+        }
+
         function makeReadySignal() {
             let ready = false;
             let resolvers = [];
@@ -1028,15 +1100,20 @@
         }
 
         function removeOutliers(arr) {
-            const vals = arr.filter(v => v !== null && v !== undefined && !isNaN(v));
-            if (vals.length < 4) return arr;
-            const sorted = [...vals].sort((a, b) => a - b);
-            const q1 = sorted[Math.floor(sorted.length * 0.25)];
-            const q3 = sorted[Math.floor(sorted.length * 0.75)];
-            const iqr = q3 - q1;
-            const lo = q1 - 1.5 * iqr;
-            const hi = q3 + 1.5 * iqr;
-            return arr.map(v => (v !== null && v !== undefined && !isNaN(v) && (v < lo || v > hi)) ? null : v);
+            // TEMPORARILY DISABLED: the IQR clip below hid real charging/discharging current
+            // (about 15-20% of current points). Every voltage/current series passes through
+            // here, so this one change turns the filter off everywhere on the page.
+            // To restore it, delete the next line and uncomment the block.
+            return arr;
+            // const vals = arr.filter(v => v !== null && v !== undefined && !isNaN(v));
+            // if (vals.length < 4) return arr;
+            // const sorted = [...vals].sort((a, b) => a - b);
+            // const q1 = sorted[Math.floor(sorted.length * 0.25)];
+            // const q3 = sorted[Math.floor(sorted.length * 0.75)];
+            // const iqr = q3 - q1;
+            // const lo = q1 - 1.5 * iqr;
+            // const hi = q3 + 1.5 * iqr;
+            // return arr.map(v => (v !== null && v !== undefined && !isNaN(v) && (v < lo || v > hi)) ? null : v);
         }
 
         function escHtml(val) {
@@ -1972,6 +2049,11 @@
         document.getElementById('downloadMainData')?.addEventListener('click', function () {
             handleCsvDownloadClick(this, mainDataSignal, () => {
                 downloadChartData(mainChart, `battery-temp-vs-soc-${REG}-${DATE}-data.csv`);
+            });
+        });
+        document.getElementById('downloadMainPackData')?.addEventListener('click', function () {
+            handleCsvDownloadClick(this, mainDataSignal, () => {
+                downloadPackWiseData(`battery-packwise-${REG}-${DATE}-data.csv`);
             });
         });
         document.getElementById('downloadVCImage')?.addEventListener('click', function () {
