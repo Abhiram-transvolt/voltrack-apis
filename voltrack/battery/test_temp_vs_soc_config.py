@@ -123,11 +123,16 @@ class UpstreamErrorTests(SimpleTestCase):
         response = SimpleNamespace(status_code=status, json=lambda: payload)
         return SimpleNamespace(response=response)
 
-    def test_a_rejected_request_shows_the_services_reason(self):
-        detail = "Invalid registration_number 'ML11A0398'. Must be the full 10-character vehicle registration number."
+    def test_a_rejected_request_does_not_echo_the_services_text(self):
+        detail = "Invalid registration_number '<IMG SRC=X ONERROR=alert(1)>'."
         response = view._upstream_error_response(self._exc(400, {"detail": detail}))
         self.assertEqual(response.status_code, 400)
-        self.assertIn(detail, json.loads(response.content)["error"])
+        self.assertNotIn("IMG", json.loads(response.content)["error"])
+
+    def test_a_non_object_error_body_does_not_crash(self):
+        for payload in ([{"loc": ["query"], "msg": "bad"}], "plain string", None):
+            response = view._upstream_error_response(self._exc(422, payload))
+            self.assertEqual(response.status_code, 502)
 
     def test_an_upstream_crash_does_not_leak_internals(self):
         detail = "Query execution failed: Athena query failed: COLUMN_NOT_FOUND ..."
@@ -159,7 +164,6 @@ class UpstreamNotFoundTests(SimpleTestCase):
     def test_a_404_that_explains_itself_is_shown(self):
         response = view._upstream_error_response(self._exc(404, {"detail": "Vehicle MH12AB1234 is not registered."}))
         self.assertEqual(response.status_code, 400)
-        self.assertIn("not registered", json.loads(response.content)["error"])
 
 
 class UpstreamRequestEncodingTests(SimpleTestCase):
@@ -221,7 +225,11 @@ class ProjectOverrideTests(SimpleTestCase):
             self.assertEqual(view._requested_project(self._request(spv="nagpur")), "NAGPUR")
         check.assert_called_once()
         with mock.patch.object(view.RBACService, "can_access_project_url", return_value=False):
-            self.assertIsNone(view._requested_project(self._request(spv="nagpur")))
+            self.assertIs(view._requested_project(self._request(spv="nagpur")), view._ACCESS_DENIED)
+
+    def test_a_session_with_no_project_is_not_reported_as_denied(self):
+        request = self._request(session_project=None)
+        self.assertIsNone(view._requested_project(request))
 
     def test_superusers_may_use_any_project(self):
         with mock.patch.object(view.RBACService, "can_access_project_url", return_value=False):

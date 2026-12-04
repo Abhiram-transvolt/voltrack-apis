@@ -133,6 +133,12 @@ class HelperTests(SimpleTestCase):
         self.assertFalse(v._is_high_event({"status": None, "high_temp_readings_count": 0}))
         self.assertFalse(v._is_high_event({}))
 
+    def test_only_overheating_statuses_count_as_high(self):
+        for status in ("WARNING", "severe", "CRITICAL"):
+            self.assertTrue(v._is_high_event({"status": status}), status)
+        for status in ("NORMAL", "NO_DATA", "UNKNOWN"):
+            self.assertFalse(v._is_high_event({"status": status}), status)
+
 
 class ReportViewTests(SimpleTestCase):
     def _get(self, params=None, records=None, complete=True):
@@ -162,6 +168,20 @@ class ReportViewTests(SimpleTestCase):
         ]
         flags = {r["registration_number"]: r["is_high_event"] for r in self._get(records=rows)["records"]}
         self.assertEqual(flags, {"SEV": True, "OK": False, "NOSTATUS": False})
+
+
+class HighFilterTests(ReportViewTests):
+    def test_the_high_filter_keeps_one_hottest_row_per_vehicle_and_day(self):
+        rows = [
+            _row("A", status="SEVERE", max_temperature=48.0),
+            _row("A", status="WARNING", max_temperature=52.0),
+            _row("A", status="SEVERE", dt="2026-11-02", max_temperature=45.0),
+            _row("B", status="NO_DATA", max_temperature=28.0),
+        ]
+        ctx = self._get({"temp_filter": "high"}, records=rows)
+        self.assertEqual(ctx["total_records"], 2)
+        self.assertEqual(ctx["records"][0]["max_temperature"], 52.0)
+        self.assertEqual(ctx["summary"]["high_temp_vehicles"], 1)
 
 
 class CsvDownloadTests(SimpleTestCase):

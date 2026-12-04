@@ -18,6 +18,8 @@ from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 # Temperature-vs-SOC view so routing/auth/parsing stay in one place.
 from dashboard.spv_registry import bms_api_for
 from battery.views.battery_temp_vs_soc import (
+    _ACCESS_DENIED,
+    _requested_project,
     IST,
     _records_to_chart_series,
     fetch_bms,
@@ -76,10 +78,10 @@ def _fetch_all_pages(api_key, vendor, spv, reg, date, cols):
 @login_required
 def vehicle_voltage_timeseries_api(request):
     """Return one day of voltage vs time for a single vehicle."""
-    selected_project = request.session.get("selected_project", "ULTRATECH")
-    spv_override = request.GET.get("spv", "").strip().upper()
-    if spv_override:
-        selected_project = spv_override
+    # The session project, or an explicit ?spv= the user is allowed to use.
+    selected_project = _requested_project(request)
+    if selected_project is _ACCESS_DENIED:
+        return JsonResponse({"error": "You don't have access to this project."}, status=403)
 
     spv = selected_project
     vendor_list = VENDOR_SPV_LIST.get(selected_project, [])

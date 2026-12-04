@@ -492,11 +492,15 @@ def fetch_intervention_logs_for_vehicle(registration_number, start_date, end_dat
 
 # ── View ───────────────────────────────────────────────────────────────────────
 
+_ACCESS_DENIED = object()
+
+
 def _requested_project(request):
     """The project this request is for: the session's, or ?spv= if the user may access it.
 
-    Returns None when ?spv= names a project the user has no access to. Without this check a
-    user of one project could read another's vehicles by editing the query string.
+    Returns _ACCESS_DENIED when ?spv= names a project the user has no access to. Without this
+    check a user of one project could read another's vehicles by editing the query string.
+    None still means "the session has no project", which callers report differently.
     """
     selected = request.session.get("selected_project", "ULTRATECH")
     override = request.GET.get("spv", "").strip().upper()
@@ -506,13 +510,13 @@ def _requested_project(request):
     if user.is_superuser or RBACService.can_access_project_url(user, override):
         return override
     logger.warning("temp-vs-soc: %s asked for project %s without access", user, override)
-    return None
+    return _ACCESS_DENIED
 
 
 @login_required
 def battery_temp_vs_soc(request):
     selected_project = _requested_project(request)
-    if selected_project is None:
+    if selected_project is _ACCESS_DENIED:
         ctx = _empty_ctx("", "", "", "")
         ctx["error"] = "You don't have access to this project."
         return render(request, "battery/battery_temp_vs_soc.html", ctx, status=403)
@@ -555,7 +559,8 @@ def _upstream_error_response(exc):
     """JSON error for a failed upstream call.
 
     A 400/422 (or a 404 that explains itself) means the data service rejected this request,
-    e.g. a registration number format it does not accept, so its explanation is shown.
+    e.g. a registration number format it does not accept. The upstream text is only logged:
+    it echoes user input (e.g. the registration number), so it is never sent to the page.
     A bare "Not Found" is what a wrong base URL or a renamed route returns, so that, like
     any 5xx, is treated as an outage: a generic message for the user, an error in the logs.
     """
@@ -563,14 +568,21 @@ def _upstream_error_response(exc):
     status = getattr(response, "status_code", None)
     if status in (400, 404, 422):
         try:
-            detail = (response.json() or {}).get("detail")
+            body = response.json()
         except ValueError:
-            detail = None
+            body = None
+        # A 422 body is usually a list and some errors are plain strings, so only read
+        # "detail" from an object.
+        detail = body.get("detail") if isinstance(body, dict) else None
         generic_404 = status == 404 and str(detail or "").strip().lower() in ("", "not found")
         if generic_404:
             logger.error("temp-vs-soc: upstream returned a bare 404; check VOLTRACK_API_BASE_URL and routes")
         elif isinstance(detail, str) and 0 < len(detail) < 300:
-            return JsonResponse({"error": f"Data isn't available for this vehicle. {detail}"}, status=400)
+            logger.info("temp-vs-soc: upstream rejected request (%s): %s", status, detail)
+            return JsonResponse(
+                {"error": "Data isn't available for this vehicle. Check the registration number and date."},
+                status=400,
+            )
     return JsonResponse(
         {"error": "The data service is temporarily unavailable. Please try again in a few minutes."},
         status=502,
@@ -588,7 +600,7 @@ def battery_temp_vs_soc_api(request):
     """
     # The session project, or an explicit ?spv= the user is allowed to use.
     selected_project = _requested_project(request)
-    if selected_project is None:
+    if selected_project is _ACCESS_DENIED:
         return JsonResponse({"error": "You don't have access to this project."}, status=403)
 
     vendor_list = VENDOR_SPV_LIST.get(selected_project, [])

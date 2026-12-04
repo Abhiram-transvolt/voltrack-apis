@@ -145,15 +145,19 @@ def _format_event_time(value):
     return f"{dt.day} {dt:%b %Y}, {hour12}:{dt:%M} {'AM' if dt.hour < 12 else 'PM'}"
 
 
-def _is_high_event(record):
-    """A high-temperature day is whatever the API flags: any status other than NORMAL.
+HIGH_TEMP_STATUSES = frozenset({'WARNING', 'SEVERE', 'CRITICAL'})
 
-    Records without a status fall back to the API's own reading count. No temperature
-    threshold of our own is applied on top of the API response.
+
+def _is_high_event(record):
+    """A high-temperature day is one the API flags as overheating (WARNING/SEVERE/CRITICAL).
+
+    Other statuses (NORMAL, NO_DATA, UNKNOWN, ...) are not overheating. Records without a
+    status fall back to the API's own reading count. No temperature threshold of our own is
+    applied on top of the API response.
     """
     status = str(record.get('status') or '').strip().upper()
     if status:
-        return status != 'NORMAL'
+        return status in HIGH_TEMP_STATUSES
     try:
         return float(record.get('high_temp_readings_count') or 0) > 0
     except (TypeError, ValueError):
@@ -231,8 +235,16 @@ def high_temperature_events_report(request):
             all_records = fetched.records
             context['partial_data'] = not fetched.complete
 
-            # High temp events are the records the API itself flags (status != NORMAL).
-            high_records = [r for r in all_records if _is_high_event(r)]
+            # High temp events are the records the API itself flags as overheating, one row
+            # per (vehicle, day): if the API returns several, keep the hottest.
+            hottest = {}
+            for r in all_records:
+                if not _is_high_event(r):
+                    continue
+                key = (r.get('registration_number'), r.get('dt'))
+                if key not in hottest or _max_temp(r) > _max_temp(hottest[key]):
+                    hottest[key] = r
+            high_records = list(hottest.values())
 
             summary_total_records = len(all_records)
             summary_vehicles = len(set(r.get('registration_number') for r in all_records))
