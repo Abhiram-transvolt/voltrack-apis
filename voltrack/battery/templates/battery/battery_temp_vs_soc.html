@@ -428,7 +428,7 @@
                         </svg>
                     </button>
                     <div
-                        class="absolute right-0 mt-0 w-48 bg-white border border-gray-200 rounded-lg shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-10">
+                        class="absolute right-0 mt-0 w-64 bg-white border border-gray-200 rounded-lg shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-10">
                         <button id="downloadMainImage"
                             class="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition flex items-center gap-2 border-b border-gray-100">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -438,17 +438,26 @@
                             Download as PNG
                         </button>
                         <button id="downloadMainData"
-                            class="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition flex items-center gap-2">
+                            class="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition flex items-center gap-2 border-b border-gray-100">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                             </svg>
                             <span class="downloadLabel">Download as CSV</span>
                         </button>
+                        <button id="downloadMainPackData" title="Temperature, SOC, voltage and current of each pack, for the full day"
+                            class="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition flex items-center gap-2">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+                            </svg>
+                            <span class="downloadLabel">Download pack-wise data (CSV)</span>
+                        </button>
                     </div>
                 </div>
             </div>
         </div>
+        <div id="partialLoadBanner" role="alert" class="hidden mx-4 mb-2 px-3 py-2 text-xs rounded border border-amber-300 bg-amber-50 text-amber-800"></div>
         <div style="height:400px; position:relative;">
             <!-- Chart loading overlay -->
             <div id="mainChartLoader"
@@ -486,6 +495,7 @@
                 <p class="text-xs text-gray-400 mt-0.5">
                     Left axis: Voltage (V) &nbsp;|&nbsp; Right axis: Current (A) &nbsp;·&nbsp; X-axis in IST
                 </p>
+                <p id="vcAvailabilityNote" class="hidden text-xs text-amber-600 mt-1"></p>
             </div>
             <div class="flex flex-wrap items-center gap-3 text-xs text-gray-600">
                 <label class="flex items-center gap-1 cursor-pointer">
@@ -896,6 +906,71 @@
             URL.revokeObjectURL(url);
         }
 
+        function _csvCell(value) {
+            const text = String(value == null ? '' : value);
+            return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+        }
+
+        function _saveCsv(csv, filename) {
+            // The BOM makes Excel read the file as UTF-8; without it "°C" in the headers comes out garbled.
+            const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        }
+
+        // One row per timestamp, one column per pack measurement. A pack or measurement the
+        // vehicle never reports gets no column; rows with no pack value at all are skipped.
+        // Returns null when there is nothing to export.
+        function buildPackWiseCsv(timestamps, packs) {
+            const hasAny = arr => Array.isArray(arr) && arr.some(v => v !== null && v !== undefined && !Number.isNaN(v));
+            const columns = [];
+            ['A', 'B', 'C'].forEach(pack => {
+                const data = packs[pack];
+                if (!data) return;
+                [
+                    ['temp', `Pack ${pack} Max Cell Temp (°C)`],
+                    ['soc', `Pack ${pack} SOC (%)`],
+                    ['volt', `Pack ${pack} Voltage (V)`],
+                    ['curr', `Pack ${pack} Current (A)`],
+                ].forEach(([key, label]) => {
+                    if (hasAny(data[key])) columns.push({ label, values: data[key] });
+                });
+            });
+            if (!columns.length) return null;
+
+            const rows = [['Timestamp (IST)', ...columns.map(c => c.label)].map(_csvCell).join(',')];
+            timestamps.forEach((stamp, i) => {
+                const cells = columns.map(c => {
+                    const v = c.values[i];
+                    return (v === null || v === undefined || Number.isNaN(v)) ? '' : v;
+                });
+                if (cells.every(c => c === '')) return;
+                rows.push([_csvCell(String(stamp).replace('T', ' ')), ...cells].join(','));
+            });
+            return rows.join('\n');
+        }
+
+        function downloadPackWiseData(filename) {
+            // Raw values: the voltage/current outlier filter is deliberately not applied to exports.
+            const csv = buildPackWiseCsv(masterTS, {
+                A: { temp: masterPackTempA, soc: masterPackSocA, volt: masterPackVoltA, curr: masterPackCurrA },
+                B: { temp: masterPackTempB, soc: masterPackSocB, volt: masterPackVoltB, curr: masterPackCurrB },
+                C: { temp: masterPackTempC, soc: masterPackSocC, volt: masterPackVoltC, curr: masterPackCurrC },
+            });
+            if (csv === null) {
+                alert('No pack-wise data is available for this vehicle on this date.');
+                return;
+            }
+            if (!confirmExportOfIncompleteData()) return;
+            _saveCsv(csv, filename);
+        }
+
         function makeReadySignal() {
             let ready = false;
             let resolvers = [];
@@ -910,6 +985,12 @@
             };
         }
         const mainDataSignal = makeReadySignal();
+        // Set when a page fetch fails partway, so exports don't pass off a partial day as the full day.
+        let mainDataIncomplete = false;
+        function confirmExportOfIncompleteData() {
+            if (!mainDataIncomplete) return true;
+            return confirm('Loading this day\'s data failed partway, so the export will contain only part of the day. Download anyway?');
+        }
         const historyDataSignal = makeReadySignal();
 
         async function setButtonLoading(button, loading) {
@@ -1026,6 +1107,8 @@
             return isoStrings.map((t, i) => ({ x: new Date(t), y: cleaned[i] }));
         }
 
+        // IQR clip for VOLTAGE series: drops sensor glitches (e.g. a 6553.5 V reading) that
+        // would otherwise stretch the y-axis and flatten the real line.
         function removeOutliers(arr) {
             const vals = arr.filter(v => v !== null && v !== undefined && !isNaN(v));
             if (vals.length < 4) return arr;
@@ -1036,6 +1119,16 @@
             const lo = q1 - 1.5 * iqr;
             const hi = q3 + 1.5 * iqr;
             return arr.map(v => (v !== null && v !== undefined && !isNaN(v) && (v < lo || v > hi)) ? null : v);
+        }
+
+        // Current is not IQR-clipped (that hid real charging/discharging current, about 15-20% of
+        // points). Only readings that cannot be real are dropped: the sentinel values a sensor
+        // sends on error (int16/uint16 limits, scaled by 0.1) and anything beyond a physical limit.
+        const CURRENT_ERROR_VALUES = new Set([-3276.8, 3276.7, 6553.5, 6553.6, -32768, 32767, 65535, 65536]);
+        const CURRENT_LIMIT_A = 1000;
+        function keepCurrent(arr) {
+            return arr.map(v => (v !== null && v !== undefined && !isNaN(v) &&
+                (CURRENT_ERROR_VALUES.has(v) || Math.abs(v) > CURRENT_LIMIT_A)) ? null : v);
         }
 
         function escHtml(val) {
@@ -1970,7 +2063,13 @@
         });
         document.getElementById('downloadMainData')?.addEventListener('click', function () {
             handleCsvDownloadClick(this, mainDataSignal, () => {
+                if (!confirmExportOfIncompleteData()) return;
                 downloadChartData(mainChart, `battery-temp-vs-soc-${REG}-${DATE}-data.csv`);
+            });
+        });
+        document.getElementById('downloadMainPackData')?.addEventListener('click', function () {
+            handleCsvDownloadClick(this, mainDataSignal, () => {
+                downloadPackWiseData(`battery-packwise-${REG}-${DATE}-data.csv`);
             });
         });
         document.getElementById('downloadVCImage')?.addEventListener('click', function () {
@@ -1978,6 +2077,7 @@
         });
         document.getElementById('downloadVCData')?.addEventListener('click', function () {
             handleCsvDownloadClick(this, mainDataSignal, () => {
+                if (!confirmExportOfIncompleteData()) return;
                 downloadChartData(vcChart, `battery-voltage-current-${REG}-${DATE}-data.csv`);
             });
         });
@@ -2054,7 +2154,7 @@
                               d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
                     </svg>
                     <p class="text-sm text-red-500 font-medium">Failed to load data</p>
-                    <p class="text-xs text-gray-400 mt-1">${msg}</p>
+                    <p class="text-xs text-gray-400 mt-1">${escHtml(msg)}</p>
                 </div>`;
             });
         }
@@ -2198,16 +2298,30 @@
             masterMotorTorque = merged.map(r => r.torq);
         }
 
+        // Tell the user why a series is empty: some data sources never report voltage/current.
+        function updateVcAvailabilityNote(volt, curr) {
+            const el = document.getElementById('vcAvailabilityNote');
+            if (!el) return;
+            const has = arr => arr.some(v => v !== null && v !== undefined);
+            const missing = [];
+            if (!has(volt)) missing.push('voltage');
+            if (!has(curr)) missing.push('current');
+            if (!missing.length) { el.classList.add('hidden'); return; }
+            el.textContent = 'No ' + missing.join(' or ') + ' data for this period.';
+            el.classList.remove('hidden');
+        }
+
         // ── Apply data to charts (first load — resets to full 24h view) ───
         function applyToChartsFirstLoad() {
             LARGE = masterTS.length > 120;
             if (masterTS.length !== _lastDataLen) {
                 _cachedVoltClean = removeOutliers(ns(masterVolt));
-                _cachedCurrClean = removeOutliers(ns(masterCurr));
+                _cachedCurrClean = keepCurrent(ns(masterCurr));
                 _lastDataLen = masterTS.length;
             }
             const voltClean = _cachedVoltClean;
             const currClean = _cachedCurrClean;
+            updateVcAvailabilityNote(voltClean, currClean);
 
             mainChart.data.datasets[0].data = toXY(masterTS, masterSOC);
             mainChart.data.datasets[1].data = toXY(masterTS, masterTH);
@@ -2252,11 +2366,12 @@
             LARGE = masterTS.length > 120;
             if (masterTS.length !== _lastDataLen) {
                 _cachedVoltClean = removeOutliers(ns(masterVolt));
-                _cachedCurrClean = removeOutliers(ns(masterCurr));
+                _cachedCurrClean = keepCurrent(ns(masterCurr));
                 _lastDataLen = masterTS.length;
             }
             const voltClean = _cachedVoltClean;
             const currClean = _cachedCurrClean;
+            updateVcAvailabilityNote(voltClean, currClean);
 
             mainChart.data.datasets[0].data = toXY(masterTS, masterSOC);
             mainChart.data.datasets[1].data = toXY(masterTS, masterTH);
@@ -2317,7 +2432,7 @@
                 vcPacks.forEach(([chart, voltArr, currArr]) => {
                     if (!chart) return;
                     chart.data.datasets[0].data = toXY(masterTS, removeOutliers(ns(voltArr)));
-                    chart.data.datasets[1].data = toXY(masterTS, removeOutliers(ns(currArr)));
+                    chart.data.datasets[1].data = toXY(masterTS, keepCurrent(ns(currArr)));
                     const xMin = mainChart.options.scales.x.min;
                     const xMax = mainChart.options.scales.x.max;
                     if (xMin !== undefined) { chart.options.scales.x.min = xMin; chart.options.scales.x.max = xMax; }
@@ -2360,6 +2475,19 @@
             }
         }
 
+        // A page of data failed. The first page has no chart yet, so show the full error; a later
+        // page leaves a partial day on screen, so say so instead of letting it look complete.
+        function failLoad(isFirst, message) {
+            mainDataIncomplete = true;
+            document.title = 'Battery Temp vs SOC — Voltrack';
+            if (isFirst) { showChartError(message); return; }
+            const banner = document.getElementById('partialLoadBanner');
+            if (banner) {
+                banner.textContent = 'Part of the data for this day could not be loaded, so the charts below are incomplete. ' + message;
+                banner.classList.remove('hidden');
+            }
+        }
+
         async function fetchAllDataInner() {
             let cursor = null;
             let isFirst = true;
@@ -2375,13 +2503,13 @@
 
                     const resp = await fetch(url, { credentials: 'same-origin' });
                     if (!resp.ok) {
-                        showChartError(await apiErrorMessage(resp));
+                        failLoad(isFirst, await apiErrorMessage(resp));
                         return;
                     }
 
                     const data = await resp.json();
                     if (data.error) {
-                        showChartError(data.error);
+                        failLoad(isFirst, data.error);
                         return;
                     }
 
@@ -2448,8 +2576,8 @@
 
                 } catch (err) {
                     console.warn('[BMS loader]', err);
-                    if (isFirst) showChartError('Failed to load: ' + err.message);
-                    break;
+                    failLoad(isFirst, 'Failed to load: ' + err.message);
+                    return;
                 }
             }
 
@@ -2661,7 +2789,7 @@
                     const voltArr = [masterPackVoltA, masterPackVoltB, masterPackVoltC][i];
                     const currArr = [masterPackCurrA, masterPackCurrB, masterPackCurrC][i];
                     ch.data.datasets[0].data = toXY(masterTS, removeOutliers(ns(voltArr)));
-                    ch.data.datasets[1].data = toXY(masterTS, removeOutliers(ns(currArr)));
+                    ch.data.datasets[1].data = toXY(masterTS, keepCurrent(ns(currArr)));
                     if (vMin !== undefined) { ch.options.scales.x.min = vMin; ch.options.scales.x.max = vMax; }
                     ch.update('none');
                     attachLegendInteractivity(ch);
@@ -2733,7 +2861,7 @@
                 data: {
                     datasets: [
                         { label: label + ' Voltage (V)', data: toXY(masterTS, removeOutliers(ns(voltArr))), borderColor: voltColor, backgroundColor: 'rgba(179,157,219,0.07)', fill: true, tension: 0.3, pointRadius: 0, borderWidth: 1.5, yAxisID: 'yVolt', spanGaps: true, segment: { borderColor: ctx => gapSegmentColor(ctx, voltColor), borderDash: ctx => gapSegmentDash(ctx) } },
-                        { label: label + ' Current (A)', data: toXY(masterTS, removeOutliers(ns(currArr))), borderColor: currColor, backgroundColor: 'transparent', tension: 0.3, pointRadius: 0, borderWidth: 1.5, yAxisID: 'yCurr', spanGaps: true, segment: { borderColor: ctx => gapSegmentColor(ctx, currColor), borderDash: ctx => gapSegmentDash(ctx) } },
+                        { label: label + ' Current (A)', data: toXY(masterTS, keepCurrent(ns(currArr))), borderColor: currColor, backgroundColor: 'transparent', tension: 0.3, pointRadius: 0, borderWidth: 1.5, yAxisID: 'yCurr', spanGaps: true, segment: { borderColor: ctx => gapSegmentColor(ctx, currColor), borderDash: ctx => gapSegmentDash(ctx) } },
                     ]
                 },
                 options: {
@@ -3029,7 +3157,6 @@
 
         window.addEventListener('load', () => { hide(); if (btn) { btn.disabled = false; btn.innerHTML = ICON; } });
         window.addEventListener('pageshow', e => { if (e.persisted) { hide(); if (btn) { btn.disabled = false; btn.innerHTML = ICON; } } });
-        window.addEventListener('unload', () => hide());
     })();
 </script>
 

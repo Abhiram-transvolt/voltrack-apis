@@ -12,6 +12,7 @@ import json
 from django.shortcuts import render, get_object_or_404
 from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
+from dashboard.services.project_access import spv_override_allowed
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.conf import settings
@@ -97,6 +98,7 @@ def health_check(request):
 # ======================
 
 @require_http_methods(["GET"])
+@spv_override_allowed
 def twins_api_proxy(request):
     """
     Proxy endpoint for TWINS API to avoid CORS and CSP issues.

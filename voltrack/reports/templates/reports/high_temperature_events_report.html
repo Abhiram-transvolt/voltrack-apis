@@ -217,6 +217,17 @@
     </div>
     {% endif %}
 
+    {% if partial_data %}
+    <!-- Part of the data could not be loaded: never present the numbers below as complete -->
+    <div class="flex items-start gap-3 bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 rounded-xl text-sm" role="alert">
+        <svg class="w-5 h-5 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+            <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
+        </svg>
+        <span>Some data could not be loaded, so these results may be incomplete.
+            <a href="{{ request.get_full_path }}" onclick="showLoading()" class="font-semibold underline hover:text-amber-900">Retry</a></span>
+    </div>
+    {% endif %}
+
     {% if summary %}
     <!-- Summary Cards -->
     <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -228,7 +239,7 @@
         </a>
 
         <!-- High Temp Vehicles -->
-        <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&temp_filter=high" title="Show high temperature (&gt; 40°C) vehicles"
+        <a href="?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}&temp_filter=high" title="Show vehicles flagged with a high temperature event"
            class="block bg-white p-5 rounded-lg border shadow-sm hover:shadow-md transition {% if filter_params.temp_filter %}border-red-500 ring-1 ring-red-500{% else %}border-gray-200{% endif %}">
             <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">High Temp Vehicles</p>
             <p class="text-3xl font-bold text-red-600 text-right">{{ summary.high_temp_vehicles }}</p>
@@ -254,7 +265,7 @@
         <div class="mb-4 flex items-center justify-between">
             <div>
                 <h2 class="text-lg font-semibold text-gray-900">High Temperature Event Days by Vehicle</h2>
-                <p class="text-sm text-gray-500 mt-1">Click a bar to filter the table. Number of days each vehicle had a high temperature event (max &gt; 40°C) in the selected range</p>
+                <p class="text-sm text-gray-500 mt-1">Click a bar to filter the table. Number of days each vehicle was flagged with a high temperature event in the selected range</p>
             </div>
             <button id="resetChartBtn" class="px-3 py-1.5 bg-gray-200 hover:bg-gray-300 text-gray-800 text-sm rounded transition font-medium flex items-center gap-2">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -290,23 +301,25 @@
                 {% endif %}
             </div>
             <div class="flex items-center gap-2">
-                <form method="GET" class="flex items-center">
+                <form method="GET" class="flex items-center gap-2" onsubmit="showLoading();">
                     <input type="hidden" name="vehicle_search" value="{{ filter_params.vehicle_search }}">
                     <input type="hidden" name="start_date" value="{{ filter_params.start_date }}">
                     <input type="hidden" name="end_date" value="{{ filter_params.end_date }}">
                     {% if filter_params.temp_filter %}<input type="hidden" name="temp_filter" value="high">{% endif %}
                     {% if filter_params.table_vehicle %}<input type="hidden" name="table_vehicle" value="{{ filter_params.table_vehicle }}">{% endif %}
+                    {% if filter_params.table_min_temp %}<input type="hidden" name="table_min_temp" value="{{ filter_params.table_min_temp }}">{% endif %}
                     <select name="table_status" onchange="showLoading(); this.form.submit();" title="Filter by status"
                             class="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                         <option value="">All Status</option>
                         {% for s in status_options %}<option value="{{ s }}" {% if s == filter_params.table_status %}selected{% endif %}>{{ s }}</option>{% endfor %}
                     </select>
+                    <input type="text" id="tableSearch" name="table_search" value="{{ filter_params.table_search }}"
+                           placeholder="Search all pages… (Enter)" title="Searches every row of the result, not just this page"
+                           class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-56 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </form>
-                <input type="text" id="tableSearch" placeholder="Search..." 
-                       class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-56 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <a id="downloadCsvBtn"
-                   href="{% url 'reports:high_temperature_events_download_csv' %}?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}"
-                   class="p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center" title="Download CSV (all pages)">
+                   href="{% url 'reports:high_temperature_events_download_csv' %}?vehicle_search={{ filter_params.vehicle_search|urlencode }}&start_date={{ filter_params.start_date }}&end_date={{ filter_params.end_date }}{{ extra_qs }}"
+                   class="p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center" title="{% if table_filtered or filter_params.temp_filter %}Download CSV (all pages, with the current filters){% else %}Download CSV (all pages){% endif %}">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                     </svg>
@@ -319,67 +332,61 @@
             <table class="w-full text-sm">
                 <thead class="bg-gray-50 border-b border-gray-200">
                     <tr>
-                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(0, 'string')">
+                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortBy('vehicle')">
                             <div class="flex items-center justify-between">
                                 <span>Vehicle</span>
                                 <span class="sort-indicator text-gray-400">⇅</span>
                             </div>
                         </th>
-                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(1, 'number')">
+                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortBy('max')">
                             <div class="flex items-center justify-end">
                                 <span>Max Temp (°C)</span>
                                 <span class="sort-indicator text-blue-600 ml-2">↓</span>
                             </div>
                         </th>
-                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(2, 'number')">
+                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortBy('min')">
                             <div class="flex items-center justify-end">
                                 <span>Min Temp (°C)</span>
                                 <span class="sort-indicator text-gray-400 ml-2">⇅</span>
                             </div>
                         </th>
-                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(3, 'number')">
+                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortBy('pack_a')">
                             <div class="flex items-center justify-end">
                                 <span>Pack A Max (°C)</span>
                                 <span class="sort-indicator text-gray-400 ml-2">⇅</span>
                             </div>
                         </th>
-                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(4, 'number')">
+                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortBy('pack_b')">
                             <div class="flex items-center justify-end">
                                 <span>Pack B Max (°C)</span>
                                 <span class="sort-indicator text-gray-400 ml-2">⇅</span>
                             </div>
                         </th>
-                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(5, 'number')">
+                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortBy('pack_c')">
                             <div class="flex items-center justify-end">
                                 <span>Pack C Max (°C)</span>
                                 <span class="sort-indicator text-gray-400 ml-2">⇅</span>
                             </div>
                         </th>
-                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(6, 'string')">
+                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortBy('time')">
                             <div class="flex items-center justify-between">
                                 <span>Max Temp Time</span>
                                 <span class="sort-indicator text-gray-400">⇅</span>
                             </div>
                         </th>
-                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(7, 'string')">
+                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortBy('status')">
                             <div class="flex items-center justify-between">
                                 <span>Status</span>
                                 <span class="sort-indicator text-gray-400">⇅</span>
                             </div>
                         </th>
-                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(8, 'number')">
-                            <div class="flex items-center justify-end">
-                                <span>High Temp Count</span>
-                                <span class="sort-indicator text-gray-400 ml-2">⇅</span>
-                            </div>
-                        </th>
-                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(9, 'number')">
+                        <th class="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortBy('duration')">
                             <div class="flex items-center justify-end">
                                 <span>High Temp Duration (min)</span>
                                 <span class="sort-indicator text-gray-400 ml-2">⇅</span>
                             </div>
                         </th>
-                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortTable(10, 'string')">
+                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100" onclick="sortBy('date')">
                             <div class="flex items-center justify-between">
                                 <span>Date</span>
                                 <span class="sort-indicator text-gray-400">⇅</span>
@@ -391,18 +398,17 @@
                     {% for record in records %}
                     <tr class="hover:bg-gray-50 transition-colors">
                         <td class="px-4 py-3 font-medium text-gray-900" data-vehicle-number="{{ record.registration_number }}">{{ record.registration_number }}</td>
-                        <td class="px-4 py-3 text-right font-semibold {% if record.max_temperature|floatformat:1|add:"0" > 40 %}text-red-600{% else %}text-gray-700{% endif %}">{% if record.max_temperature %}{{ record.max_temperature }}{% else %}-{% endif %}</td>
-                        <td class="px-4 py-3 text-right text-gray-700">{% if record.min_temperature %}{{ record.min_temperature }}{% else %}-{% endif %}</td>
-                        <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_a %}{{ record.max_temp_pack_a }}{% else %}-{% endif %}</td>
-                        <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_b %}{{ record.max_temp_pack_b }}{% else %}-{% endif %}</td>
-                        <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_c %}{{ record.max_temp_pack_c }}{% else %}-{% endif %}</td>
-                        <td class="px-4 py-3 text-sm text-gray-500 whitespace-nowrap">{% if record.max_temp_time %}{{ record.max_temp_time|truncatewords:2 }}{% else %}-{% endif %}</td>
+                        <td class="px-4 py-3 text-right font-semibold {% if record.is_high_event %}text-red-600{% else %}text-gray-700{% endif %}">{% if record.max_temperature is not None and record.max_temperature != '' %}{{ record.max_temperature }}{% else %}-{% endif %}</td>
+                        <td class="px-4 py-3 text-right text-gray-700">{% if record.min_temperature is not None and record.min_temperature != '' %}{{ record.min_temperature }}{% else %}-{% endif %}</td>
+                        <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_a is not None and record.max_temp_pack_a != '' %}{{ record.max_temp_pack_a }}{% else %}-{% endif %}</td>
+                        <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_b is not None and record.max_temp_pack_b != '' %}{{ record.max_temp_pack_b }}{% else %}-{% endif %}</td>
+                        <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_c is not None and record.max_temp_pack_c != '' %}{{ record.max_temp_pack_c }}{% else %}-{% endif %}</td>
+                        <td class="px-4 py-3 text-sm text-gray-500 whitespace-nowrap" data-sort="{{ record.max_temp_time|default:'' }}" title="{{ record.max_temp_time|default:'' }}">{% if record.max_temp_time_display %}{{ record.max_temp_time_display }}{% else %}-{% endif %}</td>
                         <td class="px-4 py-3 text-sm">
                             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold {% if record.status == 'NORMAL' %}bg-green-100 text-green-800{% else %}bg-orange-100 text-orange-800{% endif %}">
                                 {{ record.status }}
                             </span>
                         </td>
-                        <td class="px-4 py-3 text-right font-semibold {% if record.high_temp_readings_count|add:"0" > 0 %}text-red-600{% else %}text-gray-700{% endif %}">{{ record.high_temp_readings_count }}</td>
                         <td class="px-4 py-3 text-right text-sm text-gray-700">{% if record.high_temp_duration_min is not None %}{{ record.high_temp_duration_min }}{% else %}-{% endif %}</td>
                         <td class="px-4 py-3 text-sm text-gray-500">{{ record.dt }}</td>
                     </tr>
@@ -480,6 +486,7 @@
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@4.3.1/plotly.min.js" integrity="sha384-2dY9TdhIWbG8s33TJPPNN2Yo8Bn2ix8Ju4MmH3wjMYGsISIpKhitUz5QB1NO15i4" crossorigin="anonymous"></script>
 <script src="{% static 'js/vehicle-suggester.js' %}"></script>
 
+{{ sort_state|json_script:"sortState" }}
 <script>
 const selectedDepot = '{{ selected_project }}' || 'report';
 
@@ -825,7 +832,6 @@ function syncTemperatureChartTheme() {
 
 document.addEventListener('DOMContentLoaded', function() {
     hideLoading();
-    setupTableSearch();
     {% if chart_data.json %}
     setupTemperatureChart();
     const themeObserver = new MutationObserver(() => {
@@ -860,70 +866,94 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 });
 
-function setupTableSearch() {
-    const searchInput = document.getElementById('tableSearch');
-    if (!searchInput) return;
-    
-    searchInput.addEventListener('keyup', function() {
-        const searchTerm = this.value.toLowerCase();
-        const tableRows = document.querySelectorAll('#tableBody tr');
-        
-        tableRows.forEach(row => {
-            const text = row.textContent.toLowerCase();
-            row.style.display = text.includes(searchTerm) ? '' : 'none';
-        });
-    });
+// Sorting is done by the server over every page (not just the rows on screen).
+// Click cycle per column: ascending -> descending -> back to the default (highest Max Temp first).
+const SORT_KEYS = ['vehicle', 'max', 'min', 'pack_a', 'pack_b', 'pack_c', 'time', 'status', 'duration', 'date'];
+const SORT_STATE = JSON.parse(document.getElementById('sortState').textContent);
+
+function sortBy(key) {
+    const params = new URLSearchParams(window.location.search);
+    const current = params.get('sort');
+    const dir = params.get('dir') === 'desc' ? 'desc' : 'asc';
+    if (current !== key) { params.set('sort', key); params.set('dir', 'asc'); }
+    else if (dir === 'asc') { params.set('dir', 'desc'); }
+    else { params.delete('sort'); params.delete('dir'); }
+    params.delete('page');
+    showLoading();
+    window.location.search = params.toString();
 }
 
-// The server sends the rows highest Max Temp first, so show that as the current sort
-let currentSort = { column: 1, direction: 'desc' };
+document.querySelectorAll('th .sort-indicator').forEach((el, index) => {
+    if (SORT_KEYS[index] !== SORT_STATE.key) return;
+    el.textContent = SORT_STATE.dir === 'asc' ? '↑' : '↓';
+    el.classList.add('text-blue-600');
+});
 
-function sortTable(columnIndex, type) {
-    const tbody = document.getElementById('tableBody');
-    const rows = Array.from(tbody.querySelectorAll('tr'));
-    
-    if (currentSort.column === columnIndex) {
-        if (currentSort.direction === 'none') currentSort.direction = 'asc';
-        else if (currentSort.direction === 'asc') currentSort.direction = 'desc';
-        else currentSort.direction = 'none';
-    } else {
-        currentSort.column = columnIndex;
-        currentSort.direction = 'asc';
-    }
-    
-    document.querySelectorAll('.sort-indicator').forEach(el => {
-        el.textContent = '⇅';
-        el.classList.remove('text-blue-600');
+// CSV download: fetch the file so the user sees progress and any failure, instead of a silent wait.
+// Without JavaScript the button is still a normal link that downloads the file.
+(function () {
+    const btn = document.getElementById('downloadCsvBtn');
+    if (!btn) return;
+    const idleHtml = btn.innerHTML;
+    const idleTitle = btn.title;
+    const busyHtml = '<svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>';
+    let busy = false;
+
+    // Only failures are announced, so a download that did not happen is never silent.
+    const notify = (type, message) => {
+        if (window.toastr) toastr[type](message);
+        else alert(message);
+    };
+
+    btn.addEventListener('click', function (event) {
+        event.preventDefault();
+        if (busy) return;
+        busy = true;
+        btn.setAttribute('aria-busy', 'true');
+        btn.classList.add('opacity-70', 'cursor-wait');
+        btn.innerHTML = busyHtml;
+        btn.title = 'Preparing your download…';
+
+        fetch(btn.href, { credentials: 'same-origin' })
+            .then(function (resp) {
+                if (!resp.ok) {
+                    return resp.text().then(function (text) {
+                        const error = new Error(text && text.length < 300 && !/<html/i.test(text)
+                            ? text : "We couldn't prepare the download. Please try again.");
+                        error.status = resp.status;
+                        throw error;
+                    });
+                }
+                if (!(resp.headers.get('Content-Type') || '').includes('text/csv')) {
+                    // e.g. an expired session answered with the login page
+                    throw new Error('Your session may have expired. Please refresh the page and try again.');
+                }
+                const match = /filename="([^"]+)"/.exec(resp.headers.get('Content-Disposition') || '');
+                const name = match ? match[1] : 'high_temperature_events.csv';
+                return resp.blob().then(function (blob) {
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = name;
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+                });
+            })
+            .catch(function (err) {
+                const message = (err && err.message) || "We couldn't prepare the download. Please try again.";
+                notify(err && err.status === 404 ? 'warning' : 'error', message);
+            })
+            .finally(function () {
+                busy = false;
+                btn.removeAttribute('aria-busy');
+                btn.classList.remove('opacity-70', 'cursor-wait');
+                btn.innerHTML = idleHtml;
+                btn.title = idleTitle;
+            });
     });
-    
-    if (currentSort.direction !== 'none') {
-        const indicator = document.querySelectorAll('th')[columnIndex].querySelector('.sort-indicator');
-        if (indicator) {
-            indicator.textContent = currentSort.direction === 'asc' ? '↑' : '↓';
-            indicator.classList.add('text-blue-600');
-        }
-    }
-    
-    if (currentSort.direction !== 'none') {
-        rows.sort((a, b) => {
-            const aVal = a.cells[columnIndex].textContent.trim();
-            const bVal = b.cells[columnIndex].textContent.trim();
-            
-            const dir = currentSort.direction === 'asc' ? 1 : -1;
-            if (type === 'number') {
-                // Cells with no value ("-") always go to the bottom, whichever way we sort
-                const aNum = parseFloat(aVal.replace(/,/g, ''));
-                const bNum = parseFloat(bVal.replace(/,/g, ''));
-                const aBlank = Number.isNaN(aNum), bBlank = Number.isNaN(bNum);
-                if (aBlank || bBlank) return aBlank === bBlank ? 0 : (aBlank ? 1 : -1);
-                return (aNum - bNum) * dir;
-            }
-            return aVal.localeCompare(bVal, undefined, { numeric: true }) * dir;
-        });
-    }
-    
-    rows.forEach(row => tbody.appendChild(row));
-}
+})();
 
 </script>
 

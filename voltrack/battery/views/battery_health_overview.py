@@ -1,6 +1,7 @@
 ﻿from django.shortcuts import render
 from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
+from dashboard.services.project_access import spv_override_allowed
 from django.conf import settings
 from django.core.cache import cache
 from battery.services.voltrack_api_service import VoltrackAPIService, SOH_PROJECT_VENDOR_MAP
@@ -1423,6 +1424,7 @@ def fleet_soh_degradation_api(request):
 
 
 @login_required
+@spv_override_allowed
 def vehicle_soh_history_api(request):
     """AJAX endpoint: return 60-day per-vehicle SOH history as JSON."""
     reg_num = request.GET.get('registration_number', '').strip().upper()

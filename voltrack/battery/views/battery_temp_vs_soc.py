@@ -3,7 +3,6 @@ import hashlib
 import logging
 import requests
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
@@ -12,136 +11,19 @@ from django.core.cache import cache
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 from django.http import JsonResponse
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
+from battery.config.config import (
+    IST,
+    PACK_FIELD_MAP,
+    VENDOR_FIELD_MAP,
+    columns_for as _columns_for,
+)
+from dashboard.services.rbacService import RBACService
+from dashboard.spv_registry import bms_api_for, twins_spv_for
 
 logger = logging.getLogger(__name__)
 
-IST = ZoneInfo("Asia/Kolkata")
-
-# ── TWINS SPV overrides (project code → value TWINS API expects) ───────────────
-# TWINS uses lowercase spv values; some projects need a different slug entirely.
-_TWINS_SPV_OVERRIDES = {
-    "NAGPUR": getattr(settings, "TWINS_NAGPUR_SPV", "nagpur"),
-}
-
-def _twins_spv(selected_project: str) -> str:
-    """Return the SPV string the TWINS API expects for a given project code."""
-    return _TWINS_SPV_OVERRIDES.get(selected_project, selected_project.lower())
-
-IST = ZoneInfo("Asia/Kolkata")
-
-# ── API routing ────────────────────────────────────────────────────────────────
-#  BMS Raw Parsed  →  intangles/ULTRATECH  +  eka/NAGPUR
-#  BMS             →  intangles/MBMT, intangles/UMT, intangles/VECV
-# ──────────────────────────────────────────────────────────────────────────────
-
-BMS_RAW_PARSED_SPV = {"ULTRATECH", "NAGPUR"}   # uppercase SPV names
-BMS_SPV            = {"MBMT", "UMT", "VECV"}   # uppercase SPV names - VECV uses /bms endpoint
-
-
-def _which_api(spv: str) -> str:
-    """Return 'bms_raw_parsed' or 'bms' based on SPV."""
-    spv_up = spv.upper()
-    if spv_up in BMS_RAW_PARSED_SPV:
-        return "bms_raw_parsed"
-    return "bms"
-
-
-# ── Column sets per API + vendor ───────────────────────────────────────────────
-
-_COMMON_TIME_COLS = [
-    "registration_number", "vendor", "spv",
-    "gps_time", "event_datetime",
-]
-
-# /raw-parsed/bms-raw-parsed  — intangles/ULTRATECH
-_BMS_RAW_INTANGLES_COLS = _COMMON_TIME_COLS + [
-    "soc", "soh",
-    "temperature_highest", "temperature_lowest",
-    "cell_temperature_highest", "cell_temperature_lowest",
-    "voltage", "current",
-    # Pack-level temps — fetch all so max_val can pick the true hottest
-    "a_cell_temperature_highest", "b_cell_temperature_highest", "c_cell_temperature_highest",
-    "a_cell_temperature_lowest",  "b_cell_temperature_lowest",  "c_cell_temperature_lowest",
-]
-
-# /raw-parsed/bms-raw-parsed  — eka/NAGPUR
-_BMS_RAW_EKA_COLS = _COMMON_TIME_COLS + [
-    "c_battery_pack_soc",     "b_battery_pack_soc",     "a_battery_pack_soc",
-    "c_cell_temperature_highest", "b_cell_temperature_highest", "a_cell_temperature_highest",
-    "c_cell_temperature_lowest",  "b_cell_temperature_lowest",  "a_cell_temperature_lowest",
-    "c_battery_pack_voltage", "b_battery_pack_voltage", "a_battery_pack_voltage",
-    "c_battery_pack_current", "b_battery_pack_current", "a_battery_pack_current",
-    "soh_c_battery",          "soh_b_battery",          "soh_a_battery",
-]
-
-_BMS_INTANGLES_COLS = _COMMON_TIME_COLS + [
-    "soc",
-    "cell_temperature_highest", "cell_temperature_lowest",
-    "a_battery_pack_soc",     "b_battery_pack_soc",
-    "a_cell_temperature_highest", "a_cell_temperature_lowest",
-    "b_cell_temperature_highest", "b_cell_temperature_lowest",
-    "c_cell_temperature_highest", "c_cell_temperature_lowest", 
-    "a_battery_pack_voltage", "b_battery_pack_voltage",
-    "a_battery_pack_current", "b_battery_pack_current",
-    "hves1_voltage_level",    "hves1_current",
-    "hves1_highest_cell_temperature",
-    "soh",
-]
-
-
-def _columns_for(api_key: str, vendor: str) -> list[str]:
-    if api_key == "bms_raw_parsed":
-        return _BMS_RAW_EKA_COLS if vendor == "eka" else _BMS_RAW_INTANGLES_COLS
-    return _BMS_INTANGLES_COLS
-
-
-# ── Field mappings — temp uses max/min across ALL pack fields ──────────────────
-
-VENDOR_FIELD_MAP = {
-    "eka": {
-        "temp_highest": ["c_cell_temperature_highest", "b_cell_temperature_highest", "a_cell_temperature_highest"],
-        "temp_lowest":  ["c_cell_temperature_lowest",  "b_cell_temperature_lowest",  "a_cell_temperature_lowest"],
-        "soc":          ["c_battery_pack_soc", "b_battery_pack_soc", "a_battery_pack_soc"],
-        "voltage":      ["c_battery_pack_voltage", "b_battery_pack_voltage", "a_battery_pack_voltage"],
-        "current":      ["c_battery_pack_current", "b_battery_pack_current", "a_battery_pack_current"],
-        "soh":          ["soh_c_battery", "soh_b_battery", "soh_a_battery"],
-    },
-    "intangles": {
-        "temp_highest": [
-            "temperature_highest",
-            "cell_temperature_highest",     # gti / jm_baxi / eim
-            "hves1_highest_cell_temperature",
-            "a_cell_temperature_highest",
-            "b_cell_temperature_highest",
-            "c_cell_temperature_highest",   
-        ],
-        "temp_lowest": [
-            "temperature_lowest",
-            "cell_temperature_lowest",      # gti / jm_baxi / eim
-            "a_cell_temperature_lowest",
-            "b_cell_temperature_lowest",
-            "c_cell_temperature_lowest",   
-        ],
-        "soc": [
-            "soc",
-            "a_battery_pack_soc",
-            "b_battery_pack_soc",
-        ],
-        "voltage": [
-            "voltage",
-            "hves1_voltage_level",
-            "a_battery_pack_voltage",
-            "b_battery_pack_voltage",
-        ],
-        "current": [
-            "current",
-            "hves1_current",
-            "a_battery_pack_current",
-            "b_battery_pack_current",
-        ],
-        "soh": ["soh"],
-    },
-}
+# Which BMS API and TWINS slug an SPV uses comes from dashboard/spv_registry.py; the column
+# lists and field maps live in battery/config. Nothing here is defined a second time.
 
 
 # ── Timestamp helpers ──────────────────────────────────────────────────────────
@@ -264,58 +146,6 @@ def is_complete(fields):
     return fields["temp_highest"] is not None or fields["temp_lowest"] is not None
 
 
-# ── Pack-level field mapping ────────────────────────────────────────────────────
-# Per-pack temp & SOC field names, keyed by vendor.
-# Values are plain column names in the raw API response.
-
-PACK_FIELD_MAP = {
-    "eka": {
-        "packs": ["A", "B", "C"],
-        "temp": {
-            "A": "a_cell_temperature_highest",
-            "B": "b_cell_temperature_highest",
-            "C": "c_cell_temperature_highest",
-        },
-        "soc": {
-            "A": "a_battery_pack_soc",
-            "B": "b_battery_pack_soc",
-            "C": "c_battery_pack_soc",
-        },
-        "voltage": {
-            "A": "a_battery_pack_voltage",
-            "B": "b_battery_pack_voltage",
-            "C": "c_battery_pack_voltage",
-        },
-        "current": {
-            "A": "a_battery_pack_current",
-            "B": "b_battery_pack_current",
-            "C": "c_battery_pack_current",
-        },
-    },
-    "intangles": {
-        "packs": ["A", "B", "C"],
-        "temp": {
-            "A": "a_cell_temperature_highest",
-            "B": "b_cell_temperature_highest",
-            "C": "c_cell_temperature_highest",
-        },
-        "soc": {
-            "A": "a_battery_pack_soc",
-            "B": "b_battery_pack_soc",
-            # Pack C SOC not available for intangles
-        },
-        "voltage": {
-            "A": "a_battery_pack_voltage",
-            "B": "b_battery_pack_voltage",
-        },
-        "current": {
-            "A": "a_battery_pack_current",
-            "B": "b_battery_pack_current",
-        },
-    },
-}
-
-
 def _safe_float(val):
     """Convert a value to float, returning None on failure."""
     if val is None:
@@ -350,65 +180,62 @@ def _headers():
     }
 
 
-def _fetch(url, timeout=30):
-    r = requests.get(url, headers=_headers(), timeout=timeout)
+def _fetch(path, params, timeout=30):
+    # `params` goes through requests' encoder: a registration number like "X&spv=NAGPUR"
+    # must stay one value, not become an extra upstream parameter.
+    base = settings.VOLTRACK_API_BASE_URL.rstrip("/")
+    r = requests.get(f"{base}/{path}", headers=_headers(), params=params, timeout=timeout)
     r.raise_for_status()
     return r.json()
 
 
 def fetch_bms_raw_parsed(vendor, spv, reg, date, columns=None, cursor=None):
-    params = (
-        f"registration_number={reg}"
-        f"&vendor={vendor}"
-        f"&spv={spv}"
-        f"&start_date={date}"
-        f"&end_date={date}"
-    )
+    params = {
+        "registration_number": reg,
+        "vendor": vendor,
+        "spv": spv,
+        "start_date": date,
+        "end_date": date,
+    }
     if columns:
-        params += f"&columns={','.join(columns)}"
+        params["columns"] = ",".join(columns)
     if cursor:
-        params += f"&cursor={cursor}"
-    base = settings.VOLTRACK_API_BASE_URL.rstrip("/")
-    url = f"{base}/raw-parsed/bms-raw-parsed?{params}"
-    return _fetch(url)
+        params["cursor"] = cursor
+    return _fetch("raw-parsed/bms-raw-parsed", params)
 
 
 def fetch_bms(vendor, spv, reg, date, columns=None, cursor=None):
     start_date = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
-    params = (
-        f"registration_number={reg}"
-        f"&vendor={vendor}"
-        f"&spv={spv}"
-        f"&start_date={start_date}"
-        f"&end_date={date}"
-    )
+    params = {
+        "registration_number": reg,
+        "vendor": vendor,
+        "spv": spv,
+        "start_date": start_date,
+        "end_date": date,
+    }
     if columns:
-        params += f"&columns={','.join(columns)}"
+        params["columns"] = ",".join(columns)
     if cursor:
-        params += f"&cursor={cursor}"
-    base = settings.VOLTRACK_API_BASE_URL.rstrip("/")
-    url = f"{base}/bms/updated?{params}"
-    return _fetch(url)
+        params["cursor"] = cursor
+    return _fetch("bms/updated", params)
 
 
 def fetch_mcu_raw_parsed(vendor, spv, reg, date, columns=None, cursor=None):
     start_date = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
-    params = (
-        f"registration_number={reg}"
-        f"&vendor={vendor}"
-        f"&spv={spv}"
-        f"&start_date={start_date}"
-        f"&end_date={date}"
-    )
+    params = {
+        "registration_number": reg,
+        "vendor": vendor,
+        "spv": spv,
+        "start_date": start_date,
+        "end_date": date,
+    }
     # NOTE: the mcu-raw-parsed endpoint no longer accepts a `columns` param and
     # returns HTTP 400 ("Unknown parameters: columns") if sent. The full record
     # already includes the motor fields we need, so `columns` is accepted for
     # backward compatibility but intentionally not forwarded.
     if cursor:
-        params += f"&cursor={cursor}"
-    base = settings.VOLTRACK_API_BASE_URL.rstrip("/")
-    url = f"{base}/raw-parsed/mcu-raw-parsed?{params}"
-    return _fetch(url)
+        params["cursor"] = cursor
+    return _fetch("raw-parsed/mcu-raw-parsed", params)
 
 
 def fetch_twins_temp_soc(vendor, spv, reg, date, page_size=5000, cursor=None, timeout=30):
@@ -427,27 +254,25 @@ def fetch_twins_temp_soc(vendor, spv, reg, date, page_size=5000, cursor=None, ti
         raise requests.exceptions.RequestException("TWINS_API_URL not configured")
 
     base = base.rstrip("/")
-    params = (
-        f"vendor={vendor}"
-        f"&spv={spv}"
-        f"&page_size={page_size}"
-        f"&registration_number={reg}"
-    )
+    params = {
+        "vendor": vendor,
+        "spv": spv,
+        "page_size": page_size,
+        "registration_number": reg,
+    }
     if cursor:
         # TWINS expects only `cursor` on continuation requests (matches
         # fetch_geo_adapter.py's proven-working pagination against the same
         # TWINS API family). Sending an extra `next_cursor` param alongside it
         # was a guess that could make TWINS mishandle/stop pagination early,
         # truncating the "last 24h" series well before 24h of data was fetched.
-        params += f"&cursor={cursor}"
-
-    url = f"{base}/fetch_temp_soc?{params}"
+        params["cursor"] = cursor
 
     headers = {}
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
-    r = requests.get(url, headers=headers or None, timeout=timeout)
+    r = requests.get(f"{base}/fetch_temp_soc", params=params, headers=headers or None, timeout=timeout)
     r.raise_for_status()
     j = r.json()
 
@@ -667,13 +492,34 @@ def fetch_intervention_logs_for_vehicle(registration_number, start_date, end_dat
 
 # ── View ───────────────────────────────────────────────────────────────────────
 
+_ACCESS_DENIED = object()
+
+
+def _requested_project(request):
+    """The project this request is for: the session's, or ?spv= if the user may access it.
+
+    Returns _ACCESS_DENIED when ?spv= names a project the user has no access to. Without this
+    check a user of one project could read another's vehicles by editing the query string.
+    None still means "the session has no project", which callers report differently.
+    """
+    selected = request.session.get("selected_project", "ULTRATECH")
+    override = request.GET.get("spv", "").strip().upper()
+    if not override or override == (selected or "").upper():
+        return selected
+    user = request.user
+    if user.is_superuser or RBACService.can_access_project_url(user, override):
+        return override
+    logger.warning("temp-vs-soc: %s asked for project %s without access", user, override)
+    return _ACCESS_DENIED
+
+
 @login_required
 def battery_temp_vs_soc(request):
-    selected_project = request.session.get("selected_project", "ULTRATECH")
-
-    spv_override = request.GET.get("spv", "").strip().upper()
-    if spv_override:
-        selected_project = spv_override
+    selected_project = _requested_project(request)
+    if selected_project is _ACCESS_DENIED:
+        ctx = _empty_ctx("", "", "", "")
+        ctx["error"] = "You don't have access to this project."
+        return render(request, "battery/battery_temp_vs_soc.html", ctx, status=403)
 
     is_embed = request.GET.get("embed", "").lower() in ("1", "true", "yes")
 
@@ -688,8 +534,7 @@ def battery_temp_vs_soc(request):
     if not date:
         date = datetime.now(IST).strftime("%Y-%m-%d")
 
-    logger.info(f"battery_temp_vs_soc called: reg={reg}, date={date}, spv={spv}, vendor={vendor}, spv_override={spv_override}")
-    print(f"DEBUG battery_temp_vs_soc: reg={reg}, date={date}, spv={spv}, vendor={vendor}")
+    logger.debug("battery_temp_vs_soc called: reg=%s date=%s spv=%s vendor=%s", reg, date, spv, vendor)
 
     ctx = _empty_ctx(vendor, reg, spv, date)
     ctx["is_embed"] = is_embed
@@ -710,6 +555,43 @@ def battery_temp_vs_soc(request):
     return render(request, "battery/battery_temp_vs_soc.html", ctx)
 
 
+def _upstream_error_response(exc):
+    """JSON error for a failed upstream call.
+
+    A 400/422 (or a 404 that explains itself) means the data service rejected this request,
+    e.g. a registration number format it does not accept. The upstream text is only logged:
+    it echoes user input (e.g. the registration number), so it is never sent to the page.
+    A bare "Not Found" is what a wrong base URL or a renamed route returns, so that, like
+    any 5xx, is treated as an outage: a generic message for the user, an error in the logs.
+    """
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    if status in (400, 404, 422):
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        # Only read "detail" from an object. FastAPI's 422 sends it as a list of
+        # {loc, msg} items (and some errors send the list or a plain string as the body).
+        detail = body.get("detail") if isinstance(body, dict) else None
+        generic_404 = status == 404 and str(detail or "").strip().lower() in ("", "not found")
+        validation_list = status in (400, 422) and (
+            (isinstance(detail, list) and detail) or (isinstance(body, list) and body)
+        )
+        if generic_404:
+            logger.error("temp-vs-soc: upstream returned a bare 404; check VOLTRACK_API_BASE_URL and routes")
+        elif validation_list or (isinstance(detail, str) and 0 < len(detail) < 300):
+            logger.info("temp-vs-soc: upstream rejected request (%s): %s", status, detail or body)
+            return JsonResponse(
+                {"error": "Data isn't available for this vehicle. Check the registration number and date."},
+                status=400,
+            )
+    return JsonResponse(
+        {"error": "The data service is temporarily unavailable. Please try again in a few minutes."},
+        status=502,
+    )
+
+
 @login_required
 def battery_temp_vs_soc_api(request):
     """
@@ -719,13 +601,10 @@ def battery_temp_vs_soc_api(request):
     Accepts an optional `cursor` GET param to fetch the next page.
     Returns chart-ready series arrays + pagination info.
     """
-    # Start from the session project set by the context processor / middleware,
-    # then allow an explicit ?spv= override from the caller.
-    selected_project = request.session.get("selected_project", "ULTRATECH")
-
-    spv_override = request.GET.get("spv", "").strip().upper()
-    if spv_override:
-        selected_project = spv_override
+    # The session project, or an explicit ?spv= the user is allowed to use.
+    selected_project = _requested_project(request)
+    if selected_project is _ACCESS_DENIED:
+        return JsonResponse({"error": "You don't have access to this project."}, status=403)
 
     vendor_list = VENDOR_SPV_LIST.get(selected_project, [])
     vendor = vendor_list[0].lower() if vendor_list else ""
@@ -762,7 +641,7 @@ def battery_temp_vs_soc_api(request):
             return JsonResponse(cached_response)
 
     # SPV value that TWINS expects (lowercase / overridden)
-    twins_spv = _twins_spv(selected_project)
+    twins_spv = twins_spv_for(selected_project)
 
     try:
         # Default first fetch for today's/live data comes from TWINS (fast).
@@ -778,14 +657,14 @@ def battery_temp_vs_soc_api(request):
                 raw.setdefault("api_used", "twins")
             except requests.exceptions.RequestException:
                 # Fallback to regular VOLTRACK APIs if TWINS fails
-                api_key = _which_api(spv)
+                api_key = bms_api_for(spv)
                 cols = _columns_for(api_key, vendor)
                 if api_key == "bms_raw_parsed":
                     raw = fetch_bms_raw_parsed(vendor, spv, reg, date, columns=cols, cursor=cursor)
                 else:
                     raw = fetch_bms(vendor, spv, reg, date, columns=cols, cursor=cursor)
         else:
-            api_key = _which_api(spv)
+            api_key = bms_api_for(spv)
             cols = _columns_for(api_key, vendor)
             if api_key == "bms_raw_parsed":
                 raw = fetch_bms_raw_parsed(vendor, spv, reg, date, columns=cols, cursor=cursor)
@@ -938,12 +817,9 @@ def battery_temp_vs_soc_api(request):
             cache.set(cache_key, response_data, cache_timeout)
         return JsonResponse(response_data)
 
-    except requests.exceptions.RequestException:
+    except requests.exceptions.RequestException as exc:
         logger.exception("temp-vs-soc API: upstream data request failed")
-        return JsonResponse(
-            {"error": "The data service is temporarily unavailable. Please try again in a few minutes."},
-            status=502,
-        )
+        return _upstream_error_response(exc)
     except Exception:
         logger.exception("temp-vs-soc API: unexpected error")
         return JsonResponse(

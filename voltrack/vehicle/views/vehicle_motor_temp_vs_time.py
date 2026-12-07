@@ -4,11 +4,13 @@ from datetime import datetime
 import requests
 
 from django.contrib.auth.decorators import login_required
-from django.http import JsonResponse
+from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import render
 
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 from battery.views.battery_temp_vs_soc import (
+    _ACCESS_DENIED,
+    _requested_project,
     IST,
     _empty_ctx,
     _safe_float,
@@ -24,11 +26,10 @@ LOAD_ERROR = "We couldn't load the motor temperature data right now. Please try 
 
 @login_required
 def vehicle_motor_temp_vs_time(request):
-    selected_project = request.session.get("selected_project", "ULTRATECH")
-
-    spv_override = request.GET.get("spv", "").strip().upper()
-    if spv_override:
-        selected_project = spv_override
+    # The session project, or an explicit ?spv= the user is allowed to use.
+    selected_project = _requested_project(request)
+    if selected_project is _ACCESS_DENIED:
+        return HttpResponseForbidden("You don't have access to this project.")
 
     is_embed = request.GET.get("embed", "").lower() in ("1", "true", "yes")
 
@@ -60,11 +61,10 @@ def vehicle_motor_temp_vs_time(request):
 
 @login_required
 def vehicle_motor_temp_vs_time_api(request):
-    selected_project = request.session.get("selected_project", "ULTRATECH")
-
-    spv_override = request.GET.get("spv", "").strip().upper()
-    if spv_override:
-        selected_project = spv_override
+    # The session project, or an explicit ?spv= the user is allowed to use.
+    selected_project = _requested_project(request)
+    if selected_project is _ACCESS_DENIED:
+        return JsonResponse({"error": "You don't have access to this project."}, status=403)
 
     vendor_list = VENDOR_SPV_LIST.get(selected_project, [])
     vendor = vendor_list[0].lower() if vendor_list else ""

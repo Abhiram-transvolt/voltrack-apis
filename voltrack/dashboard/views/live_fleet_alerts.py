@@ -25,6 +25,7 @@ import requests
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
+from dashboard.services.project_access import spv_override_allowed
 from django.shortcuts import render
 
 from vehicle.vendor_spv_list import SPV_VENDOR_MAP
@@ -386,6 +387,7 @@ def _build_dtc(mode, spv, vendor):
 
 
 @login_required
+@spv_override_allowed
 def live_fleet_alerts_api(request):
     """
     Endpoint backing the page. `mode`=live|24h and `source`=obd|dtc|all.

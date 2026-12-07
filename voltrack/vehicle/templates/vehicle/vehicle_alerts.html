@@ -381,8 +381,8 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
 
     <!-- ── Alert Table ────────────────────────────────────────────────────── -->
     <div class="bg-white rounded-lg border shadow-sm overflow-hidden">
-        <div class="px-4 py-3 border-b flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
+        <div class="px-4 py-3 border-b flex flex-col 2xl:flex-row 2xl:items-start 2xl:justify-between gap-3">
+            <div class="min-w-0 2xl:flex-1">
                 <h2 class="font-semibold text-gray-700 text-sm">
                     Alert Details
                     <span class="font-normal text-gray-400 ml-1">
@@ -398,7 +398,7 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
                     <button type="button" id="refreshDataBtn" onclick="refreshFleetData()" class="ml-1 text-blue-600 hover:text-blue-800 hover:underline disabled:opacity-50 disabled:no-underline" title="Fetch the latest data now">Refresh</button>
                 </p>
             </div>
-            <div class="flex flex-wrap gap-2 items-center">
+            <div class="flex flex-wrap gap-2 items-center 2xl:justify-end 2xl:flex-nowrap 2xl:shrink-0">
                 <div class="relative">
                     <input type="text" id="tableSearch" placeholder="Search vehicle, description or DTC code…"
                            class="border border-gray-300 rounded-md px-3 py-1.5 pl-8 text-sm w-52 focus:outline-none focus:ring-2 focus:ring-blue-500">
@@ -423,8 +423,8 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
                     <option value="all">All Systems</option>
                 </select>
                 <div class="hidden">{% csrf_token %}</div>
-                <details id="dtcDownloadMenu" class="relative" data-start-url="{{ project_prefix }}{% url 'vehicle:vehicle_alerts_export_start' %}">
-                    <summary class="list-none cursor-pointer select-none flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-green-700 border border-green-500 rounded-md hover:bg-green-800 hover:border-green-600 transition"
+                <details id="dtcDownloadMenu" class="relative shrink-0" data-start-url="{{ project_prefix }}{% url 'vehicle:vehicle_alerts_export_start' %}">
+                    <summary class="list-none cursor-pointer select-none flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-xs font-medium text-white bg-green-700 border border-green-500 rounded-md hover:bg-green-800 hover:border-green-600 transition"
                              aria-label="Download options" title="Download">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="white" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
