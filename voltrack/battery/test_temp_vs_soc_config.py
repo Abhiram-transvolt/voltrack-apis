@@ -14,6 +14,7 @@ from django.test import RequestFactory, SimpleTestCase, override_settings
 
 from battery.config.config import (
     BMS_INTANGLES_COLS,
+    BMS_TOTAL_VI_COLS,
     BMS_RAW_EKA_COLS,
     BMS_RAW_INTANGLES_COLS,
     VENDOR_FIELD_MAP,
@@ -74,6 +75,11 @@ class ColumnListTests(SimpleTestCase):
         self.assertIn("voltage", cols)
         self.assertIn("current", cols)
 
+    def test_eim_and_propel_columns_ask_for_total_voltage_and_current(self):
+        for vendor in ("eim", "propel"):
+            self.assertIn("voltage", columns_for("bms", vendor))
+            self.assertIn("current", columns_for("bms", vendor))
+
     def test_eim_columns_ask_for_total_voltage_and_current(self):
         # The API returns only the requested columns; eim reports plain voltage/current.
         cols = columns_for("bms", "eim")
@@ -100,7 +106,15 @@ class ColumnListTests(SimpleTestCase):
         self.assertIs(view._columns_for, columns_for)
         self.assertEqual(columns_for("bms_raw_parsed", "eka"), BMS_RAW_EKA_COLS)
         self.assertEqual(columns_for("bms_raw_parsed", "intangles"), BMS_RAW_INTANGLES_COLS)
-        self.assertEqual(columns_for("bms", "propel"), BMS_INTANGLES_COLS)
+        self.assertEqual(columns_for("bms", "propel"), BMS_TOTAL_VI_COLS)
+        self.assertEqual(columns_for("bms", "intangles"), BMS_INTANGLES_COLS)
+
+    def test_intangles_bms_does_not_request_plain_voltage_or_current(self):
+        # Not known to exist in that table: a missing column fails the whole request.
+        cols = columns_for("bms", "intangles")
+        self.assertNotIn("voltage", cols)
+        self.assertNotIn("current", cols)
+        self.assertIn("hves1_voltage_level", cols)
 
 
 class ExtractFieldsTests(SimpleTestCase):
@@ -130,9 +144,16 @@ class UpstreamErrorTests(SimpleTestCase):
         self.assertNotIn("IMG", json.loads(response.content)["error"])
 
     def test_a_non_object_error_body_does_not_crash(self):
-        for payload in ([{"loc": ["query"], "msg": "bad"}], "plain string", None):
+        for payload in ("plain string", None, []):
             response = view._upstream_error_response(self._exc(422, payload))
             self.assertEqual(response.status_code, 502)
+
+    def test_a_422_validation_list_is_shown_as_a_rejection_not_an_outage(self):
+        items = [{"loc": ["query", "registration_number"], "msg": "bad format"}]
+        for payload in ({"detail": items}, items):
+            response = view._upstream_error_response(self._exc(422, payload))
+            self.assertEqual(response.status_code, 400)
+            self.assertNotIn("bad format", json.loads(response.content)["error"])
 
     def test_an_upstream_crash_does_not_leak_internals(self):
         detail = "Query execution failed: Athena query failed: COLUMN_NOT_FOUND ..."
@@ -145,7 +166,7 @@ class UpstreamErrorTests(SimpleTestCase):
         self.assertEqual(response.status_code, 502)
 
     def test_a_very_long_or_unreadable_reason_falls_back_to_the_generic_message(self):
-        for payload in ({"detail": "x" * 500}, {"detail": ["not", "a", "string"]}):
+        for payload in ({"detail": "x" * 500}, {"detail": 12345}):
             response = view._upstream_error_response(self._exc(400, payload))
             self.assertEqual(response.status_code, 502)
 
@@ -244,3 +265,17 @@ class ProjectOverrideTests(SimpleTestCase):
         with mock.patch.object(view.RBACService, "can_access_project_url", return_value=False),                 mock.patch.object(view, "render") as render:
             view.battery_temp_vs_soc.__wrapped__(self._request(spv="NAGPUR"))
         self.assertEqual(render.call_args.kwargs.get("status"), 403)
+
+
+class OtherViewsProjectOverrideTests(SimpleTestCase):
+    """The motor-temp and speed views must apply the same ?spv= check."""
+
+    def test_they_refuse_a_project_the_user_cannot_access(self):
+        import importlib
+        motor = importlib.import_module("vehicle.views.vehicle_motor_temp_vs_time")
+        speed = importlib.import_module("reports.views.speed_vs_time_report")
+        request = ProjectOverrideTests._request(spv="NAGPUR")
+        with mock.patch.object(view.RBACService, "can_access_project_url", return_value=False):
+            for fn in (motor.vehicle_motor_temp_vs_time, motor.vehicle_motor_temp_vs_time_api,
+                       speed.speed_vs_time_report, speed.speed_vs_time_report_api):
+                self.assertEqual(fn.__wrapped__(request).status_code, 403, fn.__name__)

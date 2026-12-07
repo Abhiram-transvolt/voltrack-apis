@@ -8,6 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
+from dashboard.services.project_access import spv_override_allowed
 
 from battery.services.twins_api_service import TwinsAPIService
 from battery.views.battery_energy_consumption import _fetch_energy_efficiency_data
@@ -221,6 +222,7 @@ def vehicle_dashboard(request):
 
 
 @login_required
+@spv_override_allowed
 def vehicle_dashboard_live_api(request):
     """JSON: latest live telemetry for one vehicle from the TWINS API."""
     reg = request.GET.get("registration_number", "").strip().upper()
@@ -716,6 +718,7 @@ def _fetch_vehicle_meta(reg, project):
 
 
 @login_required
+@spv_override_allowed
 def vehicle_dashboard_extras_api(request):
     """JSON bundle: efficiency + voltage history, intervention logs, vehicle meta."""
     reg = request.GET.get("registration_number", "").strip().upper()
@@ -810,6 +813,7 @@ def vehicle_dashboard_extras_api(request):
 
 
 @login_required
+@spv_override_allowed
 def vehicle_dashboard_cell_imbal_api(request):
     """JSON: per-day per-pack cell voltage imbalance for one vehicle.
 
@@ -880,6 +884,7 @@ def _parse_date_param(raw):
 # ─────────────────────────── Enriched search ────────────────────────────────────
 
 @login_required
+@spv_override_allowed
 def vehicle_dashboard_search_api(request):
     """JSON: enriched vehicle suggestions for the tear-sheet search box.
 
@@ -989,6 +994,7 @@ def vehicle_dashboard_global_search_api(request):
 # ─────────────────────────── Alerts / alarms summary ────────────────────────────
 
 @login_required
+@spv_override_allowed
 def vehicle_dashboard_alerts_summary_api(request):
     """JSON: per-vehicle alert counts (active / acknowledged / historical).
 
@@ -1047,6 +1053,7 @@ def vehicle_dashboard_alerts_summary_api(request):
 # ─────────────────────────── DTC summary ────────────────────────────────────────
 
 @login_required
+@spv_override_allowed
 def vehicle_dashboard_dtc_summary_api(request):
     """JSON: per-vehicle DTC overview for the last 7 days.
 

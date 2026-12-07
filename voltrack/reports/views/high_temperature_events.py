@@ -11,6 +11,7 @@ import json
 import csv
 from collections import namedtuple
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from urllib.parse import urlencode
 
 logger = logging.getLogger(__name__)
@@ -141,6 +142,8 @@ def _format_event_time(value):
         dt = datetime.fromisoformat(text.replace('Z', '+00:00'))
     except ValueError:
         return text
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(ZoneInfo('Asia/Kolkata'))  # '...Z' is UTC; show IST like the rest of the app
     hour12 = dt.hour % 12 or 12
     return f"{dt.day} {dt:%b %Y}, {hour12}:{dt:%M} {'AM' if dt.hour < 12 else 'PM'}"
 

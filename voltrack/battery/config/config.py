@@ -41,9 +41,10 @@ BMS_RAW_EKA_COLS: list[str] = _COMMON_TIME_COLS + [
     "soh_c_battery",          "soh_b_battery",          "soh_a_battery",
 ]
 
-# /bms/updated  — intangles (MBMT, UMT, VECV) and eim (JM_BAXI, GTI), propel (STAR_CEMENT)
-# `voltage` / `current` are the total-pack fields eim reports. The API returns only the
-# columns requested, so leaving them out made eim vehicles look like they had no V/A data.
+# /bms/updated  — intangles (MBMT, UMT, VECV)
+# The intangles table is not known to have plain `voltage` / `current` columns, and a column
+# the table lacks fails the whole request (COLUMN_NOT_FOUND -> HTTP 500), so they are only
+# requested for the vendors that report them (BMS_TOTAL_VI_COLS below).
 BMS_INTANGLES_COLS: list[str] = _COMMON_TIME_COLS + [
     "soc",
     "cell_temperature_highest", "cell_temperature_lowest",
@@ -55,15 +56,20 @@ BMS_INTANGLES_COLS: list[str] = _COMMON_TIME_COLS + [
     "a_battery_pack_current", "b_battery_pack_current",
     "hves1_voltage_level",    "hves1_current",
     "hves1_highest_cell_temperature",
-    "voltage", "current",
     "soh",
 ]
+
+# /bms/updated  — eim (JM_BAXI, GTI) and propel (STAR_CEMENT) report total-pack `voltage` /
+# `current`. The API returns only the columns requested, so leaving them out made these
+# vehicles look like they had no V/A data.
+BMS_TOTAL_VI_VENDORS = frozenset({"eim", "propel"})
+BMS_TOTAL_VI_COLS: list[str] = BMS_INTANGLES_COLS + ["voltage", "current"]
 
 
 def columns_for(api_key: str, vendor: str) -> list[str]:
     if api_key == "bms_raw_parsed":
         return BMS_RAW_EKA_COLS if vendor == "eka" else BMS_RAW_INTANGLES_COLS
-    return BMS_INTANGLES_COLS
+    return BMS_TOTAL_VI_COLS if vendor in BMS_TOTAL_VI_VENDORS else BMS_INTANGLES_COLS
 
 
 # ── Field mappings — temp uses max/min across ALL pack fields ──────────────────

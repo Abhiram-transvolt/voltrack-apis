@@ -396,11 +396,11 @@
                     {% for record in records %}
                     <tr class="hover:bg-gray-50 transition-colors">
                         <td class="px-4 py-3 font-medium text-gray-900" data-vehicle-number="{{ record.registration_number }}">{{ record.registration_number }}</td>
-                        <td class="px-4 py-3 text-right font-semibold {% if record.is_high_event %}text-red-600{% else %}text-gray-700{% endif %}">{% if record.max_temperature %}{{ record.max_temperature }}{% else %}-{% endif %}</td>
-                        <td class="px-4 py-3 text-right text-gray-700">{% if record.min_temperature %}{{ record.min_temperature }}{% else %}-{% endif %}</td>
-                        <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_a %}{{ record.max_temp_pack_a }}{% else %}-{% endif %}</td>
-                        <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_b %}{{ record.max_temp_pack_b }}{% else %}-{% endif %}</td>
-                        <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_c %}{{ record.max_temp_pack_c }}{% else %}-{% endif %}</td>
+                        <td class="px-4 py-3 text-right font-semibold {% if record.is_high_event %}text-red-600{% else %}text-gray-700{% endif %}">{% if record.max_temperature is not None and record.max_temperature != '' %}{{ record.max_temperature }}{% else %}-{% endif %}</td>
+                        <td class="px-4 py-3 text-right text-gray-700">{% if record.min_temperature is not None and record.min_temperature != '' %}{{ record.min_temperature }}{% else %}-{% endif %}</td>
+                        <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_a is not None and record.max_temp_pack_a != '' %}{{ record.max_temp_pack_a }}{% else %}-{% endif %}</td>
+                        <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_b is not None and record.max_temp_pack_b != '' %}{{ record.max_temp_pack_b }}{% else %}-{% endif %}</td>
+                        <td class="px-4 py-3 text-right text-gray-700">{% if record.max_temp_pack_c is not None and record.max_temp_pack_c != '' %}{{ record.max_temp_pack_c }}{% else %}-{% endif %}</td>
                         <td class="px-4 py-3 text-sm text-gray-500 whitespace-nowrap" data-sort="{{ record.max_temp_time|default:'' }}" title="{{ record.max_temp_time|default:'' }}">{% if record.max_temp_time_display %}{{ record.max_temp_time_display }}{% else %}-{% endif %}</td>
                         <td class="px-4 py-3 text-sm">
                             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold {% if record.status == 'NORMAL' %}bg-green-100 text-green-800{% else %}bg-orange-100 text-orange-800{% endif %}">

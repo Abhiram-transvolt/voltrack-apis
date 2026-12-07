@@ -571,14 +571,17 @@ def _upstream_error_response(exc):
             body = response.json()
         except ValueError:
             body = None
-        # A 422 body is usually a list and some errors are plain strings, so only read
-        # "detail" from an object.
+        # Only read "detail" from an object. FastAPI's 422 sends it as a list of
+        # {loc, msg} items (and some errors send the list or a plain string as the body).
         detail = body.get("detail") if isinstance(body, dict) else None
         generic_404 = status == 404 and str(detail or "").strip().lower() in ("", "not found")
+        validation_list = status in (400, 422) and (
+            (isinstance(detail, list) and detail) or (isinstance(body, list) and body)
+        )
         if generic_404:
             logger.error("temp-vs-soc: upstream returned a bare 404; check VOLTRACK_API_BASE_URL and routes")
-        elif isinstance(detail, str) and 0 < len(detail) < 300:
-            logger.info("temp-vs-soc: upstream rejected request (%s): %s", status, detail)
+        elif validation_list or (isinstance(detail, str) and 0 < len(detail) < 300):
+            logger.info("temp-vs-soc: upstream rejected request (%s): %s", status, detail or body)
             return JsonResponse(
                 {"error": "Data isn't available for this vehicle. Check the registration number and date."},
                 status=400,

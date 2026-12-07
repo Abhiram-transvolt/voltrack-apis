@@ -133,6 +133,10 @@ class HelperTests(SimpleTestCase):
         self.assertFalse(v._is_high_event({"status": None, "high_temp_readings_count": 0}))
         self.assertFalse(v._is_high_event({}))
 
+    def test_event_times_with_a_timezone_are_shown_in_ist(self):
+        self.assertEqual(v._format_event_time("2026-11-14T17:23:47Z"), "14 Nov 2026, 10:53 PM")
+        self.assertEqual(v._format_event_time("2026-11-14 22:53:47.000"), "14 Nov 2026, 10:53 PM")  # naive: as-is
+
     def test_only_overheating_statuses_count_as_high(self):
         for status in ("WARNING", "severe", "CRITICAL"):
             self.assertTrue(v._is_high_event({"status": status}), status)

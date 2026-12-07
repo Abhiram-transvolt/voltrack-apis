@@ -457,6 +457,7 @@
                 </div>
             </div>
         </div>
+        <div id="partialLoadBanner" role="alert" class="hidden mx-4 mb-2 px-3 py-2 text-xs rounded border border-amber-300 bg-amber-50 text-amber-800"></div>
         <div style="height:400px; position:relative;">
             <!-- Chart loading overlay -->
             <div id="mainChartLoader"
@@ -1120,10 +1121,14 @@
             return arr.map(v => (v !== null && v !== undefined && !isNaN(v) && (v < lo || v > hi)) ? null : v);
         }
 
-        // Current is deliberately NOT clipped: the IQR filter hid real charging/discharging
-        // current (about 15-20% of points).
+        // Current is not IQR-clipped (that hid real charging/discharging current, about 15-20% of
+        // points). Only readings that cannot be real are dropped: the sentinel values a sensor
+        // sends on error (int16/uint16 limits, scaled by 0.1) and anything beyond a physical limit.
+        const CURRENT_ERROR_VALUES = new Set([-3276.8, 3276.7, 6553.5, 6553.6, -32768, 32767, 65535, 65536]);
+        const CURRENT_LIMIT_A = 1000;
         function keepCurrent(arr) {
-            return arr;
+            return arr.map(v => (v !== null && v !== undefined && !isNaN(v) &&
+                (CURRENT_ERROR_VALUES.has(v) || Math.abs(v) > CURRENT_LIMIT_A)) ? null : v);
         }
 
         function escHtml(val) {
@@ -2470,6 +2475,19 @@
             }
         }
 
+        // A page of data failed. The first page has no chart yet, so show the full error; a later
+        // page leaves a partial day on screen, so say so instead of letting it look complete.
+        function failLoad(isFirst, message) {
+            mainDataIncomplete = true;
+            document.title = 'Battery Temp vs SOC — Voltrack';
+            if (isFirst) { showChartError(message); return; }
+            const banner = document.getElementById('partialLoadBanner');
+            if (banner) {
+                banner.textContent = 'Part of the data for this day could not be loaded, so the charts below are incomplete. ' + message;
+                banner.classList.remove('hidden');
+            }
+        }
+
         async function fetchAllDataInner() {
             let cursor = null;
             let isFirst = true;
@@ -2485,15 +2503,13 @@
 
                     const resp = await fetch(url, { credentials: 'same-origin' });
                     if (!resp.ok) {
-                        mainDataIncomplete = true;
-                        if (isFirst) showChartError(await apiErrorMessage(resp));
+                        failLoad(isFirst, await apiErrorMessage(resp));
                         return;
                     }
 
                     const data = await resp.json();
                     if (data.error) {
-                        mainDataIncomplete = true;
-                        if (isFirst) showChartError(data.error);
+                        failLoad(isFirst, data.error);
                         return;
                     }
 
@@ -2560,9 +2576,8 @@
 
                 } catch (err) {
                     console.warn('[BMS loader]', err);
-                    mainDataIncomplete = true;
-                    if (isFirst) showChartError('Failed to load: ' + err.message);
-                    break;
+                    failLoad(isFirst, 'Failed to load: ' + err.message);
+                    return;
                 }
             }
 
