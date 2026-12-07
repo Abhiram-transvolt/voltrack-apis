@@ -6,6 +6,7 @@ from reports.services.high_temperature_events_service import (
     fetch_high_temperature_events
 )
 import hashlib
+import re
 import logging
 import json
 import csv
@@ -151,6 +152,120 @@ def _format_event_time(value):
 HIGH_TEMP_STATUSES = frozenset({'WARNING', 'SEVERE', 'CRITICAL'})
 
 
+def _high_records(records):
+    """High-temperature events, one row per (vehicle, day): if the API returns several, keep the hottest."""
+    hottest = {}
+    for r in records:
+        if not _is_high_event(r):
+            continue
+        key = (r.get('registration_number'), r.get('dt'))
+        if key not in hottest or _max_temp(r) > _max_temp(hottest[key]):
+            hottest[key] = r
+    return list(hottest.values())
+
+
+_SEARCH_FIELDS = (
+    'registration_number', 'status', 'dt', 'max_temperature', 'min_temperature',
+    'max_temp_pack_a', 'max_temp_pack_b', 'max_temp_pack_c', 'max_temp_time',
+    'high_temp_readings_count', 'high_temp_duration',
+)
+
+
+def _matches_search(record, terms):
+    """Every whitespace-separated term must appear in some column of the row (case-insensitive)."""
+    haystack = ' '.join(str(record.get(f, '')) for f in _SEARCH_FIELDS)
+    haystack += ' ' + str(_format_event_time(record.get('max_temp_time')) or '')
+    haystack = haystack.lower()
+    return all(t in haystack for t in terms)
+
+
+# Sortable columns: query-string key -> (record field, kind)
+SORT_COLUMNS = {
+    'vehicle': ('registration_number', 'text'),
+    'max': ('max_temperature', 'number'),
+    'min': ('min_temperature', 'number'),
+    'pack_a': ('max_temp_pack_a', 'number'),
+    'pack_b': ('max_temp_pack_b', 'number'),
+    'pack_c': ('max_temp_pack_c', 'number'),
+    'time': ('max_temp_time', 'text'),
+    'status': ('status', 'text'),
+    'duration': ('high_temp_duration', 'duration'),
+    'date': ('dt', 'text'),
+}
+
+
+def _sort_value(record, column):
+    field, kind = SORT_COLUMNS[column]
+    raw = record.get(field)
+    if kind == 'duration':
+        return _duration_minutes(raw)
+    if kind == 'number':
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return None
+    text = str(raw or '').strip().casefold()
+    # "MH12AB2" sorts before "MH12AB10": compare digit runs as numbers
+    return [int(part) if part.isdigit() else part for part in re.split(r'(\d+)', text)] if text else None
+
+
+def _sort_records(rows, column, direction):
+    """Sort the whole result set by a column. Rows with no value always go last, either way."""
+    if column not in SORT_COLUMNS:
+        return rows
+    keyed = [(_sort_value(r, column), r) for r in rows]
+    present = [kr for kr in keyed if kr[0] is not None]
+    blank = [kr[1] for kr in keyed if kr[0] is None]
+    present.sort(key=lambda kr: kr[0], reverse=(direction == 'desc'))
+    return [kr[1] for kr in present] + blank
+
+
+def _table_filters(params):
+    """The filters above the table, read from a query string. Shared by the page and the CSV download."""
+    table_min_temp = params.get('table_min_temp', '').strip()
+    try:
+        min_temp_value = float(table_min_temp) if table_min_temp else None
+    except ValueError:
+        min_temp_value, table_min_temp = None, ''
+    return {
+        'temp_filter': 'high' if params.get('temp_filter') == 'high' else '',
+        'table_vehicle': params.get('table_vehicle', '').strip(),
+        'table_status': params.get('table_status', '').strip(),
+        'table_search': ' '.join(params.get('table_search', '').split()),
+        'table_min_temp': table_min_temp,
+        'min_temp_value': min_temp_value,
+        # Column sort (applied to every page). No sort given = highest Max Temp first.
+        'sort': params.get('sort', '') if params.get('sort', '') in SORT_COLUMNS else '',
+        'dir': 'desc' if params.get('dir') == 'desc' else 'asc',
+    }
+
+
+def _apply_table_filters(all_records, high_records, f):
+    """Apply the table filters to the whole result set (before pagination), highest Max Temp first.
+
+    Returns (status_options, rows). status_options lists the statuses present after the KPI
+    ("high only") filter, so the dropdown matches what that view can show.
+    """
+    # KPI card filter: only high temperature records
+    rows = sorted(high_records, key=_max_temp, reverse=True) if f['temp_filter'] == 'high' else list(all_records)
+    status_options = sorted({r.get('status') for r in rows if r.get('status')})
+    if f['table_vehicle']:
+        needle = f['table_vehicle'].lower()
+        rows = [r for r in rows if needle in str(r.get('registration_number', '')).lower()]
+    if f['table_status']:
+        rows = [r for r in rows if r.get('status') == f['table_status']]
+    if f['min_temp_value'] is not None:
+        rows = [r for r in rows if _max_temp(r) >= f['min_temp_value']]
+    if f['table_search']:
+        terms = f['table_search'].lower().split()
+        rows = [r for r in rows if _matches_search(r, terms)]
+    # Highest Max Temp first (records with no temperature go last), then the chosen column on top
+    rows = sorted(rows, key=_max_temp, reverse=True)
+    if f['sort']:
+        rows = _sort_records(rows, f['sort'], f['dir'])
+    return status_options, rows
+
+
 def _is_high_event(record):
     """A high-temperature day is one the API flags as overheating (WARNING/SEVERE/CRITICAL).
 
@@ -199,14 +314,10 @@ def high_temperature_events_report(request):
     vehicle_search = request.GET.get('vehicle_search', '')
     start_date = request.GET.get('start_date', yesterday)
     end_date = request.GET.get('end_date', yesterday)
-    temp_filter = 'high' if request.GET.get('temp_filter') == 'high' else ''
-    table_vehicle = request.GET.get('table_vehicle', '').strip()
-    table_status = request.GET.get('table_status', '').strip()
-    table_min_temp = request.GET.get('table_min_temp', '').strip()
-    try:
-        min_temp_value = float(table_min_temp) if table_min_temp else None
-    except ValueError:
-        min_temp_value, table_min_temp = None, ''
+    filters = _table_filters(request.GET)
+    temp_filter = filters['temp_filter']
+    table_vehicle, table_status = filters['table_vehicle'], filters['table_status']
+    table_search, table_min_temp = filters['table_search'], filters['table_min_temp']
     page = _positive_int(request.GET.get('page'))
     
     # Pagination settings
@@ -222,6 +333,7 @@ def high_temperature_events_report(request):
             'temp_filter': temp_filter,
             'table_vehicle': table_vehicle,
             'table_status': table_status,
+            'table_search': table_search,
             'table_min_temp': table_min_temp
         },
         'selected_project': selected_project,
@@ -229,7 +341,8 @@ def high_temperature_events_report(request):
         'items_per_page': items_per_page,
         'total_records': 0,
         'total_pages': 0,
-        'summary': {}
+        'summary': {},
+        'sort_state': {'key': filters['sort'] or 'max', 'dir': filters['dir'] if filters['sort'] else 'desc'},
     }
     
     if selected_project:
@@ -238,48 +351,24 @@ def high_temperature_events_report(request):
             all_records = fetched.records
             context['partial_data'] = not fetched.complete
 
-            # High temp events are the records the API itself flags as overheating, one row
-            # per (vehicle, day): if the API returns several, keep the hottest.
-            hottest = {}
-            for r in all_records:
-                if not _is_high_event(r):
-                    continue
-                key = (r.get('registration_number'), r.get('dt'))
-                if key not in hottest or _max_temp(r) > _max_temp(hottest[key]):
-                    hottest[key] = r
-            high_records = list(hottest.values())
+            high_records = _high_records(all_records)
 
             summary_total_records = len(all_records)
             summary_vehicles = len(set(r.get('registration_number') for r in all_records))
             summary_high_vehicles = len(set(r.get('registration_number') for r in high_records))
 
-            # KPI card filter: show only high temperature records in the table
-            if temp_filter == 'high':
-                all_records = sorted(high_records, key=_max_temp, reverse=True)
-
-            context['status_options'] = sorted(
-                {r.get('status') for r in all_records if r.get('status')}
-            )
-
-            # Filters above the table (applied before pagination)
-            if table_vehicle:
-                all_records = [
-                    r for r in all_records
-                    if table_vehicle.lower() in str(r.get('registration_number', '')).lower()
-                ]
-            if table_status:
-                all_records = [r for r in all_records if r.get('status') == table_status]
-            if min_temp_value is not None:
-                all_records = [r for r in all_records if _max_temp(r) >= min_temp_value]
-
-            # Highest max temperature first (records with no temperature go last)
-            all_records = sorted(all_records, key=_max_temp, reverse=True)
+            # Filters above the table apply to every page, not just the one on screen.
+            context['status_options'], all_records = _apply_table_filters(all_records, high_records, filters)
 
             extra = {k: v for k, v in (
                 ('temp_filter', temp_filter), ('table_vehicle', table_vehicle),
-                ('table_status', table_status), ('table_min_temp', table_min_temp)) if v}
+                ('table_status', table_status), ('table_search', table_search),
+                ('table_min_temp', table_min_temp), ('sort', filters['sort']),
+                ('dir', filters['dir'] if filters['sort'] else '')) if v}
+            context['sort_state'] = {'key': filters['sort'] or 'max',
+                                     'dir': filters['dir'] if filters['sort'] else 'desc'}
             context['extra_qs'] = ('&' + urlencode(extra)) if extra else ''
-            context['table_filtered'] = bool(table_vehicle or table_status or min_temp_value is not None)
+            context['table_filtered'] = bool(table_vehicle or table_status or table_search or filters['min_temp_value'] is not None)
 
             total_records = len(all_records)
             context['total_records'] = total_records
@@ -349,13 +438,17 @@ def high_temperature_events_report(request):
 
 @login_required
 def high_temperature_events_download_csv(request):
-    """Return all high temperature events for the selected date range as a CSV file."""
+    """Return the high temperature events for the selected date range as a CSV file, honouring the table filters."""
     selected_project = request.session.get("selected_project")
     yesterday = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
 
     vehicle_search = request.GET.get('vehicle_search', '')
     start_date = request.GET.get('start_date', yesterday)
     end_date = request.GET.get('end_date', yesterday)
+    filters = _table_filters(request.GET)
+    filtered = any(filters[k] for k in ('temp_filter', 'table_vehicle', 'table_status', 'table_search')) \
+        or filters['min_temp_value'] is not None
+    ordered = bool(filters['sort'])
 
     def _message(text, status):
         return HttpResponse(text, status=status, content_type='text/plain; charset=utf-8')
@@ -377,7 +470,13 @@ def high_temperature_events_download_csv(request):
     if not all_records:
         return _message("No records were found for the selected date range, so there is nothing to download.", 404)
 
-    filename = f"high_temperature_events_{selected_project or 'export'}_{start_date}_to_{end_date}.csv"
+    # The file holds exactly the rows the table shows, with its filters and sort applied, on every page.
+    if filtered or ordered:
+        _, all_records = _apply_table_filters(all_records, _high_records(all_records), filters)
+        if filtered and not all_records:
+            return _message("No records match the current table filters, so there is nothing to download.", 404)
+
+    filename = f"high_temperature_events_{selected_project or 'export'}_{start_date}_to_{end_date}{'_filtered' if filtered else ''}.csv"
     response = HttpResponse(content_type='text/csv')
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
 
