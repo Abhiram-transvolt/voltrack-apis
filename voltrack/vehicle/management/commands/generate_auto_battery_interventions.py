@@ -49,11 +49,19 @@ from django.utils import timezone
 
 from dashboard.models.vehicleTypeMaster.vehicleMaster import Vehicle
 from email_service.services.emailservice import cns_email_service
-from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
+from vehicle.models.batteryInterventionLogs import BatteryInterventionLog, InterventionDetectionRule
+from vehicle.service.intervention_rules import (
+    alarm_label,
+    flag_failed_fixes,
+    last_resolved_occurrence,
+    open_logs_for,
+)
 from vehicle.vendor_spv_list import SPV_VENDOR_MAP
 
 logger = logging.getLogger("mis.pipeline")
 
+# Fallback defaults. The values actually used come from InterventionDetectionRule
+# (editable in the admin) and are recorded on every log's ``evidence``.
 WINDOW_DAYS = 3
 JUMP_DROP_THRESHOLD = 5
 TOP_N_PER_ALARM = 10
@@ -63,12 +71,34 @@ ALARM_JUMP_DROP = "soc_jump_drop"
 ALARM_VOLTAGE_IMBALANCE = "voltage_imbalance"
 ALARM_SOC_IMBALANCE = "soc_imbalance"
 
-SEVERITY_BY_ALARM = {
-    ALARM_TEMPERATURE: "critical",
-    ALARM_JUMP_DROP: "high",
-    ALARM_VOLTAGE_IMBALANCE: "high",
-    ALARM_SOC_IMBALANCE: "high",
-}
+# Severity scales with how bad the worst reading was, instead of being fixed per alarm type:
+# a breach is "high" and becomes "critical" once the worst reading reaches these levels.
+TEMP_CRITICAL_C = 50.0          # peak max_temperature
+JUMP_DROP_CRITICAL_COUNT = 15   # jump/drop events in the window
+VOLTAGE_CRITICAL_V = 0.20       # largest pack voltage difference
+SOC_DIFF_CRITICAL_PCT = 30.0    # largest pack SOC difference
+
+
+def _severity_for(alarm_type: str, detail: dict) -> tuple[str, str]:
+    """Return (severity, reason) from the worst reading in the window."""
+    worst = _severity_rank(alarm_type, detail)
+    if alarm_type == ALARM_TEMPERATURE:
+        critical, label, unit = worst >= TEMP_CRITICAL_C, "peak temperature", "°C"
+        limit = TEMP_CRITICAL_C
+    elif alarm_type == ALARM_JUMP_DROP:
+        critical, label, unit = worst >= JUMP_DROP_CRITICAL_COUNT, "jump/drop events", ""
+        limit = JUMP_DROP_CRITICAL_COUNT
+    elif alarm_type == ALARM_VOLTAGE_IMBALANCE:
+        critical, label, unit = worst >= VOLTAGE_CRITICAL_V, "largest pack voltage difference", "V"
+        limit = VOLTAGE_CRITICAL_V
+    elif alarm_type == ALARM_SOC_IMBALANCE:
+        critical, label, unit = worst >= SOC_DIFF_CRITICAL_PCT, "largest pack SOC difference", "%"
+        limit = SOC_DIFF_CRITICAL_PCT
+    else:
+        return "high", "default for this alarm type"
+    if critical:
+        return "critical", f"{label} {worst:g}{unit} reached the critical level ({limit:g}{unit})"
+    return "high", f"{label} {worst:g}{unit} is below the critical level ({limit:g}{unit})"
 
 OPEN_STATUSES_EXCLUDED = ["resolved", "closed"]
 
@@ -111,13 +141,13 @@ def _parse_date(dt_str: str | None):
         return None
 
 
-def _consecutive_window(dates: set, target_date) -> bool:
-    """True if target_date and the WINDOW_DAYS-1 days before it are all in dates."""
-    needed = {target_date - timedelta(days=i) for i in range(WINDOW_DAYS)}
+def _consecutive_window(dates: set, target_date, window_days: int = WINDOW_DAYS) -> bool:
+    """True if target_date and the window_days-1 days before it are all in dates."""
+    needed = {target_date - timedelta(days=i) for i in range(window_days)}
     return needed.issubset(dates)
 
 
-def _detect_high_temperature(rows: list[dict], target_date) -> dict[str, dict]:
+def _detect_high_temperature(rows: list[dict], target_date, window_days: int = WINDOW_DAYS) -> dict[str, dict]:
     """Vehicles with status == SEVERE on all 3 consecutive days.
 
     Returns {reg: {'depot': ..., 'daily': {date: (max_temperature, max_temp_time, high_temp_duration)}}}.
@@ -145,11 +175,11 @@ def _detect_high_temperature(rows: list[dict], target_date) -> dict[str, dict]:
     return {
         reg: {"depot": depot_by_vehicle[reg], "daily": daily}
         for reg, daily in dates_by_vehicle.items()
-        if _consecutive_window(set(daily.keys()), target_date)
+        if _consecutive_window(set(daily.keys()), target_date, window_days)
     }
 
 
-def _detect_jump_drop(rows: list[dict], target_date) -> dict[str, dict]:
+def _detect_jump_drop(rows: list[dict], target_date, threshold: int = JUMP_DROP_THRESHOLD) -> dict[str, dict]:
     """Vehicles with more than JUMP_DROP_THRESHOLD jump/drop events in the window.
 
     Returns {reg: {'depot': ..., 'events': [event_dict, ...]}}.
@@ -168,14 +198,16 @@ def _detect_jump_drop(rows: list[dict], target_date) -> dict[str, dict]:
     return {
         reg: {"depot": depot_by_vehicle[reg], "events": events}
         for reg, events in events_by_vehicle.items()
-        if len(events) > JUMP_DROP_THRESHOLD
+        if len(events) > threshold
     }
 
 
 VOLTAGE_DIFF_THRESHOLD = 0.05  # volts — any pack's diff above this counts as an imbalance day
 
 
-def _detect_voltage_imbalance(rows: list[dict], target_date) -> dict[str, dict]:
+def _detect_voltage_imbalance(
+    rows: list[dict], target_date, window_days: int = WINDOW_DAYS, diff_threshold: float = None
+) -> dict[str, dict]:
     """Vehicles where any of pack_a/b/c_diff > VOLTAGE_DIFF_THRESHOLD on all 3
     consecutive days.
 
@@ -183,6 +215,8 @@ def _detect_voltage_imbalance(rows: list[dict], target_date) -> dict[str, dict]:
     the largest qualifying pack diff represents that day.
     Returns {reg: {'depot': ..., 'daily': {date: (pack, diff, diff_time, high_diff_duration_min)}}}.
     """
+    if diff_threshold is None:
+        diff_threshold = VOLTAGE_DIFF_THRESHOLD
     dates_by_vehicle: dict[str, dict] = defaultdict(dict)
     depot_by_vehicle: dict[str, str] = {}
     for row in rows:
@@ -194,7 +228,7 @@ def _detect_voltage_imbalance(rows: list[dict], target_date) -> dict[str, dict]:
                 continue
             if val > best_diff:
                 best_pack, best_diff = pack, val
-        if best_pack is None or best_diff <= VOLTAGE_DIFF_THRESHOLD:
+        if best_pack is None or best_diff <= diff_threshold:
             continue
         reg = row.get("registration_number")
         dt = _parse_date(row.get("dt"))
@@ -212,11 +246,11 @@ def _detect_voltage_imbalance(rows: list[dict], target_date) -> dict[str, dict]:
     return {
         reg: {"depot": depot_by_vehicle[reg], "daily": daily}
         for reg, daily in dates_by_vehicle.items()
-        if _consecutive_window(set(daily.keys()), target_date)
+        if _consecutive_window(set(daily.keys()), target_date, window_days)
     }
 
 
-def _detect_soc_imbalance(rows: list[dict], target_date) -> dict[str, dict]:
+def _detect_soc_imbalance(rows: list[dict], target_date, window_days: int = WINDOW_DAYS) -> dict[str, dict]:
     """Vehicles with status == IMBALANCED on all 3 consecutive days.
 
     Returns {reg: {'depot': ..., 'daily': {date: row}}}.
@@ -236,15 +270,67 @@ def _detect_soc_imbalance(rows: list[dict], target_date) -> dict[str, dict]:
     return {
         reg: {"depot": depot_by_vehicle[reg], "daily": daily}
         for reg, daily in dates_by_vehicle.items()
-        if _consecutive_window(set(daily.keys()), target_date)
+        if _consecutive_window(set(daily.keys()), target_date, window_days)
     }
 
 
-def _issue_text(alarm_type: str, vehicle_number: str, start_date, end_date) -> str:
-    return (
-        f"Auto-generated: {vehicle_number} showed sustained {alarm_type} "
-        f"from {start_date.isoformat()} to {end_date.isoformat()}."
-    )
+def _short_date_range(start_date, end_date) -> str:
+    """'4–6 Dec', '30 Nov – 2 Dec' or '6 Dec' (a day with no leading zero)."""
+    if start_date == end_date:
+        return f"{end_date.day} {end_date:%b}"
+    if (start_date.year, start_date.month) == (end_date.year, end_date.month):
+        return f"{start_date.day}–{end_date.day} {end_date:%b}"
+    return f"{start_date.day} {start_date:%b} – {end_date.day} {end_date:%b}"
+
+
+def _to_float(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _headline_detail(alarm_type: str, detail: dict) -> str:
+    """The key numbers for the headline, e.g. 'peak 52.4°C, 3 days running'."""
+    if alarm_type == ALARM_JUMP_DROP:
+        events = detail["events"]
+        jumps = sum(1 for e in events if e.get("event_type") == "jump")
+        drops = len(events) - jumps
+        changes = [abs(c) for c in (_to_float(e.get("soc_change")) for e in events) if c is not None]
+        text = f"{len(events)} jump/drop events ({jumps} jump{'s' if jumps != 1 else ''}, "                f"{drops} drop{'s' if drops != 1 else ''})"
+        if changes:
+            text += f", largest {max(changes):g}%"
+        return text
+
+    days = len(detail["daily"])
+    running = f"{days} day{'s' if days != 1 else ''} running"
+
+    if alarm_type == ALARM_TEMPERATURE:
+        temps = [t for t, _, _ in detail["daily"].values() if t is not None]
+        return f"peak {max(temps):.1f}°C, {running}" if temps else running
+
+    if alarm_type == ALARM_VOLTAGE_IMBALANCE:
+        pack, diff, _, _ = max(detail["daily"].values(), key=lambda v: v[1])
+        return f"pack {pack} {diff:.3f}V apart, {running}"
+
+    if alarm_type == ALARM_SOC_IMBALANCE:
+        best = max(detail["daily"].values(), key=lambda row: _to_float(row.get("soc_pack_diff")) or 0.0)
+        diff = _to_float(best.get("soc_pack_diff"))
+        pack = (best.get("max_imbalance_pack") or "").upper()
+        label = f"pack {pack} " if pack else ""
+        return f"{label}{diff:g}% SOC apart, {running}" if diff is not None else running
+
+    return running
+
+
+def _issue_text(alarm_type: str, vehicle_number: str, start_date, end_date, detail: dict = None) -> str:
+    """One-line headline: 'MH04LY9710 · High temperature · peak 52.4°C, 3 days running (4–6 Dec)'."""
+    parts = [vehicle_number, alarm_label(alarm_type) or alarm_type]
+    if detail:
+        parts.append(f"{_headline_detail(alarm_type, detail)} ({_short_date_range(start_date, end_date)})")
+    else:
+        parts.append(_short_date_range(start_date, end_date))
+    return " · ".join(parts)
 
 
 def _severity_rank(alarm_type: str, detail: dict) -> float:
@@ -271,7 +357,7 @@ def _severity_rank(alarm_type: str, detail: dict) -> float:
     return 0.0
 
 
-def _observation_text(alarm_type: str, detail: dict) -> str:
+def _observation_text(alarm_type: str, detail: dict, voltage_threshold: float = None) -> str:
     """Build a human-readable line-per-day/event breakdown of the actual
     readings that triggered this intervention, for the observation field."""
     if alarm_type == ALARM_TEMPERATURE:
@@ -299,11 +385,12 @@ def _observation_text(alarm_type: str, detail: dict) -> str:
         return "\n".join(lines)
 
     if alarm_type == ALARM_VOLTAGE_IMBALANCE:
+        voltage_threshold = VOLTAGE_DIFF_THRESHOLD if voltage_threshold is None else voltage_threshold
         lines = []
         for dt, (pack, diff, diff_time, duration) in sorted(detail["daily"].items()):
             when = diff_time or dt.isoformat()
             dur_text = f", {duration:.1f} min in high-diff state" if duration is not None else ""
-            lines.append(f"{when}: pack {pack} diff {diff:.3f}V (threshold {VOLTAGE_DIFF_THRESHOLD}V{dur_text})")
+            lines.append(f"{when}: pack {pack} diff {diff:.3f}V (threshold {voltage_threshold}V{dur_text})")
         return "\n".join(lines)
 
     if alarm_type == ALARM_SOC_IMBALANCE:
@@ -320,6 +407,20 @@ def _observation_text(alarm_type: str, detail: dict) -> str:
         return "\n".join(lines)
 
     return ""
+
+
+def _evidence(alarm_type: str, detail: dict, cfg: dict, severity_reason: str) -> dict:
+    """What triggered a log and the thresholds in force, stored on the log for later audit."""
+    evidence = {
+        "rule": cfg,
+        "severity_reason": severity_reason,
+        "worst_reading": _severity_rank(alarm_type, detail),
+    }
+    if alarm_type == ALARM_JUMP_DROP:
+        evidence["event_count"] = len(detail["events"])
+    else:
+        evidence["days_breached"] = sorted(d.isoformat() for d in detail["daily"])
+    return evidence
 
 
 class Command(BaseCommand):
@@ -366,29 +467,59 @@ class Command(BaseCommand):
         skip_email = options.get("skip_email", False)
         include_open = options.get("include_open", False)
 
+        rule = InterventionDetectionRule.get_solo()
+        cfg = {
+            "window_days": rule.window_days,
+            "jump_drop_threshold": rule.jump_drop_threshold,
+            "voltage_diff_threshold": rule.voltage_diff_threshold,
+            "top_n_per_alarm": rule.top_n_per_alarm,
+        }
+        self.stdout.write(f"Detection rule in force: {cfg}")
+
         total_created = total_skipped = total_beyond_top_n = 0
+        self.not_in_master: set[str] = set()
         day = range_start
         while day <= range_end:
-            created, skipped, beyond_top_n = self._process_day(day, vehicle_lookup, skip_email, include_open)
+            created, skipped, beyond_top_n = self._process_day(day, vehicle_lookup, skip_email, include_open, cfg)
             total_created += created
             total_skipped += skipped
             total_beyond_top_n += beyond_top_n
             self.stdout.write(
                 f"{day}: {created} created, {skipped} skipped (already open), "
-                f"{beyond_top_n} skipped (beyond top {TOP_N_PER_ALARM})."
+                f"{beyond_top_n} skipped (beyond top {cfg['top_n_per_alarm']})."
             )
             day += timedelta(days=1)
+
+        if self.not_in_master:
+            logger.warning(
+                "[AutoIntervention] %d vehicle(s) not found in the vehicle master, so depot/model are blank: %s",
+                len(self.not_in_master), ", ".join(sorted(self.not_in_master)),
+            )
+            self.stdout.write(self.style.WARNING(
+                f"{len(self.not_in_master)} vehicle(s) not in the vehicle master (depot/model left blank): "
+                + ", ".join(sorted(self.not_in_master))
+            ))
 
         self.stdout.write(
             self.style.SUCCESS(
                 f"Auto intervention scan complete for {range_start} to {range_end}: "
                 f"{total_created} created, {total_skipped} skipped (already open), "
-                f"{total_beyond_top_n} skipped (beyond top {TOP_N_PER_ALARM})."
+                f"{total_beyond_top_n} skipped (beyond top {cfg['top_n_per_alarm']})."
             )
         )
 
-    def _process_day(self, target_date, vehicle_lookup, skip_email, include_open=False):
-        start_date = target_date - timedelta(days=WINDOW_DAYS - 1)
+    def _process_day(self, target_date, vehicle_lookup, skip_email, include_open=False, cfg=None):
+        cfg = cfg or {
+            "window_days": WINDOW_DAYS,
+            "jump_drop_threshold": JUMP_DROP_THRESHOLD,
+            "voltage_diff_threshold": VOLTAGE_DIFF_THRESHOLD,
+            "top_n_per_alarm": TOP_N_PER_ALARM,
+        }
+        if not hasattr(self, "not_in_master"):
+            self.not_in_master = set()
+        window_days = cfg["window_days"]
+        top_n = cfg["top_n_per_alarm"]
+        start_date = target_date - timedelta(days=window_days - 1)
 
         created_count = 0
         skipped_count = 0
@@ -406,10 +537,11 @@ class Command(BaseCommand):
                 continue
 
             candidates: dict[str, dict[str, dict]] = {
-                ALARM_TEMPERATURE: _detect_high_temperature(temp_rows, target_date),
-                ALARM_JUMP_DROP: _detect_jump_drop(jump_rows, target_date),
-                ALARM_VOLTAGE_IMBALANCE: _detect_voltage_imbalance(volt_rows, target_date),
-                ALARM_SOC_IMBALANCE: _detect_soc_imbalance(soc_rows, target_date),
+                ALARM_TEMPERATURE: _detect_high_temperature(temp_rows, target_date, window_days),
+                ALARM_JUMP_DROP: _detect_jump_drop(jump_rows, target_date, cfg["jump_drop_threshold"]),
+                ALARM_VOLTAGE_IMBALANCE: _detect_voltage_imbalance(
+                    volt_rows, target_date, window_days, cfg["voltage_diff_threshold"]),
+                ALARM_SOC_IMBALANCE: _detect_soc_imbalance(soc_rows, target_date, window_days),
             }
 
             for alarm_type, vehicles in candidates.items():
@@ -418,15 +550,14 @@ class Command(BaseCommand):
                     key=lambda item: _severity_rank(alarm_type, item[1]),
                     reverse=True,
                 )
-                top_vehicles = ranked[:TOP_N_PER_ALARM]
-                beyond_top_n_count += max(0, len(ranked) - TOP_N_PER_ALARM)
+                top_vehicles = ranked[:top_n]
+                beyond_top_n_count += max(0, len(ranked) - top_n)
 
                 for vehicle_number, detail in top_vehicles:
                     depot = detail["depot"]
-                    existing = BatteryInterventionLog.objects.filter(
-                        vehicle_number=vehicle_number,
-                        alarm_type=alarm_type,
-                    )
+                    # Match the whole alarm family, not just the exact name: a manually opened
+                    # "temperature_overheating" is the same problem as an auto "temperature".
+                    existing = open_logs_for(vehicle_number, alarm_type, include_closed=True)
                     if include_open:
                         already_open = existing.filter(issue_reported_date=target_date).exists()
                     else:
@@ -437,26 +568,44 @@ class Command(BaseCommand):
                         continue
 
                     vehicle_master = vehicle_lookup.get(vehicle_number)
+                    if vehicle_master is None:
+                        self.not_in_master.add(vehicle_number)
                     project_depot = vehicle_master.depot if vehicle_master else None
                     vehicle_model = str(vehicle_master.model) if vehicle_master and vehicle_master.model else None
+
+                    severity, severity_reason = _severity_for(alarm_type, detail)
+                    previous = last_resolved_occurrence(vehicle_number, alarm_type, target_date)
 
                     log = BatteryInterventionLog(
                         issue_reported_date=target_date,
                         vehicle_number=vehicle_number,
                         alarm_type=alarm_type,
-                        severity=SEVERITY_BY_ALARM[alarm_type],
+                        severity=severity,
+                        source="auto",
+                        recurrence_of=previous,
+                        detection_window_start=start_date,
+                        detection_window_end=target_date,
+                        evidence=_evidence(alarm_type, detail, cfg, severity_reason),
                         depot=depot or spv,
                         project_depot=project_depot,
                         vehicle_model=vehicle_model,
                         status="open",
-                        issue=_issue_text(alarm_type, vehicle_number, start_date, target_date),
-                        observation=_observation_text(alarm_type, detail),
+                        issue=_issue_text(alarm_type, vehicle_number, start_date, target_date, detail),
+                        observation=_observation_text(alarm_type, detail, cfg["voltage_diff_threshold"]),
                     )
                     log.save()
                     created_count += 1
 
+                    # The same problem returning soon after a fix means that fix did not hold.
+                    try:
+                        flag_failed_fixes(log)
+                    except Exception as exc:
+                        logger.exception(
+                            f"[AutoIntervention] Could not flag earlier fix for {log.issue_id}: {exc}"
+                        )
+
                     self.stdout.write(
-                        f"Created {log.issue_id} — {vehicle_number} / {alarm_type} ({depot or spv}) [{target_date}]"
+                        f"Created {log.issue_id} — {vehicle_number} / {alarm_type} [{severity}] ({depot or spv}) [{target_date}]"
                     )
 
                     if not skip_email:

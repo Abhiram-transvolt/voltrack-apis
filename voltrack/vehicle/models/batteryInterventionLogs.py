@@ -82,6 +82,11 @@ class BatteryInterventionLog(models.Model):
         'review_date_60': 60,
     }
 
+    SOURCE_CHOICES = [
+        ('manual', 'Manual'),
+        ('auto', 'Auto-generated'),
+    ]
+
     # =========================================================
     # CORE FIELDS
     # =========================================================
@@ -180,6 +185,45 @@ class BatteryInterventionLog(models.Model):
         max_length=20,
         choices=STATUS_CHOICES,
         default='open'
+    )
+
+    # =========================================================
+    # ORIGIN / TRACEABILITY (how the log came to exist)
+    # =========================================================
+
+    source = models.CharField(
+        max_length=10,
+        choices=SOURCE_CHOICES,
+        default='manual',
+        db_index=True,
+        help_text='Whether a person logged this or the daily auto-scan raised it.',
+    )
+
+    recurrence_of = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='recurrences',
+        help_text='Earlier resolved/closed log for the same vehicle and problem that this one repeats.',
+    )
+
+    detection_window_start = models.DateField(
+        null=True,
+        blank=True,
+        help_text='First day of the data window an auto-generated log was detected from.',
+    )
+
+    detection_window_end = models.DateField(
+        null=True,
+        blank=True,
+        help_text='Last day of the data window an auto-generated log was detected from.',
+    )
+
+    evidence = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Readings, the thresholds in force and the reason for the severity (auto-generated logs).',
     )
 
     # ====================================   =====================
@@ -528,6 +572,64 @@ class BatteryInterventionAttachment(models.Model):
 
     def __str__(self):
         return f"{self.intervention.issue_id} - Attachment"
+
+
+# =========================================================
+# AUTO-DETECTION RULE (singleton config)
+# =========================================================
+
+class InterventionDetectionRule(models.Model):
+    """
+    Singleton config for the daily auto-scan (generate_auto_battery_interventions):
+    how many days a condition must hold, and the limits that count as a breach.
+    Editable in the admin so a threshold change does not need a deploy. The values in
+    force are copied onto each auto-generated log's ``evidence``.
+    """
+
+    window_days = models.PositiveIntegerField(
+        default=3,
+        help_text='Number of calendar days (ending yesterday) a condition is checked over.',
+    )
+    jump_drop_threshold = models.PositiveIntegerField(
+        default=5,
+        help_text='SOC jump/drop events in the window must be MORE than this to raise a log.',
+    )
+    voltage_diff_threshold = models.FloatField(
+        default=0.05,
+        help_text='Pack voltage difference (V) above which a day counts as imbalanced.',
+    )
+    top_n_per_alarm = models.PositiveIntegerField(
+        default=10,
+        help_text='Max new logs per alarm type, per project/vendor, per run (worst readings first).',
+    )
+
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Intervention Auto-Detection Rule'
+        verbose_name_plural = 'Intervention Auto-Detection Rule'
+
+    def __str__(self):
+        return (
+            f"{self.window_days}-day window, >{self.jump_drop_threshold} jump/drops, "
+            f">{self.voltage_diff_threshold}V, top {self.top_n_per_alarm}"
+        )
+
+    @classmethod
+    def get_solo(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def save(self, *args, **kwargs):
+        self.pk = 1  # enforce singleton
+        super().save(*args, **kwargs)
 
 
 # =========================================================
