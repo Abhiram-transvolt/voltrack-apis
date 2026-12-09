@@ -31,33 +31,23 @@ ALARM_FAMILIES = (
 )
 
 
-# Plain-English names for alarm codes, for titles, emails and lists. Covers both the names the
-# daily auto-scan writes and the ones on the manual form. Unknown codes fall back to a tidied version.
-ALARM_LABELS = {
-    'temperature': 'High temperature',
-    'temperature_overheating': 'High temperature',
-    'thermal_runaway': 'Thermal runaway',
-    'soc_jump_drop': 'SOC jumps/drops',
-    'voltage_imbalance': 'Voltage imbalance',
-    'soc_imbalance': 'SOC imbalance',
-    'cell_imbalance': 'Cell imbalance',
-    'bms_fault': 'BMS fault',
-    'overcharge': 'Overcharge',
-    'over_discharge': 'Over-discharge',
-    'capacity_degradation': 'Capacity degradation',
-    'leakage': 'Leakage',
-    'physical_damage': 'Physical damage',
-    'insulation_failure': 'Insulation failure',
-    'other': 'Other',
-}
+# Display names come from the one alarm list (vehicle/alarm_types.py); re-exported for existing imports.
+from vehicle.alarm_types import (  # noqa: E402,F401
+    ALARM_LABELS,
+    alarm_filter_options,
+    alarm_label,
+    alarm_spellings,
+    normalise_alarm,
+)
 
 
-def alarm_label(alarm):
-    """Readable name for an alarm code ('soc_jump_drop' -> 'SOC jumps/drops'); '' when blank."""
-    key = (alarm or '').strip().lower().replace(' ', '_')
-    if not key:
-        return ''
-    return ALARM_LABELS.get(key) or key.replace('_', ' ').capitalize()
+def alarm_filter_q(value, field='alarm_type'):
+    """Match rows for the chosen alarm however it is spelled in the data (stored value, display name or
+    an older spelling), so a filter on 'Temperature/Overheating' also finds rows saved as 'temperature'."""
+    q = Q(pk__in=[])
+    for spelling in alarm_spellings(value) or [value]:
+        q |= Q(**{f'{field}__iexact': spelling})
+    return q
 
 
 def normalise_vehicle(value):
@@ -239,6 +229,7 @@ RISK_DEFAULTS_BY_ALARM = {
     'temperature': {**_THERMAL, 'likelihood': 3, 'severity': 4, 'detectability': 2},
     'bms_fault': {'hazard_type': 'bms_failure', 'hazard_scope': 'vehicle', 'likelihood': 3, 'severity': 3, 'detectability': 3},
     'cell_imbalance': _IMBALANCE,
+    'soc_jump_drop': {'hazard_type': 'bms_failure', 'hazard_scope': 'vehicle', 'likelihood': 3, 'severity': 3, 'detectability': 3},
     'voltage_imbalance': _IMBALANCE,
     'soc_imbalance': _IMBALANCE,
     'overcharge': {'hazard_type': 'overcharge', 'hazard_scope': 'pack', 'likelihood': 2, 'severity': 4, 'detectability': 2},

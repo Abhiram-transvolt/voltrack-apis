@@ -1,13 +1,52 @@
 import logging
-import uuid
+import re
 from datetime import timedelta
-from django.db import models
+from django.db import models, transaction
 from django.conf import settings
 from django.utils import timezone
 
+from dashboard.spv_registry import project_code_for
 from email_service.services.emailservice import cns_email_service
 
 logger = logging.getLogger(__name__)
+
+# New issue ids look like BIL-NGP-9710-02678: record type, project code, last 4 characters of the
+# vehicle number, then a number from one global counter that only ever goes up.
+ISSUE_ID_PREFIX = 'BIL'
+FIRST_ISSUE_NUMBER = 2678
+
+
+def vehicle_suffix(vehicle_number):
+    """Last 4 letters/digits of a vehicle number ('MH 04 LY 9710' -> '9710'), left-padded with 0."""
+    cleaned = re.sub(r'[^A-Za-z0-9]', '', vehicle_number or '').upper()
+    return cleaned[-4:].rjust(4, '0')
+
+
+def format_issue_id(project, vehicle_number, number):
+    return f"{ISSUE_ID_PREFIX}-{project_code_for(project)}-{vehicle_suffix(vehicle_number)}-{number:05d}"
+
+
+class InterventionIdCounter(models.Model):
+    """One row holding the last issue number handed out. The number only ever increases and is
+    never reused, even if a log is deleted."""
+
+    last_value = models.PositiveBigIntegerField(default=FIRST_ISSUE_NUMBER - 1)
+
+    class Meta:
+        verbose_name = 'Intervention id counter'
+        verbose_name_plural = 'Intervention id counter'
+
+    def __str__(self):
+        return f"Last issue number: {self.last_value}"
+
+    @classmethod
+    def next_number(cls):
+        """Reserve the next number. Must run inside a transaction: the row is locked until it ends,
+        so two logs saved at the same moment can never get the same number."""
+        counter, _ = cls.objects.select_for_update().get_or_create(pk=1)
+        counter.last_value += 1
+        counter.save(update_fields=['last_value'])
+        return counter.last_value
 
 
 class BatteryInterventionLog(models.Model):
@@ -63,6 +102,9 @@ class BatteryInterventionLog(models.Model):
         'physical_damage': 'high',
         'temperature_overheating': 'high',
         'insulation_failure': 'critical',
+        'voltage_imbalance': 'high',
+        'soc_imbalance': 'high',
+        'soc_jump_drop': 'high',
         'other': 'medium',
     }
 
@@ -92,9 +134,10 @@ class BatteryInterventionLog(models.Model):
     # =========================================================
 
     issue_id = models.CharField(
-        max_length=6,
+        max_length=24,
         unique=True,
-        editable=False
+        editable=False,
+        help_text='e.g. BIL-NGP-9710-02678. Older logs keep their original 6-character ids.',
     )
 
     issue_reported_date = models.DateField()
@@ -421,15 +464,17 @@ class BatteryInterventionLog(models.Model):
                 setattr(self, field, self.issue_resolved_date + timedelta(days=days))
 
     def save(self, *args, **kwargs):
+        # Take the next issue number and save the log in one transaction: if the save fails the
+        # number goes back, and the counter row stays locked until the log exists.
+        with transaction.atomic():
+            if not self.issue_id:
+                self.issue_id = format_issue_id(
+                    self.depot or self.project_depot, self.vehicle_number, InterventionIdCounter.next_number())
+            self._save_log(*args, **kwargs)
+
+    def _save_log(self, *args, **kwargs):
 
         user = kwargs.pop('user', None)
-
-        if not self.issue_id:
-            self.issue_id = (
-                str(uuid.uuid4())
-                .replace('-', '')[:6]
-                .upper()
-            )
 
         status_before_save = None
         previous = None

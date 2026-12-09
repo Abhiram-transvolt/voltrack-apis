@@ -3,6 +3,7 @@ from django.forms import ClearableFileInput
 from django.db.models import Q
 from dashboard.models.vehicleTypeMaster.depotMasterList import Depot
 from dashboard.models.vehicleTypeMaster.vehicleType import ModelType
+from vehicle.alarm_types import ALARM_TYPE_CHOICES, normalise_alarm
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog, BatteryInterventionAttachment
 from vehicle.models.resolver_name import ResolverName
 from vehicle.models.risk_assesment import RiskAssessment
@@ -321,19 +322,9 @@ class BatteryInterventionAttachmentForm(forms.ModelForm):
 
 
 class FirstNoticeForm(forms.ModelForm):
-    ALARM_TYPE_OPTIONS = [
-        ('thermal_runaway', 'Thermal Runaway'),
-        ('bms_fault', 'BMS Fault'),
-        ('cell_imbalance', 'Cell Imbalance'),
-        ('overcharge', 'Overcharge'),
-        ('over_discharge', 'Over-discharge'),
-        ('capacity_degradation', 'Capacity Degradation'),
-        ('leakage', 'Leakage'),
-        ('physical_damage', 'Physical Damage'),
-        ('temperature_overheating', 'Temperature/Overheating'),
-        ('insulation_failure', 'Insulation Failure'),
-        ('other', 'Other'),
-    ]
+    # One list for the whole app (vehicle/alarm_types.py): same stored values and display names as the
+    # auto-scan, the filters and every screen.
+    ALARM_TYPE_OPTIONS = list(ALARM_TYPE_CHOICES)
 
     alarm_type = forms.ChoiceField(
         choices=ALARM_TYPE_OPTIONS,
@@ -391,7 +382,10 @@ class FirstNoticeForm(forms.ModelForm):
         # the form doesn't strip the value silently on save.
         if instance and instance.alarm_type:
             existing_values = {val for val, _ in self.ALARM_TYPE_OPTIONS}
-            if instance.alarm_type not in existing_values:
+            stored = normalise_alarm(instance.alarm_type)   # an older spelling selects its current value
+            if stored in existing_values:
+                self.initial['alarm_type'] = stored
+            elif instance.alarm_type not in existing_values:
                 self.fields['alarm_type'].choices = (
                     list(self.fields['alarm_type'].choices)
                     + [(instance.alarm_type, instance.alarm_type)]
@@ -417,7 +411,8 @@ class FirstNoticeForm(forms.ModelForm):
             if not alarm_type_other:
                 self.add_error('alarm_type_other', 'Please specify the alarm type.')
             else:
-                cleaned_data['alarm_type'] = alarm_type_other
+                # typing a name from the list ("Thermal Runaway") stores its value, not the typed text
+                cleaned_data['alarm_type'] = normalise_alarm(alarm_type_other)
 
         # Moving an issue to Resolved / Closed needs the resolution recorded first
         # (use the Mark resolved dialog, which records it and resolves in one step).

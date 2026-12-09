@@ -15,10 +15,9 @@ if the condition holds over the 3 calendar days ending yesterday:
   - soc_imbalance     (analytics/soc-imbalance): status == IMBALANCED on all
                        3 consecutive days.
 
-alarm_type values ('temperature', 'soc_jump_drop', 'voltage_imbalance',
-'soc_imbalance') match the lowercase convention already used by the 181
-manually-entered rows in this table (e.g. 'temperature', 'battery',
-'bms_fault').
+alarm_type values ('temperature_overheating', 'soc_jump_drop',
+'voltage_imbalance', 'soc_imbalance') are values from the single alarm list in
+vehicle/alarm_types.py, the same ones the manual form uses.
 
 vehicle_model and project_depot are enriched from the Vehicle master table
 (dashboard.models.vehicleTypeMaster.vehicleMaster) by registration_number, to
@@ -66,7 +65,7 @@ WINDOW_DAYS = 3
 JUMP_DROP_THRESHOLD = 5
 TOP_N_PER_ALARM = 10
 
-ALARM_TEMPERATURE = "temperature"
+ALARM_TEMPERATURE = "temperature_overheating"
 ALARM_JUMP_DROP = "soc_jump_drop"
 ALARM_VOLTAGE_IMBALANCE = "voltage_imbalance"
 ALARM_SOC_IMBALANCE = "soc_imbalance"

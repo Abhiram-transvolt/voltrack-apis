@@ -20,25 +20,36 @@ class SpvConfig:
     soh_vendor: str                     # vendor used by the SOH endpoints (differs for MBMT, UMT)
     bms_api: str = BMS                  # which BMS endpoint serves this SPV
     twins_setting: Optional[str] = None  # settings name that overrides the TWINS slug, if any
+    code: str = ""                      # 3-letter code used in record ids, e.g. "NGP" in BIL-NGP-9710-02678
 
 
 # Order matters: it is the order projects are listed in the app.
 SPV_REGISTRY = {
-    "ULTRATECH":   SpvConfig(vendor="intangles", soh_vendor="intangles", bms_api=BMS_RAW_PARSED),
+    "ULTRATECH":   SpvConfig(vendor="intangles", soh_vendor="intangles", bms_api=BMS_RAW_PARSED, code="ULT"),
     "NAGPUR":      SpvConfig(vendor="eka",       soh_vendor="eka",       bms_api=BMS_RAW_PARSED,
-                             twins_setting="TWINS_NAGPUR_SPV"),
-    "MBMT":        SpvConfig(vendor="intangles", soh_vendor="eka"),
-    "UMT":         SpvConfig(vendor="intangles", soh_vendor="eka"),
-    "VECV":        SpvConfig(vendor="intangles", soh_vendor="intangles"),
-    "STAR_CEMENT": SpvConfig(vendor="propel",    soh_vendor="propel"),
-    "JM_BAXI":     SpvConfig(vendor="eim",       soh_vendor="eim"),
-    "GTI":         SpvConfig(vendor="eim",       soh_vendor="eim"),
+                             twins_setting="TWINS_NAGPUR_SPV", code="NGP"),
+    "MBMT":        SpvConfig(vendor="intangles", soh_vendor="eka", code="MBM"),
+    "UMT":         SpvConfig(vendor="intangles", soh_vendor="eka", code="UMT"),
+    "VECV":        SpvConfig(vendor="intangles", soh_vendor="intangles", code="VEC"),
+    "STAR_CEMENT": SpvConfig(vendor="propel",    soh_vendor="propel", code="STC"),
+    "JM_BAXI":     SpvConfig(vendor="eim",       soh_vendor="eim", code="JMB"),
+    "GTI":         SpvConfig(vendor="eim",       soh_vendor="eim", code="GTI"),
 }
 
 # ---- Derived views (names kept so existing imports keep working) -------------------------
 VENDOR_SPV_LIST = {spv: [c.vendor] for spv, c in SPV_REGISTRY.items()}
 VENDOR_SPV_LIST_SOH = {spv: [c.soh_vendor] for spv, c in SPV_REGISTRY.items()}
 SPV_VENDOR_MAP = {spv: c.vendor for spv, c in SPV_REGISTRY.items()}
+
+
+DEFAULT_PROJECT_CODE = "GEN"  # for a blank or unknown project
+
+
+def project_code_for(spv: str) -> str:
+    """Short code for a project name ('Nagpur' -> 'NGP'); 'GEN' when blank or not in the registry."""
+    key = (spv or "").strip().upper().replace(" ", "_")
+    config = SPV_REGISTRY.get(key)
+    return (config.code if config and config.code else DEFAULT_PROJECT_CODE)
 
 
 def bms_api_for(spv: str) -> str:

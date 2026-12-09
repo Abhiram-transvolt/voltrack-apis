@@ -5,6 +5,7 @@ from threading import Thread
 from django.conf import settings
 from django.utils import timezone
 from django.utils.html import escape
+from vehicle.alarm_types import alarm_label
 from typing import List, Optional, Dict, Any
 from email_service.constants import (
     USE_CASE_BATTERY_INTERVENTION_CLOSED,
@@ -441,7 +442,7 @@ class CNSEmailService:
             due_items.append({
                 "issue_id": log.issue_id,
                 "vehicle_number": log.vehicle_number or 'Not specified',
-                "alarm_type": log.alarm_type or 'Not specified',
+                "alarm_type": alarm_label(log.alarm_type) or 'Not specified',
                 "status": log.get_status_display() if hasattr(log, 'get_status_display') else log.status or 'Not specified',
                 "depot": log.depot or 'Not specified',
                 "owner": log.owner or 'Not specified',
@@ -555,7 +556,7 @@ class CNSEmailService:
                 <tr>
                     <td style="{cell} font-family:monospace; font-weight:600;">{escape(log.issue_id)}</td>
                     <td style="{cell}">{escape(log.vehicle_number or '')}</td>
-                    <td style="{cell}">{escape(log.alarm_type or 'Not specified')}</td>
+                    <td style="{cell}">{escape(alarm_label(log.alarm_type) or 'Not specified')}</td>
                     <td style="{cell}"><span style="background:{bg}; color:{fg}; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600;">{escape(name)}</span></td>
                     <td style="{cell}">{log.issue_reported_date:%d %b %Y}</td>
                     <td style="{cell}">{log.target_closure_date:%d %b %Y}</td>

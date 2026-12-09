@@ -13,6 +13,7 @@ from django.contrib.auth.decorators import login_required
 from django.conf import settings
 
 from vehicle.vendor_spv_list import SPV_VENDOR_MAP
+from vehicle.alarm_types import alarm_label
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
 from dashboard.services.live_obd_service import compute_live_alerts, extract_max_temp
 
@@ -126,6 +127,7 @@ def fetch_intervention_logs_for_vehicle(registration_number, start_date, end_dat
                 'issue': log['issue'] or 'No description',
                 'severity': log['severity'],
                 'alarm_type': log['alarm_type'],
+                'alarm_type_label': alarm_label(log['alarm_type']),
                 'status': log.get('status'),
                 'cause': log.get('cause') or '',
                 'solution': log.get('solution') or '',

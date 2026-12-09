@@ -15,6 +15,7 @@ from openpyxl.utils import get_column_letter
 
 from reports.incidence_tracker import _header_row, build_incidence_tracker_xlsx
 from reports.xlsx_safe import append_row
+from vehicle.alarm_types import alarm_label
 from reports.summary_report import build_summary_xlsx
 from vehicle.models.capa_action import CAPAAction
 from vehicle.models.lesson_learned import LessonsLearned
@@ -75,7 +76,7 @@ def build_full_detail_xlsx(qs):
             log.depot,
             log.get_severity_display(),
             log.get_status_display(),
-            log.alarm_type or '',
+            alarm_label(log.alarm_type),
             log.issue or '',
             log.cause or '',
             log.solution or '',

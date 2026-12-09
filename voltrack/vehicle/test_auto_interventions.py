@@ -37,7 +37,7 @@ def run_scan(temp=None, jump=None, volt=None, soc=None):
 
 def make_log(**kw):
     defaults = dict(issue_reported_date=DAY - timedelta(days=10), vehicle_number=REG, severity="high",
-                    depot="ultratech", status="open", alarm_type="temperature")
+                    depot="ultratech", status="open", alarm_type="temperature_overheating")
     defaults.update(kw)
     return BatteryInterventionLog.objects.create(**defaults)
 
@@ -101,13 +101,13 @@ class AutoScanTests(TestCase):
         run_scan(temp=temp_rows(days=2))
         self.assertEqual(BatteryInterventionLog.objects.filter(source="auto").count(), 1)
 
-    def test_manual_log_of_the_same_family_blocks_an_auto_duplicate(self):
-        make_log(alarm_type="temperature_overheating", vehicle_number="MH 04 LY 9710")
+    def test_a_log_saved_under_the_old_name_still_blocks_an_auto_duplicate(self):
+        make_log(alarm_type="temperature", vehicle_number="MH 04 LY 9710")
         run_scan(temp=temp_rows())
         self.assertEqual(BatteryInterventionLog.objects.count(), 1)
 
     def test_resolved_manual_log_does_not_block(self):
-        make_log(alarm_type="temperature_overheating", status="closed",
+        make_log(alarm_type="temperature", status="closed",
                  issue_resolved_date=DAY - timedelta(days=60))
         run_scan(temp=temp_rows())
         self.assertEqual(BatteryInterventionLog.objects.filter(source="auto").count(), 1)
@@ -172,14 +172,14 @@ class HeadlineTests(SimpleTestCase):
         daily = {DAY - timedelta(days=i): (t, None, None) for i, t in enumerate([52.4, 48.0, 44.1])}
         self.assertEqual(
             self.headline(gen.ALARM_TEMPERATURE, {"daily": daily}),
-            "MH04LY9710 · High temperature · peak 52.4°C, 3 days running (4–6 Dec)",
+            "MH04LY9710 · Temperature/Overheating · peak 52.4°C, 3 days running (4–6 Dec)",
         )
 
     def test_jump_drop_headline_counts_jumps_and_drops(self):
         events = [{"event_type": "jump", "soc_change": "12"}] * 4 + [{"event_type": "drop", "soc_change": -31}] * 2
         self.assertEqual(
             self.headline(gen.ALARM_JUMP_DROP, {"events": events}),
-            "MH04LY9710 · SOC jumps/drops · 6 jump/drop events (4 jumps, 2 drops), largest 31% (4–6 Dec)",
+            "MH04LY9710 · SOC Jumps/Drops · 6 jump/drop events (4 jumps, 2 drops), largest 31% (4–6 Dec)",
         )
 
     def test_voltage_headline_names_the_worst_pack(self):
@@ -202,8 +202,8 @@ class HeadlineTests(SimpleTestCase):
 
     def test_no_auto_generated_prefix_and_alarm_label_fallbacks(self):
         from vehicle.service.intervention_rules import alarm_label
-        self.assertEqual(alarm_label("temperature_overheating"), "High temperature")
-        self.assertEqual(alarm_label("Some New_alarm"), "Some new alarm")
+        self.assertEqual(alarm_label("temperature_overheating"), "Temperature/Overheating")
+        self.assertEqual(alarm_label("Some New_alarm"), "Some New_alarm")   # free text is shown as typed
         self.assertEqual(alarm_label(None), "")
 
 
@@ -211,5 +211,5 @@ class HeadlineStoredTests(TestCase):
     def test_scan_stores_the_headline_as_the_issue(self):
         run_scan(temp=temp_rows(peak=44.0))
         issue = BatteryInterventionLog.objects.get().issue
-        self.assertTrue(issue.startswith("MH04LY9710 · High temperature · peak 44.0°C, 3 days running"))
+        self.assertTrue(issue.startswith("MH04LY9710 · Temperature/Overheating · peak 44.0°C, 3 days running"))
         self.assertNotIn("Auto-generated", issue)

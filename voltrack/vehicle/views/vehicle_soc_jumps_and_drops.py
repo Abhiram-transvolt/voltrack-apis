@@ -12,6 +12,7 @@ from django.http import HttpResponse
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
 
+from vehicle.alarm_types import alarm_label
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
 
 SOC_JUMP_DROP_API_URL = f"{settings.VOLTRACK_API_BASE_URL}/analytics/soc-jump-drop"
@@ -197,6 +198,7 @@ def fetch_intervention_logs_by_vehicle(start_date_str, end_date_str):
                 'issue': log['issue'] or '',
                 'severity': log['severity'] or '',
                 'alarm_type': log['alarm_type'] or '',
+                'alarm_type_label': alarm_label(log['alarm_type']),
                 'status': log['status'] or '',
                 'cause': log['cause'] or '',
                 'solution': log['solution'] or '',

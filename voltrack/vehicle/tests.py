@@ -284,7 +284,8 @@ class SeverityAndTargetDateTests(TestCase):
             'thermal_runaway': 'critical', 'bms_fault': 'high', 'cell_imbalance': 'medium',
             'overcharge': 'high', 'over_discharge': 'high', 'capacity_degradation': 'medium',
             'leakage': 'critical', 'physical_damage': 'high', 'temperature_overheating': 'high',
-            'insulation_failure': 'critical', 'other': 'medium',
+            'insulation_failure': 'critical', 'voltage_imbalance': 'high', 'soc_imbalance': 'high',
+            'soc_jump_drop': 'high', 'other': 'medium',
         })
 
     def test_every_alarm_on_the_form_has_a_default_severity(self):
@@ -762,6 +763,17 @@ class WizardViewTests(TestCase):
         body = self.table_body()
         self.assertIn('max-[1535px]:hidden', body)                      # the depot column (same as the project filter)
         self.assertIn('max-[1365px]:hidden', body)                      # the attachments column
+
+    def test_row_actions_sit_in_a_three_dots_menu(self):
+        self.log()
+        html = self.page().content.decode()
+        body = self.table_body()
+        self.assertIn('row-menu-btn', body)                              # one three-dots button per row
+        self.assertIn('role="menu"', body)
+        for label in ('Mark resolved', 'Edit'):   # Delete is staff-only, so it is not in this user's menu
+            self.assertIn(f'title="{label}"', body)                      # the actions are still there, inside the menu
+        self.assertIn('function toggleRowMenu', html)
+        self.assertNotIn('<col style="width:84px">', html)               # the actions column is narrower now
 
     def test_resolved_rows_have_no_resolve_button_or_badge(self):
         self.log(status='resolved', target_closure_date=self.today - timedelta(days=3), issue_reported_date=self.today - timedelta(days=9))

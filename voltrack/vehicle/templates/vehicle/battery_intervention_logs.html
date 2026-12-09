@@ -748,8 +748,8 @@
                         <select name="alarm_type" onchange="this.form.requestSubmit()"
                             class="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
                             <option value="">All</option>
-                            {% for val in alarm_choices %}
-                            <option value="{{ val }}" {% if alarm_filter == val %}selected{% endif %}>{{ val }}</option>
+                            {% for val, text in alarm_choices %}
+                            <option value="{{ val }}" {% if alarm_filter == val %}selected{% endif %}>{{ text }}</option>
                             {% endfor %}
                         </select>
                     </div>
@@ -784,20 +784,20 @@
                 of <span id="totalRowCount">{{ total }}</span> records</p>
         </div>
 
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto lg:overflow-visible">
             <table class="min-w-full lg:w-full lg:table-fixed divide-y divide-gray-200 text-sm" id="dataTable">
                 <colgroup class="hidden lg:table-column-group">
-                    <col style="width:3%"><col style="width:8%"><col style="width:8%"><col style="width:12%">
-                    <col class="max-[1535px]:hidden" style="width:7%"><col style="width:9%"><col style="width:11%"><col>
-                    <col class="max-[1365px]:hidden" style="width:4%"><col style="width:9%"><col style="width:120px"><col style="width:8%">
-                    <col style="width:84px">
+                    <col style="width:3%"><col style="width:148px"><col style="width:8%"><col style="width:11%">
+                    <col class="max-[1535px]:hidden" style="width:6%"><col class="max-[1279px]:hidden" style="width:8%"><col style="width:10%"><col>
+                    <col class="max-[1365px]:hidden" style="width:4%"><col style="width:8%"><col style="width:120px"><col style="width:8%">
+                    <col style="width:56px">
                 </colgroup>
                 <thead class="bg-gray-50">
                     <tr>
                                 <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-12">
                             No.
                         </th>
-                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-24" aria-sort="{% if sort_key == 'issue_id' %}{{ sort_dir }}ending{% else %}none{% endif %}">
+                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider w-40" aria-sort="{% if sort_key == 'issue_id' %}{{ sort_dir }}ending{% else %}none{% endif %}">
                             <a href="?{% if sort_query_string %}{{ sort_query_string }}&{% endif %}sort=issue_id&dir={% if sort_key == 'issue_id' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}"
                                 class="flex items-center gap-1 hover:bg-gray-100 -mx-2 -my-2 px-2 py-2" title="Sort by Issue ID" onclick="showLoading()">Issue ID <span class="{% if sort_key == 'issue_id' %}text-orange-600{% else %}text-gray-400{% endif %}">{% if sort_key == 'issue_id' %}{% if sort_dir == 'asc' %}↑{% else %}↓{% endif %}{% else %}⇅{% endif %}</span></a>
                         </th>
@@ -813,7 +813,7 @@
                             <a href="?{% if sort_query_string %}{{ sort_query_string }}&{% endif %}sort=depot&dir={% if sort_key == 'depot' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}"
                                 class="flex items-center gap-1 hover:bg-gray-100 -mx-2 -my-2 px-2 py-2" title="Sort by Depot" onclick="showLoading()">Depot <span class="{% if sort_key == 'depot' %}text-orange-600{% else %}text-gray-400{% endif %}">{% if sort_key == 'depot' %}{% if sort_dir == 'asc' %}↑{% else %}↓{% endif %}{% else %}⇅{% endif %}</span></a>
                         </th>
-                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider" aria-sort="{% if sort_key == 'project_depot' %}{{ sort_dir }}ending{% else %}none{% endif %}">
+                        <th class="max-[1279px]:hidden px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider" aria-sort="{% if sort_key == 'project_depot' %}{{ sort_dir }}ending{% else %}none{% endif %}">
                             <a href="?{% if sort_query_string %}{{ sort_query_string }}&{% endif %}sort=project_depot&dir={% if sort_key == 'project_depot' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}"
                                 class="flex items-center gap-1 hover:bg-gray-100 -mx-2 -my-2 px-2 py-2" title="Sort by Project Depot" onclick="showLoading()">Project Depot <span class="{% if sort_key == 'project_depot' %}text-orange-600{% else %}text-gray-400{% endif %}">{% if sort_key == 'project_depot' %}{% if sort_dir == 'asc' %}↑{% else %}↓{% endif %}{% else %}⇅{% endif %}</span></a>
                         </th>
@@ -2368,6 +2368,38 @@
         if (wizardState.step > 0) setWizardStep(wizardState.step - 1);
     }
 
+    // ── Row actions (three-dots menu) ────────────────────────────────────────
+    function closeRowMenus() {
+        document.querySelectorAll('.row-menu:not(.hidden)').forEach(m => m.classList.add('hidden'));
+        document.querySelectorAll('.row-menu-btn[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    }
+
+    function toggleRowMenu(event, btn) {
+        event.stopPropagation();   // don't also open the row's details popup
+        const menu = btn.parentElement.querySelector('.row-menu');
+        if (!menu) return;
+        const wasOpen = !menu.classList.contains('hidden');
+        closeRowMenus();
+        if (wasOpen) return;
+        menu.classList.remove('hidden');
+        btn.setAttribute('aria-expanded', 'true');
+        // Fixed position, so the menu is not clipped by the table's scroll area; flip up near the bottom.
+        const r = btn.getBoundingClientRect();
+        const w = menu.offsetWidth, h = menu.offsetHeight;
+        menu.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
+        menu.style.top = ((r.bottom + h + 8 > window.innerHeight) ? Math.max(8, r.top - h - 4) : r.bottom + 4) + 'px';
+        const first = menu.querySelector('button');
+        if (first) first.focus({ preventScroll: true });
+    }
+
+    // Close on any click elsewhere (capture phase: the menu items stop propagation), scroll, resize, Escape.
+    document.addEventListener('click', function (e) {
+        if (!e.target.closest('.row-menu-btn')) closeRowMenus();
+    }, true);
+    window.addEventListener('scroll', closeRowMenus, true);
+    window.addEventListener('resize', closeRowMenus);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeRowMenus(); });
+
     function openDeleteModal(event, button) {
         event.stopPropagation();
         const deleteForm = document.getElementById('deleteLogForm');
@@ -2521,7 +2553,7 @@
             + '<h3 class="text-base font-bold text-gray-900">A ticket already exists</h3>'
             + '<p class="mt-2 text-sm text-gray-600">Ticket <span class="font-mono font-semibold">' + esc(existing.issue_id) + '</span> '
             + 'is already logged for <b>' + esc(existing.vehicle_number) + '</b>'
-            + (existing.alarm_type ? ' (' + esc(existing.alarm_type) + ')' : '') + ' on <b>' + esc(existing.reported_date) + '</b>'
+            + ((existing.alarm_type_label || existing.alarm_type) ? ' (' + esc(existing.alarm_type_label || existing.alarm_type) + ')' : '') + ' on <b>' + esc(existing.reported_date) + '</b>'
             + ' &middot; status: ' + esc(existing.status) + '.</p>'
             + '<p class="mt-2 text-sm text-gray-600">Open it instead of creating a duplicate, or create a new ticket only if this is a separate issue.</p>'
             + '<div class="mt-4 flex flex-wrap justify-end gap-2">'
@@ -3399,12 +3431,12 @@
     const issueChip = (i) => '<button type="button" data-ticket="' + esc(i.id) + '" title="Open ticket ' + esc(i.issue_id) + '"'
         + ' class="inline-flex items-center gap-1 rounded-full bg-white/70 border border-current/20 px-2 py-0.5 text-xs font-medium hover:bg-white focus:outline-none focus:ring-2 focus:ring-current">'
         + '<span class="font-mono">' + esc(i.issue_id) + '</span>'
-        + '<span class="opacity-75">' + esc(label(i.alarm_type) || 'No alarm') + ' · ' + esc(fmtDate(i.reported_date)) + ' · ' + esc(i.status_display) + '</span></button>';
+        + '<span class="opacity-75">' + esc(i.alarm_type_label || label(i.alarm_type) || 'No alarm') + ' · ' + esc(fmtDate(i.reported_date)) + ' · ' + esc(i.status_display) + '</span></button>';
 
     function renderRepeat(rep) {
         const box = $('repeatWarning');
         if (!rep) { box.classList.add('hidden'); return; }
-        const alarm = label(rep.alarm_type);
+        const alarm = rep.alarm_type_label || label(rep.alarm_type);
         const parts = [];
         let tone = 'amber';
 

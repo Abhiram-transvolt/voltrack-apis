@@ -882,7 +882,7 @@
                 <div class="flex flex-wrap items-center gap-2 mb-2">
                     <span class="text-xs font-mono text-gray-600">#${escHtml(log.issue_id || '-')}</span>
                     <span class="text-xs px-2 py-0.5 rounded-full ${severityBadgeClass(log.severity)}">${escHtml(log.severity || 'unknown')}</span>
-                    <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">${escHtml(log.alarm_type || 'other')}</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">${escHtml(log.alarm_type_label || log.alarm_type || 'Other')}</span>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">${escHtml(log.status || 'open')}</span>
                 </div>
                 <div class="text-sm text-gray-700 space-y-1">
