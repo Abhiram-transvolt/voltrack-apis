@@ -207,13 +207,18 @@
                             <td class="px-3 py-2 text-center">
                                 <button
                                     type="button"
-                                    class="edit-access-btn inline-flex items-center justify-center w-9 h-9 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition"
+                                    class="group-menu-btn inline-flex items-center justify-center w-8 h-8 text-slate-600 rounded-md hover:bg-slate-100 transition"
                                     data-group-id="{{ group_info.id }}"
                                     data-group-name="{{ group_info.name }}"
-                                    aria-label="Edit group access"
-                                    title="Edit"
+                                    data-projects="{{ group_info.projects|length }}"
+                                    data-pages="{{ group_info.pages|length }}"
+                                    data-users="{{ group_info.users_count }}"
+                                    aria-haspopup="menu"
+                                    aria-expanded="false"
+                                    aria-label="Actions for {{ group_info.name }}"
+                                    title="Actions"
                                 >
-                                    <i data-lucide="pencil" class="w-4 h-4"></i>
+                                    <i data-lucide="more-vertical" class="w-4 h-4"></i>
                                 </button>
                             </td>
                         </tr>
@@ -227,6 +232,79 @@
                 <div class="text-xs text-slate-600 mt-1">Create a group to start assigning access.</div>
             </div>
         {% endif %}
+    </div>
+</div>
+
+<!-- Row actions menu (shared, positioned next to the clicked button) -->
+<div id="groupMenu" role="menu" class="hidden fixed z-40 w-44 bg-white border border-slate-200 rounded-md shadow-lg py-1 text-xs">
+    <button type="button" role="menuitem" data-action="edit" class="w-full flex items-center gap-2 px-3 py-2 text-left text-slate-700 hover:bg-slate-100">
+        <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit access
+    </button>
+    <button type="button" role="menuitem" data-action="duplicate" class="w-full flex items-center gap-2 px-3 py-2 text-left text-slate-700 hover:bg-slate-100">
+        <i data-lucide="copy" class="w-3.5 h-3.5"></i> Replicate group
+    </button>
+    <div class="my-1 border-t border-slate-200"></div>
+    <button type="button" role="menuitem" data-action="delete" class="w-full flex items-center gap-2 px-3 py-2 text-left text-red-700 hover:bg-red-50">
+        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete group
+    </button>
+</div>
+
+<!-- Replicate Group Modal -->
+<div id="duplicateModal" class="fixed inset-0 bg-black/50 hidden z-50 flex items-center justify-center" role="dialog" aria-modal="true" aria-labelledby="duplicateTitle">
+    <div class="bg-white rounded-lg shadow-xl max-w-md w-full mx-4 border border-slate-200">
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center gap-2">
+            <i data-lucide="copy" class="w-4 h-4 text-blue-600"></i>
+            <h2 class="text-sm font-semibold text-slate-900" id="duplicateTitle">Replicate group</h2>
+        </div>
+        <div class="p-5 space-y-3">
+            <p class="text-xs text-slate-600">
+                A new group will be created with the same project and page access as
+                <span class="font-semibold text-slate-900" id="duplicateSourceName"></span>
+                (<span id="duplicateCounts"></span>). Users are <strong>not</strong> copied.
+            </p>
+            <div>
+                <label for="duplicateNameInput" class="block text-[11px] font-medium text-slate-700 mb-1">New group name</label>
+                <input id="duplicateNameInput" type="text" maxlength="150"
+                       class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500">
+            </div>
+            <div id="duplicateError" class="hidden p-2 text-xs bg-red-50 border border-red-200 text-red-700 rounded-md"></div>
+        </div>
+        <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 rounded-b-lg">
+            <button type="button" class="px-4 py-2 bg-white text-slate-700 text-xs font-semibold rounded-md border border-slate-300 hover:bg-slate-100 transition" onclick="closeDuplicateModal()">Cancel</button>
+            <button type="button" id="duplicateConfirmBtn" class="px-4 py-2 bg-blue-600 text-white text-xs font-semibold rounded-md hover:bg-blue-700 transition" onclick="confirmDuplicateGroup()">Replicate</button>
+        </div>
+    </div>
+</div>
+
+<!-- Delete Group Modal -->
+<div id="deleteModal" class="fixed inset-0 bg-black/50 hidden z-50 flex items-center justify-center" role="alertdialog" aria-modal="true" aria-labelledby="deleteTitle">
+    <div class="bg-white rounded-lg shadow-xl max-w-md w-full mx-4 border border-slate-200">
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center gap-2">
+            <i data-lucide="alert-triangle" class="w-4 h-4 text-red-600"></i>
+            <h2 class="text-sm font-semibold text-slate-900" id="deleteTitle">Delete group</h2>
+        </div>
+        <div class="p-5 space-y-3">
+            <div class="p-3 text-xs bg-red-50 border border-red-200 text-red-700 rounded-md space-y-1">
+                <p class="font-semibold">This cannot be undone.</p>
+                <p>
+                    <span class="font-semibold" id="deleteGroupName"></span> and its project/page access
+                    settings will be permanently removed.
+                </p>
+                <p id="deleteUsersWarning" class="hidden"></p>
+            </div>
+            <div>
+                <label for="deleteConfirmInput" class="block text-[11px] font-medium text-slate-700 mb-1">
+                    Type the group name to confirm
+                </label>
+                <input id="deleteConfirmInput" type="text" autocomplete="off"
+                       class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500">
+            </div>
+            <div id="deleteError" class="hidden p-2 text-xs bg-red-50 border border-red-200 text-red-700 rounded-md"></div>
+        </div>
+        <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 rounded-b-lg">
+            <button type="button" class="px-4 py-2 bg-white text-slate-700 text-xs font-semibold rounded-md border border-slate-300 hover:bg-slate-100 transition" onclick="closeDeleteModal()">Cancel</button>
+            <button type="button" id="deleteConfirmBtn" disabled class="px-4 py-2 bg-red-600 text-white text-xs font-semibold rounded-md hover:bg-red-700 transition opacity-60 cursor-not-allowed" onclick="confirmDeleteGroup()">Delete group</button>
+        </div>
     </div>
 </div>
 
@@ -594,10 +672,200 @@ function saveGroupAccess() {
     });
 }
 
+// ---- Replicate / delete group ------------------------------------------
+const DUPLICATE_URL_TEMPLATE = "{% url 'dashboard:duplicate_group' 0 %}";
+const DELETE_URL_TEMPLATE = "{% url 'dashboard:delete_group' 0 %}";
+let pendingGroup = null;
+let groupActionBusy = false;
+
+function groupActionUrl(template, id) {
+    return template.replace(/\/0\//, `/${id}/`);
+}
+
+function getCsrfToken() {
+    return document.querySelector('[name=csrfmiddlewaretoken]')?.value ||
+           document.cookie.split('; ').find(row => row.startsWith('csrftoken='))?.split('=')[1] || '';
+}
+
+function postGroupAction(url, body) {
+    return fetch(url, {
+        method: 'POST',
+        headers: { 'X-CSRFToken': getCsrfToken() },
+        body: body || new FormData(),
+    }).then(async (response) => {
+        let data = null;
+        try { data = await response.json(); } catch (e) { /* non-JSON error page */ }
+        if (!response.ok || !data || data.status !== 'success') {
+            throw new Error((data && data.message) || 'Something went wrong. Please try again.');
+        }
+        return data;
+    });
+}
+
+function showModalError(id, message) {
+    const el = document.getElementById(id);
+    el.textContent = message;
+    el.classList.remove('hidden');
+}
+
+function setBusy(btnId, busy, idleText, busyText) {
+    groupActionBusy = busy;
+    const btn = document.getElementById(btnId);
+    btn.textContent = busy ? busyText : idleText;
+    btn.disabled = busy;
+    btn.classList.toggle('opacity-60', busy);
+    btn.classList.toggle('cursor-not-allowed', busy);
+}
+
+function openDuplicateModal(groupId, groupName, projects, pages) {
+    pendingGroup = { id: groupId, name: groupName };
+    document.getElementById('duplicateSourceName').textContent = groupName;
+    document.getElementById('duplicateCounts').textContent = `${projects} project(s), ${pages} page(s)`;
+    document.getElementById('duplicateNameInput').value = `${groupName} (Copy)`;
+    document.getElementById('duplicateError').classList.add('hidden');
+    document.getElementById('duplicateModal').classList.remove('hidden');
+    const input = document.getElementById('duplicateNameInput');
+    input.focus();
+    input.select();
+}
+
+function closeDuplicateModal() {
+    if (groupActionBusy) return;
+    document.getElementById('duplicateModal').classList.add('hidden');
+    pendingGroup = null;
+}
+
+function confirmDuplicateGroup() {
+    if (!pendingGroup || groupActionBusy) return;
+    const name = document.getElementById('duplicateNameInput').value.trim();
+    if (!name) {
+        showModalError('duplicateError', 'Please enter a name for the new group.');
+        return;
+    }
+    document.getElementById('duplicateError').classList.add('hidden');
+    const body = new FormData();
+    body.append('name', name);
+    setBusy('duplicateConfirmBtn', true, 'Replicate', 'Replicating…');
+    postGroupAction(groupActionUrl(DUPLICATE_URL_TEMPLATE, pendingGroup.id), body)
+        .then(() => { groupActionBusy = false; location.reload(); })
+        .catch(err => {
+            setBusy('duplicateConfirmBtn', false, 'Replicate', 'Replicating…');
+            showModalError('duplicateError', err.message);
+        });
+}
+
+function openDeleteModal(groupId, groupName, usersCount) {
+    pendingGroup = { id: groupId, name: groupName };
+    document.getElementById('deleteGroupName').textContent = groupName;
+    const warn = document.getElementById('deleteUsersWarning');
+    if (usersCount > 0) {
+        warn.textContent = `${usersCount} user(s) are in this group. They will stay active but will have no group, and will lose the access it gave them until you assign another group.`;
+        warn.classList.remove('hidden');
+    } else {
+        warn.classList.add('hidden');
+    }
+    const input = document.getElementById('deleteConfirmInput');
+    input.value = '';
+    updateDeleteButtonState();
+    document.getElementById('deleteError').classList.add('hidden');
+    document.getElementById('deleteModal').classList.remove('hidden');
+    input.focus();
+}
+
+function closeDeleteModal() {
+    if (groupActionBusy) return;
+    document.getElementById('deleteModal').classList.add('hidden');
+    pendingGroup = null;
+}
+
+function updateDeleteButtonState() {
+    const btn = document.getElementById('deleteConfirmBtn');
+    const matches = !!pendingGroup &&
+        document.getElementById('deleteConfirmInput').value.trim() === pendingGroup.name;
+    btn.disabled = !matches;
+    btn.classList.toggle('opacity-60', !matches);
+    btn.classList.toggle('cursor-not-allowed', !matches);
+}
+
+function confirmDeleteGroup() {
+    if (!pendingGroup || groupActionBusy) return;
+    if (document.getElementById('deleteConfirmInput').value.trim() !== pendingGroup.name) return;
+    document.getElementById('deleteError').classList.add('hidden');
+    setBusy('deleteConfirmBtn', true, 'Delete group', 'Deleting…');
+    postGroupAction(groupActionUrl(DELETE_URL_TEMPLATE, pendingGroup.id))
+        .then(() => { groupActionBusy = false; location.reload(); })
+        .catch(err => {
+            setBusy('deleteConfirmBtn', false, 'Delete group', 'Deleting…');
+            updateDeleteButtonState();
+            showModalError('deleteError', err.message);
+        });
+}
+
+document.getElementById('deleteConfirmInput').addEventListener('input', updateDeleteButtonState);
+document.getElementById('deleteConfirmInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') confirmDeleteGroup();
+});
+document.getElementById('duplicateNameInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') confirmDuplicateGroup();
+});
+
+// ---- Three-dots row menu ----------------------------------------------
+const groupMenu = document.getElementById('groupMenu');
+let menuBtn = null;
+
+function closeGroupMenu() {
+    groupMenu.classList.add('hidden');
+    if (menuBtn) menuBtn.setAttribute('aria-expanded', 'false');
+    menuBtn = null;
+}
+
+function openGroupMenu(btn) {
+    if (menuBtn === btn) { closeGroupMenu(); return; }
+    closeGroupMenu();
+    menuBtn = btn;
+    btn.setAttribute('aria-expanded', 'true');
+    groupMenu.classList.remove('hidden');
+    const r = btn.getBoundingClientRect();
+    const w = groupMenu.offsetWidth, h = groupMenu.offsetHeight;
+    // Right-align under the button; flip above it when near the bottom.
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w));
+    const top = (r.bottom + h + 8 > window.innerHeight) ? Math.max(8, r.top - h - 4) : r.bottom + 4;
+    groupMenu.style.left = `${left}px`;
+    groupMenu.style.top = `${top}px`;
+    groupMenu.querySelector('button').focus();
+}
+
+document.querySelectorAll('.group-menu-btn').forEach(btn => {
+    btn.addEventListener('click', e => { e.stopPropagation(); openGroupMenu(btn); });
+});
+
+groupMenu.addEventListener('click', e => {
+    const item = e.target.closest('[data-action]');
+    if (!item || !menuBtn) return;
+    const d = menuBtn.dataset;
+    const id = parseInt(d.groupId, 10);
+    const name = d.groupName || 'Group';
+    const action = item.dataset.action;
+    closeGroupMenu();
+    if (!Number.isFinite(id)) return;
+    if (action === 'edit') openAccessModal(id, name);
+    else if (action === 'duplicate') openDuplicateModal(id, name, d.projects || 0, d.pages || 0);
+    else if (action === 'delete') openDeleteModal(id, name, parseInt(d.users, 10) || 0);
+});
+
+document.addEventListener('click', e => {
+    if (!groupMenu.contains(e.target)) closeGroupMenu();
+});
+window.addEventListener('scroll', closeGroupMenu, true);
+window.addEventListener('resize', closeGroupMenu);
+
 // Close modal on Escape key
 document.addEventListener('keydown', function(event) {
     if (event.key === 'Escape') {
+        closeGroupMenu();
         closeAccessModal();
+        closeDuplicateModal();
+        closeDeleteModal();
     }
 });
 
@@ -609,16 +877,6 @@ document.querySelectorAll('.project-checkbox').forEach(cb => {
 // Keep section Select/Deselect labels in sync when individual pages are toggled
 document.querySelectorAll('.page-checkbox').forEach(cb => {
     cb.addEventListener('change', updateSectionToggleButtons);
-});
-
-// Open modal via buttons (avoid inline onclick)
-document.querySelectorAll('.edit-access-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-        const groupId = parseInt(btn.dataset.groupId, 10);
-        const groupName = btn.dataset.groupName || 'Group';
-        if (!Number.isFinite(groupId)) return;
-        openAccessModal(groupId, groupName);
-    });
 });
 
 // Select all pages in a section (respects current filtering/visibility)

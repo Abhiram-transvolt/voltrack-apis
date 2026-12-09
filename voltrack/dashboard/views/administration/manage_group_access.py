@@ -2,6 +2,7 @@ from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth.models import Group, User
 from django.contrib import messages
+from django.db import transaction
 from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
 import json
@@ -213,3 +214,75 @@ def create_group(request):
         messages.warning(request, f"Group '{name}' already exists.")
 
     return redirect("dashboard:manage_group_access")
+
+
+def _unique_copy_name(base):
+    """Return a Group name like 'Base (Copy)', 'Base (Copy 2)'... not yet in use."""
+    # auth Group.name is max_length=150
+    base = base[:130]
+    candidate = f"{base} (Copy)"
+    n = 2
+    while Group.objects.filter(name__iexact=candidate).exists():
+        candidate = f"{base} (Copy {n})"
+        n += 1
+    return candidate
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_http_methods(["POST"])
+def duplicate_group(request, group_id):
+    """Replicate a group's project/page access into a new group (users are not copied)."""
+    source = get_object_or_404(Group, id=group_id)
+    name = (request.POST.get("name") or "").strip() or _unique_copy_name(source.name)
+
+    if len(name) > 150:
+        return JsonResponse(
+            {"status": "error", "message": "Group name must be 150 characters or fewer."},
+            status=400,
+        )
+    if Group.objects.filter(name__iexact=name).exists():
+        return JsonResponse(
+            {"status": "error", "message": f"A group named '{name}' already exists."},
+            status=400,
+        )
+
+    with transaction.atomic():
+        new_group = Group.objects.create(name=name)
+        source_access = GroupAccess.objects.filter(group=source).first()
+        new_access = GroupAccess.objects.create(
+            group=new_group,
+            access=dict(source_access.access) if source_access and source_access.access else {},
+        )
+        if source_access:
+            new_access.projects.set(source_access.projects.all())
+            new_access.pages.set(source_access.pages.all())
+
+    print(f"[ADMIN] User {request.user.username} duplicated group {source.name} -> {new_group.name}")
+    return JsonResponse({
+        "status": "success",
+        "message": f"Group '{new_group.name}' created from '{source.name}'.",
+        "group_id": new_group.id,
+    })
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_http_methods(["POST"])
+def delete_group(request, group_id):
+    """Delete a group. Its users stay but are left without a group."""
+    group = get_object_or_404(Group, id=group_id)
+    name = group.name
+    affected = UserProfile.objects.filter(group=group).count()
+
+    with transaction.atomic():
+        # UserProfile.group is SET_NULL; GroupAccess cascades with the group.
+        # Also drop the group from auth's own user<->group relation.
+        group.user_set.clear()
+        group.delete()
+
+    print(f"[ADMIN] User {request.user.username} deleted group {name} ({affected} users unassigned)")
+    return JsonResponse({
+        "status": "success",
+        "message": f"Group '{name}' deleted. {affected} user(s) now have no group.",
+    })

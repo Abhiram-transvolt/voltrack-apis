@@ -79,6 +79,8 @@ PAGE_CODE_BY_VIEW = {
     ("dashboard", "update_group_projects"): "2004",
     ("dashboard", "update_group_pages"): "2004",
     ("dashboard", "get_group_access"): "2004",
+    ("dashboard", "duplicate_group"): "2004",
+    ("dashboard", "delete_group"): "2004",
 
     # -- Battery (codes 201/202/203/206) -------------------------------------
     ("battery", "health_overview"): "201",
