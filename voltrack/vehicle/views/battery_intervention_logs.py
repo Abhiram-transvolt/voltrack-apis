@@ -687,8 +687,10 @@ def _get_filtered_logs(request):
         'status_choices': BatteryInterventionLog._meta.get_field('status').choices,
         'severity_choices': BatteryInterventionLog._meta.get_field('severity').choices,
         # (stored value, display name) pairs: the full alarm list plus any free-text values in the data
+        # Scoped to the selected project, so another project's free-text names never show here.
         'alarm_choices': alarm_filter_options(
-            BatteryInterventionLog.objects.exclude(alarm_type__isnull=True)
+            (BatteryInterventionLog.objects.filter(depot=spv) if spv else BatteryInterventionLog.objects.all())
+            .exclude(alarm_type__isnull=True)
             .exclude(alarm_type__exact='')
             .values_list('alarm_type', flat=True)
             .distinct()

@@ -273,13 +273,20 @@ def delete_group(request, group_id):
     """Delete a group. Its users stay but are left without a group."""
     group = get_object_or_404(Group, id=group_id)
     name = group.name
-    affected = UserProfile.objects.filter(group=group).count()
+    # The SET_NULL on UserProfile.group is a queryset update, so no post_save signal fires for the
+    # members: note them now and clear their RBAC cache ourselves once the delete has committed.
+    member_ids = list(UserProfile.objects.filter(group=group).values_list("user_id", flat=True))
+    affected = len(member_ids)
 
     with transaction.atomic():
         # UserProfile.group is SET_NULL; GroupAccess cascades with the group.
         # Also drop the group from auth's own user<->group relation.
         group.user_set.clear()
         group.delete()
+    # Outside the atomic block (so it has committed); a cached entry must never outlive the group.
+    from dashboard.services.rbacService import RBACService
+    for uid in member_ids:
+        RBACService.invalidate_user_cache(uid)
 
     print(f"[ADMIN] User {request.user.username} deleted group {name} ({affected} users unassigned)")
     return JsonResponse({

@@ -68,6 +68,17 @@ class GroupReplicateDeleteTests(TestCase):
         self.assertTrue(User.objects.filter(pk=member.pk, is_active=True).exists())
         self.assertTrue(Project.objects.filter(pk=self.project.pk).exists())
 
+    def test_delete_clears_members_cached_access_immediately(self):
+        from django.core.cache import cache
+        member = User.objects.create_user("m2", password="x")
+        UserProfile.objects.filter(user=member).update(group=self.group)
+        keys = [f"rbac:access:{member.id}", f"rbac:ctx:{member.id}"]
+        for k in keys:
+            cache.set(k, "stale", 300)
+        self.assertEqual(self.client.post(_url("delete_group", self.group.id)).status_code, 200)
+        for k in keys:
+            self.assertIsNone(cache.get(k))
+
     def test_non_admins_and_get_requests_are_refused(self):
         self.client.force_login(self.plain)
         for name in ("duplicate_group", "delete_group"):

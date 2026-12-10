@@ -1118,12 +1118,14 @@
         }
 
         // Voltage is treated the same way: no IQR clip (it hid real readings). Only readings that cannot
-        // be real are dropped: the sensor's error sentinels and anything beyond a physical limit.
+        // be real are dropped: the sensor's error sentinels, anything beyond a physical limit, and
+        // 0 V / negative readings (BMS off), which would stretch the axis down to 0. Unlike current,
+        // a pack voltage is never legitimately zero or negative.
         const VOLTAGE_ERROR_VALUES = new Set([3276.7, 6553.5, 6553.6, 32767, 65535, 65536]);
         const VOLTAGE_LIMIT_V = 1000;
         function keepVoltage(arr) {
             return arr.map(v => (v !== null && v !== undefined && !isNaN(v) &&
-                (VOLTAGE_ERROR_VALUES.has(v) || Math.abs(v) > VOLTAGE_LIMIT_V)) ? null : v);
+                (VOLTAGE_ERROR_VALUES.has(v) || v <= 0 || v > VOLTAGE_LIMIT_V)) ? null : v);
         }
 
         function escHtml(val) {

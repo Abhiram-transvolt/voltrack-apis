@@ -27,7 +27,9 @@ RECURRENCE_MONTHS = 1
 # repeat must be matched across both.
 ALARM_FAMILIES = (
     frozenset({'temperature', 'temperature_overheating', 'thermal_runaway'}),
-    frozenset({'voltage_imbalance', 'soc_imbalance', 'cell_imbalance'}),
+    # Voltage and SOC imbalance are separate detectors with separate fixes, so they must not
+    # block each other; only a manual "cell imbalance" log stands in for the voltage one.
+    frozenset({'voltage_imbalance', 'cell_imbalance'}),
 )
 
 

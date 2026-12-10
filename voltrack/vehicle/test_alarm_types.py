@@ -59,6 +59,39 @@ class FilterTests(TestCase):
         # choosing an older spelling in a bookmarked link behaves the same
         self.assertEqual(BatteryInterventionLog.objects.filter(alarm_filter_q("temperature")).count(), 3)
 
+    def test_voltage_and_soc_imbalance_do_not_count_as_the_same_problem(self):
+        from vehicle.service.intervention_rules import alarm_group, open_logs_for
+        self.assertNotIn("soc_imbalance", alarm_group("voltage_imbalance"))
+        self.assertNotIn("voltage_imbalance", alarm_group("soc_imbalance"))
+        self.assertIn("cell_imbalance", alarm_group("voltage_imbalance"))
+        self.make("voltage_imbalance", "MH01AA0007")
+        self.assertEqual(open_logs_for("MH01AA0007", "soc_imbalance").count(), 0)
+        self.assertEqual(open_logs_for("MH01AA0007", "voltage_imbalance").count(), 1)
+
+    def test_filter_choices_are_scoped_to_the_selected_project(self):
+        from django.test import RequestFactory
+        from vehicle.views.battery_intervention_logs import _get_filtered_logs
+        BatteryInterventionLog.objects.create(
+            issue_reported_date=date(2026, 12, 9), vehicle_number="MH01AA0008", severity="high",
+            depot="NAGPUR", alarm_type="Nagpur only noise")
+        BatteryInterventionLog.objects.create(
+            issue_reported_date=date(2026, 12, 9), vehicle_number="MH01AA0009", severity="high",
+            depot="ULTRATECH", alarm_type="Ultratech only noise")
+        request = RequestFactory().get("/")
+        request.session = {"selected_project": "NAGPUR"}
+        values = {v for v, _ in _get_filtered_logs(request)["alarm_choices"]}
+        self.assertIn("Nagpur only noise", values)
+        self.assertNotIn("Ultratech only noise", values)
+
+    def test_edit_form_knows_every_listed_alarm_type(self):
+        import pathlib
+        from vehicle.alarm_types import ALARM_TYPE_CHOICES
+        html = (pathlib.Path(__file__).parent / "templates/vehicle/battery_intervention_logs.html").read_text(encoding="utf-8")
+        block = html[html.index("const knownAlarmTypes"):]
+        block = block[:block.index("]);")]
+        for value, _ in ALARM_TYPE_CHOICES:
+            self.assertIn(f"'{value}'", block)
+
     def test_free_text_filters_by_itself(self):
         self.make("battery", "MH01AA0005")
         self.make("bms_fault", "MH01AA0006")
