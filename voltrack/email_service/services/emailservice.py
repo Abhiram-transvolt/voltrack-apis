@@ -633,6 +633,60 @@ class CNSEmailService:
             recipients=recipients,
         )
 
+    def send_no_access_login_alert(
+        self, user, is_first_login: bool = False, ip: str = "", user_agent: str = ""
+    ) -> Dict[str, Any]:
+        """Tell the admins that someone signed in with Microsoft but has no project access."""
+        if not self.access_key:
+            return {"success": False, "error": "CNS access key not configured"}
+
+        recipients = list(getattr(settings, "NO_ACCESS_LOGIN_ALERT_RECIPIENTS", []) or [])
+        if not recipients:
+            return {"success": False, "error": "No recipients configured for no-access login alert"}
+
+        name = _person_name(user)
+        email = _text_or_unavailable(user.email)
+        username = _text_or_unavailable(user.username)
+        when = self._format_datetime_ist(timezone.now())
+        kind = "First-time sign-in" if is_first_login else "Repeat sign-in"
+
+        rows = [
+            ("Name", name),
+            ("Email", email),
+            ("Username", username),
+            ("Sign-in method", "Microsoft"),
+            ("Attempt", kind),
+            ("Time (IST)", when),
+            ("IP address", ip or NAME_UNAVAILABLE),
+            ("Browser", user_agent or NAME_UNAVAILABLE),
+        ]
+        rows_html = "".join(
+            f'<tr><td style="padding:8px 12px;color:#6b7280;border-bottom:1px solid #e5e7eb;width:150px;">{escape(label)}</td>'
+            f'<td style="padding:8px 12px;color:#111827;border-bottom:1px solid #e5e7eb;word-break:break-word;">{escape(str(value))}</td></tr>'
+            for label, value in rows
+        )
+        content = f"""
+            <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+                <div style="background:#fffbeb;padding:16px 20px;border-left:4px solid #d97706;margin-bottom:20px;">
+                    <h2 style="color:#b45309;margin:0 0 6px 0;">Sign-in without access</h2>
+                    <p style="margin:0;color:#374151;">
+                        {escape(name)} ({escape(email)}) signed in to Voltrack with Microsoft but has not been
+                        given access to any project. Assign them to a group in Administration if they should have access.
+                    </p>
+                </div>
+                <table style="width:100%;border-collapse:collapse;font-size:14px;">{rows_html}</table>
+                <p style="margin-top:20px;font-size:12px;color:#9ca3af;text-align:center;">
+                    Automated notification from Voltrack. Repeat attempts by the same person are sent at most once a day.
+                </p>
+            </div>
+        """
+        subject = f"[Voltrack] Sign-in without access: {name if name != NAME_UNAVAILABLE else email}"
+        payload = self._build_payload(recipients, [], [], subject, content)
+        return self._make_request(payload)
+
+    def send_no_access_login_alert_async(self, user, **kwargs) -> Dict[str, Any]:
+        return self._queue_email(self.send_no_access_login_alert, user, **kwargs)
+
     def send_feedback_notification(self, feedback_instance) -> Dict[str, Any]:
         """
         Send notification email when new feedback is submitted

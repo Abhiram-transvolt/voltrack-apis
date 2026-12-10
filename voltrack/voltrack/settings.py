@@ -243,6 +243,16 @@ MICROSOFT_REDIRECT_URI = os.getenv("MICROSOFT_REDIRECT_URI")
 MICROSOFT_SCOPE = ["User.Read"]
 CNS_ACCESS_KEY = os.getenv("CNS_ACCESS_KEY")
 CNS_BASE_URL = os.getenv("CNS_BASE_URL")
+# Who is told when someone signs in with Microsoft but has no project access yet.
+# Override with a comma-separated NO_ACCESS_LOGIN_ALERT_RECIPIENTS env var.
+NO_ACCESS_LOGIN_ALERT_RECIPIENTS = [
+    e.strip()
+    for e in os.getenv(
+        "NO_ACCESS_LOGIN_ALERT_RECIPIENTS",
+        "divyansh.p@transvolt.in,kashish.s@transvolt.in,parth.d@transvolt.in",
+    ).split(",")
+    if e.strip()
+]
 VOLTRACK_API_BASE_URL = os.getenv("VOLTRACK_API_BASE_URL")
 VOLTRACK_API_TOKEN = os.getenv("VOLTRACK_API_TOKEN")
 SESSION_COOKIE_AGE = 24 * 60 * 60
