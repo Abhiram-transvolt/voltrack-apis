@@ -266,6 +266,36 @@ def microsoft_login(request):
         return redirect("dashboard:login")
 
 
+NO_ACCESS_ALERT_COOLDOWN_SECONDS = 24 * 60 * 60
+
+
+def _alert_if_no_access(request, user, is_first_login: bool) -> None:
+    """Email the admins when a Microsoft sign-in belongs to someone with no project access.
+
+    Sent at most once per user per day so a person retrying does not flood the inbox. Never
+    raises: a failed alert must not break the sign-in.
+    """
+    try:
+        from ..services.rbacService import RBACService
+
+        RBACService.invalidate_user_cache(user.id)
+        fresh = User.objects.get(pk=user.pk)  # no cached profile from earlier in the request
+        if len(RBACService.get_user_projects(fresh)) > 0:
+            return
+        if not cache.add(f"no-access-login-alert:{user.id}", 1, NO_ACCESS_ALERT_COOLDOWN_SECONDS):
+            return
+        cns_email_service.send_no_access_login_alert_async(
+            user,
+            is_first_login=is_first_login,
+            ip=_reset_client_ip(request),
+            user_agent=(request.META.get("HTTP_USER_AGENT") or "")[:300],
+        )
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("No-access login alert failed for user %s", getattr(user, "id", None))
+
+
 def microsoft_callback(request):
     """Handle Microsoft OAuth callback"""
     code = request.GET.get("code")
@@ -289,8 +319,10 @@ def microsoft_callback(request):
     success, message, user = microsoft_auth_service.process_callback(code)
 
     if success and user:
+        is_first_login = user.last_login is None
         # Use session_login() to register the new session in cache for single-session enforcement
         session_login(request, user)
+        _alert_if_no_access(request, user, is_first_login)
         messages.success(request, message)
         return redirect("dashboard:dashboard")
     else:

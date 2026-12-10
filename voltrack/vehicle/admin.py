@@ -7,6 +7,7 @@ from .models.batteryInterventionLogs import (
     BatteryInterventionAttachment,
     BatteryInterventionLog,
     InterventionAutoCloseRule,
+    InterventionDetectionRule,
     InterventionStatusChange,
 )
 from .models.resolver_name import ResolverName
@@ -245,6 +246,26 @@ class BatteryInterventionLogAdmin(ImportExportModelAdmin):
         self.message_user(request, f'{updated} alarm(s) marked as closed.')
 
     mark_as_closed.short_description = 'Mark selected as Closed'
+
+
+# -------------------- INTERVENTION AUTO-DETECTION RULE (singleton) --------------------
+@admin.register(InterventionDetectionRule)
+class InterventionDetectionRuleAdmin(admin.ModelAdmin):
+    """Thresholds the daily auto-scan uses. Changes apply from the next run."""
+
+    list_display = ('window_days', 'jump_drop_threshold', 'voltage_diff_threshold', 'top_n_per_alarm', 'updated_by', 'updated_at')
+    fields = ('window_days', 'jump_drop_threshold', 'voltage_diff_threshold', 'top_n_per_alarm', 'updated_by', 'updated_at')
+    readonly_fields = ('updated_by', 'updated_at')
+
+    def has_add_permission(self, request):
+        return not InterventionDetectionRule.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def save_model(self, request, obj, form, change):
+        obj.updated_by = request.user
+        obj.save()
 
 
 # -------------------- INTERVENTION AUTO-CLOSE RULE (singleton) --------------------

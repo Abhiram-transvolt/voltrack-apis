@@ -27,8 +27,29 @@ RECURRENCE_MONTHS = 1
 # repeat must be matched across both.
 ALARM_FAMILIES = (
     frozenset({'temperature', 'temperature_overheating', 'thermal_runaway'}),
-    frozenset({'voltage_imbalance', 'soc_imbalance', 'cell_imbalance'}),
+    # Voltage and SOC imbalance are separate detectors with separate fixes, so they must not
+    # block each other; only a manual "cell imbalance" log stands in for the voltage one.
+    frozenset({'voltage_imbalance', 'cell_imbalance'}),
 )
+
+
+# Display names come from the one alarm list (vehicle/alarm_types.py); re-exported for existing imports.
+from vehicle.alarm_types import (  # noqa: E402,F401
+    ALARM_LABELS,
+    alarm_filter_options,
+    alarm_label,
+    alarm_spellings,
+    normalise_alarm,
+)
+
+
+def alarm_filter_q(value, field='alarm_type'):
+    """Match rows for the chosen alarm however it is spelled in the data (stored value, display name or
+    an older spelling), so a filter on 'Temperature/Overheating' also finds rows saved as 'temperature'."""
+    q = Q(pk__in=[])
+    for spelling in alarm_spellings(value) or [value]:
+        q |= Q(**{f'{field}__iexact': spelling})
+    return q
 
 
 def normalise_vehicle(value):
@@ -84,6 +105,37 @@ def recurrence_count(vehicle_number, alarm, ref_date=None, exclude_pk=None):
     if exclude_pk:
         qs = qs.exclude(pk=exclude_pk)
     return qs.count()
+
+
+def open_logs_for(vehicle_number, alarm, include_closed=False):
+    """Logs for this vehicle whose alarm is the same problem as ``alarm`` (any name in its family).
+    By default only open ones; ``include_closed=True`` returns every status so the caller can filter."""
+    group = alarm_group(alarm)
+    if not vehicle_number or not group:
+        return BatteryInterventionLog.objects.none()
+    qs = with_alarm_key(vehicle_logs(vehicle_number)).filter(_alarm_key__in=group)
+    if not include_closed:
+        qs = qs.exclude(status__in=BatteryInterventionLog.RESOLUTION_STATUSES)
+    return qs
+
+
+def last_resolved_occurrence(vehicle_number, alarm, ref_date, exclude_pk=None):
+    """Most recent resolved/closed log of the same problem on this vehicle, resolved within the
+    recurrence window before ``ref_date`` (None when there is none). Used to link a repeat to its origin."""
+    group = alarm_group(alarm)
+    if not vehicle_number or not group or not ref_date:
+        return None
+    start = recurrence_start(ref_date)
+    qs = with_alarm_key(vehicle_logs(vehicle_number)).filter(
+        _alarm_key__in=group,
+        status__in=BatteryInterventionLog.RESOLUTION_STATUSES,
+    ).filter(
+        Q(issue_resolved_date__gte=start, issue_resolved_date__lte=ref_date)
+        | Q(issue_resolved_date__isnull=True, resolved_at__date__gte=start, resolved_at__date__lte=ref_date)
+    )
+    if exclude_pk:
+        qs = qs.exclude(pk=exclude_pk)
+    return qs.order_by('-issue_resolved_date', '-id').first()
 
 
 def overdue_logs(today=None):
@@ -179,6 +231,7 @@ RISK_DEFAULTS_BY_ALARM = {
     'temperature': {**_THERMAL, 'likelihood': 3, 'severity': 4, 'detectability': 2},
     'bms_fault': {'hazard_type': 'bms_failure', 'hazard_scope': 'vehicle', 'likelihood': 3, 'severity': 3, 'detectability': 3},
     'cell_imbalance': _IMBALANCE,
+    'soc_jump_drop': {'hazard_type': 'bms_failure', 'hazard_scope': 'vehicle', 'likelihood': 3, 'severity': 3, 'detectability': 3},
     'voltage_imbalance': _IMBALANCE,
     'soc_imbalance': _IMBALANCE,
     'overcharge': {'hazard_type': 'overcharge', 'hazard_scope': 'pack', 'likelihood': 2, 'severity': 4, 'detectability': 2},

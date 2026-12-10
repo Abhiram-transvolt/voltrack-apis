@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 class Command(BaseCommand):
-    help = "Auto-close 'Resolved' battery intervention logs older than the configured rule window."
+    help = "Auto-close 'Resolved' battery intervention logs older than the configured rule window (after their effectiveness review date; never if marked Ineffective)."
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -48,6 +48,11 @@ class Command(BaseCommand):
         qs = BatteryInterventionLog.objects.filter(status='resolved').filter(
             Q(resolved_at__lte=cutoff) | Q(resolved_at__isnull=True, updated_at__lte=cutoff)
         )
+
+        # Don't close a fix before its effectiveness review has had a chance to happen, and never
+        # close one that has been found not to work (it needs a person, not a timer).
+        today = timezone.localdate()
+        qs = qs.exclude(effectiveness_check='ineffective').exclude(effectiveness_review_date__gt=today)
 
         if dry_run:
             for log in qs:

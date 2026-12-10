@@ -23,6 +23,7 @@ from reports.models.report_export_job import ReportExportJob
 from reports.report_exports import JOB_BUILT_TYPES, REPORT_TYPES
 from reports.tasks import enqueue_report_export
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
+from vehicle.service.intervention_rules import alarm_filter_options, alarm_filter_q, alarm_label, normalise_alarm
 from vehicle.models.capa_action import CAPAAction
 from vehicle.models.risk_assesment import RiskAssessment
 from vehicle.models.lesson_learned import LessonsLearned
@@ -62,7 +63,7 @@ def _apply_filters(qs, request):
     if severity_filter:
         qs = qs.filter(severity=severity_filter)
     if alarm_filter:
-        qs = qs.filter(alarm_type__icontains=alarm_filter)
+        qs = qs.filter(alarm_filter_q(alarm_filter))
     if date_from:
         qs = qs.filter(issue_reported_date__gte=date_from)
     if date_to:
@@ -516,11 +517,12 @@ def battery_intervention_report(request):
 
 
     # ── Filter choices ─────────────────────────────────────────────────────
-    all_alarms = (
+    # (stored value, display name) pairs: the full alarm list plus any free-text values in the data
+    all_alarms = alarm_filter_options(
         base_qs
         .exclude(alarm_type__isnull=True).exclude(alarm_type='')
         .values_list('alarm_type', flat=True)
-        .distinct().order_by('alarm_type')
+        .distinct()
     )
 
     # ── Pagination (25 rows per page) — sorted by date, then criticality ───
@@ -583,7 +585,7 @@ def battery_intervention_report(request):
         # Filter state
         'status_filter':   request.GET.get('status', ''),
         'severity_filter': request.GET.get('severity', ''),
-        'alarm_filter':    request.GET.get('alarm_type', ''),
+        'alarm_filter':    normalise_alarm(request.GET.get('alarm_type', '')),
         'date_from':       request.GET.get('date_from', ''),
         'date_to':         request.GET.get('date_to', ''),
         'search':          request.GET.get('search', ''),
@@ -732,6 +734,7 @@ def _serialize_logs(qs):
             'status':              log.get_status_display(),
             'status_key':          log.status,
             'alarm_type':          log.alarm_type or '',
+            'alarm_type_label':    alarm_label(log.alarm_type),
             'issue':               log.issue or '',
             'cause':               log.cause or '',
             'solution':            log.solution or '',

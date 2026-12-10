@@ -19,6 +19,7 @@ from battery.config.config import (
 )
 from dashboard.services.rbacService import RBACService
 from dashboard.spv_registry import bms_api_for, twins_spv_for
+from vehicle.alarm_types import alarm_label
 
 logger = logging.getLogger(__name__)
 
@@ -473,6 +474,7 @@ def fetch_intervention_logs_for_vehicle(registration_number, start_date, end_dat
                 'issue': log['issue'] or 'No description',
                 'severity': log['severity'],
                 'alarm_type': log['alarm_type'],
+                'alarm_type_label': alarm_label(log['alarm_type']),
                 'status': log.get('status'),
                 'cause': log.get('cause') or '',
                 'solution': log.get('solution') or '',

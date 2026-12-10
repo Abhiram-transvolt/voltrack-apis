@@ -329,8 +329,8 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
                     <label class="block text-xs font-medium text-gray-600 mb-1">Alarm Type</label>
                     <select name="alarm_type" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-500">
                         <option value="">All</option>
-                        {% for alarm in all_alarms %}
-                        <option value="{{ alarm }}" {% if alarm_filter == alarm %}selected{% endif %}>{{ alarm }}</option>
+                        {% for value, text in all_alarms %}
+                        <option value="{{ value }}" {% if alarm_filter == value %}selected{% endif %}>{{ text }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -1517,7 +1517,7 @@ function renderDrillTable(logs) {
             <td class="whitespace-nowrap text-xs">${log.issue_reported_date}</td>
             <td>${sevBadgeHtml(log.severity_key, log.severity)}</td>
             <td>${statusBadgeHtml(log.status_key, log.status)}</td>
-            <td class="text-xs">${log.alarm_type || '<span class="num-dim">—</span>'}</td>
+            <td class="text-xs">${escHtml(log.alarm_type_label || log.alarm_type || '') || '<span class="num-dim">—</span>'}</td>
             <td class="text-xs max-w-[200px] truncate" title="${escHtml(log.issue)}">${log.issue ? log.issue.substring(0, 80) + (log.issue.length > 80 ? '…' : '') : '<span class="num-dim">—</span>'}</td>
             <td class="text-right text-xs">${log.downtime_hours !== null && log.downtime_hours !== undefined ? log.downtime_hours + ' h' : '<span class="num-dim">—</span>'}</td>
             <td class="text-xs">${log.reported_by || '<span class="num-dim">—</span>'}</td>
@@ -1597,7 +1597,7 @@ function openIncidentDetail(idx) {
             ${log.vehicle_number ? `<div><p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-0.5">Vehicle</p><p class="text-sm text-gray-800 font-mono font-semibold" data-vehicle-number="${escHtml(log.vehicle_number)}">${escHtml(log.vehicle_number)}</p></div>` : ''}
             ${field('Depot / Project', [log.depot, log.project_depot].filter(Boolean).join(' / '))}
             ${field('Vehicle Model', log.vehicle_model)}
-            ${field('Alarm Type', log.alarm_type)}
+            ${field('Alarm Type', log.alarm_type_label || log.alarm_type)}
             ${field('Downtime', log.downtime_hours !== null && log.downtime_hours !== undefined ? log.downtime_hours + ' hrs' : '')}
             ${field('Reported By', log.reported_by)}
             ${field('Resolved By', log.resolved_by)}

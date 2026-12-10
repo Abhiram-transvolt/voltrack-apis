@@ -957,7 +957,7 @@
         }
 
         function downloadPackWiseData(filename) {
-            // Raw values: the voltage/current outlier filter is deliberately not applied to exports.
+            // Raw values: the voltage/current sensor-error filter is deliberately not applied to exports.
             const csv = buildPackWiseCsv(masterTS, {
                 A: { temp: masterPackTempA, soc: masterPackSocA, volt: masterPackVoltA, curr: masterPackCurrA },
                 B: { temp: masterPackTempB, soc: masterPackSocB, volt: masterPackVoltB, curr: masterPackCurrB },
@@ -1107,20 +1107,6 @@
             return isoStrings.map((t, i) => ({ x: new Date(t), y: cleaned[i] }));
         }
 
-        // IQR clip for VOLTAGE series: drops sensor glitches (e.g. a 6553.5 V reading) that
-        // would otherwise stretch the y-axis and flatten the real line.
-        function removeOutliers(arr) {
-            const vals = arr.filter(v => v !== null && v !== undefined && !isNaN(v));
-            if (vals.length < 4) return arr;
-            const sorted = [...vals].sort((a, b) => a - b);
-            const q1 = sorted[Math.floor(sorted.length * 0.25)];
-            const q3 = sorted[Math.floor(sorted.length * 0.75)];
-            const iqr = q3 - q1;
-            const lo = q1 - 1.5 * iqr;
-            const hi = q3 + 1.5 * iqr;
-            return arr.map(v => (v !== null && v !== undefined && !isNaN(v) && (v < lo || v > hi)) ? null : v);
-        }
-
         // Current is not IQR-clipped (that hid real charging/discharging current, about 15-20% of
         // points). Only readings that cannot be real are dropped: the sentinel values a sensor
         // sends on error (int16/uint16 limits, scaled by 0.1) and anything beyond a physical limit.
@@ -1129,6 +1115,17 @@
         function keepCurrent(arr) {
             return arr.map(v => (v !== null && v !== undefined && !isNaN(v) &&
                 (CURRENT_ERROR_VALUES.has(v) || Math.abs(v) > CURRENT_LIMIT_A)) ? null : v);
+        }
+
+        // Voltage is treated the same way: no IQR clip (it hid real readings). Only readings that cannot
+        // be real are dropped: the sensor's error sentinels, anything beyond a physical limit, and
+        // 0 V / negative readings (BMS off), which would stretch the axis down to 0. Unlike current,
+        // a pack voltage is never legitimately zero or negative.
+        const VOLTAGE_ERROR_VALUES = new Set([3276.7, 6553.5, 6553.6, 32767, 65535, 65536]);
+        const VOLTAGE_LIMIT_V = 1000;
+        function keepVoltage(arr) {
+            return arr.map(v => (v !== null && v !== undefined && !isNaN(v) &&
+                (VOLTAGE_ERROR_VALUES.has(v) || v <= 0 || v > VOLTAGE_LIMIT_V)) ? null : v);
         }
 
         function escHtml(val) {
@@ -1299,7 +1296,7 @@
                 <div class="flex flex-wrap items-center gap-2 mb-2">
                     <span class="text-xs font-mono text-gray-600">#${escHtml(log.issue_id || '-')}</span>
                     <span class="text-xs px-2 py-0.5 rounded-full ${severityBadgeClass(log.severity)}">${escHtml(log.severity || 'unknown')}</span>
-                    <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">${escHtml(log.alarm_type || 'other')}</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">${escHtml(log.alarm_type_label || log.alarm_type || 'Other')}</span>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">${escHtml(log.status || 'open')}</span>
                 </div>
                 <div class="text-sm text-gray-700 space-y-1">
@@ -1420,12 +1417,12 @@
         function recomputeOverheat() {
             // Like the line itself, the temp series carries interspersed nulls
             // (series are sampled at different cadences — see _isSeriesGap). A null
-            // must NOT break the hot band, otherwise a dense >40 day renders as many
+            // must NOT break the hot band, otherwise a dense ≥40 day renders as many
             // thin striped bands instead of one continuous block. Only a genuine
-            // reading ≤40, or a real time gap, ends a band.
+            // reading below 40, or a real time gap, ends a band.
             overheatRanges = [];
             let startMS = null;     // start of the current hot band
-            let lastHotMS = null;   // ms of the most recent real reading still >40
+            let lastHotMS = null;   // ms of the most recent real reading still ≥40
             for (let i = 0; i < masterTS.length; i++) {
                 const temp = masterTH[i];
                 const ms = new Date(masterTS[i]).getTime();
@@ -1436,7 +1433,7 @@
                     startMS = null;
                 }
                 if (temp == null) continue;   // missing reading — leave the band as-is
-                if (temp > 40) {
+                if (temp >= 40) {
                     if (startMS === null) startMS = ms;
                     lastHotMS = ms;
                 } else if (startMS !== null) {
@@ -2315,7 +2312,7 @@
         function applyToChartsFirstLoad() {
             LARGE = masterTS.length > 120;
             if (masterTS.length !== _lastDataLen) {
-                _cachedVoltClean = removeOutliers(ns(masterVolt));
+                _cachedVoltClean = keepVoltage(ns(masterVolt));
                 _cachedCurrClean = keepCurrent(ns(masterCurr));
                 _lastDataLen = masterTS.length;
             }
@@ -2365,7 +2362,7 @@
 
             LARGE = masterTS.length > 120;
             if (masterTS.length !== _lastDataLen) {
-                _cachedVoltClean = removeOutliers(ns(masterVolt));
+                _cachedVoltClean = keepVoltage(ns(masterVolt));
                 _cachedCurrClean = keepCurrent(ns(masterCurr));
                 _lastDataLen = masterTS.length;
             }
@@ -2431,7 +2428,7 @@
                 ];
                 vcPacks.forEach(([chart, voltArr, currArr]) => {
                     if (!chart) return;
-                    chart.data.datasets[0].data = toXY(masterTS, removeOutliers(ns(voltArr)));
+                    chart.data.datasets[0].data = toXY(masterTS, keepVoltage(ns(voltArr)));
                     chart.data.datasets[1].data = toXY(masterTS, keepCurrent(ns(currArr)));
                     const xMin = mainChart.options.scales.x.min;
                     const xMax = mainChart.options.scales.x.max;
@@ -2788,7 +2785,7 @@
                     if (!ch) return;
                     const voltArr = [masterPackVoltA, masterPackVoltB, masterPackVoltC][i];
                     const currArr = [masterPackCurrA, masterPackCurrB, masterPackCurrC][i];
-                    ch.data.datasets[0].data = toXY(masterTS, removeOutliers(ns(voltArr)));
+                    ch.data.datasets[0].data = toXY(masterTS, keepVoltage(ns(voltArr)));
                     ch.data.datasets[1].data = toXY(masterTS, keepCurrent(ns(currArr)));
                     if (vMin !== undefined) { ch.options.scales.x.min = vMin; ch.options.scales.x.max = vMax; }
                     ch.update('none');
@@ -2860,7 +2857,7 @@
                 ],
                 data: {
                     datasets: [
-                        { label: label + ' Voltage (V)', data: toXY(masterTS, removeOutliers(ns(voltArr))), borderColor: voltColor, backgroundColor: 'rgba(179,157,219,0.07)', fill: true, tension: 0.3, pointRadius: 0, borderWidth: 1.5, yAxisID: 'yVolt', spanGaps: true, segment: { borderColor: ctx => gapSegmentColor(ctx, voltColor), borderDash: ctx => gapSegmentDash(ctx) } },
+                        { label: label + ' Voltage (V)', data: toXY(masterTS, keepVoltage(ns(voltArr))), borderColor: voltColor, backgroundColor: 'rgba(179,157,219,0.07)', fill: true, tension: 0.3, pointRadius: 0, borderWidth: 1.5, yAxisID: 'yVolt', spanGaps: true, segment: { borderColor: ctx => gapSegmentColor(ctx, voltColor), borderDash: ctx => gapSegmentDash(ctx) } },
                         { label: label + ' Current (A)', data: toXY(masterTS, keepCurrent(ns(currArr))), borderColor: currColor, backgroundColor: 'transparent', tension: 0.3, pointRadius: 0, borderWidth: 1.5, yAxisID: 'yCurr', spanGaps: true, segment: { borderColor: ctx => gapSegmentColor(ctx, currColor), borderDash: ctx => gapSegmentDash(ctx) } },
                     ]
                 },

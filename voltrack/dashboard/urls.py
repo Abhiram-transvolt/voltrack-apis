@@ -29,6 +29,8 @@ from .views.administration.manage_group_access import (
     update_group_projects,
     update_group_pages,
     get_group_access,
+    duplicate_group,
+    delete_group,
 )
 from .project_routing import build_project_prefixed_path
 from .views.utils import set_project
@@ -164,6 +166,8 @@ urlpatterns = [
     path("administration/update-group-projects/<int:group_id>/", update_group_projects, name="update_group_projects"),
     path("administration/update-group-pages/<int:group_id>/", update_group_pages, name="update_group_pages"),
     path("administration/get-group-access/<int:group_id>/", get_group_access, name="get_group_access"),
+    path("administration/manage-group-access/<int:group_id>/duplicate/", duplicate_group, name="duplicate_group"),
+    path("administration/manage-group-access/<int:group_id>/delete/", delete_group, name="delete_group"),
     path("administration/feedback/", admin_feedback_list, name="admin_feedback_list"),
     path(
         "administration/feedback/<int:feedback_id>/update-status/",
