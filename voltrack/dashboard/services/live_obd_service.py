@@ -19,6 +19,8 @@ import requests
 from django.conf import settings
 from django.core.cache import cache
 
+from dashboard.services import swr_cache
+
 logger = logging.getLogger(__name__)
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -29,12 +31,16 @@ IST = ZoneInfo("Asia/Kolkata")
 # alert state (duration) and (b) reject sensor noise by comparing each new
 # reading against the recent trend.
 EVENT_TTL_SECONDS = 3600  # 1 hour
-# Short cache on the raw upstream response so bursts of refreshes/users don't
-# hammer the TWINS API. The frontend only refreshes every 5 minutes anyway.
+# How long the raw upstream response counts as current. Older than this, the last snapshot
+# is still served at once and refreshed in the background (see services/swr_cache.py), so a
+# poll never waits on the slow upstream call.
 RAW_TTL_SECONDS = 60
-# Longer-lived fallback: the last feed that came back OK, so a transient TWINS
-# timeout serves the last-known snapshot instead of blanking the page.
+# The snapshot is kept this long: it is what a failed upstream call falls back to, so a
+# transient TWINS timeout serves the last-known state instead of blanking the page.
 LAST_GOOD_TTL_SECONDS = 1800  # 30 min
+# Oldest snapshot that may still be shown as "live" while a refresh runs. Beyond this the
+# request waits for fresh data instead.
+MAX_STALE_SECONDS = 600  # 10 min
 
 # ── Temporal (cache-based) noise filtering ───────────────────────────────────
 # Static range filtering (see *_PLAUSIBLE_* below) catches absurd values, but a
@@ -198,41 +204,18 @@ def _format_span(first_ts, last_ts):
         return "-"
 
 
-def fetch_latest_points_obd(vendor, spv, timeout=None):
-    """
-    Fetch the TWINS latest_points_obd feed, returning {reg: reading} (latest point
-    per vehicle).
-
-    Resilience: on a transient upstream failure (read timeout, connection error)
-    we fall back to the last snapshot that came back OK (kept for 30 min) so the
-    live pages keep showing the last-known state instead of blanking. Only when
-    there is no last-good snapshot at all does the error propagate.
-    """
+def _fetch_latest_points_obd_upstream(vendor, spv, timeout):
+    """One call to the TWINS latest_points_obd feed -> {reg: latest reading}. May raise."""
     base = getattr(settings, "TWINS_API_URL", None)
     token = getattr(settings, "TWINS_API_TOKEN", None)
     if not base:
         raise requests.exceptions.RequestException("TWINS_API_URL not configured")
-    if timeout is None:
-        timeout = getattr(settings, "TWINS_OBD_TIMEOUT", 20)
-
-    cache_key = f"live_obd_raw_{vendor}_{spv}"
-    last_good_key = f"live_obd_last_good_{vendor}_{spv}"
-    cached = cache.get(cache_key)
-    if cached is not None:
-        return cached
 
     url = f"{base.rstrip('/')}/latest_points_obd"
     headers = {"Authorization": f"Bearer {token}"} if token else None
-    try:
-        resp = requests.get(url, params={"vendor": vendor, "spv": spv}, headers=headers, timeout=timeout)
-        resp.raise_for_status()
-        vehicles_raw = resp.json().get("vehicles", {}) or {}
-    except requests.exceptions.RequestException:
-        stale = cache.get(last_good_key)
-        if stale is not None:
-            logger.warning("TWINS latest_points_obd fetch failed for %s/%s; serving last-good snapshot.", vendor, spv)
-            return stale
-        raise
+    resp = requests.get(url, params={"vendor": vendor, "spv": spv}, headers=headers, timeout=timeout)
+    resp.raise_for_status()
+    vehicles_raw = resp.json().get("vehicles", {}) or {}
 
     flattened = {}
     for reg, points in vehicles_raw.items():
@@ -244,10 +227,32 @@ def fetch_latest_points_obd(vendor, spv, timeout=None):
             reading = None
         if reading:
             flattened[reg] = reading
-
-    cache.set(cache_key, flattened, RAW_TTL_SECONDS)
-    cache.set(last_good_key, flattened, LAST_GOOD_TTL_SECONDS)
     return flattened
+
+
+def fetch_latest_points_obd(vendor, spv, timeout=None):
+    """
+    Fetch the TWINS latest_points_obd feed, returning {reg: reading} (latest point
+    per vehicle).
+
+    The upstream call is slow (seconds, up to ``timeout``), so it goes through
+    ``swr_cache.cached_fetch``: a snapshot younger than RAW_TTL_SECONDS is returned as is;
+    an older one (up to MAX_STALE_SECONDS) is returned at once while ONE background refresh
+    updates it; with nothing usable cached, one request fetches and the others wait for it.
+    On an upstream failure the last snapshot (kept LAST_GOOD_TTL_SECONDS) is served, and only
+    when there is none does the error propagate.
+    """
+    if timeout is None:
+        timeout = getattr(settings, "TWINS_OBD_TIMEOUT", 20)
+    return swr_cache.cached_fetch(
+        f"live_obd_snapshot_{vendor}_{spv}",
+        lambda: _fetch_latest_points_obd_upstream(vendor, spv, timeout),
+        fresh_ttl=RAW_TTL_SECONDS,
+        stale_ttl=LAST_GOOD_TTL_SECONDS,
+        max_stale=MAX_STALE_SECONDS,
+        lock_ttl=timeout + 10,
+        wait=timeout + 5,
+    )
 
 
 def _latest_cached_reading(history):

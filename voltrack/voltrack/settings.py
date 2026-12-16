@@ -158,6 +158,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # Answers /health/live/ and /health/ready/ before anything else runs (see voltrack/health.py).
+    "voltrack.health.HealthCheckMiddleware",
     # Compress responses (a 600 KB page becomes roughly 70 KB). First, so it sees the final response.
     "django.middleware.gzip.GZipMiddleware",
     "django.middleware.security.SecurityMiddleware",

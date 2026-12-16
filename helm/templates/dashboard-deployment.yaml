@@ -71,9 +71,13 @@ spec:
           resources:
 {{ toYaml .Values.resources.dashboard | indent 12 }}
 
+          # /health/live/ answers without touching the database or Redis, so an outage of either
+          # never restarts healthy pods. /health/ready/ checks the database (Redis is degraded, not
+          # fatal) and takes a pod out of rotation when it cannot serve. Both are in voltrack/health.py;
+          # an image older than that has neither path, so do not roll this chart back onto one.
           livenessProbe:
             httpGet:
-              path: /login/
+              path: /health/live/
               port: {{ .Values.service.port }}
             initialDelaySeconds: 60
             periodSeconds: 10
@@ -82,7 +86,7 @@ spec:
 
           readinessProbe:
             httpGet:
-              path: /login/
+              path: /health/ready/
               port: {{ .Values.service.port }}
             initialDelaySeconds: 60
             periodSeconds: 5
