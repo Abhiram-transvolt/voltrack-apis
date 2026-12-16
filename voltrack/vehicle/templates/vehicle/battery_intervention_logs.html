@@ -790,7 +790,7 @@
                     <col style="width:3%"><col style="width:148px"><col style="width:8%"><col style="width:11%">
                     <col class="max-[1535px]:hidden" style="width:6%"><col class="max-[1279px]:hidden" style="width:8%"><col style="width:10%"><col>
                     <col class="max-[1365px]:hidden" style="width:4%"><col style="width:8%"><col style="width:120px"><col style="width:8%">
-                    <col style="width:56px">
+                    <col style="width:84px">
                 </colgroup>
                 <thead class="bg-gray-50">
                     <tr>
@@ -840,7 +840,7 @@
                             <a href="?{% if sort_query_string %}{{ sort_query_string }}&{% endif %}sort=reported_by&dir={% if sort_key == 'reported_by' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}"
                                 class="flex items-center gap-1 hover:bg-gray-100 -mx-2 -my-2 px-2 py-2" title="Sort by Reported By" onclick="showLoading()">Reported By <span class="{% if sort_key == 'reported_by' %}text-orange-600{% else %}text-gray-400{% endif %}">{% if sort_key == 'reported_by' %}{% if sort_dir == 'asc' %}↑{% else %}↓{% endif %}{% else %}⇅{% endif %}</span></a>
                         </th>
-                        <th class="px-2 py-2 text-left font-medium text-gray-500 uppercase tracking-wider">
+                        <th class="px-2 py-2 text-center font-medium text-gray-500 uppercase tracking-wider">
                             Actions
                         </th>
                     </tr>
@@ -1896,7 +1896,7 @@
                 document.getElementById('modalVehicle').setAttribute('data-vehicle-number', log.vehicle_number || '');
                 document.getElementById('modalVehicleModel').textContent = log.vehicle_model;
                 document.getElementById('modalDepot').textContent = log.depot;
-                document.getElementById('modalAlarmType').textContent = log.alarm_type;
+                document.getElementById('modalAlarmType').textContent = log.alarm_type_label || log.alarm_type;
                 document.getElementById('modalIssue').textContent = log.issue;
                 document.getElementById('modalCause').textContent = log.cause;
                 document.getElementById('modalSolution').textContent = log.solution;
@@ -2002,6 +2002,14 @@
         return (select.value || '').trim();
     }
 
+    // What the person sees in a dropdown ("Battery Temp High"), not its stored value ("battery_temp_high").
+    function getSelectLabel(selectId) {
+        const select = document.getElementById(selectId);
+        if (!select || select.selectedIndex < 0) return '';
+        const option = select.options[select.selectedIndex];
+        return ((option && option.text) || '').trim();
+    }
+
     function updateTableRowFromFirstNotice(logId) {
         const row = findLogRow(logId);
         if (!row) return;
@@ -2010,7 +2018,11 @@
         const vehicleNumber = (document.getElementById('id_first_notice-vehicle_number')?.value || '').trim();
         const projectDepot = getSelectValue('id_first_notice-project_depot');
         const vehicleModel = getSelectValue('id_first_notice-vehicle_model');
-        const alarmType = getSelectValue('id_first_notice-alarm_type');
+        const alarmTypeValue = getSelectValue('id_first_notice-alarm_type');
+        // "Other" means the typed-in name; otherwise show the option's label, as the server-rendered row does.
+        const alarmType = alarmTypeValue === 'other'
+            ? (document.getElementById('id_first_notice-alarm_type_other')?.value || '').trim()
+            : getSelectLabel('id_first_notice-alarm_type');
         const severity = getSelectValue('id_first_notice-severity');
         const status = getSelectValue('id_first_notice-status');
         const issue = (document.getElementById('id_first_notice-issue')?.value || '').trim();
@@ -2028,6 +2040,7 @@
         cells[3].textContent = vehicleNumber || '—';
         cells[5].textContent = projectDepot || '—';
         cells[6].textContent = alarmType || '—';
+        cells[6].title = alarmType || '—';   // the hover text was left showing the old alarm type
 
         const issueCell = cells[7];
         const issueSpan = issueCell ? issueCell.querySelector('span') : null;
@@ -2047,7 +2060,7 @@
         if (hiddenCell) {
             hiddenCell.dataset.depot = projectDepot || '';
             hiddenCell.dataset.alarmType = alarmType || '';
-            hiddenCell.dataset.alarmTypeValue = alarmType || '';
+            hiddenCell.dataset.alarmTypeValue = alarmTypeValue === 'other' ? alarmType : alarmTypeValue;
             hiddenCell.dataset.vehicleModel = vehicleModel || '';
             hiddenCell.dataset.vehicleModelValue = vehicleModel || '';
             hiddenCell.dataset.issue = issue || '';
