@@ -73,7 +73,7 @@ def _json_body(response, where):
 
 def fetch_alerts_page(vendor, spv=None, vehicle_number=None,
                       start_date=None, end_date=None,
-                      page_size=200, cursor=None, dtc_code=None):
+                      page_size=200, cursor=None, dtc_code=None, timeout=300):
     """
     Fetch a single page of DTC alerts from the events API.
 
@@ -115,7 +115,7 @@ def fetch_alerts_page(vendor, spv=None, vehicle_number=None,
         headers = {"Authorization": f"Bearer {settings.WEBHOOK_URL_ALERT_KEY}"}
         base_url = f"{settings.WEBHOOK_URL_ALERT}/events"
 
-        response = requests.get(base_url, params=params, headers=headers, timeout=300)
+        response = requests.get(base_url, params=params, headers=headers, timeout=timeout)
         response.raise_for_status()
         data = _json_body(response, "events")
 

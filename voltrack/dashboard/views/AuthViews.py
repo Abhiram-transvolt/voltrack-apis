@@ -5,7 +5,9 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.contrib.auth.models import User
+from django.conf import settings
 from django.core.cache import cache
+import logging
 import time
 from ..services.microsoftAuth import microsoft_auth_service
 from ..services.otpservice import OTPService
@@ -176,12 +178,62 @@ def _clear_otp_attempts(email: str) -> None:
     cache.delete(_otp_attempt_key(email))
 
 
+# ── Login request-rate limit ────────────────────────────────────────────────
+# The lockout above only counts wrong passwords for one username, and the CAPTCHA only runs after
+# a form is submitted. Neither slows down someone sending thousands of requests a minute to the
+# page itself (a dev-environment burst test got 108 requests/second through with no throttling).
+# This caps requests per client IP in a fixed window: one limit for every request to /login/ and a
+# stricter one for form submissions. Both can be changed in settings (LOGIN_PAGE_RATE_LIMIT,
+# LOGIN_SUBMIT_RATE_LIMIT). The defaults are far above what a person (or a whole office behind
+# one address) does. If the cache cannot be reached the limit is skipped, so a cache outage never
+# locks everyone out of login.
+LOGIN_RATE_WINDOW_SECONDS = 60
+LOGIN_PAGE_RATE_LIMIT = 120    # any request to /login/, per IP per window
+LOGIN_SUBMIT_RATE_LIMIT = 20   # POSTs to /login/, per IP per window
+
+_login_rate_logger = logging.getLogger(__name__)
+
+
+def _rate_hit(key: str, window: int) -> int:
+    """Count one request in a fixed window and return the count so far."""
+    if cache.add(key, 1, window):
+        return 1
+    try:
+        return cache.incr(key)
+    except ValueError:  # the window ended between add and incr
+        if cache.add(key, 1, window):
+            return 1
+        return cache.incr(key)
+
+
+def _login_rate_limited(request) -> bool:
+    """True when this client IP has sent too many login-page requests in the current window."""
+    page_limit = getattr(settings, "LOGIN_PAGE_RATE_LIMIT", LOGIN_PAGE_RATE_LIMIT)
+    submit_limit = getattr(settings, "LOGIN_SUBMIT_RATE_LIMIT", LOGIN_SUBMIT_RATE_LIMIT)
+    window = getattr(settings, "LOGIN_RATE_WINDOW_SECONDS", LOGIN_RATE_WINDOW_SECONDS)
+    ip = _reset_client_ip(request)
+    try:
+        if _rate_hit(f"login_rate_page_{ip}", window) > page_limit:
+            return True
+        if request.method == "POST" and _rate_hit(f"login_rate_submit_{ip}", window) > submit_limit:
+            return True
+    except Exception as exc:
+        _login_rate_logger.warning("Login rate limit skipped, cache unavailable: %s", exc)
+    return False
+
+
 @never_cache
 @csrf_protect
 def login_view(request):
     """Handle user login"""
     if request.user.is_authenticated:
         return redirect("dashboard:dashboard")
+
+    if _login_rate_limited(request):
+        messages.error(request, "Too many requests. Please wait a minute and try again.")
+        response = render(request, "dashboard/auth/login.html", {"captcha_form": LoginCaptchaForm()}, status=429)
+        response["Retry-After"] = str(getattr(settings, "LOGIN_RATE_WINDOW_SECONDS", LOGIN_RATE_WINDOW_SECONDS))
+        return response
 
     captcha_form = LoginCaptchaForm(request.POST or None)
 

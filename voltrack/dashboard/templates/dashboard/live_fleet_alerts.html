@@ -546,7 +546,11 @@ document.addEventListener('DOMContentLoaded', function () {
     // ── Load / mode switching ───────────────────────────────────────────────
     // Each source (obd, dtc) is fetched independently so the fast OBD categories
     // paint immediately while the slower DTC events API fills in when ready.
-    function fetchSource(src, silent) {
+    // When the server answered with the previous snapshot (stale) while it refreshes in the
+    // background, ask again shortly to pick up the new data. Capped so it can never loop.
+    const STALE_RETRY_MS = 20 * 1000, STALE_RETRY_MAX = 3;
+    function fetchSource(src, silent, retry) {
+        retry = retry || 0;
         const requestedMode = mode;
         fetch(API_URL + '?mode=' + encodeURIComponent(requestedMode) + '&source=' + src + '&spv=' + encodeURIComponent(SPV))
             .then(r => r.json())
@@ -558,7 +562,16 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (!catData(activeCat).available) activeCat = 'temp';
                 SOURCES[src].forEach(k => { renderCard(k); renderTab(k); renderTable(k); });
                 setActiveCat(activeCat);
-                $('lfaUpdated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+                if (data.stale && data.stale_age_seconds > 0) {
+                    // Older snapshot shown while a refresh runs: say how old it really is.
+                    const asOf = new Date(Date.now() - data.stale_age_seconds * 1000);
+                    $('lfaUpdated').textContent = 'Data as of ' + asOf.toLocaleTimeString() + ' (refreshing…)';
+                } else {
+                    $('lfaUpdated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+                }
+                if (data.stale && retry < STALE_RETRY_MAX) {
+                    setTimeout(() => { if (requestedMode === mode) fetchSource(src, true, retry + 1); }, STALE_RETRY_MS);
+                }
             })
             .catch(() => { if (!silent) SOURCES[src].forEach(markError); });
     }
