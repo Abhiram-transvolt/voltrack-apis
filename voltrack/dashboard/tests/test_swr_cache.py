@@ -112,3 +112,50 @@ class CachedFetchTests(SimpleTestCase):
             t.join(5)
         self.assertEqual(results, ["value"] * 5)
         self.assertEqual(calls["n"], 1)
+
+    # ---- review follow-ups -------------------------------------------------------------------
+
+    def test_a_late_fetch_does_not_delete_another_requests_lock(self):
+        token = swr_cache._try_lock("k10:refreshing", 30)
+        cache.set("k10:refreshing", "someone-else", 30)  # our lock expired; another request took it
+        swr_cache._release("k10:refreshing", token)
+        self.assertEqual(cache.get("k10:refreshing"), "someone-else")
+
+    def test_waiter_without_fallback_does_not_call_upstream_when_holder_is_still_running(self):
+        calls = {"n": 0}
+
+        def fetch():
+            calls["n"] += 1
+            return "x"
+
+        cache.set("k11:refreshing", "holder", 30)  # another request holds the lock for a long time
+        kw = dict(self.kw, wait=0.5)
+        with self.assertRaises(swr_cache.UpstreamBusy):
+            swr_cache.cached_fetch("k11", fetch, **kw)
+        self.assertEqual(calls["n"], 0)
+
+    def test_redis_down_still_returns_fetched_value(self):
+        from unittest import mock
+        boom = ConnectionError("redis down")
+        with mock.patch.object(swr_cache.cache, "get", side_effect=boom), \
+                mock.patch.object(swr_cache.cache, "set", side_effect=boom), \
+                mock.patch.object(swr_cache.cache, "add", side_effect=boom), \
+                mock.patch.object(swr_cache.cache, "delete", side_effect=boom):
+            self.assertEqual(swr_cache.cached_fetch("k12", lambda: "live", **self.kw), "live")
+
+    def test_stale_age_is_reported(self):
+        fetch, _ = _fetcher(["old", "new"])
+        swr_cache.cached_fetch("k13", fetch, **self.kw)
+        self._age("k13", 120)
+        box = swr_cache.begin_tracking()
+        swr_cache.cached_fetch("k13", fetch, **self.kw)
+        self.assertTrue(box and 100 < box[0] < 200)
+
+    def test_end_tracking_stops_the_next_request_from_collecting(self):
+        fetch, _ = _fetcher(["old", "new"])
+        swr_cache.cached_fetch("k14", fetch, **self.kw)
+        box = swr_cache.begin_tracking()
+        swr_cache.end_tracking()
+        self._age("k14", 120)
+        swr_cache.cached_fetch("k14", fetch, **self.kw)
+        self.assertEqual(box, [])

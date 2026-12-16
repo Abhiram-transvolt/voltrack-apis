@@ -503,6 +503,9 @@ else:
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Authentication URLs
+# Login rate limit (per client IP). Only raise these on a test environment while load testing.
+LOGIN_PAGE_RATE_LIMIT = int(os.getenv("LOGIN_PAGE_RATE_LIMIT", "120"))
+LOGIN_SUBMIT_RATE_LIMIT = int(os.getenv("LOGIN_SUBMIT_RATE_LIMIT", "20"))
 LOGIN_URL = "/login/"
 LOGIN_REDIRECT_URL = "/dashboard/"
 LOGOUT_REDIRECT_URL = "/login/"

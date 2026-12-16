@@ -40,7 +40,7 @@ RAW_TTL_SECONDS = 60
 LAST_GOOD_TTL_SECONDS = 1800  # 30 min
 # Oldest snapshot that may still be shown as "live" while a refresh runs. Beyond this the
 # request waits for fresh data instead.
-MAX_STALE_SECONDS = 600  # 10 min
+MAX_STALE_SECONDS = 180  # 3 min: this is a live safety view, keep it close to real time
 
 # ── Temporal (cache-based) noise filtering ───────────────────────────────────
 # Static range filtering (see *_PLAUSIBLE_* below) catches absurd values, but a

@@ -30,6 +30,9 @@ import time
 
 import requests
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from safe_target import require_safe_target  # noqa: E402
+
 SQLI_PAYLOADS = [
     "' OR '1'='1",
     "' OR 1=1 --",
@@ -211,10 +214,7 @@ def main():
 
     if not args.host:
         sys.exit("Set --host or SEC_CONFIRM_HOST. Never point this at a production host.")
-    if "transvolt.org" in args.host and not args.host.startswith(("https://dev-", "https://uat-", "https://staging-")):
-        sys.exit(f"Refusing to run against {args.host}: its name does not look like dev/uat/staging. "
-                 "If this really is a non-production host, rename it to include dev/uat/staging, or "
-                 "edit this check.")
+    require_safe_target(args.host)
     if not args.session_id:
         sys.exit("Set --session-id or SEC_SESSION_ID (the sessionid cookie of a logged-in TEST account).")
 

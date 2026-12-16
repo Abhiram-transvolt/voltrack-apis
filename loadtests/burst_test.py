@@ -41,6 +41,9 @@ import time
 
 import requests
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from safe_target import require_safe_target  # noqa: E402
+
 RESULTS_LOCK = threading.Lock()
 
 
@@ -147,8 +150,7 @@ def main():
 
     if not args.host:
         sys.exit("Set --host or BURST_CONFIRM_HOST. Never point this at a production host.")
-    if "transvolt.org" in args.host and not args.host.startswith(("https://dev-", "https://uat-", "https://staging-")):
-        sys.exit(f"Refusing to run against {args.host}: its name does not look like dev/uat/staging.")
+    require_safe_target(args.host)
     if args.concurrency > args.max_concurrency:
         sys.exit(f"--concurrency {args.concurrency} is above the safety ceiling of {args.max_concurrency}. "
                  "Raise --max-concurrency only if you mean it and have told everyone using this environment.")

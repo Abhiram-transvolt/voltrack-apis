@@ -19,6 +19,7 @@ rather than breaking the page. Only a total failure surfaces a generic error.
 import contextvars
 import logging
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -56,6 +57,13 @@ SLOW_FRESH_SECONDS = 120
 SLOW_STALE_SECONDS = 1800   # kept this long, to fall back on when upstream fails
 SLOW_MAX_STALE_SECONDS = 900  # oldest answer still shown while a refresh runs
 UPSTREAM_TIMEOUT_SECONDS = 15
+# DTC events: up to 20 pages. Each page and the whole fetch get a hard limit, so the refresh lock
+# (DTC_LOCK_SECONDS) always outlives the fetch and a request never outruns gunicorn's 120 s timeout.
+DTC_PAGE_TIMEOUT_SECONDS = 20
+DTC_TOTAL_DEADLINE_SECONDS = 50
+DTC_LOCK_SECONDS = DTC_TOTAL_DEADLINE_SECONDS + DTC_PAGE_TIMEOUT_SECONDS + 10
+DTC_WAIT_SECONDS = 45
+DTC_LIVE_MAX_STALE_SECONDS = 180  # for the 1-hour (Live) window
 
 
 def _temp_severity(val):
@@ -243,28 +251,44 @@ def _livealerts_24h_uncached(spv, vendor, rule, metric, threshold=None, critical
 
 def _livealerts_24h(spv, vendor, rule, metric, threshold=None, critical_at=None):
     """Cached, parallel-safe front door for the 24-hour aggregation (see _livealerts_24h_uncached)."""
-    return swr_cache.cached_fetch(
-        f"lfa_24h_{spv}_{vendor}_{rule}",
-        lambda: _livealerts_24h_uncached(spv, vendor, rule, metric, threshold, critical_at),
-        fresh_ttl=SLOW_FRESH_SECONDS,
-        stale_ttl=SLOW_STALE_SECONDS,
-        max_stale=SLOW_MAX_STALE_SECONDS,
-        lock_ttl=UPSTREAM_TIMEOUT_SECONDS + 10,
-        wait=UPSTREAM_TIMEOUT_SECONDS + 5,
-    )
+    # The key carries every input that changes the answer, not only the rule.
+    key = f"lfa_24h_{spv}_{vendor}_{rule}_{metric}_{threshold}_{critical_at}"
+    try:
+        return swr_cache.cached_fetch(
+            key,
+            lambda: _livealerts_24h_uncached(spv, vendor, rule, metric, threshold, critical_at),
+            fresh_ttl=SLOW_FRESH_SECONDS,
+            stale_ttl=SLOW_STALE_SECONDS,
+            max_stale=SLOW_MAX_STALE_SECONDS,
+            lock_ttl=UPSTREAM_TIMEOUT_SECONDS + 10,
+            wait=UPSTREAM_TIMEOUT_SECONDS + 5,
+        )
+    except swr_cache.UpstreamBusy:
+        swr_cache.note_stale()  # tells the page to ask again shortly
+        return _EMPTY_BLOCK()
 
 
 def _fetch_dtc_alerts(spv, vendor, hours):
     """Cached front door for the DTC events (see _fetch_dtc_alerts_uncached)."""
-    return swr_cache.cached_fetch(
-        f"lfa_dtc_{spv}_{vendor}_{hours}",
-        lambda: _fetch_dtc_alerts_uncached(spv, vendor, hours),
-        fresh_ttl=SLOW_FRESH_SECONDS,
-        stale_ttl=SLOW_STALE_SECONDS,
-        max_stale=SLOW_MAX_STALE_SECONDS,
-        lock_ttl=60,
-        wait=60,
-    )
+    try:
+        return swr_cache.cached_fetch(
+            f"lfa_dtc_{spv}_{vendor}_{hours}",
+            lambda: _fetch_dtc_alerts_uncached(spv, vendor, hours),
+            fresh_ttl=SLOW_FRESH_SECONDS,
+            stale_ttl=SLOW_STALE_SECONDS,
+            # A 1-hour window must not drift: a 15-minute-old answer would cover 15 minutes outside it.
+            max_stale=SLOW_MAX_STALE_SECONDS if hours >= 24 else DTC_LIVE_MAX_STALE_SECONDS,
+            lock_ttl=DTC_LOCK_SECONDS,
+            wait=DTC_WAIT_SECONDS,
+        )
+    except swr_cache.UpstreamBusy:
+        swr_cache.note_stale()
+        return _EMPTY_BLOCK()
+
+
+def _EMPTY_BLOCK():
+    """Answer while another request is still loading this block: nothing yet, the page asks again."""
+    return {"available": False, "vehicles": [], "snapshot": [], "count": 0}
 
 
 def _fetch_dtc_alerts_uncached(spv, vendor, hours):
@@ -278,9 +302,14 @@ def _fetch_dtc_alerts_uncached(spv, vendor, hours):
     end = now.date().strftime("%Y-%m-%d")
 
     rows, cursor = [], None
+    deadline = time.monotonic() + DTC_TOTAL_DEADLINE_SECONDS
     for _ in range(20):  # pagination safety cap
+        if time.monotonic() > deadline:
+            # A partial list would look complete. Fail so the previous full answer keeps being shown.
+            raise requests.exceptions.Timeout("events API too slow (deadline reached)")
         resp = fetch_alerts_page(vendor=vendor, spv=spv, start_date=start,
-                                 end_date=end, page_size=1000, cursor=cursor)
+                                 end_date=end, page_size=1000, cursor=cursor,
+                                 timeout=DTC_PAGE_TIMEOUT_SECONDS)
         if not resp.get("success"):
             raise requests.exceptions.RequestException(resp.get("error") or "events API error")
         rows.extend(resp.get("results", []) or [])
@@ -457,7 +486,10 @@ def live_fleet_alerts_api(request):
             payload = {**_build_obd(mode, spv, vendor), **_build_dtc(mode, spv, vendor)}
         # "stale": True tells the page this answer was the previous snapshot while a refresh runs,
         # so it asks again shortly to pick up the new data.
-        return JsonResponse({"success": True, "mode": mode, "source": source, "stale": bool(stale), **payload})
+        return JsonResponse({"success": True, "mode": mode, "source": source, "stale": bool(stale),
+                             "stale_age_seconds": int(max(stale)) if stale else 0, **payload})
     except Exception as e:
         logger.exception("Live Fleet Alerts API (%s) failed: %s", source, e)
         return JsonResponse({"success": False, "error": "Live data service is temporarily unavailable. Please try again in a few minutes."})
+    finally:
+        swr_cache.end_tracking()

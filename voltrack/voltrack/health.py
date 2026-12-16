@@ -17,6 +17,7 @@ The response lists each check as "ok" or "fail" only. Errors go to the log, neve
 """
 import json
 import logging
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 
@@ -30,16 +31,27 @@ LIVE_PATH = "/health/live/"
 READY_PATH = "/health/ready/"
 CHECK_TIMEOUT_SECONDS = 3  # shorter than the 5 s probe timeout, so the answer is 503, not a probe timeout
 
-_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="health")
+# At most this many checks run (or hang) at once. A probe that finds every slot busy gets "fail"
+# straight away instead of queueing behind hung checks, so a stuck database cannot pile up threads.
+MAX_INFLIGHT_CHECKS = 4
+RESULT_CACHE_SECONDS = 2  # public endpoint: however many callers, dependencies are checked at most this often
+
+_pool = ThreadPoolExecutor(max_workers=MAX_INFLIGHT_CHECKS, thread_name_prefix="health")
+_slots = threading.BoundedSemaphore(MAX_INFLIGHT_CHECKS)
+_result_lock = threading.Lock()
+_last_result = {"at": 0.0, "checks": None}
 
 
 def _check_database():
+    # The pool thread keeps its own connection between probes (at most MAX_INFLIGHT_CHECKS in total),
+    # so a probe does not open a new connection each time. A failed one is closed and reopened next time.
     try:
         with connection.cursor() as cursor:
             cursor.execute("SELECT 1")
             cursor.fetchone()
-    finally:
-        connection.close()  # this runs in a pool thread, which has its own connection
+    except Exception:
+        connection.close()
+        raise
 
 
 def _check_redis():
@@ -50,7 +62,21 @@ def _check_redis():
 
 def _run(name, check):
     """'ok' or 'fail'. A hung dependency counts as a failure after CHECK_TIMEOUT_SECONDS."""
-    future = _pool.submit(check)
+    if not _slots.acquire(blocking=False):
+        logger.error("Health check %s skipped: %s earlier checks are still running", name, MAX_INFLIGHT_CHECKS)
+        return "fail"
+
+    def guarded():
+        try:
+            check()
+        finally:
+            _slots.release()  # freed when the check really ends, even if the probe gave up waiting
+
+    try:
+        future = _pool.submit(guarded)
+    except Exception:
+        _slots.release()
+        raise
     try:
         future.result(timeout=CHECK_TIMEOUT_SECONDS)
         return "ok"
@@ -59,6 +85,17 @@ def _run(name, check):
     except Exception as exc:
         logger.error("Health check %s failed: %s", name, exc)
     return "fail"
+
+
+def _recent_checks():
+    """Run the checks, or reuse the answer from the last RESULT_CACHE_SECONDS. One caller runs them
+    while the others wait for that result, so repeated hits to this public URL cost almost nothing."""
+    with _result_lock:
+        if _last_result["checks"] is not None and time.monotonic() - _last_result["at"] < RESULT_CACHE_SECONDS:
+            return dict(_last_result["checks"])
+        checks = {"database": _run("database", _check_database), "redis": _run("redis", _check_redis)}
+        _last_result.update(at=time.monotonic(), checks=checks)
+        return dict(checks)
 
 
 def _json(payload, status=200):
@@ -80,7 +117,7 @@ class HealthCheckMiddleware:
             return _json({"status": "ok"})
 
         started = time.monotonic()
-        checks = {"database": _run("database", _check_database), "redis": _run("redis", _check_redis)}
+        checks = _recent_checks()
         strict = request.GET.get("strict") == "1"
 
         if checks["database"] == "fail" or (strict and checks["redis"] == "fail"):

@@ -38,6 +38,10 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from safe_target import require_safe_target  # noqa: E402
+
 import gevent
 from locust import HttpUser, LoadTestShape, between, events, task
 
@@ -54,6 +58,7 @@ _next_identity = itertools.count()
 @events.test_start.add_listener
 def _safety_checks(environment, **_):
     host = (environment.host or "").rstrip("/")
+    require_safe_target(host)
     if os.getenv("LOAD_CONFIRM_HOST", "").rstrip("/") != host:
         raise SystemExit(
             f"Refusing to run. Set LOAD_CONFIRM_HOST={host} to confirm this is the environment you mean to test."

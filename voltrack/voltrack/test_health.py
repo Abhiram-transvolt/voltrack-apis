@@ -1,10 +1,33 @@
 from unittest import mock
 
+from voltrack import health
+
 from django.test import SimpleTestCase
 
 
 class HealthEndpointTests(SimpleTestCase):
     databases = {"default"}
+
+    def setUp(self):
+        health._last_result.update(at=0.0, checks=None)  # each test starts without a cached answer
+
+    def test_repeated_probes_reuse_the_last_result(self):
+        with mock.patch("voltrack.health._check_database") as db:
+            self.client.get("/health/ready/")
+            self.client.get("/health/ready/")
+        self.assertEqual(db.call_count, 1)
+
+    def test_probe_does_not_queue_behind_hung_checks(self):
+        busy = [health._slots.acquire(blocking=False) for _ in range(health.MAX_INFLIGHT_CHECKS)]
+        try:
+            with mock.patch("voltrack.health._check_database") as db:
+                response = self.client.get("/health/ready/")
+            self.assertEqual(response.status_code, 503)
+            db.assert_not_called()
+        finally:
+            for ok in busy:
+                if ok:
+                    health._slots.release()
 
     def test_live_needs_no_login_and_no_dependencies(self):
         with mock.patch("voltrack.health._check_database", side_effect=AssertionError("must not run")):

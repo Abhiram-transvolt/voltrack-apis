@@ -562,7 +562,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (!catData(activeCat).available) activeCat = 'temp';
                 SOURCES[src].forEach(k => { renderCard(k); renderTab(k); renderTable(k); });
                 setActiveCat(activeCat);
-                $('lfaUpdated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+                if (data.stale && data.stale_age_seconds > 0) {
+                    // Older snapshot shown while a refresh runs: say how old it really is.
+                    const asOf = new Date(Date.now() - data.stale_age_seconds * 1000);
+                    $('lfaUpdated').textContent = 'Data as of ' + asOf.toLocaleTimeString() + ' (refreshing…)';
+                } else {
+                    $('lfaUpdated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+                }
                 if (data.stale && retry < STALE_RETRY_MAX) {
                     setTimeout(() => { if (requestedMode === mode) fetchSource(src, true, retry + 1); }, STALE_RETRY_MS);
                 }
