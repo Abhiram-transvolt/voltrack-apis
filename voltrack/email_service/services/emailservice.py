@@ -262,13 +262,17 @@ class CNSEmailService:
                         <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Severity</td>
                         <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.get_severity_display() if hasattr(intervention_log, 'get_severity_display') else intervention_log.severity or 'Not specified'}</td>
                     </tr>
+                    {f'''<tr>
+                        <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Priority</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.get_priority_display()}</td>
+                    </tr>''' if getattr(intervention_log, 'priority', None) else ''}
                     <tr>
                         <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Status</td>
                         <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.get_status_display() if hasattr(intervention_log, 'get_status_display') else intervention_log.status or 'Not specified'}</td>
                     </tr>
                     <tr>
                         <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Issue Summary</td>
-                        <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.issue or 'Not specified'}</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{(intervention_log.issue or 'Not specified').replace(chr(10), '<br>')}</td>
                     </tr>
                     <tr>
                         <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Reported By</td>
@@ -358,7 +362,7 @@ class CNSEmailService:
                     </tr>
                     <tr>
                         <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Issue Summary</td>
-                        <td style="padding:10px; border:1px solid #e5e7eb;">{intervention_log.issue or 'Not specified'}</td>
+                        <td style="padding:10px; border:1px solid #e5e7eb;">{(intervention_log.issue or 'Not specified').replace(chr(10), '<br>')}</td>
                     </tr>
                 </table>
                 <p style="margin-top: 20px; color: #6b7280;">This is an automated notification from Voltrack.</p>

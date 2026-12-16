@@ -59,6 +59,14 @@ class BatteryInterventionLog(models.Model):
         ('critical', 'Critical'),
     ]
 
+    # Set by the daily auto-scan from its readings (see generate_auto_battery_interventions);
+    # manual tickets leave it blank.
+    PRIORITY_CHOICES = [
+        ('p1', 'P1 · High'),
+        ('p2', 'P2 · Medium'),
+        ('p3', 'P3 · Low'),
+    ]
+
     STATUS_CHOICES = [
         ('open', 'Open'),
         ('in_progress', 'In Progress'),
@@ -167,6 +175,14 @@ class BatteryInterventionLog(models.Model):
     severity = models.CharField(
         max_length=10,
         choices=SEVERITY_CHOICES
+    )
+
+    priority = models.CharField(
+        max_length=2,
+        choices=PRIORITY_CHOICES,
+        null=True,
+        blank=True,
+        help_text='Set by the daily auto-scan from its readings; blank on manual tickets.',
     )
 
     depot = models.CharField(
@@ -556,6 +572,9 @@ class InterventionStatusChange(models.Model):
         related_name='+',
     )
     changed_at = models.DateTimeField(default=timezone.now)
+    # Free-text entry for events that are not a status move, e.g. the daily scan
+    # recording a new occurrence on a ticket that is still open.
+    note = models.CharField(max_length=255, blank=True, default="", db_default="")
 
     class Meta:
         ordering = ['-changed_at', '-id']
@@ -563,6 +582,8 @@ class InterventionStatusChange(models.Model):
         verbose_name_plural = 'Status history'
 
     def __str__(self):
+        if self.note:
+            return f"{self.log.issue_id}: {self.note}"
         return f"{self.log.issue_id}: {self.from_status or 'new'} -> {self.to_status}"
 
 
