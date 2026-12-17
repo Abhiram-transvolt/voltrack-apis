@@ -319,6 +319,7 @@ VENDOR_SPV_SOURCE_MAPPING = {
     ("iplt", "ultratech"): "translated",
     ("eim", "jm_baxi"): "translated",
     ("eim", "gti"): "translated",
+    ("qucev","JINDAL_STEEL_CEMENT"): "translated",
 }
 VENDOR_SPV_SOURCE_MAPPING_soc = {
     ("eka", "nagpur"): "raw_parsed",
@@ -332,6 +333,7 @@ VENDOR_SPV_SOURCE_MAPPING_soc = {
     ("iplt", "ultratech"): "translated",
     ("eim", "jm_baxi"): "translated",
     ("eim", "gti"): "translated",
+    ("qucev","JINDAL_STEEL_CEMENT"): "translated",
 }
 SPV_SOURCE_MAPPING = {
     "jm_baxi": "translated",
@@ -342,6 +344,7 @@ SPV_SOURCE_MAPPING = {
     "vecv": "translated",
     "nagpur": "raw_parsed",
     "star_cement": "translated",
+    "JINDAL_STEEL_CEMENT": "translated",
 }
 
 SPV_SOURCE_MAPPING_soc = {
@@ -353,6 +356,7 @@ SPV_SOURCE_MAPPING_soc = {
     "vecv": "translated",
     "nagpur": "raw_parsed",
     "star_cement": "translated",
+    "JINDAL_STEEL_CEMENT": "translated",
 }
 
 def get_default_source(vendor: Optional[str] = None, spv: Optional[str] = None) -> Optional[str]:
@@ -387,8 +391,8 @@ def validate_source_regex(source: Optional[str]) -> Optional[str]:
         )
     return source
 
-VALID_VENDORS = {"eka", "intangles", "propel", "iplt", "eim"}
-VALID_SPVS = {"nagpur", "mbmt", "umt", "ultratech", "vecv", "star_cement", "jm_baxi", "gti"}
+VALID_VENDORS = {"eka", "intangles", "propel", "iplt", "eim", "qucev"}
+VALID_SPVS = {"nagpur", "mbmt", "umt", "ultratech", "vecv", "star_cement", "jm_baxi", "gti", "JINDAL_STEEL_CEMENT"}
 
 def validate_vendor_strict(vendor: Optional[str]) -> Optional[str]:
     if vendor is None:
