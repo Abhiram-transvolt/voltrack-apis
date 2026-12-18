@@ -36,6 +36,10 @@ from dotenv import load_dotenv
 
 import rate_limit_service as rate_limit
 import usage_log_service as usage_log
+import request_timing
+
+# Time every SQLAlchemy query against the current request (no-op outside one).
+request_timing.install_sqlalchemy_hooks()
 import endpoint_resolver
 
 load_dotenv()
@@ -125,10 +129,16 @@ class AuthMiddleware(BaseHTTPMiddleware):
         requested_at = datetime.now(timezone.utc)
         started = time.perf_counter()
         status_code = 500
+        response_bytes = None
+        timing = request_timing.begin()
 
         try:
             response = await self._handle(request, call_next)
             status_code = response.status_code
+            # Only known when the response declares a length; streamed bodies
+            # have none, and that is recorded as NULL, not guessed.
+            length = response.headers.get("content-length")
+            response_bytes = int(length) if length and length.isdigit() else None
             return response
         finally:
             # In a finally block so refusals and unhandled exceptions are
@@ -142,6 +152,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 status_code=status_code,
                 duration_ms=int((time.perf_counter() - started) * 1000),
                 requested_at=requested_at,
+                response_bytes=response_bytes,
+                **timing.snapshot_ms(),
             )
 
     async def _handle(self, request: Request, call_next):
@@ -156,6 +168,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
             )
 
         # --- Step 1: authenticate (Redis first, Postgres on a miss) ---
+        timing = request_timing.current()
+        auth_started = time.perf_counter()
         try:
             auth_data = await self._authenticate(api_key)
         except HTTPException as e:
@@ -163,6 +177,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 status_code=e.status_code,
                 content={"detail": e.detail}
             )
+        finally:
+            if timing is not None:
+                timing.add("auth", time.perf_counter() - auth_started)
+                # Lookups made while authenticating belong to auth_ms, not to
+                # the route handler's db_ms.
+                timing.reset_queries()
 
         # Attach immediately: the usage log reads this in dispatch's finally
         # block, and a request refused at any step below still has a known user.

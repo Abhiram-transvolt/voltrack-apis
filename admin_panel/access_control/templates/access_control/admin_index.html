@@ -1,0 +1,5 @@
+{% extends "admin/index.html" %}
+{% block content %}
+<p><a href="{% url 'admin_performance' %}"><b>API performance</b></a> &mdash; latency, errors and traffic per endpoint</p>
+{{ block.super }}
+{% endblock %}
