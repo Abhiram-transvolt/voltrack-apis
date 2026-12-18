@@ -72,6 +72,21 @@ _INSERT = text("""
         (:user_id, :username, :method, :endpoint, :status_code, :duration_ms, :requested_at)
 """)
 
+# Used instead of _INSERT once sql/001_usage_log_timing_columns.sql has been
+# applied. Chosen at startup (see _detect_timing_columns), so the API keeps
+# logging, just without the breakdown, if the migration has not run yet.
+_INSERT_TIMED = text("""
+    INSERT INTO tmpl_api_usage_log
+        (user_id, username, method, endpoint, status_code, duration_ms, requested_at,
+         auth_ms, db_ms, athena_ms, response_bytes)
+    VALUES
+        (:user_id, :username, :method, :endpoint, :status_code, :duration_ms, :requested_at,
+         :auth_ms, :db_ms, :athena_ms, :response_bytes)
+""")
+
+_TIMING_COLUMNS = ("auth_ms", "db_ms", "athena_ms", "response_bytes")
+_has_timing_columns = False
+
 _engine = None
 _queue: Optional[asyncio.Queue] = None
 _writer_task: Optional[asyncio.Task] = None
@@ -104,7 +119,14 @@ async def init_usage_log() -> None:
         pool_size=2,
         max_overflow=2,
         pool_recycle=1800,
+        # Startup runs two synchronous checks on this engine. Without a
+        # connect timeout an unreachable database (VPN down, host asleep)
+        # leaves the OS default of a minute or more per call, which freezes the
+        # event loop and the whole API's startup.
+        connect_args={"connect_timeout": 5},
     )
+
+    _detect_timing_columns()
 
     _queue = asyncio.Queue(maxsize=QUEUE_SIZE)
     _stopping = asyncio.Event()
@@ -114,6 +136,29 @@ async def init_usage_log() -> None:
         "Usage logging started (queue=%d batch=%d flush=%.1fs)",
         QUEUE_SIZE, BATCH_SIZE, FLUSH_INTERVAL
     )
+
+
+def _detect_timing_columns() -> None:
+    """Record whether the optional timing columns exist on the log table."""
+    global _has_timing_columns
+    try:
+        with _engine.connect() as conn:
+            found = {
+                r[0] for r in conn.execute(text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'tmpl_api_usage_log' AND column_name = ANY(:cols)"
+                ), {"cols": list(_TIMING_COLUMNS)})
+            }
+        _has_timing_columns = found == set(_TIMING_COLUMNS)
+    except Exception as e:
+        _has_timing_columns = False
+        logger.warning("Could not check for usage log timing columns: %s", e)
+
+    if _has_timing_columns:
+        logger.info("Usage log timing breakdown enabled")
+    else:
+        logger.info("Usage log timing columns not found, logging without the breakdown "
+                    "(apply sql/001_usage_log_timing_columns.sql to enable)")
 
 
 async def close_usage_log() -> None:
@@ -146,6 +191,7 @@ def stats() -> Dict[str, Any]:
         **_stats,
         "pending": _queue.qsize() if _queue is not None else 0,
         "enabled": USAGE_LOG_ENABLED and _queue is not None,
+        "timing_columns": _has_timing_columns,
     }
 
 
@@ -162,6 +208,10 @@ def record(
     status_code: int,
     duration_ms: int,
     requested_at: datetime,
+    auth_ms: Optional[int] = None,
+    db_ms: Optional[int] = None,
+    athena_ms: Optional[int] = None,
+    response_bytes: Optional[int] = None,
 ) -> None:
     """
     Queue one request for logging.
@@ -182,6 +232,10 @@ def record(
             "status_code": status_code,
             "duration_ms": duration_ms,
             "requested_at": requested_at,
+            "auth_ms": auth_ms,
+            "db_ms": db_ms,
+            "athena_ms": athena_ms,
+            "response_bytes": response_bytes,
         })
         _stats["queued"] += 1
     except asyncio.QueueFull:
@@ -276,8 +330,13 @@ def _log_write_failure(row_count: int, exc: Exception) -> None:
 
 
 def _insert_batch(rows: List[Dict[str, Any]]) -> None:
+    if _has_timing_columns:
+        statement = _INSERT_TIMED
+    else:
+        statement = _INSERT
+        rows = [{k: v for k, v in row.items() if k not in _TIMING_COLUMNS} for row in rows]
     with _engine.begin() as conn:
-        conn.execute(_INSERT, rows)
+        conn.execute(statement, rows)
 
 
 # ============================================================================

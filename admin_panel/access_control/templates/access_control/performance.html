@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API performance · Voltrack</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style type="text/tailwindcss">
+  @layer components {
+    .panel   { @apply bg-white border border-slate-200 rounded-xl overflow-hidden mb-4; }
+    .panel-h { @apply m-0 px-4 py-3 text-sm font-semibold border-b border-slate-200 flex justify-between items-center gap-3; }
+    .sub     { @apply text-xs font-normal text-slate-500; }
+    .card    { @apply bg-white border border-slate-200 rounded-xl px-4 py-3.5; }
+    .tbl th  { @apply text-left text-[11px] uppercase tracking-wider text-slate-500 font-semibold px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 whitespace-nowrap; }
+    .tbl td  { @apply px-3.5 py-2.5 border-b border-slate-100 align-middle; }
+    .tbl tbody tr:hover { @apply bg-blue-50/40; }
+    .tbl tr:last-child td { @apply border-b-0; }
+    .n       { @apply text-right tabular-nums whitespace-nowrap; }
+    .mono    { @apply font-mono text-[12.5px]; }
+    .x       { @apply hidden; }
+    .wide .x { @apply table-cell; }
+    .dot     { @apply inline-block w-2.5 h-2.5 rounded-full mr-2 bg-slate-300 shrink-0; }
+    .dot.ok { @apply bg-green-600; } .dot.warn { @apply bg-amber-500; } .dot.bad { @apply bg-red-600; }
+    .bad     { @apply text-red-600 font-semibold; }
+    .warn    { @apply text-amber-600 font-semibold; }
+    .bar     { @apply h-1.5 bg-slate-100 rounded mt-1 min-w-[90px]; }
+    .bar i   { @apply block h-full rounded bg-blue-600; }
+    .bar i.warn { @apply bg-amber-500; } .bar i.bad { @apply bg-red-600; }
+    .dl { @apply text-[11px] ml-1.5 whitespace-nowrap text-slate-500; }
+    .dl.up { @apply text-red-600; } .dl.down { @apply text-green-600; }
+    .kd { @apply text-xs ml-2 font-medium text-slate-500; }
+    .kd.up { @apply text-red-600; } .kd.down { @apply text-green-600; }
+    .st { @apply inline-block min-w-[34px] text-center rounded-md px-1.5 text-xs font-semibold bg-slate-100; }
+    .st.s4 { @apply bg-amber-100 text-amber-800; } .st.s5 { @apply bg-red-100 text-red-800; }
+    .alert { @apply px-3.5 py-2 rounded-lg mb-2 border text-[13px]; }
+    .alert.bad { @apply bg-red-50 border-red-200 text-red-800 font-medium; }
+    .alert.warn { @apply bg-amber-50 border-amber-200 text-amber-800 font-normal; }
+    .alert.info { @apply bg-blue-50 border-blue-200 text-blue-800 font-normal; }
+    .empty   { @apply p-8 text-center text-slate-500; }
+    .foot    { @apply text-xs text-slate-500 px-4 py-2 border-t border-slate-200 bg-slate-50; }
+    .inp     { @apply border border-slate-200 rounded-lg bg-white px-2.5 py-1.5 text-sm; }
+    .chip    { @apply bg-blue-50 text-blue-800 rounded-full px-2.5 py-0.5 hover:bg-blue-100; }
+    .heat    { @apply border-separate; border-spacing: 2px; }
+    .heat th { @apply text-[10px] font-normal text-slate-500 text-center; }
+    .heat td { @apply p-0 h-[22px]; }
+    .heat td i { @apply block w-full h-[22px] rounded-sm bg-slate-100; }
+    .btn     { @apply bg-blue-600 text-white border border-blue-600 rounded-lg px-3 py-1.5 text-sm cursor-pointer hover:bg-blue-700; }
+    .seg a   { @apply px-3 py-1.5 text-slate-500 border-r border-slate-200 hover:bg-slate-50; }
+    .seg a:last-child { @apply border-r-0; }
+    .seg a.on { @apply bg-blue-600 text-white hover:bg-blue-600; }
+    .tab     { @apply px-4 py-2 text-slate-500 border-b-2 border-transparent -mb-px hover:text-slate-900; }
+    .tab.on  { @apply text-blue-600 border-blue-600 font-semibold; }
+    .lg span { @apply inline-flex items-center gap-1; }
+    .lg b    { @apply inline-block w-2 h-2 rounded-sm; }
+  }
+</style>
+</head>
+<body class="bg-slate-100 text-slate-900 text-sm leading-normal font-sans">
+
+<header class="bg-slate-900 text-white px-7 py-3 flex flex-wrap justify-between items-center gap-4">
+  <h1 class="text-[17px] font-semibold m-0">Voltrack · API performance</h1>
+  <nav class="flex items-center gap-5 text-[13px] text-slate-300">
+    <label class="cursor-pointer select-none" title="Reload this page every 30 seconds"><input type="checkbox" id="auto-refresh" class="mr-1 align-middle">Auto-refresh <span id="auto-count"></span></label>
+    <a class="hover:text-white" href="{% url 'admin:index' %}">Admin home</a>
+    <a class="hover:text-white" href="{% url 'admin:logout' %}">Log out</a>
+  </nav>
+</header>
+
+<main class="max-w-[1240px] mx-auto px-7 pt-5 pb-14">
+  {% if error %}<div class="alert bad">Could not read usage data: {{ error }}</div>{% endif %}
+  {% for level, text in alerts %}<div class="alert {{ level }}">{{ text }}</div>{% endfor %}
+  {% if fallback %}<div class="alert info">No daily summary exists for this range yet, so these figures come from the raw request log (exact, but only for days still retained).</div>{% endif %}
+  <p class="text-xs text-slate-500 mt-0.5 mb-3.5">
+    Last request logged {% if facts.last_request %}{{ facts.last_request|date:"d M H:i" }} IST ({{ facts.last_request|timesince }} ago){% else %}never{% endif %}
+    · last rollup {{ facts.last_rollup|default:"never" }}
+    · page built {{ generated_at|date:"H:i:s" }} IST
+    · {% if facts.runway_days is not None %}{{ facts.runway_days }} day(s) of log partitions ahead{% else %}partitions unknown{% endif %}
+  </p>
+
+  <div class="flex flex-wrap gap-2.5 items-center mb-2.5">
+    <div class="seg inline-flex bg-white border border-slate-200 rounded-lg overflow-hidden">
+      {% for key, name in windows %}<a href="?{% for k, v in qs_window.items %}{% if k == key %}{{ v }}{% endif %}{% endfor %}" class="{% if key == window %}on{% endif %}">{{ name }}</a>{% endfor %}
+    </div>
+    <form method="get" class="inline-flex flex-wrap gap-2 items-center text-[13px] text-slate-500 bg-white border border-slate-200 rounded-lg px-2 py-1 {% if window == 'custom' %}!border-blue-600{% endif %}">
+      <input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="sort" value="{{ sort }}"><input type="hidden" name="q" value="{{ q }}">
+      {% if user_id %}<input type="hidden" name="user" value="{{ user_id }}">{% endif %}
+      {% if f_method %}<input type="hidden" name="method" value="{{ f_method }}">{% endif %}{% if f_status %}<input type="hidden" name="status" value="{{ f_status }}">{% endif %}{% if f_min_ms %}<input type="hidden" name="min_ms" value="{{ f_min_ms }}">{% endif %}
+      <span>From</span><input class="inp !py-0.5" type="date" name="from" value="{{ date_from|default:today_ist }}" required>
+      <span>to</span><input class="inp !py-0.5" type="date" name="to" value="{{ date_to|default:today_ist }}" required>
+      <button class="btn !py-0.5" type="submit">Apply</button><span class="text-xs">IST</span>
+    </form>
+  </div>
+
+  <form method="get" id="filters" class="bg-white border border-slate-200 rounded-xl px-4 py-3 mb-3">
+    {% if window == "custom" %}<input type="hidden" name="from" value="{{ date_from }}"><input type="hidden" name="to" value="{{ date_to }}">{% else %}<input type="hidden" name="window" value="{{ window }}">{% endif %}
+    <input type="hidden" name="view" value="{{ view }}">
+    <div class="flex flex-wrap gap-x-4 gap-y-3 items-end">
+      <label class="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-slate-500">User
+        <select class="inp !text-[13px] normal-case tracking-normal text-slate-900 min-w-[180px]" name="user" onchange="this.form.submit()">
+          <option value="">All users</option>
+          {% for u in picker %}<option value="{{ u.user_id }}" {% if u.user_id == user_id %}selected{% endif %}>{{ u.username }} ({{ u.requests }})</option>{% endfor %}
+        </select></label>
+      <label class="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-slate-500">Method
+        <select class="inp !text-[13px] normal-case tracking-normal text-slate-900" name="method" onchange="this.form.submit()">
+          <option value="">Any</option>{% for m in methods %}<option {% if m == f_method %}selected{% endif %}>{{ m }}</option>{% endfor %}
+        </select></label>
+      <label class="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-slate-500">Status
+        <select class="inp !text-[13px] normal-case tracking-normal text-slate-900" name="status" onchange="this.form.submit()">
+          <option value="">Any</option>{% for k, name in statuses %}<option value="{{ k }}" {% if k == f_status %}selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select></label>
+      <label class="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-slate-500">Slower than
+        <span class="flex items-center gap-1"><input class="inp !text-[13px] w-24 normal-case tracking-normal text-slate-900" type="number" min="0" step="100" name="min_ms" value="{{ f_min_ms }}" placeholder="any"> <span class="normal-case tracking-normal">ms</span></span></label>
+      <label class="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-slate-500">{% if view == 'users' %}User name{% else %}Endpoint{% endif %}
+        <input class="inp !text-[13px] normal-case tracking-normal text-slate-900 min-w-[200px]" type="search" name="q" value="{{ q }}" placeholder="{% if view == 'users' %}search users{% else %}search endpoints{% endif %}"></label>
+      <label class="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-slate-500">Sort
+        <select class="inp !text-[13px] normal-case tracking-normal text-slate-900" name="sort" onchange="this.form.submit()">
+          {% for s in sorts %}<option value="{{ s }}" {% if s == sort %}selected{% endif %}>{{ s|capfirst }}</option>{% endfor %}
+        </select></label>
+      <div class="flex gap-2 items-center pb-0.5">
+        <button class="btn" type="submit">Apply</button>
+        <a class="text-[13px] text-slate-500 hover:text-slate-900" href="?{{ qs_reset }}">Reset</a>
+      </div>
+    </div>
+    {% if flt_ignored %}<p class="text-xs text-amber-700 mt-2 mb-0">Method, status and duration filters need the raw request log, which covers up to 7 days of range. They are ignored for this range.</p>{% endif %}
+    {% if flt_active or q or user_id %}
+    <div class="flex flex-wrap gap-1.5 mt-2.5 text-xs">
+      <span class="text-slate-500 py-0.5">Active:</span>
+      {% if user_id %}<a class="chip" href="?{{ qs_clear_user }}" title="Remove">User: {{ user_name }} &times;</a>{% endif %}
+      {% if f_method %}<a class="chip" href="?{{ qs_clear_method }}" title="Remove">Method: {{ f_method }} &times;</a>{% endif %}
+      {% if f_status %}<a class="chip" href="?{{ qs_clear_status }}" title="Remove">Status: {{ f_status_label }} &times;</a>{% endif %}
+      {% if f_min_ms %}<a class="chip" href="?{{ qs_clear_min }}" title="Remove">Slower than {{ f_min_ms }} ms &times;</a>{% endif %}
+      {% if q %}<a class="chip" href="?{{ qs_clear_search }}" title="Remove">Search: {{ q }} &times;</a>{% endif %}
+    </div>
+    {% endif %}
+  </form>
+
+  <div class="flex gap-0.5 border-b border-slate-200 mt-3.5 mb-5">
+    {% for key, name in views %}<a class="tab {% if key == view %}on{% endif %}" href="?{% for k, v in qs_view.items %}{% if k == key %}{{ v }}{% endif %}{% endfor %}">{{ name }}</a>{% endfor %}
+  </div>
+
+  {% if profile %}
+  <div class="panel border-blue-200">
+    <h2 class="panel-h bg-blue-50"><span>{{ user_name }} <span class="sub">user #{{ user_id }} · {{ window_label }}</span></span>
+      <a class="sub text-blue-600" href="?{{ qs_clear_user }}">Back to all users</a></h2>
+    <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-px bg-slate-200">
+      <div class="bg-white px-4 py-3"><div class="text-[11px] uppercase tracking-wider text-slate-500">Share of traffic</div><div class="text-lg font-semibold">{{ profile.share|default_if_none:"–" }}%</div><div class="text-xs text-slate-500">{{ profile.requests }} of all requests</div></div>
+      <div class="bg-white px-4 py-3"><div class="text-[11px] uppercase tracking-wider text-slate-500">Avg vs everyone</div><div class="text-lg font-semibold">{{ profile.avg_fmt }}{% if profile.vs_all %}<span class="kd {% if profile.vs_all > 10 %}up{% elif profile.vs_all < -10 %}down{% endif %}">{% if profile.vs_all > 0 %}▲{% else %}▼{% endif %} {{ profile.vs_all }}%</span>{% endif %}</div><div class="text-xs text-slate-500">all users: {{ profile.all_avg_fmt }}</div></div>
+      <div class="bg-white px-4 py-3"><div class="text-[11px] uppercase tracking-wider text-slate-500">{% if source == "log" %}p95{% else %}Worst p95{% endif %}</div><div class="text-lg font-semibold {% if profile.p95_ms and profile.p95_ms > slow_ms %}bad{% endif %}">{{ profile.p95_fmt }}</div><div class="text-xs text-slate-500">max {{ profile.max_fmt }}</div></div>
+      <div class="bg-white px-4 py-3"><div class="text-[11px] uppercase tracking-wider text-slate-500">Endpoints used</div><div class="text-lg font-semibold">{{ profile.endpoints }}</div></div>
+      <div class="bg-white px-4 py-3"><div class="text-[11px] uppercase tracking-wider text-slate-500">Errors</div><div class="text-lg font-semibold {% if profile.c5xx %}bad{% endif %}">{{ profile.c5xx|default_if_none:"0" }} <span class="text-xs font-normal text-slate-500">5xx</span></div><div class="text-xs text-slate-500">{{ profile.c401_403|default_if_none:"–" }} blocked · {{ profile.throttled|default_if_none:"–" }} throttled</div></div>
+    </div>
+    <div class="foot">This card covers all of the user's requests in the range, ignoring the method, status and duration filters. Everything below is limited to this user and does apply those filters.</div>
+  </div>
+  {% endif %}
+
+  <div class="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3 mb-4">
+    <div class="card"><div class="text-[11px] uppercase tracking-wider text-slate-500">Requests</div>
+      <div class="text-2xl font-semibold leading-tight mt-0.5">{{ kpis.requests }}{% if kpis.requests_delta %}<span class="kd">{% if kpis.requests_delta > 0 %}▲{% elif kpis.requests_delta < 0 %}▼{% endif %} {{ kpis.requests_delta }}%</span>{% endif %}</div>
+      <div class="text-xs text-slate-500 truncate">{{ window_label }}</div></div>
+    <div class="card"><div class="text-[11px] uppercase tracking-wider text-slate-500">Avg latency</div>
+      <div class="text-2xl font-semibold leading-tight mt-0.5">{{ kpis.avg_fmt }}{% if kpis.avg_delta %}<span class="kd {% if kpis.avg_delta > 5 %}up{% elif kpis.avg_delta < -5 %}down{% endif %}">{% if kpis.avg_delta > 0 %}▲{% elif kpis.avg_delta < 0 %}▼{% endif %} {{ kpis.avg_delta }}%</span>{% endif %}</div>
+      <div class="text-xs text-slate-500">{% if has_prev %}vs previous period{% else %}request-weighted{% endif %}</div></div>
+    <div class="card"><div class="text-[11px] uppercase tracking-wider text-slate-500">Server errors</div>
+      <div class="text-2xl font-semibold leading-tight mt-0.5 {% if kpis.error_pct %}bad{% endif %}">{% if kpis.error_pct is not None %}{{ kpis.error_pct }}%{% else %}–{% endif %}{% if kpis.err_delta is not None and kpis.err_delta != 0 %}<span class="kd {% if kpis.err_delta > 0 %}up{% else %}down{% endif %}">{% if kpis.err_delta > 0 %}▲{% else %}▼{% endif %} {{ kpis.err_delta }} pts</span>{% endif %}</div>
+      <div class="text-xs text-slate-500">5xx of all requests</div></div>
+    <div class="card"><div class="text-[11px] uppercase tracking-wider text-slate-500">Slowest endpoint</div>
+      <div class="text-2xl font-semibold leading-tight mt-0.5">{{ kpis.slowest.avg_fmt|default:"–" }}</div>
+      <div class="text-xs text-slate-500 truncate" title="{{ kpis.slowest.endpoint }}">{{ kpis.slowest.endpoint|default:"no data" }}</div></div>
+    <div class="card"><div class="text-[11px] uppercase tracking-wider text-slate-500">Slow endpoints</div>
+      <div class="text-2xl font-semibold leading-tight mt-0.5 {% if kpis.slow_count %}warn{% endif %}">{{ kpis.slow_count }}</div>
+      <div class="text-xs text-slate-500">average over {{ slow_ms }} ms</div></div>
+  </div>
+
+  {# ============ ENDPOINTS ============ #}
+  {% if view == "endpoints" %}
+
+  {% if slo_regressed or slo_breached %}
+  <a class="alert warn block hover:bg-amber-100" href="?{{ qs_insights }}">
+    {% if slo_regressed %}<b>{{ slo_regressed }}</b> endpoint{{ slo_regressed|pluralize }} got more than {{ wow_pct }}% slower than the week before{% endif %}{% if slo_regressed and slo_breached %} · {% endif %}{% if slo_breached %}<b>{{ slo_breached }}</b> miss{{ slo_breached|pluralize:"es," }} the {{ slo_target }}% target{% endif %}. See Insights &rarr;
+  </a>
+  {% endif %}
+
+  <div class="grid gap-3.5 mb-4 {% if attention %}lg:grid-cols-3{% endif %}">
+    <div class="panel !mb-0 {% if attention %}lg:col-span-2{% endif %}">
+      <h2 class="panel-h">Traffic and latency <span class="sub">{{ bucket_label }}</span></h2>
+      {% if series %}<div class="h-72 px-4 pt-3 pb-2"><canvas id="overview"></canvas></div>
+      {% else %}<div class="empty">No requests in this window.{% if source == "summary" %} The daily summary may not have been built yet.{% endif %}</div>{% endif %}
+    </div>
+    {% if attention %}
+    <div class="panel !mb-0">
+      <h2 class="panel-h">Needs attention <span class="sub">{{ attention|length }}</span></h2>
+      <div class="p-2 max-h-80 overflow-auto">
+        {% for r in attention %}
+          <a class="block p-2 rounded-lg hover:bg-slate-50 text-slate-900" href="?{{ qs_clear_endpoint }}&endpoint={{ r.endpoint|urlencode }}">
+            <span class="dot {{ r.health }}"></span><span class="mono break-all">{{ r.endpoint }}</span>
+            <span class="block ml-[18px] text-xs text-slate-500">{{ r.health_reason }}{% if r.regressed %} · {{ r.avg_delta }}% slower than before{% endif %} · {{ r.requests }} requests</span>
+          </a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if endpoint %}
+  <div class="panel">
+    <h2 class="panel-h"><span class="mono break-all">{{ endpoint }}</span> <span class="sub">last 30 days · <a class="text-blue-600" href="?{{ qs_clear_endpoint }}">close</a></span></h2>
+    {% if trend %}<div class="h-72 px-4 pt-3 pb-2"><canvas id="trend"></canvas></div>
+    {% else %}<div class="empty">No completed days for this endpoint yet. Daily summaries come from <code>usage_rollup.py</code>.</div>{% endif %}
+  </div>
+  {% endif %}
+
+  <div class="panel">
+    <h2 class="panel-h"><span>Endpoints <span class="sub">{{ rows|length }}</span></span>
+      <label class="sub cursor-pointer"><input type="checkbox" id="wide-toggle" class="align-middle"> Show all columns</label></h2>
+    {% if rows %}
+    <div class="overflow-x-auto">
+    <table id="ep-table" class="tbl w-full border-collapse">
+      <thead><tr>
+        <th>Endpoint</th><th class="n">Requests</th><th>Avg latency</th>
+        <th class="n">{% if source == "log" %}p95{% else %}Worst p95{% endif %}</th>
+        <th class="n">5xx</th>
+        {% if source == "log" and has_split %}<th>Where the time goes</th>{% endif %}
+        {% if source == "log" %}<th class="n x">p50</th><th class="n x">p99</th>{% endif %}
+        <th class="n x">Max</th><th class="n x" title="Requests × latency">Total time</th>
+        <th class="n x" title="Other 4xx">4xx</th><th class="n x">401·403</th><th class="n x">429</th>
+      </tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td class="max-w-sm break-all"><span class="dot {{ r.health }}" title="{{ r.health_reason }}"></span><a class="mono text-blue-600" href="?{{ qs_clear_endpoint }}&endpoint={{ r.endpoint|urlencode }}">{{ r.endpoint }}</a></td>
+          <td class="n">{{ r.requests }}</td>
+          <td>
+            <span class="{% if r.avg_ms and r.avg_ms > slow_ms %}bad{% endif %}">{{ r.avg_fmt }}</span>{% if r.avg_delta %}<span class="dl {% if r.avg_delta > 10 %}up{% elif r.avg_delta < -10 %}down{% endif %}" title="vs previous period">{% if r.avg_delta > 0 %}▲{% elif r.avg_delta < 0 %}▼{% endif %}{{ r.avg_delta }}%</span>{% endif %}
+            <div class="bar"><i class="{% if r.avg_ms and r.avg_ms > slow_ms %}bad{% elif r.avg_ms and r.avg_ms > 500 %}warn{% endif %}" style="width:{{ r.bar }}%"></i></div>
+          </td>
+          <td class="n {% if r.p95_ms and r.p95_ms > slow_ms %}bad{% endif %}">{{ r.p95_fmt }}</td>
+          <td class="n {% if r.c5xx %}bad{% endif %}">{{ r.c5xx|default_if_none:"0" }}</td>
+          {% if source == "log" and has_split %}<td>{% if r.split %}
+            <div class="flex h-2 rounded overflow-hidden bg-slate-100 min-w-[110px]" title="{% for x in r.split %}{{ x.name }} {{ x.ms }} ms; {% endfor %}">{% for x in r.split %}<i class="block h-full" style="width:{{ x.pct }}%;background:{{ x.color }}"></i>{% endfor %}</div>
+            <span class="sub">{{ r.split_top }}{% if r.size %} · {{ r.size }}{% endif %}</span>
+          {% else %}<span class="sub">–</span>{% endif %}</td>{% endif %}
+          {% if source == "log" %}<td class="n x">{{ r.p50_fmt }}</td><td class="n x">{{ r.p99_fmt }}</td>{% endif %}
+          <td class="n x">{{ r.max_fmt }}</td>
+          <td class="n x">{{ r.total_s }} s</td>
+          <td class="n x">{{ r.c4xx|default_if_none:"–" }}</td>
+          <td class="n x">{{ r.c401_403|default_if_none:"–" }}</td>
+          <td class="n x">{{ r.throttled|default_if_none:"–" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <div class="foot">
+      <div class="lg flex flex-wrap gap-x-3.5 gap-y-1">
+        <span><i class="dot ok !m-0"></i>healthy</span><span><i class="dot warn !m-0"></i>warning</span><span><i class="dot bad !m-0"></i>critical</span><span><i class="dot !m-0"></i>too few requests</span>
+        {% if source == "log" and timing_enabled and has_split %}<span><b style="background:#9aa5b5"></b>Auth</span><span><b style="background:#1f5fd1"></b>Postgres</span><span><b style="background:#8e44ad"></b>Athena</span><span><b style="background:#2e9e5b"></b>App code</span>{% endif %}
+      </div>
+      <details class="mt-1.5"><summary class="cursor-pointer">How to read this</summary>
+        <p class="mt-1">
+        {% if source == "log" %}Live from the request log, so p95 is exact across all users. Health uses p95: warning at {{ thresholds.p95_warn }} ms, critical at {{ thresholds.p95_bad }} ms.
+        {% else %}From completed daily summaries (today excluded). p95 is the <b>worst</b> single-user day, not a blended figure, and health uses average latency (warning {{ thresholds.avg_warn }} ms, critical {{ thresholds.avg_bad }} ms). Use a window of 7 days or less for an exact p95.{% endif %}
+        Server errors: warning at {{ thresholds.err_warn }}%, critical at {{ thresholds.err_bad }}%. Arrows compare with the previous period of the same length. Total time is requests × latency, which shows where the server's time goes. Query time in the split is summed, so parallel queries can exceed the request time.</p>
+      </details>
+    </div>
+    {% else %}
+      <div class="empty">No requests in this window.{% if source == "summary" %} The daily summary may not have been built yet (<code>python usage_rollup.py --since YYYY-MM-DD</code>).{% endif %}</div>
+    {% endif %}
+  </div>
+
+  <details class="panel">
+    <summary class="panel-h cursor-pointer">Latest failed requests <span class="sub">status 400 and above · newest 25{% if endpoint %} · {{ endpoint }}{% endif %}</span></summary>
+    {% if failures %}
+    <div class="overflow-x-auto"><table class="tbl w-full border-collapse">
+      <thead><tr><th>Time (IST)</th><th>User</th><th>Method</th><th>Endpoint</th><th class="n">Status</th><th class="n">Took</th></tr></thead>
+      <tbody>
+      {% for f in failures %}
+        <tr>
+          <td>{{ f.requested_at|date:"d M H:i:s" }}</td><td>{{ f.username|default:"–" }}</td><td>{{ f.method }}</td>
+          <td class="mono break-all">{{ f.endpoint }}</td>
+          <td class="n"><span class="st {% if f.status_code >= 500 %}s5{% else %}s4{% endif %}">{{ f.status_code }}</span></td>
+          <td class="n">{{ f.duration_ms }} ms</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}<div class="empty">No failed requests in this window.</div>{% endif %}
+  </details>
+  {% endif %}
+
+  {# ============ INSIGHTS ============ #}
+  {% if view == "insights" %}
+
+  <div class="grid lg:grid-cols-2 gap-3.5 mb-4">
+    <div class="panel !mb-0">
+      <h2 class="panel-h">Where server time goes: endpoints <span class="sub">share of total time · {{ window_label|lower }}</span></h2>
+      {% if consumers_ep %}<div class="p-3">
+        {% for c in consumers_ep %}
+        <a class="block px-1.5 py-1.5 rounded-lg hover:bg-slate-50 text-slate-900" href="?{{ qs_clear_endpoint }}&view=endpoints&endpoint={{ c.name|urlencode }}">
+          <div class="flex justify-between gap-3"><span class="mono break-all">{{ c.name }}</span><span class="n font-semibold">{{ c.total_fmt }} <span class="sub">{{ c.share }}%</span></span></div>
+          <div class="bar !mt-1"><i style="width:{{ c.share }}%"></i></div>
+          <div class="sub">{{ c.requests }} requests ({{ c.req_share }}% of traffic) · avg {{ c.avg_fmt }}</div>
+        </a>{% endfor %}
+      </div>{% else %}<div class="empty">No requests in this range.</div>{% endif %}
+      <div class="foot">Total time is requests × latency. A long bar with a small request share means few, slow calls: the best fix targets.</div>
+    </div>
+    <div class="panel !mb-0">
+      <h2 class="panel-h">Where server time goes: users <span class="sub">share of total time · {{ window_label|lower }}</span></h2>
+      {% if consumers_us %}<div class="p-3">
+        {% for c in consumers_us %}
+        {% if c.user_id %}<a class="block px-1.5 py-1.5 rounded-lg hover:bg-slate-50 text-slate-900" href="?{{ qs_base }}&view=endpoints&user={{ c.user_id }}">{% else %}<div class="block px-1.5 py-1.5">{% endif %}
+          <div class="flex justify-between gap-3"><span>{{ c.name }}</span><span class="n font-semibold">{{ c.total_fmt }} <span class="sub">{{ c.share }}%</span></span></div>
+          <div class="bar !mt-1"><i style="width:{{ c.share }}%"></i></div>
+          <div class="sub">{{ c.requests }} requests ({{ c.req_share }}% of traffic) · avg {{ c.avg_fmt }}</div>
+        {% if c.user_id %}</a>{% else %}</div>{% endif %}{% endfor %}
+      </div>{% else %}<div class="empty">No requests in this range.</div>{% endif %}
+      <div class="foot">Click a user to open their profile.</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2 class="panel-h">When it is busy and when it is slow <span class="sub">hour of day, IST · last 14 days · independent of the window above</span></h2>
+    {% if heat_load %}
+    <div class="p-4 overflow-x-auto">
+      <div class="text-xs font-semibold text-slate-600 mb-1">Load <span class="font-normal text-slate-500">requests per hour{% if busiest_hour %} · busiest {{ busiest_hour }}{% endif %}</span></div>
+      <table class="heat w-full mb-5"><thead><tr><th></th>{% for h in hours %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>
+        {% for row in heat_load %}<tr><th class="text-left pr-2">{{ row.name }}</th>{% for c in row.cells %}<td title="{{ c.tip }}"><i style="background:{{ c.color }}"></i></td>{% endfor %}</tr>{% endfor %}
+      </tbody></table>
+      <div class="text-xs font-semibold text-slate-600 mb-1">Slowness <span class="font-normal text-slate-500">p95 latency, hours with at least {{ min_requests }} requests{% if slowest_hour %} · slowest {{ slowest_hour }}{% endif %}</span></div>
+      <table class="heat w-full"><thead><tr><th></th>{% for h in hours %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>
+        {% for row in heat_slow %}<tr><th class="text-left pr-2">{{ row.name }}</th>{% for c in row.cells %}<td title="{{ c.tip }}"><i style="background:{{ c.color }}"></i></td>{% endfor %}</tr>{% endfor %}
+      </tbody></table>
+    </div>
+    <div class="foot">Darker is more. If the slow hours match the busy hours, the service is load-bound; if not, look at what runs then (batch jobs, large queries). Hover a cell for numbers.</div>
+    {% else %}<div class="empty">No requests in the last 14 days.</div>{% endif %}
+  </div>
+
+  <div class="panel">
+    <h2 class="panel-h">Service level and week-over-week <span class="sub">last 7 days vs the 7 before · target: {{ slo_target }}% of requests under {{ slo_ms }} ms and not 5xx</span></h2>
+    {% if slo %}
+    <div class="overflow-x-auto"><table class="tbl w-full border-collapse">
+      <thead><tr><th>Endpoint</th><th class="n">Requests</th><th class="n">Within target</th><th class="n">p95 now</th><th class="n">p95 last week</th><th class="n">Change</th><th class="n">Avg now</th><th>Status</th></tr></thead>
+      <tbody>{% for r in slo %}
+        <tr>
+          <td class="max-w-sm break-all"><a class="mono text-blue-600" href="?{{ qs_clear_endpoint }}&view=endpoints&endpoint={{ r.endpoint|urlencode }}">{{ r.endpoint }}</a></td>
+          <td class="n">{{ r.requests }}</td>
+          <td class="n {% if r.breach %}bad{% endif %}">{{ r.slo_pct }}%</td>
+          <td class="n">{{ r.p95_fmt }}</td><td class="n">{{ r.prev_p95_fmt }}</td>
+          <td class="n {% if r.regressed %}bad{% elif r.p95_delta and r.p95_delta < -10 %}text-green-600{% endif %}">{% if r.p95_delta is None %}–{% else %}{% if r.p95_delta > 0 %}▲{% elif r.p95_delta < 0 %}▼{% endif %} {{ r.p95_delta }}%{% endif %}</td>
+          <td class="n">{{ r.avg_fmt }}</td>
+          <td>{% if r.regressed %}<span class="st s5">slower</span> {% endif %}{% if r.breach %}<span class="st s4">below target</span>{% elif r.requests < min_requests %}<span class="st">few requests</span>{% elif not r.regressed %}<span class="st">ok</span>{% endif %}</td>
+        </tr>{% endfor %}
+      </tbody>
+    </table></div>
+    <div class="foot">Worst first: regressions (p95 up at least {{ wow_pct }}% with {{ 20 }}+ requests in both weeks), then endpoints below target. Set <code>PERF_SLO_MS</code>, <code>PERF_SLO_TARGET_PCT</code> and <code>PERF_WOW_PCT</code> to change the rules. The raw log holds about two weeks, which is why the comparison is limited to this span.</div>
+    {% else %}<div class="empty">Not enough request history yet.</div>{% endif %}
+  </div>
+  {% endif %}
+
+  {# ============ USERS ============ #}
+  {% if view == "users" %}
+  <div class="panel">
+    <h2 class="panel-h"><span>Users <span class="sub">{{ users|length }} · click a user to see their endpoints</span></span>
+      <label class="sub cursor-pointer"><input type="checkbox" id="wide-toggle" class="align-middle"> Show all columns</label></h2>
+    {% if users %}
+    <div class="overflow-x-auto"><table id="ep-table" class="tbl w-full border-collapse">
+      <thead><tr>
+        <th>User</th><th class="n">Requests</th><th class="n">Endpoints</th><th>Avg latency</th>
+        <th class="n">{% if source == "log" %}p95{% else %}Worst p95{% endif %}</th><th class="n">5xx</th>
+        <th class="n x">Max</th><th class="n x">4xx</th><th class="n x">401·403</th><th class="n x">429</th>
+      </tr></thead>
+      <tbody>
+      {% for u in users %}
+        <tr>
+          <td>{% if u.user_id %}<a class="text-blue-600" href="?{{ qs_base }}&view=endpoints&user={{ u.user_id }}">{{ u.username|default:"user" }} <span class="sub">#{{ u.user_id }}</span></a>{% else %}{{ u.username }}{% endif %}</td>
+          <td class="n">{{ u.requests }}</td><td class="n">{{ u.endpoints }}</td>
+          <td>
+            <span class="{% if u.avg_ms and u.avg_ms > slow_ms %}bad{% endif %}">{{ u.avg_fmt }}</span>
+            <div class="bar"><i class="{% if u.avg_ms and u.avg_ms > slow_ms %}bad{% elif u.avg_ms and u.avg_ms > 500 %}warn{% endif %}" style="width:{{ u.bar }}%"></i></div>
+          </td>
+          <td class="n {% if u.p95_ms and u.p95_ms > slow_ms %}bad{% endif %}">{{ u.p95_fmt }}</td>
+          <td class="n {% if u.c5xx %}bad{% endif %}">{{ u.c5xx|default_if_none:"0" }}</td>
+          <td class="n x">{{ u.max_fmt }}</td>
+          <td class="n x">{{ u.c4xx|default_if_none:"–" }}</td>
+          <td class="n x">{{ u.c401_403|default_if_none:"–" }}</td>
+          <td class="n x">{{ u.throttled|default_if_none:"–" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <div class="foot">{% if source == "log" %}Live from the request log, including unauthenticated requests.{% else %}From completed daily summaries (authenticated users only); p95 is the worst single-day value.{% endif %}</div>
+    {% else %}<div class="empty">No requests in this window.{% if source == "summary" %} The daily summary may not have been built yet.{% endif %}</div>{% endif %}
+  </div>
+  {% endif %}
+
+  {# ============ SLOWEST ============ #}
+  {% if view == "slowest" %}
+  <div class="panel">
+    <h2 class="panel-h">Slowest requests <span class="sub">top {{ row_limit }} in {{ window_label|lower }}</span></h2>
+    {% if slowest %}
+    <div class="overflow-x-auto"><table class="tbl w-full border-collapse">
+      <thead><tr><th>Time (IST)</th><th>User</th><th>Endpoint</th><th class="n">Status</th><th class="n">Took</th>
+        {% if timing_enabled %}<th class="n">Auth</th><th class="n">Postgres</th><th class="n">Athena</th><th class="n">Size</th>{% endif %}</tr></thead>
+      <tbody>
+      {% for f in slowest %}
+        <tr>
+          <td>{{ f.requested_at|date:"d M H:i:s" }}</td><td>{{ f.username|default:"–" }}</td>
+          <td class="mono break-all"><span class="sub">{{ f.method }}</span> {{ f.endpoint }}</td>
+          <td class="n"><span class="st {% if f.status_code >= 500 %}s5{% elif f.status_code >= 400 %}s4{% endif %}">{{ f.status_code }}</span></td>
+          <td class="n {% if f.duration_ms > slow_ms %}bad{% endif %}">{{ f.duration_fmt }}</td>
+          {% if timing_enabled %}<td class="n">{{ f.auth_fmt }}</td><td class="n">{{ f.db_fmt }}</td><td class="n">{{ f.athena_fmt }}</td><td class="n">{{ f.size|default_if_none:"–" }}</td>{% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}<div class="empty">No requests in this window.</div>{% endif %}
+  </div>
+  {% endif %}
+
+  {# ============ TRAFFIC ============ #}
+  {% if view == "traffic" %}
+  <div class="panel">
+    <h2 class="panel-h">Traffic over time <span class="sub">{{ bucket_label }}</span></h2>
+    {% if series %}<div class="h-96 px-4 pt-3 pb-2"><canvas id="overview"></canvas></div>
+    {% else %}<div class="empty">No requests in this window.{% if source == "summary" %} The daily summary may not have been built yet.{% endif %}</div>{% endif %}
+    <div class="foot">{% if source == "summary" %}Daily points come from completed summaries (today excluded); p95 is the worst single-user value.{% else %}Live from the request log.{% endif %} Bars are requests, red bars are 5xx errors, lines are latency.</div>
+  </div>
+  {% endif %}
+</main>
+
+{% if series %}{{ series|json_script:"series-data" }}{% endif %}
+{% if trend %}{{ trend|json_script:"trend-data" }}{% endif %}
+{% if series or trend %}<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>{% endif %}
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+
+  /* charts */
+  if (window.Chart) {
+    Chart.defaults.font.family = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    Chart.defaults.color = "#64748b";
+    const ms = v => v == null ? "" : v >= 1000 ? (v / 1000).toFixed(1) + " s" : v + " ms";
+    const grid = { color: "#eef1f6" };
+    const legend = { position: "bottom", labels: { usePointStyle: true, boxWidth: 8 } };
+
+    if ($("overview") && $("series-data")) {
+      const d = JSON.parse($("series-data").textContent);
+      new Chart($("overview"), {
+        data: { labels: d.map(r => r.label), datasets: [
+          { type: "bar", label: "Requests", data: d.map(r => r.requests), backgroundColor: "#2563eb40", borderRadius: 3, yAxisID: "y", order: 3 },
+          { type: "bar", label: "5xx errors", data: d.map(r => r.errors), backgroundColor: "#dc2626", borderRadius: 3, yAxisID: "y", order: 2 },
+          { type: "line", label: "Avg latency", data: d.map(r => r.avg_ms), borderColor: "#16a34a", backgroundColor: "#16a34a", pointRadius: 2, tension: .3, yAxisID: "y1", order: 1 },
+          { type: "line", label: "p95", data: d.map(r => r.p95_ms), borderColor: "#d97706", backgroundColor: "#d97706", pointRadius: 2, borderDash: [5, 4], tension: .3, yAxisID: "y1", order: 0 } ] },
+        options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+          plugins: { legend, tooltip: { callbacks: { label: c => c.dataset.label + ": " + (c.dataset.yAxisID === "y1" ? ms(c.parsed.y) : c.parsed.y) } } },
+          scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 10, maxRotation: 0 } },
+                    y: { beginAtZero: true, grid, title: { display: true, text: "requests" }, ticks: { precision: 0 } },
+                    y1: { beginAtZero: true, position: "right", grid: { drawOnChartArea: false }, ticks: { callback: ms } } } }
+      });
+    }
+    if ($("trend") && $("trend-data")) {
+      const t = JSON.parse($("trend-data").textContent);
+      new Chart($("trend"), {
+        type: "line",
+        data: { labels: t.map(r => r.usage_date), datasets: [
+          { label: "Avg latency", data: t.map(r => r.avg_ms), borderColor: "#2563eb", backgroundColor: "#2563eb20", fill: true, tension: .3, pointRadius: 2 },
+          { label: "Worst p95", data: t.map(r => r.p95_ms), borderColor: "#dc2626", borderDash: [5, 4], tension: .3, pointRadius: 2 } ] },
+        options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+          plugins: { legend, tooltip: { callbacks: { label: c => c.dataset.label + ": " + ms(c.parsed.y) } } },
+          scales: { x: { grid: { display: false } }, y: { beginAtZero: true, grid, ticks: { callback: ms } } } }
+      });
+    }
+  }
+
+  /* detail columns toggle (remembered) */
+  const wide = $("wide-toggle"), table = $("ep-table");
+  if (wide && table) {
+    let on = false; try { on = localStorage.getItem("perfWide") === "1"; } catch (e) {}
+    wide.checked = on; table.classList.toggle("wide", on);
+    wide.addEventListener("change", () => {
+      table.classList.toggle("wide", wide.checked);
+      try { localStorage.setItem("perfWide", wide.checked ? "1" : "0"); } catch (e) {}
+    });
+  }
+
+  /* auto refresh: on by default, and the countdown survives tab changes.
+     A page load used to restart it at 30 s; the deadline is kept in
+     localStorage so navigating between tabs carries on from where it was.
+     Paused (deadline pushed back) while typing or in a background tab. */
+  const INTERVAL = 30, box = $("auto-refresh"), label = $("auto-count");
+  const store = {
+    get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} },
+    del: k => { try { localStorage.removeItem(k); } catch (e) {} }
+  };
+  let timer = null;
+  const typing = () => /^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || "") && document.activeElement !== box;
+  const deadline = () => parseInt(store.get("perfAutoDeadline") || "0", 10);
+  const arm = () => store.set("perfAutoDeadline", String(Date.now() + INTERVAL * 1000));
+  function tick() {
+    if (document.hidden || typing()) {              // freeze the countdown
+      store.set("perfAutoDeadline", String(deadline() + 1000));
+      label.textContent = "(paused)"; return;
+    }
+    const left = Math.ceil((deadline() - Date.now()) / 1000);
+    if (left <= 0) { arm(); location.reload(); return; }
+    label.textContent = "(" + left + "s)";
+  }
+  function setAuto(on) {
+    clearInterval(timer); label.textContent = "";
+    store.set("perfAutoRefresh", on ? "1" : "0");
+    if (on) {
+      if (deadline() <= Date.now()) arm();           // fresh start only if none is running
+      tick(); timer = setInterval(tick, 1000);
+    } else store.del("perfAutoDeadline");
+  }
+  box.checked = store.get("perfAutoRefresh") !== "0";   // enabled unless the user turned it off
+  setAuto(box.checked);
+  box.addEventListener("change", () => setAuto(box.checked));
+})();
+</script>
+</body>
+</html>

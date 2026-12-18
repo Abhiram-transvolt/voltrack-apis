@@ -19,7 +19,13 @@ from django.contrib import admin
 from django.contrib.staticfiles.urls import staticfiles_urlpatterns
 from django.urls import path
 
+from access_control.views import performance
+
+admin.site.index_template = 'access_control/admin_index.html'
+
 urlpatterns = [
+    # Must come before admin.site.urls, which would otherwise swallow it.
+    path('admin/performance/', admin.site.admin_view(performance), name='admin_performance'),
     path('admin/', admin.site.urls),
 ]
 

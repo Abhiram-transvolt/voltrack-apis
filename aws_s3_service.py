@@ -5,6 +5,8 @@ from typing import List, Dict, Optional
 from dotenv import load_dotenv
 import os
 
+import request_timing
+
 load_dotenv()
 
 # Singleton pattern - reuse client across requests
@@ -61,20 +63,22 @@ class AthenaService:
         Execute Athena query and return rows as list of dicts
         """
 
-        # 1️⃣ Start query
-        response = self.client.start_query_execution(
-            QueryString=query,
-            QueryExecutionContext={"Database": self.database},
-            ResultConfiguration={"OutputLocation": self.output_location},
-        )
+        # Credited to the current request's athena_ms (see request_timing.py).
+        with request_timing.timed("athena"):
+            # 1️⃣ Start query
+            response = self.client.start_query_execution(
+                QueryString=query,
+                QueryExecutionContext={"Database": self.database},
+                ResultConfiguration={"OutputLocation": self.output_location},
+            )
 
-        query_execution_id = response["QueryExecutionId"]
+            query_execution_id = response["QueryExecutionId"]
 
-        # 2️⃣ Wait for query to complete
-        self._wait_for_query(query_execution_id)
+            # 2️⃣ Wait for query to complete
+            self._wait_for_query(query_execution_id)
 
-        # 3️⃣ Fetch results
-        return self._get_query_results(query_execution_id)
+            # 3️⃣ Fetch results
+            return self._get_query_results(query_execution_id)
 
     # --------------------------------------------------
     # Internal helpers
