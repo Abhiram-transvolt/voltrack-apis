@@ -1919,6 +1919,12 @@
                 // Severity badge
                 const severityBadge = getSeverityBadge(log.severity_value);
                 document.getElementById('modalSeverity').innerHTML = severityBadge;
+                if (log.priority) {
+                    const priorityTag = document.createElement('span');
+                    priorityTag.className = 'ml-1 text-xs font-medium text-gray-600';
+                    priorityTag.textContent = log.priority;
+                    document.getElementById('modalSeverity').appendChild(priorityTag);
+                }
 
                 // Status badge
                 const statusBadge = getStatusBadge(log.status_value);
@@ -1943,7 +1949,7 @@
                     li.className = 'flex flex-wrap gap-x-2 text-gray-700';
                     const move = document.createElement('span');
                     move.className = 'font-medium';
-                    move.textContent = (h.from ? h.from + ' \u2192 ' : 'Created as ') + h.to;
+                    move.textContent = h.note || ((h.from ? h.from + ' \u2192 ' : 'Created as ') + h.to);
                     const by = document.createElement('span');
                     by.className = 'text-gray-500';
                     by.textContent = 'by ' + h.by;

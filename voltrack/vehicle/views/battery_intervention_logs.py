@@ -1197,6 +1197,7 @@ def battery_intervention_log_details_api(request, log_id):
             'alarm_type': alarm_label(log.alarm_type) or '—',
             'severity': log.get_severity_display(),
             'severity_value': log.severity,
+            'priority': log.get_priority_display() if log.priority else '',
             'status': log.get_status_display(),
             'status_value': log.status,
             'issue': log.issue or 'No description available',
@@ -1225,6 +1226,7 @@ def battery_intervention_log_details_api(request, log_id):
                     'to': status_names.get(change.to_status, change.to_status),
                     'by': (change.changed_by.get_full_name() or change.changed_by.username) if change.changed_by else 'System',
                     'at': timezone.localtime(change.changed_at).strftime('%d %b %Y, %I:%M %p'),
+                    'note': change.note,
                 }
                 for change in log.status_history.select_related('changed_by')[:20]
             ],

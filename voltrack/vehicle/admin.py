@@ -50,7 +50,7 @@ class InterventionStatusChangeInline(admin.TabularInline):
     model = InterventionStatusChange
     extra = 0
     can_delete = False
-    fields = ('changed_at', 'from_status', 'to_status', 'changed_by')
+    fields = ('changed_at', 'from_status', 'to_status', 'note', 'changed_by')
     readonly_fields = fields
 
     def has_add_permission(self, request, obj=None):
@@ -105,6 +105,7 @@ class BatteryInterventionLogAdmin(ImportExportModelAdmin):
         'alarm_type',
         'resolved_by',
         'severity',
+        'priority',
         'status',
         'issue_reported_date',
         'issue_resolved_date',
@@ -119,6 +120,7 @@ class BatteryInterventionLogAdmin(ImportExportModelAdmin):
     list_filter = (
         'alarm_type',
         'severity',
+        'priority',
         'status',
         'rca_category',
         'effectiveness_check',
