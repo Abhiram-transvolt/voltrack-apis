@@ -235,6 +235,7 @@ def fetch_active_vehicle_kpi(**params):
         "nagpur": 0,
         "gti": 0,
         "jm_baxi": 0,
+        "jindal_steel_cement": 0,
     }
 
     # One authoritative vendor per project (VENDOR_SPV_LIST, same mapping

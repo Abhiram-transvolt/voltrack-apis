@@ -342,7 +342,7 @@
     <div class="flex items-center justify-between">
         <div>
             <h1 class="text-2xl font-bold text-gray-900">Battery Health Overview</h1>
-            <p class="text-gray-600 mt-1">Monitor battery health metrics across your fleet - {{ selected_project }}</p>
+            <p class="text-gray-600 mt-1">Monitor battery health metrics across your fleet - {{ selected_project|project_label }}</p>
         </div>
     </div>
 
@@ -356,7 +356,7 @@
         </div>
         <div class="text-center">
             <p class="text-xl font-bold text-gray-700">Battery Health Coming Soon</p>
-            <p class="text-sm text-gray-400 mt-2">Battery health data is not reported for <span class="font-semibold text-gray-600">{{ selected_project }}</span> yet.<br>Please check back later.</p>
+            <p class="text-sm text-gray-400 mt-2">Battery health data is not reported for <span class="font-semibold text-gray-600">{{ selected_project|project_label }}</span> yet.<br>Please check back later.</p>
         </div>
     </div>
     {% else %}
@@ -379,7 +379,7 @@
         <div class="flex items-center gap-2">
             <i data-lucide="info" class="w-5 h-5"></i>
             <div>
-                <p class="font-semibold">No battery data available for {{ selected_project }}</p>
+                <p class="font-semibold">No battery data available for {{ selected_project|project_label }}</p>
                 <p class="text-sm mt-1">There are currently no vehicles with battery health data for the selected project. Data may still be syncing or no vehicles are actively reporting.</p>
             </div>
         </div>
@@ -850,7 +850,7 @@
                                     {{ vehicle.registration_number }}
                                 </span>
                             </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{{ vehicle.spv }}</td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{{ vehicle.spv|project_label }}</td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                 <div class="flex items-center gap-2">
                                     <div class="w-24 bg-gray-200 rounded-full h-2">
@@ -876,7 +876,7 @@
                             <div class="empty-state">
                                 <i data-lucide="battery" class="empty-state-icon"></i>
                                 <p class="text-gray-600 font-medium text-lg">No Battery Data Available</p>
-                                <p class="text-gray-500 mt-2">No vehicles are currently reporting battery health data for {{ selected_project }}.</p>
+                                <p class="text-gray-500 mt-2">No vehicles are currently reporting battery health data for {{ selected_project|project_label }}.</p>
                                 <p class="text-sm text-gray-400 mt-1">Check back later or verify that vehicles are properly connected and transmitting data.</p>
                             </div>
                         </td>

@@ -34,6 +34,7 @@ SPV_REGISTRY = {
     "STAR_CEMENT": SpvConfig(vendor="propel",    soh_vendor="propel", code="STC"),
     "JM_BAXI":     SpvConfig(vendor="eim",       soh_vendor="eim", code="JMB"),
     "GTI":         SpvConfig(vendor="eim",       soh_vendor="eim", code="GTI"),
+    "JINDAL_STEEL_CEMENT": SpvConfig(vendor="qucev", soh_vendor="qucev", code="JSC"),
 }
 
 # ---- Derived views (names kept so existing imports keep working) -------------------------

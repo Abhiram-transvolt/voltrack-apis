@@ -152,7 +152,7 @@
         <p class="text-lg font-semibold text-gray-800">Coming soon</p>
         {% if is_swappable_project %}
         <p class="text-sm text-gray-500 mt-2 max-w-md mx-auto">
-            {{ selected_project }} runs swappable batteries — packs move between vehicles,
+            {{ selected_project|project_label }} runs swappable batteries — packs move between vehicles,
             so there is no fixed per-vehicle battery master to show here yet.
         </p>
         <span
@@ -160,7 +160,7 @@
             batteries</span>
         {% else %}
         <p class="text-sm text-gray-500 mt-2 max-w-md mx-auto">
-            No battery master records have been added for {{ selected_project }} yet.
+            No battery master records have been added for {{ selected_project|project_label }} yet.
         </p>
         {% endif %}
     </div>

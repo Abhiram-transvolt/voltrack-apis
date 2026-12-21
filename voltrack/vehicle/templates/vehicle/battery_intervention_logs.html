@@ -790,7 +790,7 @@
                     <col style="width:3%"><col style="width:148px"><col style="width:8%"><col style="width:11%">
                     <col class="max-[1535px]:hidden" style="width:6%"><col class="max-[1279px]:hidden" style="width:8%"><col style="width:10%"><col>
                     <col class="max-[1365px]:hidden" style="width:4%"><col style="width:8%"><col style="width:120px"><col style="width:8%">
-                    <col style="width:84px">
+                    <col style="width:72px">
                 </colgroup>
                 <thead class="bg-gray-50">
                     <tr>
@@ -840,7 +840,7 @@
                             <a href="?{% if sort_query_string %}{{ sort_query_string }}&{% endif %}sort=reported_by&dir={% if sort_key == 'reported_by' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}"
                                 class="flex items-center gap-1 hover:bg-gray-100 -mx-2 -my-2 px-2 py-2" title="Sort by Reported By" onclick="showLoading()">Reported By <span class="{% if sort_key == 'reported_by' %}text-orange-600{% else %}text-gray-400{% endif %}">{% if sort_key == 'reported_by' %}{% if sort_dir == 'asc' %}↑{% else %}↓{% endif %}{% else %}⇅{% endif %}</span></a>
                         </th>
-                        <th class="px-2 py-2 text-center font-medium text-gray-500 uppercase tracking-wider">
+                        <th class="px-1 py-2 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
                             Actions
                         </th>
                     </tr>

@@ -26,7 +26,7 @@ def new_log(**kw):
 class PieceTests(SimpleTestCase):
     def test_project_codes(self):
         expected = {"ULTRATECH": "ULT", "NAGPUR": "NGP", "MBMT": "MBM", "UMT": "UMT", "VECV": "VEC",
-                    "STAR_CEMENT": "STC", "JM_BAXI": "JMB", "GTI": "GTI"}
+                    "STAR_CEMENT": "STC", "JM_BAXI": "JMB", "GTI": "GTI", "JINDAL_STEEL_CEMENT": "JSC"}
         for name, code in expected.items():
             self.assertEqual(project_code_for(name), code)
         self.assertEqual(project_code_for("star cement"), "STC")

@@ -31,7 +31,8 @@ def vehicle_timestamps_view(request):
         'eka': ['MBMT', 'UMT', 'NAGPUR'],
         'intangles': ['MBMT', 'UMT', 'ULTRATECH', 'VECV'],
         'propel': ['STAR_CEMENT'],
-        'eim': ['JM_BAXI', 'GTI']
+        'eim': ['JM_BAXI', 'GTI'],
+        'qucev': ['JINDAL_STEEL_CEMENT'],
     }
     
     possible_vendors = []

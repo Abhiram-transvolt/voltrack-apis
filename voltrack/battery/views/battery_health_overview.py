@@ -62,7 +62,7 @@ STALE_API_PROJECTS = {'MBMT', 'UMT'}
 
 # Fleets whose telematics don't report SoH yet: the page shows "Coming soon" and
 # none of its data endpoints call the SOH API.
-COMING_SOON_PROJECTS = {'VECV', 'GTI', 'JM_BAXI'}
+COMING_SOON_PROJECTS = {'VECV', 'GTI', 'JM_BAXI', 'JINDAL_STEEL_CEMENT'}
 
 
 def _is_coming_soon(project):

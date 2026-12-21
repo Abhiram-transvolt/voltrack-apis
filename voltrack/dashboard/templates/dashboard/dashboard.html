@@ -1066,6 +1066,127 @@
     </div>
   </div>
 
+  <!-- ================= JINDAL STEEL CEMENT PROJECT ================= -->
+  <div class="mb-6 flex items-stretch gap-4">
+    <div class="hidden md:flex w-10 rounded-lg bg-indigo-50 border border-indigo-200 items-center justify-center p-1">
+      <span class="text-sm font-bold tracking-[0.14em] text-indigo-700"
+        style="writing-mode: vertical-rl; transform: rotate(180deg);">JINDAL</span>
+    </div>
+    <div class="flex-1">
+      <h2 class="md:hidden text-2xl font-bold text-gray-800 mb-3 border-l-4 border-indigo-500 pl-3">
+        Jindal Steel Cement
+      </h2>
+      <div class="grid grid-cols-1 {% if show_efficiency_kpi %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
+
+        <!-- Total Count -->
+        <a href="/jindal-steel-cement{% url 'vehicle:vehicle_timestamps' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          <div class="text-right text-blue-600 mb-1">
+            {% if active_vehicle_counts.JINDAL_STEEL_CEMENT %}<span class="text-4xl font-bold">{{ active_vehicle_counts.JINDAL_STEEL_CEMENT }}</span><span
+              class="text-2xl font-normal text-gray-400">/{{ total_vehicle_counts.JINDAL_STEEL_CEMENT }}</span>{% else %}<span class="text-4xl font-bold text-gray-400">N/A</span>{% endif %}
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Active / Total vehicles
+          </p>
+          {% include "dashboard/partials/_stale_marker.html" with stale_at=stale_since.active_vehicle_counts.JINDAL_STEEL_CEMENT %}
+        </a>
+
+        <!-- Average SOH -->
+        <a href="/jindal-steel-cement{% url 'battery:health_overview' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          <div class="text-3xl font-bold {% if average_soh_values.JINDAL_STEEL_CEMENT %}text-green-600{% else %}text-gray-400{% endif %} mb-1 text-right">
+            {% if average_soh_values.JINDAL_STEEL_CEMENT %}{{ average_soh_values.JINDAL_STEEL_CEMENT|floatformat:-1 }}%{% else %}N/A{% endif %}
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Average battery health
+          </p>
+          {% include "dashboard/partials/_stale_marker.html" with stale_at=stale_since.average_soh_values.JINDAL_STEEL_CEMENT %}
+        </a>
+
+        {% if show_efficiency_kpi %}
+        <!-- Average Energy Efficiency -->
+        <a href="/jindal-steel-cement{% url 'battery:energy_consumption' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          <div class="text-3xl font-bold {% if average_efficiency_values.JINDAL_STEEL_CEMENT %}text-purple-600{% else %}text-gray-400{% endif %} mb-1 text-right">
+            {% if average_efficiency_values.JINDAL_STEEL_CEMENT %}{{ average_efficiency_values.JINDAL_STEEL_CEMENT|floatformat:-2 }}
+            <span class="text-base font-medium">kWh/km</span>{% else %}N/A{% endif %}
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Energy consumption rate
+          </p>
+          {% include "dashboard/partials/_stale_marker.html" with stale_at=stale_since.average_efficiency_values.JINDAL_STEEL_CEMENT %}
+        </a>
+        {% endif %}
+
+        <!-- Average Fleet Temperature -->
+        <a href="/jindal-steel-cement{% url 'vehicle:vehicle_fleet_high_temperature' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          <div class="text-[25px] font-bold mb-1 text-right">
+            <!-- AVG -->
+            <span class="
+        {% if not project_temperatures.JINDAL_STEEL_CEMENT.avg %}text-gray-400
+        {% elif project_temperatures.JINDAL_STEEL_CEMENT.avg > 50 %}text-red-700
+        {% elif project_temperatures.JINDAL_STEEL_CEMENT.avg > 40 %}text-red-600
+        {% elif project_temperatures.JINDAL_STEEL_CEMENT.avg > 35 %}text-amber-500
+        {% else %}text-blue-500
+        {% endif %}
+    ">
+              {% if project_temperatures.JINDAL_STEEL_CEMENT.avg %}{{ project_temperatures.JINDAL_STEEL_CEMENT.avg|floatformat:1 }}{% else %}N/A{% endif %}
+            </span>
+            <span class="text-gray-400 mx-1">|</span>
+            <!-- MAX -->
+            <span class="
+        {% if not project_temperatures.JINDAL_STEEL_CEMENT.max %}text-gray-400
+        {% elif project_temperatures.JINDAL_STEEL_CEMENT.max > 50 %}text-red-700
+        {% elif project_temperatures.JINDAL_STEEL_CEMENT.max > 40 and project_temperatures.JINDAL_STEEL_CEMENT.max <= 50 %}text-red-600
+        {% elif project_temperatures.JINDAL_STEEL_CEMENT.max > 35 and project_temperatures.JINDAL_STEEL_CEMENT.max <= 40 %}text-amber-500
+        {% else %}text-blue-500
+        {% endif %}
+    ">
+              {% if project_temperatures.JINDAL_STEEL_CEMENT.max %}{{ project_temperatures.JINDAL_STEEL_CEMENT.max|floatformat:1 }}{% else %}N/A{% endif %}
+            </span>
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Average / Max fleet temperature
+          </p>
+          {% include "dashboard/partials/_stale_marker.html" with stale_at=stale_since.project_temperatures.JINDAL_STEEL_CEMENT %}
+        </a>
+      </div>
+    </div>
+  </div>
+
   <!-- ================= GTI PROJECT ================= -->
   <div class="mb-6 flex items-stretch gap-4">
     <div class="hidden md:flex w-10 rounded-lg bg-fuchsia-50 border border-fuchsia-200 items-center justify-center p-1">

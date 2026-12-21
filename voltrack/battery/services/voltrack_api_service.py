@@ -14,6 +14,7 @@ SOH_PROJECT_VENDOR_MAP = {
     'MBMT': 'eka',
     'UMT': 'eka',
     'STAR_CEMENT': 'propel',
+    'JINDAL_STEEL_CEMENT': 'qucev',
 }
 SOH_DEFAULT_VENDOR = 'intangles'
 

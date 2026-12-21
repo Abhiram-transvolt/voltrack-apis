@@ -14,7 +14,7 @@ from ..services.dashboard_kpi_services import (
 
 logger = logging.getLogger(__name__)
 
-projects = ['ULTRATECH', 'MBMT', 'UMT', 'NAGPUR', 'VECV', 'STAR_CEMENT', 'GTI', 'JM_BAXI']
+projects = ['ULTRATECH', 'MBMT', 'UMT', 'NAGPUR', 'VECV', 'STAR_CEMENT', 'GTI', 'JM_BAXI', 'JINDAL_STEEL_CEMENT']
 
 # Total fleet size per project — the denominator shown in the "Active / Total
 # vehicles" KPI card. This is fixed fleet capacity (contracted/rostered
@@ -30,6 +30,7 @@ TOTAL_VEHICLE_COUNTS = {
     'STAR_CEMENT': 5,
     'JM_BAXI': 36,
     'GTI': 30,
+    'JINDAL_STEEL_CEMENT': 25,
 }
 
 

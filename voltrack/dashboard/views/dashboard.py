@@ -15,7 +15,7 @@ from ..services.dashboard_cache_service import (
 
 logger = logging.getLogger(__name__)
 
-PROJECTS = ["ULTRATECH", "MBMT", "UMT", "NAGPUR", "VECV", "STAR_CEMENT", "GTI", "JM_BAXI"]
+PROJECTS = ["ULTRATECH", "MBMT", "UMT", "NAGPUR", "VECV", "STAR_CEMENT", "GTI", "JM_BAXI", "JINDAL_STEEL_CEMENT"]
 
 # Only one on-demand refresh in flight per worker process at a time - avoids
 # piling up N parallel Twins/SOH/efficiency API fan-outs if several requests

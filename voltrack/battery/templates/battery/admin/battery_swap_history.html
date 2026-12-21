@@ -99,7 +99,7 @@
         </div>
         <p class="text-lg font-semibold text-gray-800">No swapping history found for this project</p>
         <p class="text-sm text-gray-500 mt-2 max-w-md mx-auto">
-            No battery swap records have been logged for {{ selected_project }} yet.
+            No battery swap records have been logged for {{ selected_project|project_label }} yet.
         </p>
         {% if is_swappable_project %}
         <span

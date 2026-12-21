@@ -225,6 +225,8 @@ TEMPLATES = [
                 "livetracker.context_processors.environment_variables",
                 "livetracker.context_processors.vehicle_mapping",
             ],
+            # project_label is used on many pages, so it needs no {% load %}
+            "builtins": ["dashboard.templatetags.project_labels"],
         },
     },
 ]

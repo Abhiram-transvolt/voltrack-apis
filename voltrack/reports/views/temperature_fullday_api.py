@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 UNIFIED_PROJECTS     = {'MBMT', 'UMT'}
 RAW_PARSED_PROJECTS  = {'NAGPUR', 'JM_BAXI', 'GTI'}
-COMING_SOON_PROJECTS = {'ULTRATECH', 'VECV', 'STAR_CEMENT'}
+COMING_SOON_PROJECTS = {'ULTRATECH', 'VECV', 'STAR_CEMENT', 'JINDAL_STEEL_CEMENT'}
 
 
 def _fetch_temp_fullday_pages(spv, vendor, reg, date):

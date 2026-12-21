@@ -39,7 +39,7 @@ SEVERITY_ALIAS = {
 # (every JSON endpoint and the exports short-circuit on this set).
 # Before enabling JM_BAXI / GTI: SPV_VENDOR_MAP gives them "eim", which the alerts API
 # rejects ("Unsupported vendor 'eim'") -- add a _VENDOR_OVERRIDE entry (e.g. "livetracker").
-NO_DATA_PROJECTS = {"STAR_CEMENT", "JM_BAXI", "GTI", "VECV"}
+NO_DATA_PROJECTS = {"STAR_CEMENT", "JM_BAXI", "GTI", "VECV", "JINDAL_STEEL_CEMENT"}
 
 # DTC Alerts pulls from the webhook API under a different vendor than the
 # rest of the app uses for some projects. Scoped to this page only -- other
