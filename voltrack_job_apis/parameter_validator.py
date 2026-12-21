@@ -392,7 +392,7 @@ def validate_source_regex(source: Optional[str]) -> Optional[str]:
     return source
 
 VALID_VENDORS = {"eka", "intangles", "propel", "iplt", "eim", "qucev"}
-VALID_SPVS = {"nagpur", "mbmt", "umt", "ultratech", "vecv", "star_cement", "jm_baxi", "gti", "JINDAL_STEEL_CEMENT"}
+VALID_SPVS = {"nagpur", "mbmt", "umt", "ultratech", "vecv", "star_cement", "jm_baxi", "gti", "jindal_steel_cement"}
 
 def validate_vendor_strict(vendor: Optional[str]) -> Optional[str]:
     if vendor is None:
