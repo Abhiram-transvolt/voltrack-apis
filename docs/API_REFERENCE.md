@@ -1257,6 +1257,21 @@ and only drops one it has confirmed.
 Every request is recorded in `tmpl_api_usage_log`, without a database write on
 the request path.
 
+**Timing breakdown (optional columns)**
+
+Besides `duration_ms`, each row can carry `auth_ms` (API-key lookup), `db_ms`
+(Postgres query time in the route handler), `athena_ms` (Athena query time) and
+`response_bytes` (from `Content-Length`, `NULL` for streamed bodies). What is
+left of `duration_ms` is application code. The admin panel's performance page
+(`/admin/performance/`) shows this as "Where the time goes".
+
+The columns are added by `sql/001_usage_log_timing_columns.sql` (additive,
+nullable). The API checks for them at startup and only writes them when all four
+exist, so the script can be applied before or after a deploy; restart the API
+afterwards. `/health` reports `usage_log.timing_columns`. Timing is collected by
+`request_timing.py`. Query time is summed across threads, so parallel queries can
+add up to more than `duration_ms`.
+
 **How it stays off the hot path**
 
 The middleware calls `usage_log_service.record()`, which drops a row onto a

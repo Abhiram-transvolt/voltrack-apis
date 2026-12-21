@@ -74,6 +74,8 @@ dist/
 *.parquet
 *.json
 *.html
+# ...except the admin panel's Django templates, which are source code
+!admin_panel/**/templates/**/*.html
 
 # Athena / Query outputs
 athena_results/
