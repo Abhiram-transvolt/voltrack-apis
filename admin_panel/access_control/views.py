@@ -749,6 +749,14 @@ def _sort(rows, sort):
     rows.sort(key=lambda r: (r[key] is not None, r[key] or 0), reverse=True)
 
 
+def _parse_dt(text):
+    """An IST minute from a chart click: 2026-12-18T14:00."""
+    try:
+        return datetime.strptime(text, "%Y-%m-%dT%H:%M").replace(tzinfo=IST)
+    except ValueError:
+        return None
+
+
 def _parse_day(text):
     try:
         return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=IST)
@@ -789,11 +797,29 @@ def performance(request):
 
     date_from = _parse_day(request.GET.get("from", ""))
     date_to = _parse_day(request.GET.get("to", ""))
-    if date_from and date_to and date_from <= date_to:
+    # A zoomed range from clicking a chart bar: minute precision, raw log only.
+    t_from = _parse_dt(request.GET.get("t_from", ""))
+    t_to = _parse_dt(request.GET.get("t_to", ""))
+    zoom = bool(t_from and t_to and t_from < t_to)
+    day_from = day_to = ""
+    if zoom:
+        window = "custom"
+        since, until = t_from, t_to
+        same_day = t_from.date() == (t_to - timedelta(minutes=1)).date()
+        if t_from.hour == t_from.minute == 0 and t_to - t_from == timedelta(days=1):
+            label = f"{t_from:%d %b %Y} (full day, IST)"
+        elif same_day:
+            label = f"{t_from:%d %b %H:%M} to {t_to:%H:%M} IST"
+        else:
+            label = f"{t_from:%d %b %H:%M} to {t_to:%d %b %H:%M} IST"
+        source = "log" if (until - since) <= RAW_LOG_MAX_SPAN else "summary"
+        day_from, day_to = f"{t_from:%Y-%m-%d}", f"{(t_to - timedelta(minutes=1)):%Y-%m-%d}"
+    elif date_from and date_to and date_from <= date_to:
         window = "custom"
         since, until = date_from, date_to + timedelta(days=1)
         label = f"{date_from:%d %b %Y} to {date_to:%d %b %Y} (IST days)"
         source = "log" if (until - since) <= RAW_LOG_MAX_SPAN else "summary"
+        day_from, day_to = request.GET.get("from", ""), request.GET.get("to", "")
     else:
         if window not in WINDOWS:
             window = "1h"
@@ -960,8 +986,10 @@ def performance(request):
         params = {"window": window, "view": view, "sort": sort, "q": search,
                   "user": user_id or "", "endpoint": endpoint,
                   "method": method, "status": status, "min_ms": min_ms or "",
-                  "from": request.GET.get("from", "") if window == "custom" else "",
-                  "to": request.GET.get("to", "") if window == "custom" else ""}
+                  "from": request.GET.get("from", "") if window == "custom" and not zoom else "",
+                  "to": request.GET.get("to", "") if window == "custom" and not zoom else "",
+                  "t_from": request.GET.get("t_from", "") if zoom else "",
+                  "t_to": request.GET.get("t_to", "") if zoom else ""}
         params.update(over)
         return urlencode({k: v for k, v in params.items() if v != ""})
 
@@ -993,8 +1021,11 @@ def performance(request):
         "window": window,
         "window_label": label,
         "windows": [(k, v[0]) for k, v in WINDOWS.items()],
-        "date_from": request.GET.get("from", "") if window == "custom" else "",
-        "date_to": request.GET.get("to", "") if window == "custom" else "",
+        "date_from": day_from if window == "custom" else "",
+        "date_to": day_to if window == "custom" else "",
+        "zoom": zoom,
+        "t_from": request.GET.get("t_from", "") if zoom else "",
+        "t_to": request.GET.get("t_to", "") if zoom else "",
         "view": view,
         "views": VIEWS,
         "sort": sort,
@@ -1003,7 +1034,7 @@ def performance(request):
         "source": source,
         "slow_ms": 1000,
         "row_limit": ROW_LIMIT,
-        "qs_window": {k: qs(window=k, endpoint="", **{"from": "", "to": ""}) for k in WINDOWS},
+        "qs_window": {k: qs(window=k, endpoint="", **{"from": "", "to": "", "t_from": "", "t_to": ""}) for k in WINDOWS},
         "qs_view": {k: qs(view=k, endpoint="") for k, _ in VIEWS},
         "qs_clear_endpoint": qs(endpoint=""),
         "qs_clear_user": qs(user="", endpoint=""),
@@ -1032,8 +1063,11 @@ def performance(request):
         "qs_clear_status": qs(status=""),
         "qs_clear_min": qs(min_ms=""),
         "qs_clear_search": qs(q=""),
-        "qs_reset": urlencode({"window": window, "view": view} if window != "custom" else
-                              {"from": request.GET.get("from", ""), "to": request.GET.get("to", ""), "view": view}),
+        "qs_reset": urlencode({k: v for k, v in (
+            {"window": window, "view": view} if window != "custom" else
+            {"t_from": request.GET.get("t_from", ""), "t_to": request.GET.get("t_to", "")} if zoom else
+            {"from": request.GET.get("from", ""), "to": request.GET.get("to", ""), "view": view}
+        ).items() if v != ""} | ({"view": view} if zoom else {})),
         "today_ist": f"{real_now.astimezone(IST):%Y-%m-%d}",
         "presets": [
             ("Today", qs(**{"from": f"{real_now.astimezone(IST):%Y-%m-%d}", "to": f"{real_now.astimezone(IST):%Y-%m-%d}", "window": "custom", "endpoint": ""})),

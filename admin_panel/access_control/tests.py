@@ -196,3 +196,14 @@ class InsightTests(SimpleTestCase):
         self.assertTrue(by["/breach"]["breach"])
         self.assertFalse(by["/few"]["breach"] or by["/few"]["regressed"])   # too little traffic to judge
         self.assertFalse(by["/ok"]["breach"] or by["/ok"]["regressed"])
+
+
+class ZoomParseTests(SimpleTestCase):
+    def test_parse_dt_reads_ist_minutes(self):
+        d = views._parse_dt("2026-12-18T14:05")
+        self.assertEqual((d.hour, d.minute), (14, 5))
+        self.assertEqual(d.utcoffset(), timedelta(hours=5, minutes=30))
+
+    def test_parse_dt_rejects_garbage(self):
+        for bad in ("", "2026-12-18", "nope", "2026-12-18 14:05", "2026-13-40T99:99"):
+            self.assertIsNone(views._parse_dt(bad))
