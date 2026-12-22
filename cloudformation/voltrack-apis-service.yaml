@@ -324,7 +324,7 @@ Resources:
             - --maxmemory
             - 128mb
             - --maxmemory-policy
-            - allkeys-lru
+            - volatile-lru
           Essential: true
           MemoryReservation: 256
           PortMappings:

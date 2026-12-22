@@ -526,7 +526,7 @@
       charts.push(new Chart($("overview"), {
         data: { labels: d.map(r => r.label), datasets: [
           { type: "bar", label: "Requests", data: d.map(r => r.requests), backgroundColor: "#2563eb40", borderRadius: 3, yAxisID: "y", order: 3 },
-          { type: "bar", label: "4xx errors", data: d.map(r => r.errors4), backgroundColor: "#f59e0b", borderRadius: 3, yAxisID: "y", order: 3 },
+          { type: "bar", label: $("overview").dataset.source === "summary" ? "4xx (401/403/429 only beyond 7 days)" : "4xx errors", data: d.map(r => r.errors4), backgroundColor: "#f59e0b", borderRadius: 3, yAxisID: "y", order: 3 },
           { type: "bar", label: "5xx errors", data: d.map(r => r.errors), backgroundColor: "#dc2626", borderRadius: 3, yAxisID: "y", order: 2 },
           { type: "line", label: "Avg latency", data: d.map(r => r.avg_ms), borderColor: "#16a34a", backgroundColor: "#16a34a", pointRadius: 2, tension: .3, yAxisID: "y1", order: 1 },
           { type: "line", label: "p95", data: d.map(r => r.p95_ms), borderColor: "#d97706", backgroundColor: "#d97706", pointRadius: 2, borderDash: [5, 4], tension: .3, yAxisID: "y1", order: 0 } ] },

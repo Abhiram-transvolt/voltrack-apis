@@ -228,3 +228,30 @@ class StatusCodeTests(SimpleTestCase):
         s = {"c4xx": None, "c401_403": 2, "throttled": None}   # the daily summary has no plain 4xx
         views._add_err4(s)
         self.assertEqual(s["err4"], 2)
+
+
+class RequestsTabTests(SimpleTestCase):
+    def _capture(self, fn, *args):
+        seen = []
+        with mock.patch.object(views, "_slowest_cols", lambda: ""), \
+             mock.patch.object(views, "_rows", lambda sql, params: seen.append((sql, params)) or []):
+            fn(*args)
+        return seen[0]
+
+    def test_requests_page_asks_for_one_extra_row_and_offsets(self):
+        sql, params = self._capture(views._requests, "a", "b", "", None, "", views.NO_FLT, 200)
+        self.assertIn(f"LIMIT {views.ROW_LIMIT + 1} OFFSET %s", sql)
+        self.assertEqual(params[-1], 200)
+
+    def test_requests_combines_endpoint_and_exact_code(self):
+        sql, params = self._capture(views._requests, "a", "b", "x", None, "/api/v1/a", ("GET", "", 0, 404), 0)
+        self.assertIn("endpoint = %s", sql)
+        self.assertIn("status_code = %s", sql)
+        self.assertIn("/api/v1/a", params)
+        self.assertIn(404, params)
+        self.assertEqual(params[2], "%x%")
+
+    def test_status_code_chips_group_by_code_with_same_filters(self):
+        sql, params = self._capture(views._status_codes, "a", "b", "", None, "", ("", "", 0, 401))
+        self.assertIn("GROUP BY status_code", sql)
+        self.assertIn(401, params)
