@@ -416,7 +416,7 @@
                         <td class="px-4 py-2 text-xs text-slate-600 font-medium">{{ record.duration }}</td>
                         
                         <td class="px-4 py-2 text-xs text-slate-600">{{ record.dt }}</td>
-                        <td class="px-4 py-2 text-xs text-slate-600">{{ record.spv }}</td>
+                        <td class="px-4 py-2 text-xs text-slate-600">{{ record.spv|project_label }}</td>
                     </tr>
                     {% empty %}
                     <tr>

@@ -1,3 +1,4 @@
+from dashboard.spv_registry import derived
 import json
 import os
 import requests
@@ -10,7 +11,7 @@ from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 VOLTRACK_API_BASE_URL = os.getenv("VOLTRACK_API_BASE_URL")
 VOLTRACK_API_TOKEN = os.getenv("VOLTRACK_API_TOKEN")
 
-ALL_SPVS = sorted(VENDOR_SPV_LIST.keys())
+ALL_SPVS = derived(lambda: sorted(VENDOR_SPV_LIST.keys()))
 
 
 def _get_headers():

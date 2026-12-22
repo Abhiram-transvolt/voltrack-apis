@@ -181,7 +181,7 @@
         <div class="px-5 py-4 border-b border-gray-200 flex flex-wrap items-center justify-between gap-3">
             <div>
                 <h2 class="text-lg font-semibold text-gray-900">
-                    {{ project.name }}
+                    {{ project.name|project_label }}
                     <span class="text-gray-400 font-normal">&rsaquo;</span>
                     {% if is_general %}Not project-specific{% elif depot %}{{ depot }}{% else %}All depots{% endif %}
                 </h2>
@@ -375,7 +375,7 @@
                 <tbody class="divide-y divide-gray-200">
                     {% for s in scopes %}
                     <tr class="hover:bg-gray-50 transition-colors">
-                        <td class="px-5 py-2.5 font-medium text-gray-900">{{ s.project.name }}</td>
+                        <td class="px-5 py-2.5 font-medium text-gray-900">{{ s.project.name|project_label }}</td>
                         <td class="px-5 py-2.5 text-gray-700">{% if s.depot %}{{ s.depot }}{% elif s.project.label %}<span class="text-gray-400">&mdash;</span>{% else %}<span class="text-gray-400">All depots</span>{% endif %}</td>
                         <td class="px-5 py-2.5 text-right text-gray-700">{{ s.count }}</td>
                         <td class="px-5 py-2.5 text-right">{% if s.disabled %}<span class="px-2 py-0.5 text-xs rounded-full bg-amber-50 text-amber-700 border border-amber-200">{{ s.disabled }}</span>{% else %}<span class="text-gray-400">0</span>{% endif %}</td>

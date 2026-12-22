@@ -54,7 +54,7 @@
         </svg>
 
         <span id="selected-project" class="font-medium hidden sm:inline">
-            {{ selected_project }}
+            {{ selected_project|project_label }}
         </span>
 
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -73,7 +73,7 @@
                     data-project="{{ project.name }}"
                     {% if project.name == selected_project %}disabled{% endif %}>
                     <div class="flex items-center justify-between">
-                        <span>{{ project.name }}</span>
+                        <span>{{ project.name|project_label }}</span>
                         {% if project.name == selected_project %}
                         <svg class="w-4 h-4 text-blue-600" fill="currentColor" viewBox="0 0 20 20">
                             <path fill-rule="evenodd"

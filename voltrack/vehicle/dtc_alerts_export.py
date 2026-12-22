@@ -45,6 +45,7 @@ from reports.report_exports import _write_xlsx_sheet
 from vehicle.service.webhook_Service import EVENTS_MAX_PAGE_SIZE, fetch_alerts_page, fetch_dtc_symptoms
 from vehicle.service.dtc_codes import public_code
 from vehicle.views.vehicle_alerts import IST, _norm_severity, _vendor_for
+from dashboard.spv_registry import projects_where
 
 logger = logging.getLogger(__name__)
 
@@ -419,7 +420,7 @@ def build_workbook_from_counts(groups, days, total, filters, mode=DETAILED, sess
     detailed report."""
     spv = (filters.get('spv') or '').upper()
 
-    is_nagpur = spv == 'NAGPUR'
+    is_nagpur = spv in projects_where('dtc_extra_column')
     # The vendor's own DTC code is never shown; the unified code is. NAGPUR also gets a Subsystem
     # column, as on the page.
     extra_headers = ['Subsystem'] if is_nagpur else []

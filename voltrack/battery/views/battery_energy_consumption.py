@@ -9,6 +9,7 @@ from django.conf import settings
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 from dashboard.project_routing import build_project_prefixed_path
 from battery.services.soc_discharge_service import fetch_soc_discharge_rows
+from dashboard.spv_registry import config_for
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,7 @@ def battery_energy_consumption(request):
         'energy_data': None,
         'errors': [],
         'selected_project': selected_project,
+        'energy_target': getattr(config_for(selected_project), 'energy_target', None),
         'vehicle_dashboard_url': vehicle_dashboard_url,
     }
 

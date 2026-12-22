@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from dashboard.export_safety import safe_text
+from dashboard.spv_registry import config_for
 
 logger = logging.getLogger(__name__)
 
@@ -49,8 +50,9 @@ def _fetch_merged_response(selected_project, start_date, end_date, strict=False)
         if selected_project:
             params['spv'] = selected_project  # Pass spv as params from context processor
             # Add vendor parameter based on selected project
-            if selected_project.upper() == 'ULTRATECH':
-                params['vendor'] = 'intangles'
+            config = config_for(selected_project)
+            if config and config.soc_jumps_vendor:
+                params['vendor'] = config.soc_jumps_vendor
         if start_date:
             params['start_date'] = start_date
         if end_date:

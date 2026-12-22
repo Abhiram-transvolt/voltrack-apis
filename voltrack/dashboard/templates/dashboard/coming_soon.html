@@ -1,0 +1,24 @@
+{% extends 'dashboard/base/base.html' %}
+
+{% block title %}{{ page_label }} - Coming soon{% endblock %}
+
+{% block content %}
+<div class="space-y-3">
+    <div class="flex items-baseline gap-3">
+        <h1 class="text-xl font-bold">{{ page_label }}</h1>
+    </div>
+
+    <!-- Coming Soon: the same card the DTC Alerts and Cell Voltage pages show -->
+    <div class="bg-white rounded-xl border border-gray-200 shadow-sm flex flex-col items-center justify-center py-24 gap-5">
+        <div class="w-20 h-20 rounded-full bg-indigo-50 flex items-center justify-center">
+            <svg class="w-10 h-10 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+        </div>
+        <div class="text-center">
+            <p class="text-xl font-bold text-gray-700">{{ page_label }} Coming Soon</p>
+            <p class="text-sm text-gray-400 mt-2">{{ page_label }} data is not yet available for <span class="font-semibold text-gray-600">{{ spv_label }}</span>.<br>Please check back later.</p>
+        </div>
+    </div>
+</div>
+{% endblock %}

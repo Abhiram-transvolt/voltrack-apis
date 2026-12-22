@@ -23,6 +23,7 @@ from vehicle.service.webhook_Service import (
 )
 from vehicle.vendor_spv_list import SPV_VENDOR_MAP
 from dashboard.project_routing import project_to_slug
+from dashboard.spv_registry import derived, SPV_REGISTRY, projects_where, projects_with
 
 logger = logging.getLogger(__name__)
 
@@ -39,13 +40,13 @@ SEVERITY_ALIAS = {
 # (every JSON endpoint and the exports short-circuit on this set).
 # Before enabling JM_BAXI / GTI: SPV_VENDOR_MAP gives them "eim", which the alerts API
 # rejects ("Unsupported vendor 'eim'") -- add a _VENDOR_OVERRIDE entry (e.g. "livetracker").
-NO_DATA_PROJECTS = {"STAR_CEMENT", "JM_BAXI", "GTI", "VECV"}
+NO_DATA_PROJECTS = derived(lambda: set(SPV_REGISTRY) - projects_with("dtc"))
 
 # DTC Alerts pulls from the webhook API under a different vendor than the
 # rest of the app uses for some projects. Scoped to this page only -- other
 # views keep using SPV_VENDOR_MAP as-is.
 #   ULTRATECH: SPV_VENDOR_MAP says "intangles"; the alerts API serves it as "iplt".
-_VENDOR_OVERRIDE = {"ULTRATECH": "iplt"}
+_VENDOR_OVERRIDE = derived(lambda: {spv: c.alerts_vendor for spv, c in SPV_REGISTRY.items() if c.alerts_vendor})
 
 
 # The events API returns at most EVENTS_MAX_PAGE_SIZE sessions a page, so a loop over its pages
@@ -290,6 +291,7 @@ def vehicle_alerts(request):
         # vehicle shows its raw events.
         "summary_mode":   not bool(vehicle_number),
         "no_data":        spv in NO_DATA_PROJECTS,
+        "dtc_extra_column": spv in projects_where("dtc_extra_column"),
         # The page's own requests (data, search, downloads) carry the project in their URL. Without
         # it they use the session's project, and the session is shared by every tab: another tab on
         # a different project would silently switch what this page loads and downloads.

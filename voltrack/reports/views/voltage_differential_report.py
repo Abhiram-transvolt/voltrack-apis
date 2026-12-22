@@ -4,14 +4,15 @@ from reports.services.voltage_differential_service import fetch_voltage_differen
 import logging
 import json
 from datetime import datetime, timedelta
+from dashboard.spv_registry import derived, projects_where, projects_with
 
 logger = logging.getLogger(__name__)
 
 # Cell-level voltage data is reported only for these fleets; every other project
 # gets the "Coming Soon" card. Keep in sync with voltage_fullday_api.
-CELL_DATA_PROJECTS = {'UMT', 'MBMT', 'NAGPUR'}
+CELL_DATA_PROJECTS = derived(lambda: projects_with('cell_voltage'))
 # These fleets report packs A and B only, so the page says pack C is missing.
-NO_PACK_C_PROJECTS = {'UMT', 'MBMT'}
+NO_PACK_C_PROJECTS = derived(lambda: projects_where('missing_pack_c'))
 
 
 def is_coming_soon(project):

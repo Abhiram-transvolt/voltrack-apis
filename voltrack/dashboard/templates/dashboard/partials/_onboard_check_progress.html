@@ -1,0 +1,12 @@
+<div data-progress hidden class="bg-white border border-blue-200 rounded-xl p-4">
+    <div class="flex items-center justify-between gap-3">
+        <p class="font-semibold text-gray-800">
+            <span class="inline-block w-4 h-4 mr-1 align-middle border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></span>
+            <span data-progress-title></span>
+        </p>
+        <button type="button" data-cancel-check class="text-sm text-blue-600 underline">Cancel</button>
+    </div>
+    <progress data-progress-bar max="1" class="w-full h-2 my-2"></progress>
+    <p class="text-xs text-gray-500"><span role="status" data-progress-count></span> <span data-progress-time></span></p>
+    <ul data-progress-pages class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1 mt-3 text-sm"></ul>
+</div>

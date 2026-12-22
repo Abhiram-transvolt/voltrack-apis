@@ -2,11 +2,12 @@ from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q, Count
 from battery.models import BatteryMaster
+from dashboard.spv_registry import derived, projects_where
 
 # Projects running swappable batteries: packs move between vehicles, so there is
 # no stable per-vehicle battery master to record. These never have rows here, and
 # the page says so rather than rendering empty scaffolding.
-SWAPPABLE_PROJECTS = {'GTI', 'JM_BAXI'}
+SWAPPABLE_PROJECTS = derived(lambda: projects_where('swappable_batteries'))
 
 
 @login_required

@@ -20,7 +20,18 @@ def resolve_spv_columns(mapping: dict, spv: str) -> list[str] | None:
         if want in {k.strip().upper() for k in key.split(",")}:
             # The mandatory columns lead every SPV's list, so the mappings below don't repeat them.
             return list(dict.fromkeys([*MANDATORY_RAW_DATA_COLUMNS, *cols]))
+    # A project added from the Onboard Project screen borrows the columns of an existing one.
+    from dashboard import spv_registry
+    config = spv_registry.config_for(want)
+    like = (config.raw_columns_like or "").strip().upper() if config else ""
+    if like and like != want:
+        return resolve_spv_columns(mapping, like)
     return None
+
+
+def projects_with_columns():
+    """Project keys that have their own raw data columns (the ones another project can copy)."""
+    return {name.strip().upper() for key in BMS_CAN_RAW_DATA_COLUMNS for name in key.split(",")}
 
 BMS_CAN_RAW_DATA_COLUMNS = {
     "NAGPUR": [

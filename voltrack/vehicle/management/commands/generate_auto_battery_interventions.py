@@ -49,6 +49,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from dashboard.models.vehicleTypeMaster.vehicleMaster import Vehicle
+from dashboard.services.project_onboarding import refresh_projects
 from email_service.services.emailservice import cns_email_service
 from vehicle.models.batteryInterventionLogs import (
     BatteryInterventionLog,
@@ -709,6 +710,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        refresh_projects(force=True)
         vehicle_lookup = {
             v.registration_number: v
             for v in Vehicle.objects.select_related("model").all()

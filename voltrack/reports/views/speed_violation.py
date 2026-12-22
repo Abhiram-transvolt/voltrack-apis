@@ -10,12 +10,14 @@ from django.shortcuts import render
 from django.http import HttpResponse, JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
+from dashboard.spv_registry import display_title
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 from dashboard.services.live_rule_alerts_service import fetch_live_rule_alerts
 
 import logging
 
-SPEED_VIOLATION_API_URL = "https://voltrack-apis.transvolt.org/api/v1/analytics/speed-violations"
+# Same API host as the other analytics pages (VOLTRACK_API_BASE_URL), so dev uses dev and production uses production.
+SPEED_VIOLATION_API_URL = f"{(settings.VOLTRACK_API_BASE_URL or '').rstrip('/')}/analytics/speed-violations"
 
 IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)
@@ -377,8 +379,17 @@ def speed_violation_report(request):
     except requests.exceptions.Timeout:
         context["error"] = "API request timed out after 15 seconds. Please try again."
     except requests.exceptions.HTTPError as e:
-        status_code = e.response.status_code if e.response else "unknown"
-        context["error"] = f"API returned HTTP {status_code}. Please check your filters."
+        # A Response is falsy for 4xx/5xx, so test `is not None`, not truthiness.
+        response = e.response
+        status_code = response.status_code if response is not None else "unknown"
+        try:
+            reason = str(response.json().get("detail", "")) if response is not None else ""
+        except ValueError:
+            reason = ""
+        if "not supported" in reason.lower():
+            context["error"] = f"Speed violation data is not available for {display_title(selected_project)} yet."
+        else:
+            context["error"] = f"API returned HTTP {status_code}. Please check your filters."
     except (ValueError, KeyError) as e:
         context["error"] = f"Unexpected response format from API: {str(e)}"
     except Exception as e:

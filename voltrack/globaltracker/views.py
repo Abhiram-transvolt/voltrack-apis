@@ -22,6 +22,7 @@ from datetime import datetime
 import pytz
 
 from .models import Geofence
+from dashboard.spv_registry import derived, SPV_REGISTRY, display_title, has_feature, projects_where
 
 logger = logging.getLogger(__name__)
 
@@ -36,15 +37,50 @@ VALID_GLOBAL_TRACKER_PROJECTS = {'UMT', 'MBMT', 'nagpur', 'VECV', 'STAR_CEMENT',
 # this dashboard's own JS/dropdown use. ULTRATECH is intentionally absent —
 # Global Tracker has no depot switcher entry for it; IPLT/Ultratech vehicles
 # keep using the vehicle-wise Live Tracker instead.
-PROJECT_CODE_TO_GLOBAL_TRACKER_SPV = {
-    'UMT': 'UMT',
-    'MBMT': 'MBMT',
-    'NAGPUR': 'nagpur',
-    'VECV': 'VECV',
-    'STAR_CEMENT': 'STAR_CEMENT',
-    'GTI': 'GTI',
-    'JM_BAXI': 'JM_BAXI',
-}
+PROJECT_CODE_TO_GLOBAL_TRACKER_SPV = derived(lambda: {spv: c.tracker_spv for spv, c in SPV_REGISTRY.items() if c.tracker_spv})
+
+
+def _project_to_twins():
+    """Every spelling the tracker's pages send -> the (vendor, spv) the TWINS API expects.
+    Environment settings win over the registry defaults."""
+    mapping = {}
+    for key, c in SPV_REGISTRY.items():
+        prefix = c.twins_prefix
+        if prefix is None:
+            if not has_feature(key, "globaltracker"):
+                continue
+            prefix = key
+        stem = f"TWINS_{prefix}_" if prefix else "TWINS_"
+        value = (getattr(settings, stem + "VENDOR", c.vendor),
+                 getattr(settings, stem + "SPV", c.twins_default_spv or key))
+        # The tracker pages send their own spelling; the upper-case key is used by other callers.
+        first = key if c.tracker_spv is None or c.tracker_spv == key else c.tracker_spv
+        for name in (first,) + c.tracker_aliases:
+            mapping[name] = value
+    return mapping
+
+
+def _tracker_menu():
+    """Projects for the tracker's project switcher, in home page order."""
+    menu = []
+    for key in sorted(SPV_REGISTRY, key=lambda k: SPV_REGISTRY[k].tracker_order):
+        c = SPV_REGISTRY[key]
+        if not c.tracker_spv:
+            continue
+        label = display_title(key) if key in ("NAGPUR",) else key.replace("_", " ")
+        menu.append({"vendor": c.vendor, "spv": c.tracker_spv, "label": label, "color": c.tracker_color})
+    return menu
+
+
+def _tracker_vendor_map():
+    """spv spelling -> vendor, for the page script."""
+    vendors = {}
+    for key, c in SPV_REGISTRY.items():
+        if c.tracker_spv:
+            for name in (key, key.lower(), c.tracker_spv) + c.tracker_aliases:
+                vendors[name] = c.vendor
+    return vendors
+
 
 
 @login_required
@@ -64,6 +100,9 @@ def dashboard_view(request):
     context = {
         'page_title': 'Global Tracker Dashboard - Testing EKA Nagpur'
     }
+    context["tracker_projects"] = _tracker_menu()
+    context["tracker_vendor_map"] = _tracker_vendor_map()
+    context["confined_projects"] = sorted(projects_where("confined_site"))
 
     selected_project = PROJECT_CODE_TO_GLOBAL_TRACKER_SPV.get(getattr(request, 'project_code', None))
 
@@ -121,23 +160,7 @@ def twins_api_proxy(request):
             limit = 5
 
         # Map frontend project names to the vendor+spv values the TWINS API expects
-        PROJECT_TO_TWINS = {
-            'UMT':          (getattr(settings, 'TWINS_UMT_VENDOR', 'intangles'),          getattr(settings, 'TWINS_UMT_SPV', 'UMT')),
-            'ULTRATECH':    (getattr(settings, 'TWINS_VENDOR', 'intangles'),               getattr(settings, 'TWINS_SPV', 'ultratech')),
-            'MBMT':         (getattr(settings, 'TWINS_MBMT_VENDOR', 'intangles'),         getattr(settings, 'TWINS_MBMT_SPV', 'mbmt')),
-            'nagpur':       (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),             getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
-            'NAGPUR':       (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),             getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
-            'star_cement':   (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
-            'STAR_CEMENT':   (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
-            'starcement':    (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
-            'STARCEMENT':    (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
-            'vecv':         (getattr(settings, 'TWINS_VECV_VENDOR', 'intangles'),         getattr(settings, 'TWINS_VECV_SPV', 'vecv')),
-            'VECV':         (getattr(settings, 'TWINS_VECV_VENDOR', 'intangles'),         getattr(settings, 'TWINS_VECV_SPV', 'vecv')),
-            'gti':          (getattr(settings, 'TWINS_GTI_VENDOR', 'eim'),                getattr(settings, 'TWINS_GTI_SPV', 'GTI')),
-            'GTI':          (getattr(settings, 'TWINS_GTI_VENDOR', 'eim'),                getattr(settings, 'TWINS_GTI_SPV', 'GTI')),
-            'jm_baxi':      (getattr(settings, 'TWINS_JM_BAXI_VENDOR', 'eim'),            getattr(settings, 'TWINS_JM_BAXI_SPV', 'JM_BAXI')),
-            'JM_BAXI':      (getattr(settings, 'TWINS_JM_BAXI_VENDOR', 'eim'),            getattr(settings, 'TWINS_JM_BAXI_SPV', 'JM_BAXI')),
-        }
+        PROJECT_TO_TWINS = _project_to_twins()
         raw_spv = request.GET.get('spv', 'UMT').strip()
         raw_vendor = request.GET.get('vendor', 'intangles').strip()
         if raw_spv in PROJECT_TO_TWINS:
@@ -300,23 +323,7 @@ def twins_24hr_route_proxy(request):
             )
 
         # Map frontend project names to the vendor+spv values the TWINS API expects
-        PROJECT_TO_TWINS = {
-            'UMT':          (getattr(settings, 'TWINS_UMT_VENDOR', 'intangles'),          getattr(settings, 'TWINS_UMT_SPV', 'UMT')),
-            'ULTRATECH':    (getattr(settings, 'TWINS_VENDOR', 'intangles'),               getattr(settings, 'TWINS_SPV', 'ultratech')),
-            'MBMT':         (getattr(settings, 'TWINS_MBMT_VENDOR', 'intangles'),         getattr(settings, 'TWINS_MBMT_SPV', 'mbmt')),
-            'nagpur':       (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),             getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
-            'NAGPUR':       (getattr(settings, 'TWINS_NAGPUR_VENDOR', 'eka'),             getattr(settings, 'TWINS_NAGPUR_SPV', 'nagpur')),
-            'star_cement':   (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
-            'STAR_CEMENT':   (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
-            'starcement':    (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
-            'STARCEMENT':    (getattr(settings, 'TWINS_STARCEMENT_VENDOR', 'propel'),      getattr(settings, 'TWINS_STARCEMENT_SPV', 'STAR_CEMENT')),
-            'vecv':         (getattr(settings, 'TWINS_VECV_VENDOR', 'intangles'),         getattr(settings, 'TWINS_VECV_SPV', 'vecv')),
-            'VECV':         (getattr(settings, 'TWINS_VECV_VENDOR', 'intangles'),         getattr(settings, 'TWINS_VECV_SPV', 'vecv')),
-            'gti':          (getattr(settings, 'TWINS_GTI_VENDOR', 'eim'),                getattr(settings, 'TWINS_GTI_SPV', 'GTI')),
-            'GTI':          (getattr(settings, 'TWINS_GTI_VENDOR', 'eim'),                getattr(settings, 'TWINS_GTI_SPV', 'GTI')),
-            'jm_baxi':      (getattr(settings, 'TWINS_JM_BAXI_VENDOR', 'eim'),            getattr(settings, 'TWINS_JM_BAXI_SPV', 'JM_BAXI')),
-            'JM_BAXI':      (getattr(settings, 'TWINS_JM_BAXI_VENDOR', 'eim'),            getattr(settings, 'TWINS_JM_BAXI_SPV', 'JM_BAXI')),
-        }
+        PROJECT_TO_TWINS = _project_to_twins()
         raw_spv = request.GET.get('spv', 'UMT').strip()
         if raw_spv in PROJECT_TO_TWINS:
             vendor, spv = PROJECT_TO_TWINS[raw_spv]

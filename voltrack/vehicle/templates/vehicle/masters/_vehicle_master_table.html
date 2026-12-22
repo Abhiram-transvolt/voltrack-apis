@@ -31,7 +31,7 @@
         <td class="px-4 py-3">
           {% if vehicle.project_name %}
           <span class="vm-badge inline-block bg-blue-50 text-blue-700 text-xs font-medium px-2 py-0.5 rounded-full">
-            {{ vehicle.project_name }}
+            {{ vehicle.project_name|project_label }}
           </span>
           {% endif %}
           {% if vehicle.company_name %}

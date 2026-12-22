@@ -677,6 +677,7 @@
 <!-- Vehicle Registration Number Suggester -->
 <script src="{% static 'js/vehicle-suggester.js' %}"></script>
 
+{{ energy_target|json_script:"energy-target" }}
 <script>
 const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
     const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';
@@ -1470,14 +1471,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
 
             // Target line — project-specific (always visible)
-            const projectTargets = {
-                'ULTRATECH': 1.7,
-                'MBMT':      1.2,
-                'UMT':       1.2,
-                'NAGPUR':    1.2,
-            };
-            const currentProject = '{{ selected_project|upper }}';
-            const targetValue = projectTargets[currentProject] ?? null;
+            const targetValue = JSON.parse(document.getElementById('energy-target').textContent);
 
             if (targetValue !== null) {
                 datasets.push({

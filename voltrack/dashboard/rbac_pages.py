@@ -194,6 +194,7 @@ PAGE_CODE_BY_VIEW = {
 # matching sidebar entries that are shown to everyone with the project.
 # ---------------------------------------------------------------------------
 PAGE_RBAC_ALLOWLIST = {
+    ("dashboard", "project_onboarding"),   # superuser only, see SUPERUSER_ONLY_VIEWS
     # Always-available dashboard chrome
     ("dashboard", "profile"),
     ("dashboard", "clear_redis_cache"),
@@ -228,6 +229,7 @@ PAGE_RBAC_ALLOWLIST = {
 SUPERUSER_ONLY_VIEWS = {
     ("battery", "battery_master_list"),
     ("battery", "swap_history_list"),
+    ("dashboard", "project_onboarding"),
 }
 
 # Administration-section page codes. Reaching any of these requires BOTH

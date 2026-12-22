@@ -53,7 +53,10 @@ def _apply_filters(qs, request):
     date_to         = request.GET.get('date_to', '').strip()
     search          = request.GET.get('search', '').strip()
     vehicle         = request.GET.get('vehicle', '').strip()
+    project         = request.GET.get('project', '').strip()
 
+    if project:
+        qs = qs.filter(depot__iexact=project)     # a log's project is stored in ``depot``
     if status_filter:
         # Supports a single value ("open") or comma-separated multiple
         # ("resolved,closed") — the latter powers the "Resolved / Closed"
@@ -525,6 +528,11 @@ def battery_intervention_report(request):
         .distinct()
     )
 
+    # Projects that have interventions, for the Project filter
+    project_choices = sorted(
+        {name.strip() for name in base_qs.order_by().values_list('depot', flat=True).distinct() if name and name.strip()},
+        key=str.lower)
+
     # ── Pagination (25 rows per page) — sorted by date, then criticality ───
     table_qs = _order_by_date_then_severity(filtered_qs)
     page_obj, page_range, total_pages, query_string = _paginate_logs(table_qs, request)
@@ -590,6 +598,8 @@ def battery_intervention_report(request):
         'date_to':         request.GET.get('date_to', ''),
         'search':          request.GET.get('search', ''),
         'vehicle_filter':  request.GET.get('vehicle', ''),
+        'project_filter':  request.GET.get('project', '').strip(),
+        'project_choices': project_choices,
         # Choices
         'status_choices':   BatteryInterventionLog._meta.get_field('status').choices,
         'severity_choices': BatteryInterventionLog._meta.get_field('severity').choices,
@@ -755,7 +765,7 @@ def _serialize_logs(qs):
 # Downloads — background job + bell notification (all report downloads)
 # ---------------------------------------------------------------------------
 
-_EXPORT_FILTER_KEYS = ('status', 'severity', 'alarm_type', 'date_from', 'date_to', 'search', 'vehicle')
+_EXPORT_FILTER_KEYS = ('status', 'severity', 'alarm_type', 'date_from', 'date_to', 'search', 'vehicle', 'project')
 
 
 def _export_job_view(job):

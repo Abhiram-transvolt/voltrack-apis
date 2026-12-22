@@ -280,6 +280,16 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
         </div>
 
         <div>
+            <label class="block text-xs font-medium text-gray-600 mb-1">Project</label>
+            <select name="project" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm w-44 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="">All projects</option>
+                {% for name in project_choices %}
+                <option value="{{ name }}" {% if project_filter|lower == name|lower %}selected{% endif %}>{{ name|project_label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div>
             <label class="block text-xs font-medium text-gray-600 mb-1">Quick Range</label>
             <div class="inline-flex rounded-lg overflow-hidden border border-gray-300">
                 <button type="button" class="qr-btn px-3 py-1.5 text-sm bg-gray-100 text-gray-700 hover:bg-gray-200 transition" data-range="7d">7D</button>
@@ -730,6 +740,7 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
         status:     "{{ status_filter|escapejs }}",
         severity:   "{{ severity_filter|escapejs }}",
         vehicle:    "{{ vehicle_filter|escapejs }}",
+        project:    "{{ project_filter|escapejs }}",
         search:     "{{ search|escapejs }}",
         alarm_type: "{{ alarm_filter|escapejs }}",
         date_from:  "{{ date_from|escapejs }}",
@@ -1869,8 +1880,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const errorBox = document.getElementById('exportPeriodError');
     const filtersNote = document.getElementById('exportPeriodFilters');
     const chips = document.querySelectorAll('#exportPeriodPresets [data-preset]');
-    const FILTER_KEYS = ['status', 'severity', 'alarm_type', 'search', 'vehicle'];
-    const FILTER_LABELS = {status: 'status', severity: 'severity', alarm_type: 'alarm type', search: 'search', vehicle: 'vehicle'};
+    const FILTER_KEYS = ['status', 'severity', 'alarm_type', 'search', 'vehicle', 'project'];
+    const FILTER_LABELS = {status: 'status', severity: 'severity', alarm_type: 'alarm type', search: 'search', vehicle: 'vehicle', project: 'project'};
     const REPORT_NAMES = {
         full_detail: 'Full detail report',
         summary: 'Summary report',

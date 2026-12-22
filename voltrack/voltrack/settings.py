@@ -172,9 +172,11 @@ MIDDLEWARE = [
     "dashboard.middleware.SingleSessionMiddleware",   # <-- comma added here
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "dashboard.project_registry_middleware.ProjectRegistryMiddleware",
     "dashboard.middleware.ProjectURLMiddleware",
     "dashboard.middleware.UserActionLoggerMiddleware",
     "dashboard.middleware.ProjectRBACMiddleware",
+    "dashboard.coming_soon.ComingSoonMiddleware",
 ]
 
 if os.getenv("AWS_STATIC_BUCKET_NAME"):
@@ -225,6 +227,8 @@ TEMPLATES = [
                 "livetracker.context_processors.environment_variables",
                 "livetracker.context_processors.vehicle_mapping",
             ],
+            # project_label is used on many pages, so it needs no {% load %}
+            "builtins": ["dashboard.templatetags.project_labels"],
         },
     },
 ]

@@ -1,3 +1,4 @@
+from dashboard.spv_registry import derived, SPV_REGISTRY
 from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
 from reports.services.voltage_differential_service import (
@@ -12,9 +13,9 @@ from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 logger = logging.getLogger(__name__)
 
 # Projects that have cell-wise data available via unified API
-UNIFIED_PROJECTS  = {'MBMT', 'UMT'}
+UNIFIED_PROJECTS = derived(lambda: {spv for spv, c in SPV_REGISTRY.items() if c.voltage_source == 'unified'})
 # Projects that have cell-wise data available via raw-parsed API
-RAW_PARSED_PROJECTS = {'NAGPUR', 'JM_BAXI', 'GTI'}
+RAW_PARSED_PROJECTS = derived(lambda: {spv for spv, c in SPV_REGISTRY.items() if c.voltage_source == 'raw_parsed'})
 # Projects where cell-wise data is not yet available
 from reports.views.voltage_differential_report import is_coming_soon
 

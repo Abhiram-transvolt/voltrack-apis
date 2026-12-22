@@ -38,6 +38,7 @@ class SpvRegistryTests(SimpleTestCase):
             "STAR_CEMENT": ("propel", "bms"),
             "JM_BAXI": ("eim", "bms"),
             "GTI": ("eim", "bms"),
+            "JINDAL_STEEL_CEMENT": ("qucev", "bms"),
         }
         self.assertEqual(
             {spv: (c.vendor, c.bms_api) for spv, c in SPV_REGISTRY.items()}, expected

@@ -14,6 +14,7 @@ from .raw_live_data_job import RawLiveDataJob
 from .rbac.projects import Project
 from .rbac.page import Page
 from .rbac.group_access import GroupAccess
+from .onboardedProject import OnboardedProject
 
 __all__ = [
     "UserProfile",
@@ -34,5 +35,6 @@ __all__ = [
     "Project",
     "Page",
     "GroupAccess",
-    "Depot"
+    "Depot",
+    "OnboardedProject",
 ]

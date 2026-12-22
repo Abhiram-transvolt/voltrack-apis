@@ -13,6 +13,7 @@ from dashboard.services.project_access import spv_override_allowed
 from battery.services.twins_api_service import TwinsAPIService
 from battery.views.battery_energy_consumption import _fetch_energy_efficiency_data
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
+from dashboard.spv_registry import config_for, twins_spv_for
 from vehicle.vendor_spv_list import SPV_VENDOR_MAP
 from ..project_routing import (
     build_project_prefixed_path,
@@ -40,18 +41,13 @@ INTERVENTION_LOGS_MAX = 500
 
 IST = ZoneInfo("Asia/Kolkata")
 
-# Per-project SPV value expected by the TWINS API (defaults to the project code).
-TWINS_SPV_OVERRIDES = {
-    "NAGPUR": getattr(settings, "TWINS_NAGPUR_SPV", "nagpur"),
-}
-
 _PACKS = ["A", "B", "C"]
 
 
 def _twins_params(selected_project):
     """Return (vendor, spv) to send to the TWINS API for a project."""
     vendor = SPV_VENDOR_MAP.get(selected_project, "intangles")
-    spv = TWINS_SPV_OVERRIDES.get(selected_project, selected_project)
+    spv = twins_spv_for(selected_project)      # the same name every other page sends to TWINS
     return vendor, spv
 
 
@@ -420,8 +416,9 @@ def _fetch_soc_jump_drop_history(spv, reg, start_date, end_date):
         "start_date": start_date.strftime("%Y-%m-%d"),
         "end_date": end_date.strftime("%Y-%m-%d"),
     }
-    if spv and spv.upper() == "ULTRATECH":
-        base_params["vendor"] = "intangles"
+    config = config_for(spv)
+    if config and config.soc_jumps_vendor:
+        base_params["vendor"] = config.soc_jumps_vendor
 
     merged = {"data": []}
     next_cursor = None

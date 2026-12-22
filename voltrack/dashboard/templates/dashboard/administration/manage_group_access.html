@@ -358,7 +358,7 @@
                                 class="project-checkbox w-4 h-4 text-blue-600 bg-white border-slate-300 rounded"
                                 data-project="{{ project.name|lower }}"
                             >
-                            <span class="ml-3 text-xs text-slate-800 font-medium">{{ project.name }}</span>
+                            <span class="ml-3 text-xs text-slate-800 font-medium">{{ project.name|project_label }}</span>
                         </label>
                         {% endfor %}
                     </div>

@@ -1,3 +1,4 @@
+from dashboard.spv_registry import derived
 from urllib.parse import urlsplit, urlunsplit
 
 from .vendor_spv_list import VENDOR_SPV_LIST
@@ -60,9 +61,9 @@ DASHBOARD_GLOBAL_SEGMENTS = {
 }
 
 
-PROJECT_CODE_BY_SLUG = {
+PROJECT_CODE_BY_SLUG = derived(lambda: {
     project.lower().replace("_", "-"): project for project in VENDOR_SPV_LIST
-}
+})
 
 
 def get_default_project_code():
