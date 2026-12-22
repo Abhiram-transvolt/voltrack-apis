@@ -136,14 +136,14 @@ class FilterClauseTests(SimpleTestCase):
         self.assertEqual(views._flt_clause(views.NO_FLT), ("", []))
 
     def test_method_status_and_duration_combine(self):
-        sql, params = views._flt_clause(("GET", "5xx", 500))
+        sql, params = views._flt_clause(("GET", "5xx", 500, 0))
         self.assertIn("method = %s", sql)
         self.assertIn("status_code >= 500", sql)
         self.assertIn("duration_ms >= %s", sql)
         self.assertEqual(params, ["GET", 500])
 
     def test_unknown_status_is_ignored_not_injected(self):
-        self.assertEqual(views._flt_clause(("", "1; DROP TABLE x", 0)), ("", []))
+        self.assertEqual(views._flt_clause(("", "1; DROP TABLE x", 0, 0)), ("", []))
 
     def test_filter_is_part_of_the_traffic_cache_key(self):
         calls = []
@@ -156,7 +156,7 @@ class FilterClauseTests(SimpleTestCase):
             from django.core.cache import cache
             cache.clear()
             now = datetime.now(timezone.utc)
-            for flt in (views.NO_FLT, ("GET", "", 0)):
+            for flt in (views.NO_FLT, ("GET", "", 0, 0)):
                 views._traffic_incremental("hour", now - timedelta(hours=5), now, "", None, now, flt)
         finally:
             views._traffic = orig
@@ -207,3 +207,24 @@ class ZoomParseTests(SimpleTestCase):
     def test_parse_dt_rejects_garbage(self):
         for bad in ("", "2026-12-18", "nope", "2026-12-18 14:05", "2026-13-40T99:99"):
             self.assertIsNone(views._parse_dt(bad))
+
+
+class StatusCodeTests(SimpleTestCase):
+    def test_exact_status_code_filter(self):
+        sql, params = views._flt_clause(("", "", 0, 401))
+        self.assertIn("status_code = %s", sql)
+        self.assertEqual(params, [401])
+
+    def test_code_combines_with_method_and_duration_in_sql_order(self):
+        sql, params = views._flt_clause(("POST", "", 300, 404))
+        self.assertEqual(params, ["POST", 300, 404])
+        self.assertLess(sql.index("method"), sql.index("duration_ms"))
+        self.assertLess(sql.index("duration_ms"), sql.index("status_code = %s"))
+
+    def test_client_errors_count_every_4xx_kind(self):
+        r = {"c4xx": 3, "c401_403": 245, "throttled": 7}
+        views._add_err4(r)
+        self.assertEqual(r["err4"], 255)
+        s = {"c4xx": None, "c401_403": 2, "throttled": None}   # the daily summary has no plain 4xx
+        views._add_err4(s)
+        self.assertEqual(s["err4"], 2)
