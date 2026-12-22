@@ -335,6 +335,8 @@ def parse_lines(text):
 
 def add_records(key, groups=(), depots=(), vehicles=()):
     """The admin set-up for a project: RBAC entry, group access, depots and vehicles. Only adds."""
+    from django.db.models.functions import Upper
+
     from dashboard.models import Depot, GroupAccess, Project, Vehicle
 
     with transaction.atomic():
@@ -346,14 +348,18 @@ def add_records(key, groups=(), depots=(), vehicles=()):
             access.projects.add(project)
         for name in depots:
             Depot.objects.get_or_create(project=project, name=name[:150])
-        added, skipped = 0, []
-        for number in vehicles:
-            number = number.upper().replace(" ", "")[:50]
-            if Vehicle.objects.filter(registration_number__iexact=number).exists():
-                skipped.append(number)
-                continue
-            Vehicle.objects.create(registration_number=number, project_name=key)
-            added += 1
+        numbers = list(dict.fromkeys(n.upper().replace(" ", "")[:50] for n in vehicles))
+        known = set()
+        for start in range(0, len(numbers), 5000):      # a few big queries, not one per vehicle
+            known.update(Vehicle.objects.annotate(upper_number=Upper("registration_number"))
+                         .filter(upper_number__in=numbers[start:start + 5000])
+                         .values_list("upper_number", flat=True))
+        skipped = [n for n in numbers if n in known]
+        fresh = [n for n in numbers if n not in known]
+        Vehicle.objects.bulk_create(
+            [Vehicle(registration_number=n, project_name=key) for n in fresh],
+            batch_size=1000, ignore_conflicts=True)
+        added = len(fresh)
     return {"vehicles_added": added, "vehicles_skipped": skipped}
 
 

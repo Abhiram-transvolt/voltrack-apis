@@ -8,12 +8,12 @@ from .project_routing import (
     normalize_project_code,
     project_to_slug,
 )
-from .spv_registry import projects_with
+from .spv_registry import derived, projects_with
 
 
 PROJECT_RENDER_GROUPS = {
-    "show_iplt_links": projects_with("iplt_links"),
-    "show_globaltracker_links": projects_with("globaltracker"),
+    "show_iplt_links": derived(lambda: projects_with("iplt_links")),
+    "show_globaltracker_links": derived(lambda: projects_with("globaltracker")),
 }
 
 

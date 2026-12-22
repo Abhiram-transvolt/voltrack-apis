@@ -7,6 +7,7 @@ Adding or changing an SPV happens HERE, once. Everything else is derived from th
 
 Keep this module free of model/view imports so any app can import it.
 """
+import threading
 from dataclasses import dataclass, replace
 from typing import Optional
 
@@ -145,7 +146,8 @@ SPV_REGISTRY = {
 # in the database and merged into SPV_REGISTRY at run time (dashboard/services/project_onboarding.py).
 BUILT_IN_PROJECTS = frozenset(SPV_REGISTRY)
 _BUILT_IN_CONFIGS = dict(SPV_REGISTRY)
-_DERIVED = []   # (container, build) pairs, rebuilt in place so that imports of them stay current
+_DERIVED = []
+_WRITE_LOCK = threading.RLock()   # (container, build) pairs, rebuilt in place so that imports of them stay current
 
 
 def derived(build):
@@ -159,23 +161,34 @@ def set_added_projects(added, coming_soon=None):
     """Make ``added`` ({key: SpvConfig}) the complete set of projects on top of the built-in ones.
 
     ``coming_soon`` ({built-in key: page keys}) is the only thing the screen changes on a built-in one.
+
+    Readers take no lock, so the order matters: anything new goes into SPV_REGISTRY first and into the
+    derived containers after it, and anything removed leaves the derived containers first and
+    SPV_REGISTRY last. A reader that finds a key in a derived container can then always look it up.
     """
-    for key, original in _BUILT_IN_CONFIGS.items():
-        pages = (coming_soon or {}).get(key)
-        SPV_REGISTRY[key] = original if pages is None else replace(original, coming_soon=frozenset(pages))
-    added = {key: config for key, config in added.items() if key not in BUILT_IN_PROJECTS}
-    for key in [k for k in SPV_REGISTRY if k not in BUILT_IN_PROJECTS and k not in added]:
-        del SPV_REGISTRY[key]
-    SPV_REGISTRY.update(added)
-    for container, build in _DERIVED:
-        fresh = build()
-        if isinstance(container, list):
-            container[:] = fresh
-            continue
-        # Add before removing, so a request reading at the same moment never sees it empty.
-        container.update(fresh)
-        for stale in [item for item in container if item not in fresh]:
-            container.pop(stale) if isinstance(container, dict) else container.discard(stale)
+    with _WRITE_LOCK:
+        for key, original in _BUILT_IN_CONFIGS.items():
+            pages = (coming_soon or {}).get(key)
+            SPV_REGISTRY[key] = original if pages is None else replace(original, coming_soon=frozenset(pages))
+        added = {key: config for key, config in added.items() if key not in BUILT_IN_PROJECTS}
+        SPV_REGISTRY.update(added)
+        gone = [k for k in SPV_REGISTRY if k not in BUILT_IN_PROJECTS and k not in added]
+        for container, build in _DERIVED:          # 1. additions (and values that changed)
+            if not isinstance(container, list):
+                container.update(build())
+        for container, _build in _DERIVED:         # 2. removed projects leave the derived containers first
+            if not isinstance(container, list):
+                for item in [i for i in container if i in gone]:
+                    container.pop(item) if isinstance(container, dict) else container.discard(item)
+        for key in gone:                           # 3. then the registry itself
+            del SPV_REGISTRY[key]
+        for container, build in _DERIVED:          # 4. anything else that no longer applies; lists replaced whole
+            fresh = build()
+            if isinstance(container, list):
+                container[:] = fresh
+                continue
+            for item in [i for i in container if i not in fresh]:
+                container.pop(item) if isinstance(container, dict) else container.discard(item)
 
 
 # ---- Derived views (names kept so existing imports keep working) -------------------------

@@ -17,7 +17,7 @@ from dashboard.services.live_rule_alerts_service import fetch_live_rule_alerts
 import logging
 
 # Same API host as the other analytics pages (VOLTRACK_API_BASE_URL), so dev uses dev and production uses production.
-SPEED_VIOLATION_API_URL = f"{settings.VOLTRACK_API_BASE_URL.rstrip('/')}/analytics/speed-violations"
+SPEED_VIOLATION_API_URL = f"{(settings.VOLTRACK_API_BASE_URL or '').rstrip('/')}/analytics/speed-violations"
 
 IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)
