@@ -17,7 +17,8 @@ from dashboard.services import project_onboarding as onboarding
 
 NO_RBAC = [m for m in settings.MIDDLEWARE if not m.endswith("ProjectRBACMiddleware")]
 FORM = {"action": "save", "name": "Acme Cement", "code": "acm", "vendor": "Intangles", "fleet_size": "3",
-        "color": "teal", "features": ["soh", "dtc", "globaltracker", "raw_data_dump"]}
+        "color": "teal", "features": ["soh", "dtc", "globaltracker", "raw_data_dump"],
+        "raw_columns_like": "ULTRATECH"}
 
 
 @override_settings(MIDDLEWARE=NO_RBAC)
@@ -135,7 +136,7 @@ class OnboardProjectScreenTests(TestCase):
         self.assertEqual(temperature["status"], "partial")
         self.assertEqual(temperature["detail"], "Today: has data; Past dates: project name not accepted yet.")
         self.assertEqual(pages["Live Tracker"]["status"], "data")
-        self.assertNotIn("not ticked", pages["Voltage Differential report"]["detail"])      # ticked from step 3
+        self.assertNotIn("not ticked", pages["Voltage Differential report"]["detail"])      # ticked from the check step
 
     def test_the_vehicle_number_typed_in_is_the_one_asked_about(self):
         reply = mock.Mock(status_code=200, json=mock.Mock(return_value={"data": []}))
@@ -157,14 +158,14 @@ class OnboardProjectScreenTests(TestCase):
         self.assertContains(listing, "?new=1")
         self.assertNotContains(listing, 'id="wizard"')
         form = self.client.get(self.url + "?new=1")
-        for panel in range(1, 6):
+        for panel in range(1, 7):
             self.assertContains(form, f'data-panel="{panel}"')
         self.assertNotContains(form, "Vehicle number for <b>Check data</b>")
 
     def test_a_refused_save_opens_the_step_with_the_mistake(self):
         self.assertEqual(self.add(code="NGP", step="5").context["step"], 1)
         response = self.add(energy_target="lots", step="5")
-        self.assertEqual(response.context["step"], 2)
+        self.assertEqual(response.context["step"], 3)
         self.assertContains(response, "North\nSouth")      # nothing typed is lost
 
     def test_a_new_form_starts_with_helpful_values(self):
@@ -207,8 +208,9 @@ class OnboardProjectScreenTests(TestCase):
         with mock.patch("dashboard.services.project_data_check.requests.get", return_value=reply):
             response = self.client.post(self.url, {**FORM, "features": [], "action": "check_form"}, follow=True,
                                         headers={"X-Requested-With": "fetch"})
+            raw = b"".join(response.streaming_content).decode()        # read while the mock is on
         # Progress comes as lines: the page names, one per page as it answers, then the table.
-        lines = [json.loads(line) for line in b"".join(response.streaming_content).decode().splitlines()]
+        lines = [json.loads(line) for line in raw.splitlines()]
         self.assertEqual(sorted(line["page"] for line in lines[1:-1]), sorted(lines[0]["pages"]))
         table = lines[-1]["html"]
         self.assertIn("data-check-results", table)

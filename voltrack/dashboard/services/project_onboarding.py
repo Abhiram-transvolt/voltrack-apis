@@ -21,30 +21,145 @@ FEATURE_LABELS = {
 }
 DATA_SOURCES = ("", "unified", "raw_parsed")
 
+TEXT_FIELDS = ("name", "code", "vendor", "soh_vendor", "fleet_size", "color", "twins_spv", "bms_api",
+               "temperature_source", "voltage_source", "energy_target", "soh_api_vendor", "alerts_vendor",
+               "soc_jumps_vendor", "timestamp_vendors", "title", "side_label", "raw_columns_like",
+               "voltage_over", "voltage_under", "odometer_floor")
+FLAG_FIELDS = ("multi_pack", "show_type_length", "soh_stale", "motor_temp_daily", "temperature_missing",
+               "missing_pack_c", "swappable_batteries", "dtc_extra_column")
+VENDOR_FIELDS = ("vendor", "soh_vendor", "soh_api_vendor", "alerts_vendor", "soc_jumps_vendor")
+VENDOR_PATTERN = r"[a-z0-9_-]{2,30}"
+
+BMS_OPTIONS = (("", "Standard"), (reg.BMS_RAW_PARSED, "Raw parsed"))
+TEMPERATURE_OPTIONS = (("", "Coming soon"), ("unified", "Unified data"), ("raw_parsed", "Raw parsed data"))
+VOLTAGE_OPTIONS = (("", "Not available"), ("unified", "Unified data"), ("raw_parsed", "Raw parsed data"))
+
+# Step 3 of the wizard: (group, note, ((name, label, kind, pages that use it, example), ...)).
+# kind: text, number, flag, or the name of an options list. ``pages`` is shown under each box.
+SETTING_GROUPS = (
+    ("Vendor names", "Leave a box blank when it is the same as the vendor in step 1.", (
+        ("soh_vendor", "Battery health vendor", "text", "Home page card, Battery Health (SOH)", "qucev"),
+        ("soh_api_vendor", "Daily battery health vendor", "text", "Battery Health (SOH): daily and per vehicle data", "intangles"),
+        ("alerts_vendor", "DTC alerts vendor", "text", "DTC Alerts, DTC Guide", "intangles"),
+        ("soc_jumps_vendor", "SOC jump and drop vendor", "text",
+         "SOC Jumps & Drops report and menu page, Vehicle Dashboard history", "qucev"),
+        ("timestamp_vendors", "Timestamps vendors, separated by commas", "text",
+         "Vehicle Timestamps, when more than one vendor reports vehicles", "intangles, iplt"),
+        ("twins_spv", "Name on the live data server (TWINS)", "text",
+         "Timestamps, Temperature & SOC (today), Vehicle Dashboard live data, Raw Data Dump live tab", "acme_cement"),
+    )),
+    ("Where the data comes from", "", (
+        ("bms_api", "Battery data API", "bms", "Temperature & SOC vs Time, voltage over time", ""),
+        ("temperature_source", "Full-day temperature report", "temperature", "Full-day Temperature report", ""),
+        ("voltage_source", "Full-day voltage report", "voltage", "Full-day Voltage report", ""),
+        ("motor_temp_daily", "Only a daily maximum motor temperature is available", "flag",
+         "Motor Temperature vs Time", ""),
+        ("soh_stale", "Battery health updates rarely, so look further back", "flag", "Battery Health (SOH)", ""),
+        ("raw_columns_like", "Raw data dump columns: copy from", "columns",
+         "Raw Data Dump, history and live tabs. Needed when Raw data dump is ticked", ""),
+    )),
+    ("Fleet details", "", (
+        ("multi_pack", "Vehicles have more than one battery pack", "flag", "Temperature & SOC vs Time", ""),
+        ("missing_pack_c", "Vehicles have no pack C", "flag", "Voltage Differential report", ""),
+        ("show_type_length", "Show vehicle type and length", "flag", "Vehicle Timestamps", ""),
+        ("dtc_extra_column", "Show the extra DTC column", "flag", "DTC Alerts table and download", ""),
+        ("swappable_batteries", "Batteries can be swapped", "flag", "Battery Master, Swap History", ""),
+        ("temperature_missing", "The vendor sends no battery temperature yet", "flag", "Home page temperature card", ""),
+    )),
+    ("Limits and targets", "", (
+        ("energy_target", "Energy target (kWh/km)", "number", "Energy Consumption chart", "1.2"),
+        ("voltage_over", "Over-voltage limit (V)", "number", "Over / Under Voltage alarms (700 when blank)", "700"),
+        ("voltage_under", "Under-voltage limit (V)", "number", "Over / Under Voltage alarms (614 when blank)", "614"),
+        ("odometer_floor", "Ignore odometer readings up to", "number", "Battery Health (SOH)", "0"),
+    )),
+    ("Names on the home page", "", (
+        ("title", "Home page title, if different", "text", "Home page card, project selector", ""),
+        ("side_label", "Sidebar label, if different", "text", "Home page card, sidebar", ""),
+    )),
+)
+SETTING_NAMES = [field[0] for _, _, fields in SETTING_GROUPS for field in fields]
+SETTING_TEXT_NAMES = [field[0] for _, _, fields in SETTING_GROUPS for field in fields if field[2] != "flag"]
+
+
+def raw_column_projects():
+    """Projects whose raw data columns a new project can copy."""
+    from dashboard.raw_data_columns import projects_with_columns
+    return sorted(projects_with_columns() & set(reg.SPV_REGISTRY))
+
+
+def advanced_fields(form, errors):
+    """The step 3 boxes, filled from ``form`` (a dict), ready for the template."""
+    options = {"bms": BMS_OPTIONS, "temperature": TEMPERATURE_OPTIONS, "voltage": VOLTAGE_OPTIONS,
+               "columns": (("", "None"),) + tuple((key, key.replace("_", " ").title()) for key in raw_column_projects())}
+    groups = []
+    for title, note, fields in SETTING_GROUPS:
+        boxes = []
+        for name, label, kind, pages, example in fields:
+            value = form.get(name)
+            boxes.append({"name": name, "label": label, "kind": kind, "pages": pages, "example": example,
+                          "value": bool(value) if kind == "flag" else (value if value is not None else ""),
+                          "options": options.get(kind, ()), "error": errors.get(name, "")})
+        groups.append({"title": title, "note": note, "fields": boxes})
+    return groups
+
+
+def config_from_form(form, key):
+    """A config good enough for the data check, from a form that may be half filled in."""
+    clean = clean_fields(form)
+    return build_config({**clean, "key": key, "code": "", "features": list(FEATURE_LABELS)})
+
 _next_refresh = 0.0
+
+
+def _number(value, cast):
+    """``cast(value)``, or None when blank or not a number."""
+    try:
+        return cast(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _volts(value):
+    number = float(value)
+    return int(number) if number.is_integer() else number
 
 
 def build_config(data, position=0):
     """Stored form data -> SpvConfig."""
     features = frozenset(data.get("features") or ()) & reg.FEATURES
     vendor = data["vendor"]
+    over, under = _number(data.get("voltage_over"), _volts), _number(data.get("voltage_under"), _volts)
     return reg.SpvConfig(
         vendor=vendor,
         soh_vendor=data.get("soh_vendor") or vendor,
         code=data["code"],
-        fleet_size=int(data.get("fleet_size") or 0),
+        fleet_size=_number(data.get("fleet_size"), int) or 0,
         features=features,
         soh_new_api="soh" in features,
+        soh_api_vendor=data.get("soh_api_vendor") or None,
+        soh_stale=bool(data.get("soh_stale")),
         bms_api=data.get("bms_api") or reg.BMS,
         twins_spv=data.get("twins_spv") or None,
-        soc_jumps_vendor=vendor,
+        timestamp_vendors=tuple(parse_lines(data.get("timestamp_vendors"))),
+        alerts_vendor=data.get("alerts_vendor") or None,
+        soc_jumps_vendor=data.get("soc_jumps_vendor") or vendor,
         temperature_source=data.get("temperature_source") or None,
         voltage_source=data.get("voltage_source") or None,
         multi_pack=bool(data.get("multi_pack")),
+        missing_pack_c=bool(data.get("missing_pack_c")),
+        swappable_batteries=bool(data.get("swappable_batteries")),
         show_type_length=bool(data.get("show_type_length")),
-        energy_target=float(data["energy_target"]) if data.get("energy_target") else None,
+        dtc_extra_column=bool(data.get("dtc_extra_column")),
+        voltage_limits=(over, under) if over and under else reg.DEFAULT_VOLTAGE_LIMITS,
+        energy_target=_number(data.get("energy_target"), float),
+        odometer_floor=_number(data.get("odometer_floor"), int) or 0,
         tracker_spv=data["key"] if "globaltracker" in features else None,
         twins_default_spv=data.get("twins_spv") or data["key"].lower(),
+        raw_columns_like=data.get("raw_columns_like") or None,
+        motor_temp_daily=bool(data.get("motor_temp_daily")),
+        temperature_reported=not data.get("temperature_missing"),
+        title=data.get("title") or "",
+        side_label=data.get("side_label") or "",
         color=data.get("color") if data.get("color") in COLORS else "indigo",
         home_order=1000 + position,
         coming_soon=frozenset(data.get("coming_soon") or ()),
@@ -88,19 +203,25 @@ def key_from_name(name):
     return re.sub(r"[^A-Z0-9]+", "_", (name or "").upper()).strip("_")
 
 
-def validate(data, existing_key=None):
-    """-> (clean data, {field: message}). ``existing_key`` is set when editing."""
-    clean = {f: (data.get(f) or "").strip() for f in (
-        "name", "code", "vendor", "soh_vendor", "fleet_size", "color", "twins_spv",
-        "bms_api", "temperature_source", "voltage_source", "energy_target")}
+def clean_fields(data):
+    """Form data as text and flags, trimmed and lowercased where the APIs expect it. Nothing is rejected here."""
+    clean = {f: str(data.get(f) or "").strip() for f in TEXT_FIELDS}
     clean["features"] = [f for f in data.get("features", []) if f in FEATURE_LABELS]
     clean["coming_soon"] = [p for p in data.get("coming_soon", []) if p in PAGES]
-    clean["multi_pack"] = bool(data.get("multi_pack"))
-    clean["show_type_length"] = bool(data.get("show_type_length"))
-    clean["key"] = existing_key or key_from_name(clean["name"])
+    for flag in FLAG_FIELDS:
+        clean[flag] = bool(data.get(flag))
     clean["code"] = clean["code"].upper()
-    clean["vendor"] = clean["vendor"].lower()
-    clean["soh_vendor"] = clean["soh_vendor"].lower()
+    for field in VENDOR_FIELDS:
+        clean[field] = clean[field].lower()
+    clean["timestamp_vendors"] = ", ".join(v.lower() for v in parse_lines(clean["timestamp_vendors"]))
+    clean["raw_columns_like"] = clean["raw_columns_like"].upper()
+    return clean
+
+
+def validate(data, existing_key=None):
+    """-> (clean data, {field: message}). ``existing_key`` is set when editing."""
+    clean = clean_fields(data)
+    clean["key"] = existing_key or key_from_name(clean["name"])
     if not clean["fleet_size"] and parse_lines(data.get("vehicles")):
         clean["fleet_size"] = str(len(parse_lines(data.get("vehicles"))))
     errors = {}
@@ -125,9 +246,29 @@ def validate(data, existing_key=None):
         errors["code"] = "Use exactly 3 letters."
     elif clean["code"] in used:
         errors["code"] = f"{clean['code']} is already used."
-    for field in ("vendor", "soh_vendor"):
-        if (clean[field] or field == "vendor") and not re.fullmatch(r"[a-z0-9_-]{2,30}", clean[field]):
+    for field in VENDOR_FIELDS:
+        if (clean[field] or field == "vendor") and not re.fullmatch(VENDOR_PATTERN, clean[field]):
             errors[field] = "Enter the vendor exactly as the APIs expect it (letters and numbers)."
+    for vendor in parse_lines(clean["timestamp_vendors"]):
+        if not re.fullmatch(VENDOR_PATTERN, vendor):
+            errors["timestamp_vendors"] = "Enter vendors exactly as the APIs expect them, separated by commas."
+    for field in ("title", "side_label"):
+        if clean[field] and not re.fullmatch(r"[A-Za-z0-9 &.\-]{1,40}", clean[field]):
+            errors[field] = "Use letters, numbers, spaces, & . or -."
+    if clean["raw_columns_like"] and clean["raw_columns_like"] not in raw_column_projects():
+        errors["raw_columns_like"] = "Pick one of the listed projects."
+    elif "raw_data_dump" in clean["features"] and not clean["raw_columns_like"]:
+        errors["raw_columns_like"] = "Pick the project whose raw data columns this one should use, or untick Raw data dump."
+    limits = [clean["voltage_over"], clean["voltage_under"]]
+    if any(limits):
+        try:
+            over, under = (float(v) for v in limits)
+            if not 0 < under < over < 2000:
+                raise ValueError
+        except ValueError:
+            errors["voltage_over"] = "Enter both limits as numbers, the over-voltage limit higher than the under-voltage one."
+    if clean["odometer_floor"] and not re.fullmatch(r"[0-9]{1,7}", clean["odometer_floor"]):
+        errors["odometer_floor"] = "Enter a whole number."
     if not re.fullmatch(r"[0-9]{1,5}", clean["fleet_size"]) or int(clean["fleet_size"]) > 10000:
         errors["fleet_size"] = "Enter a whole number up to 10000."
     if clean["twins_spv"] and not re.fullmatch(r"[A-Za-z0-9_ -]{2,50}", clean["twins_spv"]):
@@ -154,16 +295,28 @@ def unused_color():
 
 def presets():
     """Settings a new project can copy from an existing one."""
+    from dashboard.raw_data_columns import projects_with_columns
+    own_columns = projects_with_columns()
     return {key: {
         "vendor": c.vendor,
         "soh_vendor": "" if c.soh_vendor == c.vendor else c.soh_vendor,
+        "soh_api_vendor": c.soh_api_vendor or "",
+        "alerts_vendor": c.alerts_vendor or "",
+        "soc_jumps_vendor": "" if c.soc_jumps_vendor in (None, c.vendor) else c.soc_jumps_vendor,
+        "timestamp_vendors": ", ".join(c.timestamp_vendors),
         "features": sorted(c.features & set(FEATURE_LABELS)),
         "bms_api": "" if c.bms_api == reg.BMS else c.bms_api,
         "energy_target": c.energy_target or "",
         "temperature_source": c.temperature_source or "",
         "voltage_source": c.voltage_source or "",
-        "multi_pack": c.multi_pack,
-        "show_type_length": c.show_type_length,
+        "voltage_over": "" if c.voltage_limits == reg.DEFAULT_VOLTAGE_LIMITS else c.voltage_limits[0],
+        "voltage_under": "" if c.voltage_limits == reg.DEFAULT_VOLTAGE_LIMITS else c.voltage_limits[1],
+        "odometer_floor": c.odometer_floor or "",
+        "raw_columns_like": key if key in own_columns else (c.raw_columns_like or ""),
+        "multi_pack": c.multi_pack, "show_type_length": c.show_type_length, "soh_stale": c.soh_stale,
+        "motor_temp_daily": c.motor_temp_daily, "temperature_missing": not c.temperature_reported,
+        "missing_pack_c": c.missing_pack_c, "swappable_batteries": c.swappable_batteries,
+        "dtc_extra_column": c.dtc_extra_column,
     } for key, c in reg.SPV_REGISTRY.items()}
 
 

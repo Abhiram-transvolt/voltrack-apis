@@ -222,6 +222,36 @@ def iter_project_data(spv, config, twins_spv, vehicle="", note_features=True):
         pool.shutdown(wait=False, cancel_futures=True)      # do not hold the page for the slow ones
 
 
+def vendor_refused(results):
+    """True when a page was refused because of the vendor (not the project name)."""
+    return any("vendor not accepted" in result["detail"].lower() for result in results)
+
+
+def suggest_vendors(spv, twins_spv, tried):
+    """Known vendors that return data for this project name, when the one given was refused.
+
+    Only an answer with records counts: a wrong vendor can still reply "200, nothing".
+    """
+    candidates = sorted({config.vendor for config in reg.SPV_REGISTRY.values()} - {tried})
+    api = _base(getattr(settings, "VOLTRACK_API_BASE_URL", ""))
+    processed = {"x-api-key": getattr(settings, "PROCESSED_API_TOKEN", "") or ""}
+    today = date.today()
+    dates = {"start_date": str(today - timedelta(days=DAYS)), "end_date": str(today)}
+
+    def tries(vendor):
+        return [(f"{api}/analytics/daily-distance-baseline", {"spv": spv, "vendor": vendor, **dates}, processed),
+                (f"{_twins()}/latest_points", {"spv": twins_spv, "vendor": vendor, "limit": 1}, _twins_headers())]
+
+    pool = ThreadPoolExecutor(max_workers=8)
+    try:
+        asked = {vendor: [pool.submit(_ask, spec) for spec in tries(vendor)] for vendor in candidates}
+        wait([f for futures in asked.values() for f in futures], timeout=12)
+        return [vendor for vendor, futures in asked.items()
+                if any(f.done() and f.result()[0] == "data" for f in futures)]
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
 def in_page_order(results):
     order = [page for page, _, _ in PAGES]
     return sorted(results, key=lambda result: order.index(result["page"]))

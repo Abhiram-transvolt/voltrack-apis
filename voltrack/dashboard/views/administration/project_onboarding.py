@@ -13,11 +13,12 @@ from dashboard import coming_soon, spv_registry as reg
 from dashboard.models import Depot, GroupAccess, OnboardedProject, Project, Vehicle
 from dashboard.services import project_onboarding as onboarding
 from dashboard.services.project_data_check import (PAGES, check_project_data, clean_vehicle_number,
-                                                 in_page_order, iter_project_data)
+                                                 in_page_order, iter_project_data, suggest_vendors, vendor_refused)
 from dashboard.services.vehicle_file import read_vehicle_numbers
 
 TEMPLATE = "dashboard/administration/project_onboarding.html"
-STEPS = ("Project and vehicles", "Features", "Check data", "Access and depots", "Review and save")
+STEPS = ("Project and vehicles", "Features", "Vendors and settings", "Check data", "Access and depots",
+         "Review and save")
 FIRST_STEP_FIELDS = {"name", "code", "vendor", "fleet_size", "color"}
 
 
@@ -45,7 +46,15 @@ def _summary(key, verb, result):
     return text
 
 
-def _stream_check(args, kwargs, checked_key, typed_vehicle):
+def _results_context(results, args, checked_key, typed_vehicle, use_button):
+    """What the results block needs, including a vendor suggestion when the vendor was refused."""
+    spv, config, twins_spv = args[0], args[1], args[2]
+    suggestions = suggest_vendors(spv, twins_spv, config.vendor) if vendor_refused(results) else []
+    return {"check": in_page_order(results), "checked_key": checked_key, "check_vehicle": typed_vehicle,
+            "suggestions": suggestions, "tried_vendor": config.vendor, "use_button": use_button}
+
+
+def _stream_check(args, kwargs, checked_key, typed_vehicle, use_button):
     """The data check as JSON lines: the page names, each result as it arrives, then the table."""
     def lines():
         yield json.dumps({"pages": [page for page, _, _ in PAGES]}) + "\n"
@@ -53,8 +62,10 @@ def _stream_check(args, kwargs, checked_key, typed_vehicle):
         for result in iter_project_data(*args, **kwargs):
             results.append(result)
             yield json.dumps({"page": result["page"], "status": result["status"]}) + "\n"
-        yield json.dumps({"html": render_to_string("dashboard/partials/_onboard_check_results.html", {
-            "check": in_page_order(results), "checked_key": checked_key, "check_vehicle": typed_vehicle})}) + "\n"
+        if vendor_refused(results):
+            yield json.dumps({"note": "Looking for a vendor the APIs accept..."}) + "\n"
+        context = _results_context(results, args, checked_key, typed_vehicle, use_button)
+        yield json.dumps({"html": render_to_string("dashboard/partials/_onboard_check_results.html", context)}) + "\n"
 
     response = StreamingHttpResponse(lines(), content_type="application/x-ndjson")
     response["Cache-Control"] = "no-cache"
@@ -99,7 +110,7 @@ def project_onboarding(request):
     if pages_for not in reg.SPV_REGISTRY:
         pages_for = ""
     blank = {"color": onboarding.unused_color(), "features": [], "coming_soon": []}
-    form, errors, check, checked_key = blank, {}, None, ""
+    form, errors, check, checked_key, check_extra = blank, {}, None, "", {}
     vehicle = clean_vehicle_number(request.POST.get("check_vehicle"))
     pasted = onboarding.parse_lines(request.POST.get("vehicles"))
     bad_vehicle = bool((request.POST.get("check_vehicle") or "").strip()) and not vehicle
@@ -125,11 +136,8 @@ def project_onboarding(request):
             vendor = (form.get("vendor") or "").strip().lower()
             if key and vendor:
                 checked_key = key
-                config = onboarding.build_config({
-                    "key": key, "vendor": vendor, "code": "",
-                    "soh_vendor": (form.get("soh_vendor") or "").strip().lower(),
-                    # Every feature on, so the check asks the services a ticked project would use.
-                    "features": list(onboarding.FEATURE_LABELS), "bms_api": form.get("bms_api")})
+                # Every feature on, so the check asks the services a ticked project would use.
+                config = onboarding.config_from_form({**form, "vendor": vendor}, key)
                 to_check = ((key, config, (form.get("twins_spv") or "").strip() or key.lower(), vehicle),
                             {"note_features": False})
             else:
@@ -165,9 +173,11 @@ def project_onboarding(request):
 
     if to_check:
         args, kwargs = to_check
+        wizard_check = request.POST.get("action") == "check_form"       # the wizard can apply a suggested vendor
         if in_place:
-            return _stream_check(args, kwargs, checked_key, request.POST.get("check_vehicle", ""))
+            return _stream_check(args, kwargs, checked_key, request.POST.get("check_vehicle", ""), wizard_check)
         check = check_project_data(*args, **kwargs)
+        check_extra = _results_context(check, args, checked_key, request.POST.get("check_vehicle", ""), wizard_check)
 
     # The list of projects and the step-by-step form are two separate screens.
     action = request.POST.get("action", "")
@@ -175,7 +185,7 @@ def project_onboarding(request):
     step = request.POST.get("step", "")
     step = int(step) if step.isdigit() and 1 <= int(step) <= len(STEPS) else 1
     if errors:
-        step = 1 if FIRST_STEP_FIELDS & set(errors) else 2
+        step = 1 if FIRST_STEP_FIELDS & set(errors) else 3
 
     return render(request, TEMPLATE, {
         "presets": onboarding.presets(), "taken_names": onboarding.taken_names(),
@@ -183,6 +193,10 @@ def project_onboarding(request):
         "pages_for": pages_for, "soon_pages": coming_soon.labels(),
         "ready": ready, "editing": editing, "setup": setup, "form": form, "errors": errors,
         "check": check, "checked_key": checked_key, "check_vehicle": request.POST.get("check_vehicle", ""),
+        "suggestions": check_extra.get("suggestions", []), "tried_vendor": check_extra.get("tried_vendor", ""),
+        "use_button": check_extra.get("use_button", False),
+        "advanced": onboarding.advanced_fields(form, errors), "setting_names": onboarding.SETTING_NAMES,
+        "setting_text_names": onboarding.SETTING_TEXT_NAMES,
         "projects": _project_rows(),
         "colors": onboarding.COLORS, "feature_labels": onboarding.FEATURE_LABELS.items(),
         "groups": GroupAccess.objects.select_related("group").order_by("group__name"),

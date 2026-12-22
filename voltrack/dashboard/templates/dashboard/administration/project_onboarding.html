@@ -135,50 +135,44 @@
             <span class="text-xs text-gray-400">Leave unticked what has no data yet.</span>
         </fieldset>
 
-        <details class="text-sm" {% if errors %}open{% endif %}>
-            <summary class="cursor-pointer text-blue-600 font-medium">Advanced settings (leave blank if unsure)</summary>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-3">
-                <label class="block">Battery health vendor, if different
-                    <input name="soh_vendor" value="{{ form.soh_vendor|default:'' }}" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
-                    {% if errors.soh_vendor %}<span class="text-xs text-red-600">{{ errors.soh_vendor }}</span>{% endif %}
-                </label>
-                <label class="block">Name on the live data server (TWINS), if different
-                    <input name="twins_spv" value="{{ form.twins_spv|default:'' }}" placeholder="lowercase project name" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
-                    {% if errors.twins_spv %}<span class="text-xs text-red-600">{{ errors.twins_spv }}</span>{% endif %}
-                </label>
-                <label class="block">Energy target (kWh/km)
-                    <input name="energy_target" value="{{ form.energy_target|default:'' }}" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
-                    {% if errors.energy_target %}<span class="text-xs text-red-600">{{ errors.energy_target }}</span>{% endif %}
-                </label>
-                <label class="block">Battery data API
-                    <select name="bms_api" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
-                        <option value="">Standard</option>
-                        <option value="bms_raw_parsed" {% if form.bms_api == 'bms_raw_parsed' %}selected{% endif %}>Raw parsed</option>
-                    </select>
-                </label>
-                <label class="block">Full-day temperature report
-                    <select name="temperature_source" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
-                        <option value="">Coming soon</option>
-                        <option value="unified" {% if form.temperature_source == 'unified' %}selected{% endif %}>Unified data</option>
-                        <option value="raw_parsed" {% if form.temperature_source == 'raw_parsed' %}selected{% endif %}>Raw parsed data</option>
-                    </select>
-                </label>
-                <label class="block">Full-day voltage report
-                    <select name="voltage_source" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
-                        <option value="">Not available</option>
-                        <option value="unified" {% if form.voltage_source == 'unified' %}selected{% endif %}>Unified data</option>
-                        <option value="raw_parsed" {% if form.voltage_source == 'raw_parsed' %}selected{% endif %}>Raw parsed data</option>
-                    </select>
-                </label>
-                <label class="inline-flex items-center gap-2"><input type="checkbox" name="multi_pack" value="1" {% if form.multi_pack %}checked{% endif %}> Vehicles have more than one battery pack</label>
-                <label class="inline-flex items-center gap-2"><input type="checkbox" name="show_type_length" value="1" {% if form.show_type_length %}checked{% endif %}> Show vehicle type and length on Timestamps</label>
-            </div>
-        </details>
 
         {% include 'dashboard/partials/_coming_soon_choices.html' %}
         </section>
 
-        <section data-panel="3" class="space-y-4">
+        <section data-panel="3" data-role="settings" class="space-y-5">
+        <p class="text-sm text-gray-500">Names and options the pages send to the data servers. Each box says which pages use it. Leave a box blank when unsure; the defaults work for most projects.</p>
+        {% for group in advanced %}
+        <fieldset class="text-sm border border-gray-200 rounded-xl p-4">
+            <legend class="px-2 text-gray-800 font-semibold">{{ group.title }}</legend>
+            {% if group.note %}<p class="text-xs text-gray-400 mb-3">{{ group.note }}</p>{% endif %}
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
+                {% for field in group.fields %}
+                {% if field.kind == 'flag' %}
+                <div>
+                    <label class="inline-flex items-start gap-2"><input type="checkbox" name="{{ field.name }}" value="1" class="mt-1" {% if field.value %}checked{% endif %}> <span>{{ field.label }}</span></label>
+                    <span class="block text-xs text-gray-400 ml-6">Used by: {{ field.pages }}</span>
+                </div>
+                {% else %}
+                <label class="block">
+                    <span class="text-gray-700">{{ field.label }}</span>
+                    {% if field.kind == 'text' or field.kind == 'number' %}
+                    <input name="{{ field.name }}" value="{{ field.value }}" {% if field.example %}placeholder="{{ field.example }}"{% endif %} {% if field.kind == 'number' %}inputmode="decimal"{% endif %} class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
+                    {% else %}
+                    <select name="{{ field.name }}" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
+                        {% for value, text in field.options %}<option value="{{ value }}" {% if field.value == value %}selected{% endif %}>{{ text }}</option>{% endfor %}
+                    </select>
+                    {% endif %}
+                    <span class="block text-xs text-gray-400">Used by: {{ field.pages }}</span>
+                    {% if field.error %}<span class="block text-xs text-red-600">{{ field.error }}</span>{% endif %}
+                </label>
+                {% endif %}
+                {% endfor %}
+            </div>
+        </fieldset>
+        {% endfor %}
+        </section>
+
+        <section data-panel="4" data-role="check" class="space-y-4">
         <label class="block text-sm md:w-1/2">
             <span class="text-gray-700 font-medium">One vehicle number for the data check</span>
             <input name="check_vehicle" value="{{ check_vehicle }}" maxlength="25" placeholder="CG04AB1234" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
@@ -196,7 +190,7 @@
         </div>
         </section>
 
-        <section data-panel="4" class="space-y-4">
+        <section data-panel="5" data-role="access" class="space-y-4">
         <fieldset class="text-sm">
             <legend class="text-gray-700 font-medium mb-1">User groups that can open this project</legend>
             <div class="flex flex-wrap gap-4">
@@ -213,7 +207,7 @@
 
         </section>
 
-        <section data-panel="5" class="space-y-3">
+        <section data-panel="6" data-role="review" class="space-y-3">
             <p class="text-sm text-gray-500">Check the details, then save. Click any step above to change something.</p>
             <dl id="review" class="grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-2 text-sm"></dl>
             <p class="text-sm text-gray-700 font-medium pt-2">Home page card preview</p>

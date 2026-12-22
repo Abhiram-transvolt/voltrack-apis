@@ -1,11 +1,14 @@
 {{ used_codes|json_script:"used-codes" }}
 {{ taken_names|json_script:"taken-names" }}
 {{ presets|json_script:"project-presets" }}
+{{ setting_text_names|json_script:"setting-text-names" }}
+{{ setting_names|json_script:"setting-names" }}
 <script{% if request.csp_nonce %} nonce="{{ request.csp_nonce }}"{% endif %}>
 (function () {
     var DRAFT = 'voltrack.onboard.draft';
     var read = function (id) { var node = document.getElementById(id); return node ? JSON.parse(node.textContent) : null; };
     var used = read('used-codes') || [], taken = read('taken-names') || [], presets = read('project-presets') || {};
+    var settingTexts = read('setting-text-names') || [], settingNames = read('setting-names') || [];
 
     function each(list, fn) { Array.prototype.forEach.call(list, fn); }
     function keyFrom(text) { return text.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, ''); }
@@ -54,6 +57,10 @@
         panel.hidden = false;
         panel.scrollIntoView({ block: 'nearest' });
         return function (line) {
+            if (line.note) {
+                progressPart('count').textContent = line.note;
+                return;
+            }
             if (line.pages) {
                 total = line.pages.length;
                 bar.max = total;
@@ -184,6 +191,10 @@
     var vehicles = form.elements.vehicles, checkWith = form.elements.check_vehicle;
     var editing = name.readOnly, current = Number(form.dataset.step) || 1;
     var visited = {}, errorStep = Number(form.dataset.errorStep) || 0;
+    function stepOf(role) {                     // the panels say what they are, so steps can be added or moved
+        return 1 + Array.prototype.findIndex.call(panels, function (panel) { return panel.dataset.role === role; });
+    }
+    var CHECK = stepOf('check'), ACCESS = stepOf('access'), REVIEW = stepOf('review');
 
     // ---- Suggestions: a box the user has typed in is left alone --------------------------
     function suggestCode(text) {
@@ -227,11 +238,12 @@
     if (copy) copy.addEventListener('change', function () {
         var preset = presets[copy.value];
         if (!preset) return;
-        ['vendor', 'soh_vendor', 'bms_api', 'energy_target', 'temperature_source', 'voltage_source'].forEach(function (key) {
-            form.elements[key].value = preset[key];
+        form.elements.vendor.value = preset.vendor;
+        settingNames.forEach(function (key) {
+            var box = form.elements[key];
+            if (!box || !(key in preset)) return;
+            if (box.type === 'checkbox') box.checked = !!preset[key]; else box.value = preset[key];
         });
-        form.elements.multi_pack.checked = preset.multi_pack;
-        form.elements.show_type_length.checked = preset.show_type_length;
         each(form.querySelectorAll('input[name="features"]'), function (box) {
             box.checked = preset.features.indexOf(box.value) !== -1;
         });
@@ -241,8 +253,11 @@
     // ---- Data check without leaving the step ---------------------------------------------
     var results = form.querySelector('[data-check-area]'), status = form.querySelector('[data-check-status]');
     var runButton = form.querySelector('[data-run-check]'), lastChecked = '', running = false;
-    function checkedValues() {
-        return ['name', 'vendor', 'soh_vendor', 'twins_spv', 'bms_api', 'check_vehicle'].map(field).join('|');
+    function checkedValues() {                  // everything the check depends on, so a change asks for a new check
+        return ['name', 'vendor', 'check_vehicle'].concat(settingNames).map(function (name) {
+            var box = form.elements[name];
+            return box && box.type === 'checkbox' ? (box.checked ? '1' : '0') : field(name);
+        }).join('|');
     }
     function tickFromResults() {
         var ticked = [];
@@ -298,14 +313,15 @@
         if (step === errorStep) return false;
         if (step === 1) return Array.prototype.every.call(panels[0].querySelectorAll('input, select'),
             function (input) { return input.validity.valid; });
-        if (step === 3) return !!results.querySelector('[data-check-results]');
-        if (step === 4) return !!form.querySelector('input[name="groups"]:checked');
-        return step === 2;
+        if (step === CHECK) return !!results.querySelector('[data-check-results]');
+        if (step === ACCESS) return !!form.querySelector('input[name="groups"]:checked');
+        return Array.prototype.every.call(panels[step - 1].querySelectorAll('input, select'),
+            function (input) { return input.validity.valid; });
     }
     function mark() {
         each(form.querySelectorAll('[data-go]'), function (button) {
             var step = Number(button.dataset.go), badge = button.querySelector('[data-badge]');
-            var seen = step !== 5 && step !== current && (editing || visited[step] || step === errorStep);
+            var seen = step !== REVIEW && step !== current && (editing || visited[step] || step === errorStep);
             var done = seen && stepDone(step);
             badge.textContent = seen ? (done ? '✓' : '!') : step;
             button.title = seen && !done ? 'Something is missing on this step' : '';
@@ -372,7 +388,7 @@
         form.querySelector('[data-save]').hidden = current !== panels.length && !editing;
         mark();
         if (current === panels.length) review();
-        if (current === 3 && field('name') && field('vendor') && checkedValues() !== lastChecked) runCheck();
+        if (current === CHECK && field('name') && field('vendor') && checkedValues() !== lastChecked) runCheck();
     }
 
     form.addEventListener('click', function (event) {
@@ -380,6 +396,13 @@
         if (go) return show(Number(go.dataset.go));
         if (event.target.closest('[data-back]')) return show(current - 1);
         if (event.target.closest('[data-run-check]')) { event.preventDefault(); return runCheck(); }
+        var useVendor = event.target.closest('[data-use-vendor]');
+        if (useVendor) {                        // a vendor the check found working
+            form.elements.vendor.value = useVendor.dataset.useVendor;
+            form.elements.vendor.dispatchEvent(new Event('input'));
+            lastChecked = '';
+            return runCheck();
+        }
         if (event.target.closest('[data-next]')) {
             var missing = Array.prototype.find.call(panels[current - 1].querySelectorAll('input, select'),
                 function (input) { return !input.checkValidity(); });
@@ -393,8 +416,7 @@
     });
 
     // ---- Draft, kept in this browser -----------------------------------------------------
-    var BOXES = ['name', 'code', 'vendor', 'fleet_size', 'color', 'soh_vendor', 'twins_spv', 'energy_target',
-                 'bms_api', 'temperature_source', 'voltage_source', 'vehicles', 'depots', 'check_vehicle'];
+    var BOXES = ['name', 'code', 'vendor', 'fleet_size', 'color', 'vehicles', 'depots', 'check_vehicle'].concat(settingTexts);
     var saveButton = form.querySelector('[data-save-draft]'), banner = form.querySelector('[data-draft-banner]');
     if (saveButton) saveButton.addEventListener('click', function () {
         var said = form.querySelector('[data-draft-status]');

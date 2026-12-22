@@ -51,6 +51,7 @@ class SpvConfig:
     twins_spv: Optional[str] = None            # spv sent to TWINS, when not the lowercased key
     soc_jumps_vendor: Optional[str] = None     # vendor the SOC jump/drop pages send, see those views
     multi_pack: bool = False                   # Temperature & SOC page shows per-pack charts
+    raw_columns_like: Optional[str] = None     # Raw Data Dump uses the column lists of this project
 
     # Home page card. Blank values are worked out from the project key.
     home_order: int = 1000                     # lower comes first

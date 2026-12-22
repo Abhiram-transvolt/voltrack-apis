@@ -1,6 +1,12 @@
 <div class="bg-white border border-gray-200 rounded-xl p-4" data-check-results>
     <h2 class="font-semibold text-gray-800">Data check for {{ checked_key }}</h2>
     <p class="text-xs text-gray-500 mb-2">Looks at the last 7 days. Pages that show one vehicle are checked {% if check_vehicle %}with {{ check_vehicle|upper }}{% else %}with a vehicle picked automatically{% endif %}.</p>
+    {% if suggestions %}
+    <div class="mb-3 rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900" data-suggestion>
+        Some pages refused the vendor <b>{{ tried_vendor }}</b>. These vendors return data for this project name:
+        {% for vendor in suggestions %}<b>{{ vendor }}</b>{% if use_button %} <button type="button" data-use-vendor="{{ vendor }}" class="ml-1 mr-2 font-semibold text-blue-700 underline">Use {{ vendor }}</button>{% elif not forloop.last %}, {% endif %}{% endfor %}
+    </div>
+    {% endif %}
     <table class="w-full text-sm">
         {% for item in check %}
         <tr class="border-t border-gray-100" data-status="{{ item.status }}" data-feature="{{ item.feature|default:'' }}">
