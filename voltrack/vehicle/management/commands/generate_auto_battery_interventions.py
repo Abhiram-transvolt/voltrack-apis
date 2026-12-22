@@ -38,6 +38,7 @@ vehicles qualify (e.g. NAGPUR/eka).
 from __future__ import annotations
 
 import logging
+import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 
@@ -590,29 +591,74 @@ def _occurrence_note(alarm_type: str, target_date) -> str:
     return f"{alarm_label(alarm_type) or alarm_type} recorded on {target_date:%d %b %Y} · Auto-generated"
 
 
-def _record_occurrence(log, alarm_type: str, vehicle_number: str, start_date, target_date, detail: dict,
-                       voltage_threshold: float) -> bool:
-    """Add a new occurrence to a ticket that is still open instead of raising a duplicate: append the
-    readings to its observation and note it in the status history. Returns False when this date is
-    already on the ticket (raised that day, or already recorded by an earlier run)."""
+MAX_OCCURRENCE_BLOCKS = 7   # newest auto-added occurrence blocks kept in a ticket's observation
+
+
+def _day_only(alarm_type: str, detail: dict, target_date) -> dict:
+    """The part of a detection that belongs to target_date alone. The detection window overlaps
+    the previous days, so a repeat would otherwise list the same readings up to 3 times."""
+    if alarm_type == ALARM_JUMP_DROP:
+        return {**detail, "events": [e for e in detail["events"] if _parse_date(e.get("dt")) == target_date]}
+    return {
+        **detail,
+        "daily": {d: v for d, v in detail.get("daily", {}).items() if d == target_date},
+        "rows": {d: v for d, v in detail.get("rows", {}).items() if d == target_date},
+    }
+
+
+def _trim_line(count: int) -> str:
+    return f"--- {count} earlier auto-detected occurrence(s) not shown; see the status history ---"
+
+
+def _record_occurrence(log, alarm_type: str, target_date, detail: dict, voltage_threshold: float) -> bool:
+    """Add a new occurrence to a ticket that is still open instead of raising a duplicate: append
+    that day's readings to its observation and note it in the status history. Returns False when
+    the ticket already covers this date (raised that day or later, or recorded by an earlier run)."""
     note = _occurrence_note(alarm_type, target_date)
-    if log.issue_reported_date == target_date or log.status_history.filter(note__startswith=note).exists():
+    if (log.issue_reported_date and target_date <= log.issue_reported_date) \
+            or log.status_history.filter(note__startswith=note).exists():
         return False
 
+    day = _day_only(alarm_type, detail, target_date)
     block = "\n".join(filter(None, [
         f"--- New occurrence on {target_date:%d %b %Y} (auto-detected) ---",
-        _issue_text(alarm_type, vehicle_number, start_date, target_date, detail),
-        _readings_text(alarm_type, detail, voltage_threshold),
-        _observation_text(alarm_type, detail),
+        _readings_text(alarm_type, day, voltage_threshold) if (day.get("daily") or day.get("events")) else
+        "Still detected over the window; no new readings on this day.",
+        _observation_text(alarm_type, day),
     ]))
-    observation = f"{log.observation.rstrip()}\n\n{block}" if (log.observation or "").strip() else block
-    changes = {"observation": observation, "updated_at": timezone.now()}
-    # A repeat can make an automatic ticket more urgent, never less: raise its priority, never
-    # lower it. Manual tickets have no priority and keep it that way.
+
+    # Keep only the newest MAX_OCCURRENCE_BLOCKS blocks. Only text that still exactly matches what
+    # the scan wrote is removed, so anything a person typed into the observation is never cut.
+    evidence = dict(log.evidence or {})
+    blocks = list(evidence.get("occurrence_blocks", []))
+    trimmed = int(evidence.get("occurrences_trimmed", 0))
+    observation = (log.observation or "").rstrip()
+    if trimmed:
+        observation = observation.replace(_trim_line(trimmed), "", 1)
+    observation = f"{observation.rstrip()}\n\n{block}" if observation.strip() else block
+    blocks.append(block)
+    while len(blocks) > MAX_OCCURRENCE_BLOCKS:
+        oldest = blocks.pop(0)
+        trimmed += 1
+        observation = observation.replace(oldest, "", 1)
+    if trimmed:
+        first = observation.find(blocks[0]) if blocks else -1
+        line = _trim_line(trimmed)
+        observation = (f"{observation[:first]}{line}\n\n{observation[first:]}" if first >= 0
+                       else f"{observation}\n\n{line}")
+    observation = re.sub(r"\n{3,}", "\n\n", observation).strip()   # tidy gaps left by removed blocks
+    evidence.update(occurrence_blocks=blocks, occurrences_trimmed=trimmed)
+    changes = {"observation": observation, "evidence": evidence, "updated_at": timezone.now()}
+
+    # A repeat can make an automatic ticket more urgent, never less. Automatic tickets raised before
+    # priority existed get one on their first repeat. Manual tickets keep no priority.
     priority, _ = _priority_for(alarm_type, detail)
     if log.priority and PRIORITY_RANK[priority] < PRIORITY_RANK.get(log.priority, 99):
         changes["priority"] = priority
         note += f" · priority raised to {priority.upper()}"
+    elif not log.priority and log.source == "auto":
+        changes["priority"] = priority
+        note += f" · priority set to {priority.upper()}"
 
     with transaction.atomic():
         # update() rather than save(): this is not an edit by a person, so none of the
@@ -771,15 +817,17 @@ class Command(BaseCommand):
                     key=lambda item: _severity_rank(alarm_type, item[1]),
                     reverse=True,
                 )
-                top_vehicles = ranked[:top_n]
-                beyond_top_n_count += max(0, len(ranked) - top_n)
-
-                for vehicle_number, detail in top_vehicles:
+                # Every flagged vehicle is checked for an open ticket, so a repeat is recorded even when
+                # the vehicle has dropped out of the top N; only new tickets are limited to the top N.
+                for rank, (vehicle_number, detail) in enumerate(ranked):
                     depot = detail["depot"]
                     # Match the whole alarm family, not just the exact name: a manually opened
                     # "temperature_overheating" is the same problem as an auto "temperature".
                     existing = open_logs_for(vehicle_number, alarm_type, include_closed=True)
                     if include_open:
+                        if rank >= top_n:
+                            beyond_top_n_count += 1
+                            continue
                         if existing.filter(issue_reported_date=target_date).exists():
                             skipped_count += 1
                             continue
@@ -789,8 +837,8 @@ class Command(BaseCommand):
                         open_log = (existing.exclude(status__in=OPEN_STATUSES_EXCLUDED)
                                     .order_by("-issue_reported_date", "-id").first())
                         if open_log is not None:
-                            if _record_occurrence(open_log, alarm_type, vehicle_number, start_date, target_date,
-                                                  detail, cfg["voltage_diff_threshold"]):
+                            if _record_occurrence(open_log, alarm_type, target_date, detail,
+                                                  cfg["voltage_diff_threshold"]):
                                 updated_count += 1
                                 self.stdout.write(
                                     f"Updated {open_log.issue_id} — new {alarm_type} occurrence for "
@@ -799,6 +847,10 @@ class Command(BaseCommand):
                             else:
                                 skipped_count += 1
                             continue
+
+                    if rank >= top_n:
+                        beyond_top_n_count += 1
+                        continue
 
                     vehicle_master = vehicle_lookup.get(vehicle_number)
                     if vehicle_master is None:

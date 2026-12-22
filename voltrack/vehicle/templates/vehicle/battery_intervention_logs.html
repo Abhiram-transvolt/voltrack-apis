@@ -1956,7 +1956,9 @@
                     const at = document.createElement('span');
                     at.className = 'text-gray-400';
                     at.textContent = '\u00b7 ' + h.at;
-                    li.append(move, by, at);
+                    li.append(move);
+                    if (h.by) li.append(by);
+                    if (h.at) li.append(at);
                     historyEl.appendChild(li);
                 });
 
