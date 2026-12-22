@@ -253,6 +253,13 @@ Resources:
               Value: !Ref HostHeader
             - Name: DJANGO_CSRF_TRUSTED_ORIGINS
               Value: !Sub 'https://${HostHeader}'
+            # redis_client.py defaults to 0.25 s. On a small Fargate task a brief
+            # CPU stall exceeds that and shows up as "Timeout reading from
+            # localhost:6379" although Redis is healthy. Callers still fall back
+            # (auth -> Postgres, rate limit -> fail open) so this only adds a
+            # short ceiling.
+            - Name: REDIS_SOCKET_TIMEOUT
+              Value: '1.0'
           Secrets:
             # REQUIRED in the voltrack-apis-<env>-config secret before this
             # deploys: ECS refuses to start a task if a referenced key is
@@ -304,10 +311,20 @@ Resources:
               awslogs-stream-prefix: app
         - Name: redis
           Image: redis:7-alpine
+          # Cache and rate-limit counters only, so it may lose data on restart.
+          # Bound its memory (the container has no hard limit and shares the
+          # task with the API), evict old keys instead of growing, and skip RDB
+          # snapshots, which fork the process for no benefit here.
           Command:
             - redis-server
             - --appendonly
             - 'yes'
+            - --save
+            - ''
+            - --maxmemory
+            - 128mb
+            - --maxmemory-policy
+            - volatile-lru
           Essential: true
           MemoryReservation: 256
           PortMappings:
@@ -537,6 +554,203 @@ Resources:
           lastStatus: [STOPPED]
           group: [!Sub 'family:voltrack-apis-${Environment}-token-reminder']
           # non-zero exit, or the container never started (e.g. missing secret)
+          $or:
+            - containers:
+                exitCode:
+                  - anything-but: 0
+            - stopCode: [TaskFailedToStart]
+      Targets:
+        - Id: alert
+          Arn: !Ref AlertTopicArn
+
+  # ---------------------------------------------------------------------------
+  # Usage-log maintenance. tmpl_api_usage_log is partitioned by UTC day: with no
+  # partition for today every insert fails and the row is lost, so these run in
+  # EVERY environment (unlike the token reminder, which only prod runs).
+  #   usage_rollup.py         00:30 UTC  summarises yesterday (UTC) and records it
+  #   partition_maintenance   01:00 UTC  creates partitions 14 days ahead and drops
+  #                                      ones older than 15 days, but only for days
+  #                                      the rollup has confirmed
+  # Same order and times as helm/templates/*-cronjob.yaml. Both only need
+  # VOLTRACK_PROD_DB_URL.
+  # ---------------------------------------------------------------------------
+  UsageRollupTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub voltrack-apis-${Environment}-usage-rollup
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      Cpu: '256'
+      Memory: '512'
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      ContainerDefinitions:
+        - Name: usage-rollup
+          Image: !Sub 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-apis:${ImageTag}
+          Essential: true
+          Command:
+            - python
+            - usage_rollup.py
+          Secrets:
+            - Name: VOLTRACK_PROD_DB_URL
+              ValueFrom: !Sub '${SecretArn}:VOLTRACK_PROD_DB_URL::'
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: ap-south-1
+              awslogs-stream-prefix: usage-rollup
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment
+
+  PartitionMaintenanceTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub voltrack-apis-${Environment}-partition-maintenance
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      Cpu: '256'
+      Memory: '512'
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      ContainerDefinitions:
+        - Name: partition-maintenance
+          Image: !Sub 654654496534.dkr.ecr.ap-south-1.amazonaws.com/voltrack-apis:${ImageTag}
+          Essential: true
+          Command:
+            - python
+            - partition_maintenance.py
+            - --ahead-days
+            - '14'
+            - --retain-days
+            - '15'
+          Secrets:
+            - Name: VOLTRACK_PROD_DB_URL
+              ValueFrom: !Sub '${SecretArn}:VOLTRACK_PROD_DB_URL::'
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: ap-south-1
+              awslogs-stream-prefix: partition-maintenance
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment
+
+  UsageJobsSchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub voltrack-apis-${Environment}-usage-jobs-scheduler-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: RunUsageJobTasks
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource:
+                  - !Sub arn:aws:ecs:ap-south-1:${AWS::AccountId}:task-definition/voltrack-apis-${Environment}-usage-rollup:*
+                  - !Sub arn:aws:ecs:ap-south-1:${AWS::AccountId}:task-definition/voltrack-apis-${Environment}-partition-maintenance:*
+                Condition:
+                  ArnEquals:
+                    ecs:cluster: !Sub arn:aws:ecs:ap-south-1:${AWS::AccountId}:cluster/${ClusterName}
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt ExecutionRole.Arn
+      Tags:
+        - Key: team
+          Value: bfi
+        - Key: app
+          Value: voltrack-apis
+        - Key: env
+          Value: !Ref Environment
+
+  UsageRollupSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub voltrack-apis-${Environment}-usage-rollup
+      Description: Daily 00:30 UTC - roll yesterday's usage log up into tmpl_api_usage_summary
+      ScheduleExpression: cron(30 0 * * ? *)
+      ScheduleExpressionTimezone: UTC
+      FlexibleTimeWindow:
+        Mode: 'OFF'
+      State: ENABLED
+      Target:
+        Arn: !Sub arn:aws:ecs:ap-south-1:${AWS::AccountId}:cluster/${ClusterName}
+        RoleArn: !GetAtt UsageJobsSchedulerRole.Arn
+        EcsParameters:
+          TaskDefinitionArn: !Ref UsageRollupTaskDefinition
+          TaskCount: 1
+          LaunchType: FARGATE
+          NetworkConfiguration:
+            AwsvpcConfiguration:
+              Subnets: !Ref SubnetIds
+              SecurityGroups:
+                - !Ref TaskSecurityGroupId
+              AssignPublicIp: ENABLED
+        # Both scripts are idempotent, so a retry after a failed start is safe.
+        RetryPolicy:
+          MaximumRetryAttempts: 2
+          MaximumEventAgeInSeconds: 3600
+
+  PartitionMaintenanceSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub voltrack-apis-${Environment}-partition-maintenance
+      Description: Daily 01:00 UTC (after the rollup) - create tmpl_api_usage_log partitions ahead, drop old rolled-up ones
+      ScheduleExpression: cron(0 1 * * ? *)
+      ScheduleExpressionTimezone: UTC
+      FlexibleTimeWindow:
+        Mode: 'OFF'
+      State: ENABLED
+      Target:
+        Arn: !Sub arn:aws:ecs:ap-south-1:${AWS::AccountId}:cluster/${ClusterName}
+        RoleArn: !GetAtt UsageJobsSchedulerRole.Arn
+        EcsParameters:
+          TaskDefinitionArn: !Ref PartitionMaintenanceTaskDefinition
+          TaskCount: 1
+          LaunchType: FARGATE
+          NetworkConfiguration:
+            AwsvpcConfiguration:
+              Subnets: !Ref SubnetIds
+              SecurityGroups:
+                - !Ref TaskSecurityGroupId
+              AssignPublicIp: ENABLED
+        RetryPolicy:
+          MaximumRetryAttempts: 2
+          MaximumEventAgeInSeconds: 3600
+
+  UsageJobsFailureRule:
+    Type: AWS::Events::Rule
+    Condition: HasAlertTopic
+    Properties:
+      Name: !Sub voltrack-apis-${Environment}-usage-jobs-failed
+      Description: Alert when the usage rollup or partition maintenance task exits non-zero
+      State: ENABLED
+      EventPattern:
+        source: [aws.ecs]
+        detail-type: [ECS Task State Change]
+        detail:
+          lastStatus: [STOPPED]
+          group:
+            - !Sub 'family:voltrack-apis-${Environment}-usage-rollup'
+            - !Sub 'family:voltrack-apis-${Environment}-partition-maintenance'
           $or:
             - containers:
                 exitCode:

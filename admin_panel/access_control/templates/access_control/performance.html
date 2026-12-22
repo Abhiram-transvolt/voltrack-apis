@@ -44,6 +44,13 @@
     .heat th { @apply text-[10px] font-normal text-slate-500 text-center; }
     .heat td { @apply p-0 h-[22px]; }
     .heat td i { @apply block w-full h-[22px] rounded-sm bg-slate-100; }
+    .sortable th { @apply cursor-pointer select-none hover:text-slate-900; }
+    .sortable th[data-nosort] { @apply cursor-default hover:text-slate-500; }
+    .sortable th.asc::after  { content: " \25B2"; }
+    .sortable th.desc::after { content: " \25BC"; }
+    .quick   { @apply border border-slate-200 rounded-lg bg-white px-2.5 py-1 text-[13px] font-normal w-44; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spin    { animation: spin .8s linear infinite; }
     .btn     { @apply bg-blue-600 text-white border border-blue-600 rounded-lg px-3 py-1.5 text-sm cursor-pointer hover:bg-blue-700; }
     .seg a   { @apply px-3 py-1.5 text-slate-500 border-r border-slate-200 hover:bg-slate-50; }
     .seg a:last-child { @apply border-r-0; }
@@ -61,8 +68,10 @@
   <h1 class="text-[17px] font-semibold m-0">Voltrack · API performance</h1>
   <nav class="flex items-center gap-5 text-[13px] text-slate-300">
     <label class="cursor-pointer select-none" title="Reload this page every 30 seconds"><input type="checkbox" id="auto-refresh" class="mr-1 align-middle">Auto-refresh <span id="auto-count"></span></label>
+    <button type="button" id="refresh-now" class="bg-transparent border-0 p-0 cursor-pointer text-slate-300 hover:text-white text-[13px]" title="Refresh now (r)"><span id="refresh-icon" class="inline-block">&#8635;</span> Refresh</button>
+    <span class="hidden lg:inline text-[11px] text-slate-500" title="Keyboard shortcuts">/ search &middot; r refresh</span>
     <a class="hover:text-white" href="{% url 'admin:index' %}">Admin home</a>
-    <a class="hover:text-white" href="{% url 'admin:logout' %}">Log out</a>
+    <form method="post" action="{% url 'admin:logout' %}" class="m-0">{% csrf_token %}<button type="submit" class="bg-transparent border-0 p-0 cursor-pointer text-[13px] text-slate-300 hover:text-white">Log out</button></form>
   </nav>
 </header>
 
@@ -84,7 +93,7 @@
     <form method="get" class="inline-flex flex-wrap gap-2 items-center text-[13px] text-slate-500 bg-white border border-slate-200 rounded-lg px-2 py-1 {% if window == 'custom' %}!border-blue-600{% endif %}">
       <input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="sort" value="{{ sort }}"><input type="hidden" name="q" value="{{ q }}">
       {% if user_id %}<input type="hidden" name="user" value="{{ user_id }}">{% endif %}
-      {% if f_method %}<input type="hidden" name="method" value="{{ f_method }}">{% endif %}{% if f_status %}<input type="hidden" name="status" value="{{ f_status }}">{% endif %}{% if f_min_ms %}<input type="hidden" name="min_ms" value="{{ f_min_ms }}">{% endif %}
+      {% if f_method %}<input type="hidden" name="method" value="{{ f_method }}">{% endif %}{% if f_status %}<input type="hidden" name="status" value="{{ f_status }}">{% endif %}{% if f_min_ms %}<input type="hidden" name="min_ms" value="{{ f_min_ms }}">{% endif %}{% if f_code %}<input type="hidden" name="code" value="{{ f_code }}">{% endif %}
       <span>From</span><input class="inp !py-0.5" type="date" name="from" value="{{ date_from|default:today_ist }}" required>
       <span>to</span><input class="inp !py-0.5" type="date" name="to" value="{{ date_to|default:today_ist }}" required>
       <button class="btn !py-0.5" type="submit">Apply</button><span class="text-xs">IST</span>
@@ -92,7 +101,7 @@
   </div>
 
   <form method="get" id="filters" class="bg-white border border-slate-200 rounded-xl px-4 py-3 mb-3">
-    {% if window == "custom" %}<input type="hidden" name="from" value="{{ date_from }}"><input type="hidden" name="to" value="{{ date_to }}">{% else %}<input type="hidden" name="window" value="{{ window }}">{% endif %}
+    {% if zoom %}<input type="hidden" name="t_from" value="{{ t_from }}"><input type="hidden" name="t_to" value="{{ t_to }}">{% elif window == "custom" %}<input type="hidden" name="from" value="{{ date_from }}"><input type="hidden" name="to" value="{{ date_to }}">{% else %}<input type="hidden" name="window" value="{{ window }}">{% endif %}
     <input type="hidden" name="view" value="{{ view }}">
     <div class="flex flex-wrap gap-x-4 gap-y-3 items-end">
       <label class="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-slate-500">User
@@ -108,6 +117,8 @@
         <select class="inp !text-[13px] normal-case tracking-normal text-slate-900" name="status" onchange="this.form.submit()">
           <option value="">Any</option>{% for k, name in statuses %}<option value="{{ k }}" {% if k == f_status %}selected{% endif %}>{{ name }}</option>{% endfor %}
         </select></label>
+      <label class="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-slate-500">Code
+        <input class="inp !text-[13px] w-20 normal-case tracking-normal text-slate-900" type="number" min="100" max="599" name="code" value="{{ f_code }}" placeholder="e.g. 401"></label>
       <label class="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-slate-500">Slower than
         <span class="flex items-center gap-1"><input class="inp !text-[13px] w-24 normal-case tracking-normal text-slate-900" type="number" min="0" step="100" name="min_ms" value="{{ f_min_ms }}" placeholder="any"> <span class="normal-case tracking-normal">ms</span></span></label>
       <label class="flex flex-col gap-1 text-[11px] uppercase tracking-wider text-slate-500">{% if view == 'users' %}User name{% else %}Endpoint{% endif %}
@@ -128,6 +139,7 @@
       {% if user_id %}<a class="chip" href="?{{ qs_clear_user }}" title="Remove">User: {{ user_name }} &times;</a>{% endif %}
       {% if f_method %}<a class="chip" href="?{{ qs_clear_method }}" title="Remove">Method: {{ f_method }} &times;</a>{% endif %}
       {% if f_status %}<a class="chip" href="?{{ qs_clear_status }}" title="Remove">Status: {{ f_status_label }} &times;</a>{% endif %}
+      {% if f_code %}<a class="chip" href="?{{ qs_clear_code }}" title="Remove">Status code: {{ f_code }} &times;</a>{% endif %}
       {% if f_min_ms %}<a class="chip" href="?{{ qs_clear_min }}" title="Remove">Slower than {{ f_min_ms }} ms &times;</a>{% endif %}
       {% if q %}<a class="chip" href="?{{ qs_clear_search }}" title="Remove">Search: {{ q }} &times;</a>{% endif %}
     </div>
@@ -147,7 +159,7 @@
       <div class="bg-white px-4 py-3"><div class="text-[11px] uppercase tracking-wider text-slate-500">Avg vs everyone</div><div class="text-lg font-semibold">{{ profile.avg_fmt }}{% if profile.vs_all %}<span class="kd {% if profile.vs_all > 10 %}up{% elif profile.vs_all < -10 %}down{% endif %}">{% if profile.vs_all > 0 %}▲{% else %}▼{% endif %} {{ profile.vs_all }}%</span>{% endif %}</div><div class="text-xs text-slate-500">all users: {{ profile.all_avg_fmt }}</div></div>
       <div class="bg-white px-4 py-3"><div class="text-[11px] uppercase tracking-wider text-slate-500">{% if source == "log" %}p95{% else %}Worst p95{% endif %}</div><div class="text-lg font-semibold {% if profile.p95_ms and profile.p95_ms > slow_ms %}bad{% endif %}">{{ profile.p95_fmt }}</div><div class="text-xs text-slate-500">max {{ profile.max_fmt }}</div></div>
       <div class="bg-white px-4 py-3"><div class="text-[11px] uppercase tracking-wider text-slate-500">Endpoints used</div><div class="text-lg font-semibold">{{ profile.endpoints }}</div></div>
-      <div class="bg-white px-4 py-3"><div class="text-[11px] uppercase tracking-wider text-slate-500">Errors</div><div class="text-lg font-semibold {% if profile.c5xx %}bad{% endif %}">{{ profile.c5xx|default_if_none:"0" }} <span class="text-xs font-normal text-slate-500">5xx</span></div><div class="text-xs text-slate-500">{{ profile.c401_403|default_if_none:"–" }} blocked · {{ profile.throttled|default_if_none:"–" }} throttled</div></div>
+      <div class="bg-white px-4 py-3"><div class="text-[11px] uppercase tracking-wider text-slate-500">Errors</div><div class="text-lg font-semibold {% if profile.c5xx %}bad{% elif profile.err4 %}warn{% endif %}">{{ profile.err4 }} <span class="text-xs font-normal text-slate-500">4xx</span> · {{ profile.c5xx|default_if_none:"0" }} <span class="text-xs font-normal text-slate-500">5xx</span></div><div class="text-xs text-slate-500">{{ profile.c401_403|default_if_none:"–" }} 401/403 · {{ profile.throttled|default_if_none:"–" }} throttled</div></div>
     </div>
     <div class="foot">This card covers all of the user's requests in the range, ignoring the method, status and duration filters. Everything below is limited to this user and does apply those filters.</div>
   </div>
@@ -160,6 +172,9 @@
     <div class="card"><div class="text-[11px] uppercase tracking-wider text-slate-500">Avg latency</div>
       <div class="text-2xl font-semibold leading-tight mt-0.5">{{ kpis.avg_fmt }}{% if kpis.avg_delta %}<span class="kd {% if kpis.avg_delta > 5 %}up{% elif kpis.avg_delta < -5 %}down{% endif %}">{% if kpis.avg_delta > 0 %}▲{% elif kpis.avg_delta < 0 %}▼{% endif %} {{ kpis.avg_delta }}%</span>{% endif %}</div>
       <div class="text-xs text-slate-500">{% if has_prev %}vs previous period{% else %}request-weighted{% endif %}</div></div>
+    <div class="card"><div class="text-[11px] uppercase tracking-wider text-slate-500">Failed requests</div>
+      <div class="text-2xl font-semibold leading-tight mt-0.5 {% if kpis.failed_pct and kpis.failed_pct >= 5 %}bad{% elif kpis.failed %}warn{% endif %}">{% if kpis.failed_pct is not None %}{{ kpis.failed_pct }}%{% else %}–{% endif %}</div>
+      <div class="text-xs text-slate-500"><a class="text-blue-600" href="?{{ qs_failed }}">{{ kpis.failed }} failed</a> · {{ kpis.err4 }} client (4xx){% if source == "summary" %}*{% endif %} · {{ kpis.err5 }} server (5xx)</div></div>
     <div class="card"><div class="text-[11px] uppercase tracking-wider text-slate-500">Server errors</div>
       <div class="text-2xl font-semibold leading-tight mt-0.5 {% if kpis.error_pct %}bad{% endif %}">{% if kpis.error_pct is not None %}{{ kpis.error_pct }}%{% else %}–{% endif %}{% if kpis.err_delta is not None and kpis.err_delta != 0 %}<span class="kd {% if kpis.err_delta > 0 %}up{% else %}down{% endif %}">{% if kpis.err_delta > 0 %}▲{% else %}▼{% endif %} {{ kpis.err_delta }} pts</span>{% endif %}</div>
       <div class="text-xs text-slate-500">5xx of all requests</div></div>
@@ -182,8 +197,8 @@
 
   <div class="grid gap-3.5 mb-4 {% if attention %}lg:grid-cols-3{% endif %}">
     <div class="panel !mb-0 {% if attention %}lg:col-span-2{% endif %}">
-      <h2 class="panel-h">Traffic and latency <span class="sub">{{ bucket_label }}</span></h2>
-      {% if series %}<div class="h-72 px-4 pt-3 pb-2"><canvas id="overview"></canvas></div>
+      <h2 class="panel-h">Traffic and latency <span class="sub">{{ bucket_label }}{% if source == "log" and bucket_label != "per minute" %} · click a bar to zoom in{% elif source == "log" %} · click a bar to see its slowest requests{% endif %}</span></h2>
+      {% if series %}<div class="h-72 px-4 pt-3 pb-2"><canvas id="overview" data-unit="{{ bucket_label }}" data-source="{{ source }}"></canvas></div>
       {% else %}<div class="empty">No requests in this window.{% if source == "summary" %} The daily summary may not have been built yet.{% endif %}</div>{% endif %}
     </div>
     {% if attention %}
@@ -210,16 +225,17 @@
   {% endif %}
 
   <div class="panel">
-    <h2 class="panel-h"><span>Endpoints <span class="sub">{{ rows|length }}</span></span>
-      <label class="sub cursor-pointer"><input type="checkbox" id="wide-toggle" class="align-middle"> Show all columns</label></h2>
+    <h2 class="panel-h"><span>Endpoints <span class="sub" id="row-count" data-total="{{ rows|length }}">{{ rows|length }}</span></span>
+      <span class="flex items-center gap-4"><input type="search" id="quick" class="quick" placeholder="Filter rows&hellip;" autocomplete="off">
+      <label class="sub cursor-pointer"><input type="checkbox" id="wide-toggle" class="align-middle"> Show all columns</label></span></h2>
     {% if rows %}
     <div class="overflow-x-auto">
-    <table id="ep-table" class="tbl w-full border-collapse">
+    <table id="ep-table" class="tbl sortable w-full border-collapse" data-sortable>
       <thead><tr>
         <th>Endpoint</th><th class="n">Requests</th><th>Avg latency</th>
         <th class="n">{% if source == "log" %}p95{% else %}Worst p95{% endif %}</th>
-        <th class="n">5xx</th>
-        {% if source == "log" and has_split %}<th>Where the time goes</th>{% endif %}
+        <th>Errors</th>
+        {% if source == "log" and has_split %}<th data-nosort>Where the time goes</th>{% endif %}
         {% if source == "log" %}<th class="n x">p50</th><th class="n x">p99</th>{% endif %}
         <th class="n x">Max</th><th class="n x" title="Requests × latency">Total time</th>
         <th class="n x" title="Other 4xx">4xx</th><th class="n x">401·403</th><th class="n x">429</th>
@@ -227,14 +243,14 @@
       <tbody>
       {% for r in rows %}
         <tr>
-          <td class="max-w-sm break-all"><span class="dot {{ r.health }}" title="{{ r.health_reason }}"></span><a class="mono text-blue-600" href="?{{ qs_clear_endpoint }}&endpoint={{ r.endpoint|urlencode }}">{{ r.endpoint }}</a></td>
+          <td class="max-w-sm break-all"><span class="dot {{ r.health }}" title="{{ r.health_reason }}"></span><a class="mono text-blue-600" href="?{{ qs_clear_endpoint }}&endpoint={{ r.endpoint|urlencode }}">{{ r.endpoint }}</a>{% if r.endpoint == "<unmatched>" %}<span class="block ml-[18px] sub break-normal" title="The logger stores the matched route, never the raw URL">no route matched: mostly calls without an API key (401), plus unknown paths (404)</span>{% endif %}</td>
           <td class="n">{{ r.requests }}</td>
           <td>
             <span class="{% if r.avg_ms and r.avg_ms > slow_ms %}bad{% endif %}">{{ r.avg_fmt }}</span>{% if r.avg_delta %}<span class="dl {% if r.avg_delta > 10 %}up{% elif r.avg_delta < -10 %}down{% endif %}" title="vs previous period">{% if r.avg_delta > 0 %}▲{% elif r.avg_delta < 0 %}▼{% endif %}{{ r.avg_delta }}%</span>{% endif %}
             <div class="bar"><i class="{% if r.avg_ms and r.avg_ms > slow_ms %}bad{% elif r.avg_ms and r.avg_ms > 500 %}warn{% endif %}" style="width:{{ r.bar }}%"></i></div>
           </td>
           <td class="n {% if r.p95_ms and r.p95_ms > slow_ms %}bad{% endif %}">{{ r.p95_fmt }}</td>
-          <td class="n {% if r.c5xx %}bad{% endif %}">{{ r.c5xx|default_if_none:"0" }}</td>
+          <td class="whitespace-nowrap">{% if r.err4 %}<a class="st s4 no-underline" href="?{{ qs_failed }}&endpoint={{ r.endpoint|urlencode }}" title="{{ r.c4xx|default_if_none:'?' }} other 4xx · {{ r.c401_403|default_if_none:0 }} 401/403 · {{ r.throttled|default_if_none:0 }} 429">{{ r.err4 }} &times; 4xx</a> {% endif %}{% if r.c5xx %}<a class="st s5 no-underline" href="?{{ qs_failed }}&endpoint={{ r.endpoint|urlencode }}">{{ r.c5xx }} &times; 5xx</a>{% endif %}{% if not r.err4 and not r.c5xx %}<span class="sub">–</span>{% endif %}</td>
           {% if source == "log" and has_split %}<td>{% if r.split %}
             <div class="flex h-2 rounded overflow-hidden bg-slate-100 min-w-[110px]" title="{% for x in r.split %}{{ x.name }} {{ x.ms }} ms; {% endfor %}">{% for x in r.split %}<i class="block h-full" style="width:{{ x.pct }}%;background:{{ x.color }}"></i>{% endfor %}</div>
             <span class="sub">{{ r.split_top }}{% if r.size %} · {{ r.size }}{% endif %}</span>
@@ -267,8 +283,8 @@
     {% endif %}
   </div>
 
-  <details class="panel">
-    <summary class="panel-h cursor-pointer">Latest failed requests <span class="sub">status 400 and above · newest 25{% if endpoint %} · {{ endpoint }}{% endif %}</span></summary>
+  <details class="panel" {% if failures %}open{% endif %}>
+    <summary class="panel-h cursor-pointer">Latest failed requests <span class="sub">status 400 and above · newest 25{% if endpoint %} · {{ endpoint }}{% endif %} · <a class="text-blue-600" href="?{{ qs_failed }}{% if endpoint %}&endpoint={{ endpoint|urlencode }}{% endif %}">see all &rarr;</a></span></summary>
     {% if failures %}
     <div class="overflow-x-auto"><table class="tbl w-full border-collapse">
       <thead><tr><th>Time (IST)</th><th>User</th><th>Method</th><th>Endpoint</th><th class="n">Status</th><th class="n">Took</th></tr></thead>
@@ -337,7 +353,7 @@
   <div class="panel">
     <h2 class="panel-h">Service level and week-over-week <span class="sub">last 7 days vs the 7 before · target: {{ slo_target }}% of requests under {{ slo_ms }} ms and not 5xx</span></h2>
     {% if slo %}
-    <div class="overflow-x-auto"><table class="tbl w-full border-collapse">
+    <div class="overflow-x-auto"><table class="tbl sortable w-full border-collapse" data-sortable>
       <thead><tr><th>Endpoint</th><th class="n">Requests</th><th class="n">Within target</th><th class="n">p95 now</th><th class="n">p95 last week</th><th class="n">Change</th><th class="n">Avg now</th><th>Status</th></tr></thead>
       <tbody>{% for r in slo %}
         <tr>
@@ -359,13 +375,14 @@
   {# ============ USERS ============ #}
   {% if view == "users" %}
   <div class="panel">
-    <h2 class="panel-h"><span>Users <span class="sub">{{ users|length }} · click a user to see their endpoints</span></span>
-      <label class="sub cursor-pointer"><input type="checkbox" id="wide-toggle" class="align-middle"> Show all columns</label></h2>
+    <h2 class="panel-h"><span>Users <span class="sub"><span id="row-count" data-total="{{ users|length }}">{{ users|length }}</span> · click a user to see their endpoints</span></span>
+      <span class="flex items-center gap-4"><input type="search" id="quick" class="quick" placeholder="Filter rows&hellip;" autocomplete="off">
+      <label class="sub cursor-pointer"><input type="checkbox" id="wide-toggle" class="align-middle"> Show all columns</label></span></h2>
     {% if users %}
-    <div class="overflow-x-auto"><table id="ep-table" class="tbl w-full border-collapse">
+    <div class="overflow-x-auto"><table id="ep-table" class="tbl sortable w-full border-collapse" data-sortable>
       <thead><tr>
         <th>User</th><th class="n">Requests</th><th class="n">Endpoints</th><th>Avg latency</th>
-        <th class="n">{% if source == "log" %}p95{% else %}Worst p95{% endif %}</th><th class="n">5xx</th>
+        <th class="n">{% if source == "log" %}p95{% else %}Worst p95{% endif %}</th><th>Errors</th>
         <th class="n x">Max</th><th class="n x">4xx</th><th class="n x">401·403</th><th class="n x">429</th>
       </tr></thead>
       <tbody>
@@ -378,7 +395,7 @@
             <div class="bar"><i class="{% if u.avg_ms and u.avg_ms > slow_ms %}bad{% elif u.avg_ms and u.avg_ms > 500 %}warn{% endif %}" style="width:{{ u.bar }}%"></i></div>
           </td>
           <td class="n {% if u.p95_ms and u.p95_ms > slow_ms %}bad{% endif %}">{{ u.p95_fmt }}</td>
-          <td class="n {% if u.c5xx %}bad{% endif %}">{{ u.c5xx|default_if_none:"0" }}</td>
+          <td class="whitespace-nowrap">{% if u.err4 %}<span class="st s4">{{ u.err4 }} &times; 4xx</span> {% endif %}{% if u.c5xx %}<span class="st s5">{{ u.c5xx }} &times; 5xx</span>{% endif %}{% if not u.err4 and not u.c5xx %}<span class="sub">–</span>{% endif %}</td>
           <td class="n x">{{ u.max_fmt }}</td>
           <td class="n x">{{ u.c4xx|default_if_none:"–" }}</td>
           <td class="n x">{{ u.c401_403|default_if_none:"–" }}</td>
@@ -392,12 +409,50 @@
   </div>
   {% endif %}
 
+  {# ============ REQUESTS ============ #}
+  {% if view == "requests" %}
+  <div class="panel">
+    <h2 class="panel-h"><span>Every request <span class="sub">newest first · page {{ page }}{% if endpoint %} · {{ endpoint }}{% endif %}</span></span></h2>
+    {% if req_clamped %}<div class="px-4 py-2 text-xs text-amber-800 bg-amber-50 border-b border-amber-200">Individual requests are kept for about two weeks, so this shows the last 7 days of the selected range.</div>{% endif %}
+    {% if codes %}
+    <div class="flex flex-wrap items-center gap-1.5 px-4 py-2.5 border-b border-slate-200 text-xs">
+      <span class="text-slate-500 mr-1">Status codes in this range:</span>
+      <a class="st {% if not f_code %}!bg-slate-800 !text-white{% endif %} no-underline px-2" href="?{{ qs_all_codes }}">all {{ codes_total }}</a>
+      {% for c in codes %}<a class="st {{ c.cls }} no-underline px-2 {% if c.active %}ring-2 ring-blue-600{% endif %}" href="?{{ c.href }}" title="Click to show only {{ c.code }}">{{ c.code }} &times; {{ c.n }}</a>{% endfor %}
+    </div>
+    {% endif %}
+    {% if requests_list %}
+    <div class="overflow-x-auto"><table class="tbl sortable w-full border-collapse" data-sortable>
+      <thead><tr><th>Time (IST)</th><th>User</th><th>Method</th><th>Endpoint</th><th class="n">Status</th><th class="n">Took</th>
+        {% if timing_enabled %}<th class="n">Auth</th><th class="n">Postgres</th><th class="n">Athena</th><th class="n">Size</th>{% endif %}</tr></thead>
+      <tbody>
+      {% for f in requests_list %}
+        <tr>
+          <td class="whitespace-nowrap">{{ f.requested_at|date:"d M H:i:s" }}</td>
+          <td>{% if f.username %}{{ f.username }}{% else %}<span class="sub" title="No valid API key">(no key)</span>{% endif %}</td>
+          <td>{{ f.method }}</td>
+          <td class="mono break-all">{{ f.endpoint }}</td>
+          <td class="n"><span class="st {% if f.status_code >= 500 %}s5{% elif f.status_code >= 400 %}s4{% endif %}">{{ f.status_code }}</span></td>
+          <td class="n {% if f.duration_ms > slow_ms %}bad{% endif %}">{{ f.duration_fmt }}</td>
+          {% if timing_enabled %}<td class="n">{{ f.auth_fmt }}</td><td class="n">{{ f.db_fmt }}</td><td class="n">{{ f.athena_fmt }}</td><td class="n">{{ f.size|default_if_none:"–" }}</td>{% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <div class="foot flex justify-between items-center">
+      <span>Showing {{ requests_list|length }} requests. Filters in the bar above apply here, including status, method and minimum duration.</span>
+      <span class="flex gap-3">{% if has_prev %}<a class="text-blue-600" href="?{{ qs_prev }}">&larr; Newer</a>{% endif %}{% if has_next %}<a class="text-blue-600" href="?{{ qs_next }}">Older &rarr;</a>{% endif %}</span>
+    </div>
+    {% else %}<div class="empty">No requests match.</div>{% endif %}
+  </div>
+  {% endif %}
+
   {# ============ SLOWEST ============ #}
   {% if view == "slowest" %}
   <div class="panel">
     <h2 class="panel-h">Slowest requests <span class="sub">top {{ row_limit }} in {{ window_label|lower }}</span></h2>
     {% if slowest %}
-    <div class="overflow-x-auto"><table class="tbl w-full border-collapse">
+    <div class="overflow-x-auto"><table class="tbl sortable w-full border-collapse" data-sortable>
       <thead><tr><th>Time (IST)</th><th>User</th><th>Endpoint</th><th class="n">Status</th><th class="n">Took</th>
         {% if timing_enabled %}<th class="n">Auth</th><th class="n">Postgres</th><th class="n">Athena</th><th class="n">Size</th>{% endif %}</tr></thead>
       <tbody>
@@ -419,8 +474,8 @@
   {# ============ TRAFFIC ============ #}
   {% if view == "traffic" %}
   <div class="panel">
-    <h2 class="panel-h">Traffic over time <span class="sub">{{ bucket_label }}</span></h2>
-    {% if series %}<div class="h-96 px-4 pt-3 pb-2"><canvas id="overview"></canvas></div>
+    <h2 class="panel-h">Traffic over time <span class="sub">{{ bucket_label }}{% if source == "log" and bucket_label != "per minute" %} · click a bar to zoom in{% elif source == "log" %} · click a bar to see its slowest requests{% endif %}</span></h2>
+    {% if series %}<div class="h-96 px-4 pt-3 pb-2"><canvas id="overview" data-unit="{{ bucket_label }}" data-source="{{ source }}"></canvas></div>
     {% else %}<div class="empty">No requests in this window.{% if source == "summary" %} The daily summary may not have been built yet.{% endif %}</div>{% endif %}
     <div class="foot">{% if source == "summary" %}Daily points come from completed summaries (today excluded); p95 is the worst single-user value.{% else %}Live from the request log.{% endif %} Bars are requests, red bars are 5xx errors, lines are latency.</div>
   </div>
@@ -433,77 +488,177 @@
 <script>
 (function () {
   const $ = id => document.getElementById(id);
-
-  /* charts */
-  if (window.Chart) {
-    Chart.defaults.font.family = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
-    Chart.defaults.color = "#64748b";
-    const ms = v => v == null ? "" : v >= 1000 ? (v / 1000).toFixed(1) + " s" : v + " ms";
-    const grid = { color: "#eef1f6" };
-    const legend = { position: "bottom", labels: { usePointStyle: true, boxWidth: 8 } };
-
-    if ($("overview") && $("series-data")) {
-      const d = JSON.parse($("series-data").textContent);
-      new Chart($("overview"), {
-        data: { labels: d.map(r => r.label), datasets: [
-          { type: "bar", label: "Requests", data: d.map(r => r.requests), backgroundColor: "#2563eb40", borderRadius: 3, yAxisID: "y", order: 3 },
-          { type: "bar", label: "5xx errors", data: d.map(r => r.errors), backgroundColor: "#dc2626", borderRadius: 3, yAxisID: "y", order: 2 },
-          { type: "line", label: "Avg latency", data: d.map(r => r.avg_ms), borderColor: "#16a34a", backgroundColor: "#16a34a", pointRadius: 2, tension: .3, yAxisID: "y1", order: 1 },
-          { type: "line", label: "p95", data: d.map(r => r.p95_ms), borderColor: "#d97706", backgroundColor: "#d97706", pointRadius: 2, borderDash: [5, 4], tension: .3, yAxisID: "y1", order: 0 } ] },
-        options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
-          plugins: { legend, tooltip: { callbacks: { label: c => c.dataset.label + ": " + (c.dataset.yAxisID === "y1" ? ms(c.parsed.y) : c.parsed.y) } } },
-          scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 10, maxRotation: 0 } },
-                    y: { beginAtZero: true, grid, title: { display: true, text: "requests" }, ticks: { precision: 0 } },
-                    y1: { beginAtZero: true, position: "right", grid: { drawOnChartArea: false }, ticks: { callback: ms } } } }
-      });
-    }
-    if ($("trend") && $("trend-data")) {
-      const t = JSON.parse($("trend-data").textContent);
-      new Chart($("trend"), {
-        type: "line",
-        data: { labels: t.map(r => r.usage_date), datasets: [
-          { label: "Avg latency", data: t.map(r => r.avg_ms), borderColor: "#2563eb", backgroundColor: "#2563eb20", fill: true, tension: .3, pointRadius: 2 },
-          { label: "Worst p95", data: t.map(r => r.p95_ms), borderColor: "#dc2626", borderDash: [5, 4], tension: .3, pointRadius: 2 } ] },
-        options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
-          plugins: { legend, tooltip: { callbacks: { label: c => c.dataset.label + ": " + ms(c.parsed.y) } } },
-          scales: { x: { grid: { display: false } }, y: { beginAtZero: true, grid, ticks: { callback: ms } } } }
-      });
-    }
-  }
-
-  /* detail columns toggle (remembered) */
-  const wide = $("wide-toggle"), table = $("ep-table");
-  if (wide && table) {
-    let on = false; try { on = localStorage.getItem("perfWide") === "1"; } catch (e) {}
-    wide.checked = on; table.classList.toggle("wide", on);
-    wide.addEventListener("change", () => {
-      table.classList.toggle("wide", wide.checked);
-      try { localStorage.setItem("perfWide", wide.checked ? "1" : "0"); } catch (e) {}
-    });
-  }
-
-  /* auto refresh: on by default, and the countdown survives tab changes.
-     A page load used to restart it at 30 s; the deadline is kept in
-     localStorage so navigating between tabs carries on from where it was.
-     Paused (deadline pushed back) while typing or in a background tab. */
-  const INTERVAL = 30, box = $("auto-refresh"), label = $("auto-count");
   const store = {
     get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} },
     del: k => { try { localStorage.removeItem(k); } catch (e) {} }
   };
-  let timer = null;
+  const ms = v => v == null ? "" : v >= 1000 ? (v / 1000).toFixed(1) + " s" : v + " ms";
+  const grid = { color: "#eef1f6" };
+  const legend = { position: "bottom", labels: { usePointStyle: true, boxWidth: 8 } };
+  const ui = { sort: {}, quick: "" };      // survives in-place refreshes
+  let charts = [], firstPaint = true;
+
+  /* ---------------------------------------------------------- charts */
+  // Clicking a bar zooms into that bucket: a day shows its hours, an hour its
+  // minutes, a minute its slowest requests. Only the raw log has this detail.
+  const STEP = { "per day": 24 * 60, "per hour": 60, "per minute": 1 };
+  function drill(canvas, row) {
+    const step = STEP[canvas.dataset.unit];
+    if (!step || canvas.dataset.source !== "log" || !row.bucket || String(row.bucket).indexOf("T") < 0) return;
+    const from = new Date(row.bucket.slice(0, 16) + "Z");            // IST wall-clock, kept naive
+    const to = new Date(from.getTime() + step * 60000);
+    const fmt = d => d.toISOString().slice(0, 16);
+    const p = new URLSearchParams(location.search);
+    ["window", "from", "to", "endpoint"].forEach(k => p.delete(k));
+    p.set("t_from", fmt(from)); p.set("t_to", fmt(to));
+    if (step === 1) p.set("view", "slowest");
+    location.href = "?" + p.toString();
+  }
+  function initCharts() {
+    charts.forEach(c => c.destroy()); charts = [];
+    if (!window.Chart) return;
+    Chart.defaults.font.family = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    Chart.defaults.color = "#64748b";
+    const anim = firstPaint ? {} : false;        // no replay on every refresh
+    if ($("overview") && $("series-data")) {
+      const d = JSON.parse($("series-data").textContent);
+      charts.push(new Chart($("overview"), {
+        data: { labels: d.map(r => r.label), datasets: [
+          { type: "bar", label: "Requests", data: d.map(r => r.requests), backgroundColor: "#2563eb40", borderRadius: 3, yAxisID: "y", order: 3 },
+          { type: "bar", label: $("overview").dataset.source === "summary" ? "4xx (401/403/429 only beyond 7 days)" : "4xx errors", data: d.map(r => r.errors4), backgroundColor: "#f59e0b", borderRadius: 3, yAxisID: "y", order: 3 },
+          { type: "bar", label: "5xx errors", data: d.map(r => r.errors), backgroundColor: "#dc2626", borderRadius: 3, yAxisID: "y", order: 2 },
+          { type: "line", label: "Avg latency", data: d.map(r => r.avg_ms), borderColor: "#16a34a", backgroundColor: "#16a34a", pointRadius: 2, tension: .3, yAxisID: "y1", order: 1 },
+          { type: "line", label: "p95", data: d.map(r => r.p95_ms), borderColor: "#d97706", backgroundColor: "#d97706", pointRadius: 2, borderDash: [5, 4], tension: .3, yAxisID: "y1", order: 0 } ] },
+        options: { animation: anim, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+          onClick: (evt, _els, chart) => {
+            const hit = chart.getElementsAtEventForMode(evt, "index", { intersect: false }, true);
+            if (hit.length) drill($("overview"), d[hit[0].index]);
+          },
+          onHover: (evt, els) => { if ($("overview").dataset.source === "log") evt.native.target.style.cursor = els.length ? "pointer" : "default"; },
+          plugins: { legend, tooltip: { callbacks: { label: c => c.dataset.label + ": " + (c.dataset.yAxisID === "y1" ? ms(c.parsed.y) : c.parsed.y) } } },
+          scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 10, maxRotation: 0 } },
+                    y: { beginAtZero: true, grid, title: { display: true, text: "requests" }, ticks: { precision: 0 } },
+                    y1: { beginAtZero: true, position: "right", grid: { drawOnChartArea: false }, ticks: { callback: ms } } } }
+      }));
+    }
+    if ($("trend") && $("trend-data")) {
+      const t = JSON.parse($("trend-data").textContent);
+      charts.push(new Chart($("trend"), {
+        type: "line",
+        data: { labels: t.map(r => r.usage_date), datasets: [
+          { label: "Avg latency", data: t.map(r => r.avg_ms), borderColor: "#2563eb", backgroundColor: "#2563eb20", fill: true, tension: .3, pointRadius: 2 },
+          { label: "Worst p95", data: t.map(r => r.p95_ms), borderColor: "#dc2626", borderDash: [5, 4], tension: .3, pointRadius: 2 } ] },
+        options: { animation: anim, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+          plugins: { legend, tooltip: { callbacks: { label: c => c.dataset.label + ": " + ms(c.parsed.y) } } },
+          scales: { x: { grid: { display: false } }, y: { beginAtZero: true, grid, ticks: { callback: ms } } } }
+      }));
+    }
+  }
+
+  /* ----------------------------------------- tables: sort, filter, columns */
+  const UNIT = { ms: 1, s: 1000, min: 60000, h: 3600000, kb: 1024, mb: 1048576, "%": 1 };
+  function sortKey(cell) {
+    const t = (cell ? cell.textContent : "").trim();
+    if (t === "" || t === "–") return { n: -1 };
+    if (/^\d{1,2} [A-Za-z]{3} /.test(t)) return { s: t };                // a date, compare as text
+    const m = t.match(/^([\d.,]+)\s*(ms|s|min|h|kb|mb|%)?(?![A-Za-z])/i);
+    if (m) return { n: parseFloat(m[1].replace(/,/g, "")) * (UNIT[(m[2] || "").toLowerCase()] || 1) };
+    return { s: t.toLowerCase() };
+  }
+  function cmp(a, b) {
+    if (a.n != null && b.n != null) return a.n - b.n;
+    const x = a.s != null ? a.s : String(a.n), y = b.s != null ? b.s : String(b.n);
+    return x < y ? -1 : x > y ? 1 : 0;
+  }
+  const tables = () => [...document.querySelectorAll("table[data-sortable]")];
+
+  function applySort(table, i) {
+    const st = ui.sort[i], head = table.tHead.rows[0].cells;
+    [...head].forEach(h => h.classList.remove("asc", "desc"));
+    if (!st) return;
+    const body = table.tBodies[0];
+    [...body.rows].map((r, k) => ({ r, k, key: sortKey(r.cells[st.col]) }))
+      .sort((p, q) => st.dir * cmp(p.key, q.key) || p.k - q.k)
+      .forEach(o => body.appendChild(o.r));
+    head[st.col].classList.add(st.dir > 0 ? "asc" : "desc");
+  }
+  function applyFilter() {
+    const table = $("ep-table"); if (!table) return;
+    const q = ui.quick.toLowerCase(), rows = [...table.tBodies[0].rows]; let shown = 0;
+    rows.forEach(r => { const hit = !q || r.textContent.toLowerCase().includes(q); r.style.display = hit ? "" : "none"; if (hit) shown++; });
+    const c = $("row-count"); if (c) c.textContent = q ? shown + " of " + rows.length : c.dataset.total;
+  }
+  function initTables() {
+    tables().forEach((t, i) => applySort(t, i));
+    const box = $("quick"); if (box) box.value = ui.quick;
+    applyFilter();
+    const wide = $("wide-toggle"), table = $("ep-table");
+    if (wide && table) {
+      const on = store.get("perfWide") === "1";
+      wide.checked = on; table.classList.toggle("wide", on);
+      wide.addEventListener("change", () => {
+        table.classList.toggle("wide", wide.checked);
+        store.set("perfWide", wide.checked ? "1" : "0");
+      });
+    }
+  }
+  document.addEventListener("click", e => {                      // delegated: survives refreshes
+    const th = e.target.closest("table[data-sortable] th");
+    if (!th || th.hasAttribute("data-nosort")) return;
+    const table = th.closest("table"), i = tables().indexOf(table), col = th.cellIndex, cur = ui.sort[i];
+    ui.sort[i] = { col, dir: cur && cur.col === col ? -cur.dir : (th.classList.contains("n") ? -1 : 1) };
+    applySort(table, i);
+  });
+  document.addEventListener("input", e => {
+    if (e.target.id === "quick") { ui.quick = e.target.value; applyFilter(); }
+  });
+
+  /* ------------------------------- refresh in place (no full page reload) */
+  const INTERVAL = 30, box = $("auto-refresh"), label = $("auto-count");
+  let timer = null, refreshing = false;
   const typing = () => /^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || "") && document.activeElement !== box;
   const deadline = () => parseInt(store.get("perfAutoDeadline") || "0", 10);
   const arm = () => store.set("perfAutoDeadline", String(Date.now() + INTERVAL * 1000));
+
+  async function softRefresh() {
+    if (refreshing) return;
+    refreshing = true;
+    const icon = $("refresh-icon"); if (icon) icon.classList.add("spin");
+    try {
+      const res = await fetch(location.href, { credentials: "same-origin", headers: { "X-Requested-With": "fetch" } });
+      if (res.redirected && /login/.test(res.url)) { location.href = res.url; return; }   // session ended
+      if (!res.ok) throw new Error(res.status);
+      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+      const nextMain = doc.querySelector("main"), main = document.querySelector("main");
+      const needChart = doc.getElementById("series-data") || doc.getElementById("trend-data");
+      if (!nextMain || !main || (needChart && !window.Chart)) { location.reload(); return; }
+      const y = window.scrollY, open = [...main.querySelectorAll("details")].map(d => d.open);
+      main.innerHTML = nextMain.innerHTML;
+      main.querySelectorAll("details").forEach((d, i) => { if (open[i] !== undefined) d.open = open[i]; });
+      ["series-data", "trend-data"].forEach(id => {
+        const old = $(id), fresh = doc.getElementById(id);
+        if (old) old.remove();
+        if (fresh) { const el = document.createElement("script"); el.type = "application/json"; el.id = id; el.textContent = fresh.textContent; document.body.appendChild(el); }
+      });
+      firstPaint = false;
+      initCharts(); initTables();
+      window.scrollTo(0, y);
+    } catch (err) {
+      if (label) label.textContent = "(refresh failed, retrying)";
+    } finally {
+      refreshing = false; if (icon) icon.classList.remove("spin");
+    }
+  }
+
   function tick() {
     if (document.hidden || typing()) {              // freeze the countdown
       store.set("perfAutoDeadline", String(deadline() + 1000));
       label.textContent = "(paused)"; return;
     }
     const left = Math.ceil((deadline() - Date.now()) / 1000);
-    if (left <= 0) { arm(); location.reload(); return; }
-    label.textContent = "(" + left + "s)";
+    if (left <= 0) { arm(); softRefresh(); return; }
+    if (!refreshing) label.textContent = "(" + left + "s)";
   }
   function setAuto(on) {
     clearInterval(timer); label.textContent = "";
@@ -516,6 +671,19 @@
   box.checked = store.get("perfAutoRefresh") !== "0";   // enabled unless the user turned it off
   setAuto(box.checked);
   box.addEventListener("change", () => setAuto(box.checked));
+  $("refresh-now").addEventListener("click", () => { if (box.checked) arm(); softRefresh(); });
+
+  /* ------------------------------------------------------------ shortcuts */
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const inField = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
+    if (e.key === "Escape" && inField) { e.target.blur(); return; }
+    if (inField) return;
+    if (e.key === "/") { const q = document.querySelector('#filters input[name="q"]'); if (q) { e.preventDefault(); q.focus(); q.select(); } }
+    else if (e.key === "r") { if (box.checked) arm(); softRefresh(); }
+  });
+
+  initCharts(); initTables();
 })();
 </script>
 </body>

@@ -71,6 +71,7 @@ VIEWS = [
     ("endpoints", "Endpoints"),
     ("insights", "Insights"),
     ("users", "Users"),
+    ("requests", "Requests"),
     ("slowest", "Slowest requests"),
     ("traffic", "Traffic over time"),
 ]
@@ -129,11 +130,11 @@ def _user_clause(user_id, column="user_id"):
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 STATUS_FILTERS = {"ok": "Success (below 400)", "2xx": "2xx", "4xx": "4xx", "5xx": "5xx",
                   "error": "Any error (400+)"}
-NO_FLT = ("", "", 0)   # (method, status, min_ms)
+NO_FLT = ("", "", 0, 0)   # (method, status class, min_ms, exact status code)
 
 
 def _flt_clause(flt):
-    method, status, min_ms = flt
+    method, status, min_ms, code = flt
     sql, params = "", []
     if method:
         sql += " AND method = %s"
@@ -146,6 +147,9 @@ def _flt_clause(flt):
     if min_ms:
         sql += " AND duration_ms >= %s"
         params.append(min_ms)
+    if code:
+        sql += " AND status_code = %s"
+        params.append(code)
     return sql, params
 
 
@@ -363,6 +367,46 @@ def _slo_wow(now, user_id):
     )
 
 
+# ----------------------------------------------------------------- requests
+
+def _requests(since, until, search, user_id, endpoint, flt, offset):
+    """Every request, newest first, one page (one extra row says whether there is a next)."""
+    uc, up = _user_clause(user_id)
+    fc, fp = _flt_clause(flt)
+    ec, ep = (" AND endpoint = %s", [endpoint]) if endpoint else ("", [])
+    return _rows(
+        f"""
+        SELECT requested_at, username, method, endpoint, status_code, duration_ms{_slowest_cols()}
+        FROM tmpl_api_usage_log
+        WHERE requested_at >= %s AND requested_at < %s AND endpoint ILIKE %s{uc}{ec}{fc}
+        ORDER BY requested_at DESC
+        LIMIT {ROW_LIMIT + 1} OFFSET %s
+        """,
+        [since, until, f"%{search}%", *up, *ep, *fp, offset],
+    )
+
+
+def _status_codes(since, until, search, user_id, endpoint, flt):
+    """How many requests returned each status code, for the clickable chips."""
+    uc, up = _user_clause(user_id)
+    fc, fp = _flt_clause(flt)
+    ec, ep = (" AND endpoint = %s", [endpoint]) if endpoint else ("", [])
+    return _rows(
+        f"""
+        SELECT status_code, COUNT(*) AS n
+        FROM tmpl_api_usage_log
+        WHERE requested_at >= %s AND requested_at < %s AND endpoint ILIKE %s{uc}{ec}{fc}
+        GROUP BY status_code ORDER BY status_code
+        """,
+        [since, until, f"%{search}%", *up, *ep, *fp],
+    )
+
+
+def _add_err4(r):
+    """Client errors for a row: other 4xx plus 401/403 plus 429, everything below 500 and over 399."""
+    r["err4"] = (r.get("c4xx") or 0) + (r.get("c401_403") or 0) + (r.get("throttled") or 0)
+
+
 # ------------------------------------------------------------------ traffic
 
 def _traffic(bucket, since, until, search, user_id, flt=NO_FLT):
@@ -377,7 +421,8 @@ def _traffic(bucket, since, until, search, user_id, flt=NO_FLT):
                    COUNT(*)                                         AS requests,
                    ROUND(AVG(duration_ms))::int                     AS avg_ms,
                    PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY duration_ms)::int AS p95_ms,
-                   COUNT(*) FILTER (WHERE status_code >= 500)       AS errors
+                   COUNT(*) FILTER (WHERE status_code >= 500)       AS errors,
+                   COUNT(*) FILTER (WHERE status_code >= 400 AND status_code < 500) AS errors4
             FROM tmpl_api_usage_log
             WHERE requested_at >= %s AND requested_at < %s AND endpoint ILIKE %s{uc}{fc}
             GROUP BY 1 ORDER BY 1
@@ -395,7 +440,8 @@ def _traffic(bucket, since, until, search, user_id, flt=NO_FLT):
                SUM(request_count)::bigint                           AS requests,
                ROUND(SUM(total_duration_ms)::numeric / NULLIF(SUM(request_count), 0))::int AS avg_ms,
                MAX(p95_duration_ms)                                 AS p95_ms,
-               SUM(error_count)::bigint                             AS errors
+               SUM(error_count)::bigint                             AS errors,
+               SUM(blocked_count + throttled_count)::bigint         AS errors4
         FROM tmpl_api_usage_summary
         WHERE usage_date >= %s AND usage_date <= %s AND endpoint ILIKE %s{uc}
         GROUP BY 1 ORDER BY 1
@@ -422,7 +468,7 @@ LIVE_TTL = 15          # seconds, a range that ends now
 SUMMARY_TTL = 600      # the daily summary only changes once a day, after the rollup
 PAST_TTL = 6 * 3600    # a range that has fully ended
 SETTLE = timedelta(minutes=2)   # the log writer flushes every ~2 s; leave a wide margin
-_CACHE_VERSION = "v1"
+_CACHE_VERSION = "v2"
 
 
 def _cached(ttl, fn, *args):
@@ -749,6 +795,14 @@ def _sort(rows, sort):
     rows.sort(key=lambda r: (r[key] is not None, r[key] or 0), reverse=True)
 
 
+def _parse_dt(text):
+    """An IST minute from a chart click: 2026-12-18T14:00."""
+    try:
+        return datetime.strptime(text, "%Y-%m-%dT%H:%M").replace(tzinfo=IST)
+    except ValueError:
+        return None
+
+
 def _parse_day(text):
     try:
         return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=IST)
@@ -785,15 +839,39 @@ def performance(request):
         min_ms = min(max(int(request.GET.get("min_ms", "") or 0), 0), 10_000_000)
     except ValueError:
         min_ms = 0
-    flt = (method, status, min_ms)
+    try:
+        code = int(request.GET.get("code", "") or 0)
+    except ValueError:
+        code = 0
+    if not 100 <= code <= 599:
+        code = 0
+    flt = (method, status, min_ms, code)
 
     date_from = _parse_day(request.GET.get("from", ""))
     date_to = _parse_day(request.GET.get("to", ""))
-    if date_from and date_to and date_from <= date_to:
+    # A zoomed range from clicking a chart bar: minute precision, raw log only.
+    t_from = _parse_dt(request.GET.get("t_from", ""))
+    t_to = _parse_dt(request.GET.get("t_to", ""))
+    zoom = bool(t_from and t_to and t_from < t_to)
+    day_from = day_to = ""
+    if zoom:
+        window = "custom"
+        since, until = t_from, t_to
+        same_day = t_from.date() == (t_to - timedelta(minutes=1)).date()
+        if t_from.hour == t_from.minute == 0 and t_to - t_from == timedelta(days=1):
+            label = f"{t_from:%d %b %Y} (full day, IST)"
+        elif same_day:
+            label = f"{t_from:%d %b %H:%M} to {t_to:%H:%M} IST"
+        else:
+            label = f"{t_from:%d %b %H:%M} to {t_to:%d %b %H:%M} IST"
+        source = "log" if (until - since) <= RAW_LOG_MAX_SPAN else "summary"
+        day_from, day_to = f"{t_from:%Y-%m-%d}", f"{(t_to - timedelta(minutes=1)):%Y-%m-%d}"
+    elif date_from and date_to and date_from <= date_to:
         window = "custom"
         since, until = date_from, date_to + timedelta(days=1)
         label = f"{date_from:%d %b %Y} to {date_to:%d %b %Y} (IST days)"
         source = "log" if (until - since) <= RAW_LOG_MAX_SPAN else "summary"
+        day_from, day_to = request.GET.get("from", ""), request.GET.get("to", "")
     else:
         if window not in WINDOWS:
             window = "1h"
@@ -804,14 +882,16 @@ def performance(request):
     fallback = False
     # Method, status and duration filters exist only in the raw log. A range
     # too long for the raw log cannot honour them, so say so rather than lie.
-    flt_ignored = bool(any(flt) and source == "summary")
-    if flt_ignored:
+    flt_raw = flt                                   # the Requests tab always reads the raw log
+    flt_ignored = bool(any(flt) and source == "summary" and view != "requests")
+    if source == "summary":
         flt = NO_FLT
 
     error = None
     rows, users, slowest, failures, series, trend, prev_rows = [], [], [], [], [], [], []
     bucket_label = ""
     user_name = ""
+    requests_list, codes, page, has_next, req_clamped = [], [], 1, False, False
     picker, profile = [], None
     slo, consumers_ep, consumers_us, heat_load, heat_slow = [], [], [], [], []
     busiest_hour = slowest_hour = None
@@ -848,6 +928,7 @@ def performance(request):
         for r in rows:
             r["health"], r["health_reason"] = _health(r, source)
             r["total_s"] = round((r["total_ms"] or 0) / 1000)
+            _add_err4(r)
             _time_split(r)
             _add_labels(r)
             before = next((p for p in prev_rows if p["endpoint"] == r["endpoint"]), None)
@@ -872,6 +953,25 @@ def performance(request):
             _sort(users, sort)
             for r in users:
                 _add_labels(r)
+                _add_err4(r)
+        elif view == "requests":
+            try:
+                page = max(int(request.GET.get("page", "1")), 1)
+            except ValueError:
+                page = 1
+            # Individual requests only exist in the raw log (about two weeks).
+            r_since = since if source == "log" else max(since, until - RAW_LOG_MAX_SPAN)
+            req_clamped = r_since != since
+            ttl = _ttl(until, "log", real_now)
+            got = _cached(ttl, _requests, r_since, until, search, user_id, endpoint, flt_raw,
+                          (page - 1) * ROW_LIMIT)
+            has_next, requests_list = len(got) > ROW_LIMIT, got[:ROW_LIMIT]
+            for r in requests_list:
+                r["size"] = _human_bytes(r.get("response_bytes"))
+                _add_labels(r)
+            # Chips ignore the exact-code filter itself so you can switch codes.
+            codes = _cached(ttl, _status_codes, r_since, until, search, user_id, endpoint,
+                            (flt_raw[0], flt_raw[1], flt_raw[2], 0))
         elif view == "insights":
             users = _cached(_ttl(until, source, real_now),
                             _users_log if source == "log" else _users_summary, since, until, "",
@@ -919,6 +1019,7 @@ def performance(request):
                 w_avg = sum((u["avg_ms"] or 0) * (u["requests"] or 0) for u in everyone)
                 all_avg = round(w_avg / total) if total else None
                 _add_labels(mine)
+                _add_err4(mine)
                 profile = {
                     **mine,
                     "share": round(100 * (mine["requests"] or 0) / total, 1) if total else None,
@@ -932,6 +1033,7 @@ def performance(request):
     reqs = sum(r["requests"] or 0 for r in rows)
     weighted = sum((r["avg_ms"] or 0) * (r["requests"] or 0) for r in rows)
     errs = sum((r["c5xx"] or 0) for r in rows)
+    err4 = sum(r.get("err4") or 0 for r in rows)
     with_avg = [r for r in rows if r["avg_ms"] is not None]
     for group in (rows, users):
         top = max((r["avg_ms"] or 0 for r in group), default=0) or 1
@@ -952,6 +1054,10 @@ def performance(request):
         "avg_fmt": _fmt_ms(round(weighted / reqs) if reqs else None),
         "avg_ms": round(weighted / reqs) if reqs else None,
         "error_pct": round(100 * errs / reqs, 1) if reqs else None,
+        "err4": err4, "err5": errs,
+        "err4_pct": round(100 * err4 / reqs, 1) if reqs else None,
+        "failed": err4 + errs,
+        "failed_pct": round(100 * (err4 + errs) / reqs, 1) if reqs else None,
         "slowest": max(with_avg, key=lambda r: r["avg_ms"]) if with_avg else None,
         "slow_count": sum(1 for r in rows if (r["avg_ms"] or 0) > 1000),
     }
@@ -959,9 +1065,11 @@ def performance(request):
     def qs(**over):
         params = {"window": window, "view": view, "sort": sort, "q": search,
                   "user": user_id or "", "endpoint": endpoint,
-                  "method": method, "status": status, "min_ms": min_ms or "",
-                  "from": request.GET.get("from", "") if window == "custom" else "",
-                  "to": request.GET.get("to", "") if window == "custom" else ""}
+                  "method": method, "status": status, "min_ms": min_ms or "", "code": code or "", "page": "",
+                  "from": request.GET.get("from", "") if window == "custom" and not zoom else "",
+                  "to": request.GET.get("to", "") if window == "custom" and not zoom else "",
+                  "t_from": request.GET.get("t_from", "") if zoom else "",
+                  "t_to": request.GET.get("t_to", "") if zoom else ""}
         params.update(over)
         return urlencode({k: v for k, v in params.items() if v != ""})
 
@@ -993,8 +1101,11 @@ def performance(request):
         "window": window,
         "window_label": label,
         "windows": [(k, v[0]) for k, v in WINDOWS.items()],
-        "date_from": request.GET.get("from", "") if window == "custom" else "",
-        "date_to": request.GET.get("to", "") if window == "custom" else "",
+        "date_from": day_from if window == "custom" else "",
+        "date_to": day_to if window == "custom" else "",
+        "zoom": zoom,
+        "t_from": request.GET.get("t_from", "") if zoom else "",
+        "t_to": request.GET.get("t_to", "") if zoom else "",
         "view": view,
         "views": VIEWS,
         "sort": sort,
@@ -1003,7 +1114,7 @@ def performance(request):
         "source": source,
         "slow_ms": 1000,
         "row_limit": ROW_LIMIT,
-        "qs_window": {k: qs(window=k, endpoint="", **{"from": "", "to": ""}) for k in WINDOWS},
+        "qs_window": {k: qs(window=k, endpoint="", **{"from": "", "to": "", "t_from": "", "t_to": ""}) for k in WINDOWS},
         "qs_view": {k: qs(view=k, endpoint="") for k, _ in VIEWS},
         "qs_clear_endpoint": qs(endpoint=""),
         "qs_clear_user": qs(user="", endpoint=""),
@@ -1026,14 +1137,28 @@ def performance(request):
         "f_status": status,
         "f_status_label": STATUS_FILTERS.get(status, ""),
         "f_min_ms": min_ms or "",
-        "flt_active": any(flt),
         "flt_ignored": flt_ignored,
+        "flt_active": any(flt_raw),
         "qs_clear_method": qs(method=""),
         "qs_clear_status": qs(status=""),
         "qs_clear_min": qs(min_ms=""),
+        "qs_clear_code": qs(code=""),
+        "f_code": code or "",
+        "requests_list": requests_list, "page": page, "has_next": has_next, "has_prev": page > 1,
+        "req_clamped": req_clamped,
+        "qs_prev": qs(page=page - 1 if page > 2 else ""), "qs_next": qs(page=page + 1),
+        "qs_failed": qs(view="requests", status="error", code="", page=""),
+        "codes": [{"code": c["status_code"], "n": c["n"], "active": c["status_code"] == code,
+                   "cls": "s5" if c["status_code"] >= 500 else "s4" if c["status_code"] >= 400 else "",
+                   "href": qs(code="" if c["status_code"] == code else c["status_code"])} for c in codes],
+        "codes_total": sum(c["n"] for c in codes),
+        "qs_all_codes": qs(code=""),
         "qs_clear_search": qs(q=""),
-        "qs_reset": urlencode({"window": window, "view": view} if window != "custom" else
-                              {"from": request.GET.get("from", ""), "to": request.GET.get("to", ""), "view": view}),
+        "qs_reset": urlencode({k: v for k, v in (
+            {"window": window, "view": view} if window != "custom" else
+            {"t_from": request.GET.get("t_from", ""), "t_to": request.GET.get("t_to", "")} if zoom else
+            {"from": request.GET.get("from", ""), "to": request.GET.get("to", ""), "view": view}
+        ).items() if v != ""} | ({"view": view} if zoom else {})),
         "today_ist": f"{real_now.astimezone(IST):%Y-%m-%d}",
         "presets": [
             ("Today", qs(**{"from": f"{real_now.astimezone(IST):%Y-%m-%d}", "to": f"{real_now.astimezone(IST):%Y-%m-%d}", "window": "custom", "endpoint": ""})),

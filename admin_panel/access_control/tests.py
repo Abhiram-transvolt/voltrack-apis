@@ -136,14 +136,14 @@ class FilterClauseTests(SimpleTestCase):
         self.assertEqual(views._flt_clause(views.NO_FLT), ("", []))
 
     def test_method_status_and_duration_combine(self):
-        sql, params = views._flt_clause(("GET", "5xx", 500))
+        sql, params = views._flt_clause(("GET", "5xx", 500, 0))
         self.assertIn("method = %s", sql)
         self.assertIn("status_code >= 500", sql)
         self.assertIn("duration_ms >= %s", sql)
         self.assertEqual(params, ["GET", 500])
 
     def test_unknown_status_is_ignored_not_injected(self):
-        self.assertEqual(views._flt_clause(("", "1; DROP TABLE x", 0)), ("", []))
+        self.assertEqual(views._flt_clause(("", "1; DROP TABLE x", 0, 0)), ("", []))
 
     def test_filter_is_part_of_the_traffic_cache_key(self):
         calls = []
@@ -156,7 +156,7 @@ class FilterClauseTests(SimpleTestCase):
             from django.core.cache import cache
             cache.clear()
             now = datetime.now(timezone.utc)
-            for flt in (views.NO_FLT, ("GET", "", 0)):
+            for flt in (views.NO_FLT, ("GET", "", 0, 0)):
                 views._traffic_incremental("hour", now - timedelta(hours=5), now, "", None, now, flt)
         finally:
             views._traffic = orig
@@ -196,3 +196,62 @@ class InsightTests(SimpleTestCase):
         self.assertTrue(by["/breach"]["breach"])
         self.assertFalse(by["/few"]["breach"] or by["/few"]["regressed"])   # too little traffic to judge
         self.assertFalse(by["/ok"]["breach"] or by["/ok"]["regressed"])
+
+
+class ZoomParseTests(SimpleTestCase):
+    def test_parse_dt_reads_ist_minutes(self):
+        d = views._parse_dt("2026-12-18T14:05")
+        self.assertEqual((d.hour, d.minute), (14, 5))
+        self.assertEqual(d.utcoffset(), timedelta(hours=5, minutes=30))
+
+    def test_parse_dt_rejects_garbage(self):
+        for bad in ("", "2026-12-18", "nope", "2026-12-18 14:05", "2026-13-40T99:99"):
+            self.assertIsNone(views._parse_dt(bad))
+
+
+class StatusCodeTests(SimpleTestCase):
+    def test_exact_status_code_filter(self):
+        sql, params = views._flt_clause(("", "", 0, 401))
+        self.assertIn("status_code = %s", sql)
+        self.assertEqual(params, [401])
+
+    def test_code_combines_with_method_and_duration_in_sql_order(self):
+        sql, params = views._flt_clause(("POST", "", 300, 404))
+        self.assertEqual(params, ["POST", 300, 404])
+        self.assertLess(sql.index("method"), sql.index("duration_ms"))
+        self.assertLess(sql.index("duration_ms"), sql.index("status_code = %s"))
+
+    def test_client_errors_count_every_4xx_kind(self):
+        r = {"c4xx": 3, "c401_403": 245, "throttled": 7}
+        views._add_err4(r)
+        self.assertEqual(r["err4"], 255)
+        s = {"c4xx": None, "c401_403": 2, "throttled": None}   # the daily summary has no plain 4xx
+        views._add_err4(s)
+        self.assertEqual(s["err4"], 2)
+
+
+class RequestsTabTests(SimpleTestCase):
+    def _capture(self, fn, *args):
+        seen = []
+        with mock.patch.object(views, "_slowest_cols", lambda: ""), \
+             mock.patch.object(views, "_rows", lambda sql, params: seen.append((sql, params)) or []):
+            fn(*args)
+        return seen[0]
+
+    def test_requests_page_asks_for_one_extra_row_and_offsets(self):
+        sql, params = self._capture(views._requests, "a", "b", "", None, "", views.NO_FLT, 200)
+        self.assertIn(f"LIMIT {views.ROW_LIMIT + 1} OFFSET %s", sql)
+        self.assertEqual(params[-1], 200)
+
+    def test_requests_combines_endpoint_and_exact_code(self):
+        sql, params = self._capture(views._requests, "a", "b", "x", None, "/api/v1/a", ("GET", "", 0, 404), 0)
+        self.assertIn("endpoint = %s", sql)
+        self.assertIn("status_code = %s", sql)
+        self.assertIn("/api/v1/a", params)
+        self.assertIn(404, params)
+        self.assertEqual(params[2], "%x%")
+
+    def test_status_code_chips_group_by_code_with_same_filters(self):
+        sql, params = self._capture(views._status_codes, "a", "b", "", None, "", ("", "", 0, 401))
+        self.assertIn("GROUP BY status_code", sql)
+        self.assertIn(401, params)
