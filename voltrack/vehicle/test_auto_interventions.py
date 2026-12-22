@@ -284,7 +284,7 @@ class OpenTicketOccurrenceTests(TestCase):
         log.refresh_from_db()
         self.assertTrue(log.observation.startswith("Technician checked the coolant.\n\n"
                                                    "--- New occurrence on 06 Dec 2026 (auto-detected) ---\n"))
-        self.assertIn("peak 47.0°C, 3 days running", log.observation)
+        self.assertIn("max temperature 47.0°C (SEVERE", log.observation)
         note = log.status_history.get(note__startswith="Temperature/Overheating recorded on")
         self.assertEqual(note.note, "Temperature/Overheating recorded on 06 Dec 2026 · Auto-generated")
         self.assertEqual((note.from_status, note.to_status, note.changed_by), ("open", "open", None))
@@ -343,10 +343,10 @@ class PriorityTests(TestCase):
         self.assertEqual(BatteryInterventionLog.objects.get().priority, "p1")
 
     def test_voltage_gap_sets_p2_or_p3(self):
-        for diff, expected in ((0.26, "p2"), (0.20, "p2"), (0.15, "p3"), (0.07, "p3")):
-            BatteryInterventionLog.objects.all().delete()
-            run_scan(volt=self._volt(diff))
-            self.assertEqual(BatteryInterventionLog.objects.get().priority, expected, diff)
+        for n, (diff, expected) in enumerate(((0.26, "p2"), (0.20, "p2"), (0.15, "p3"), (0.07, "p3"))):
+            reg = f"MH01AA000{n}"
+            run_scan(volt=[dict(r, registration_number=reg) for r in self._volt(diff)])
+            self.assertEqual(BatteryInterventionLog.objects.get(vehicle_number=reg).priority, expected, diff)
 
     def test_soc_alarms_are_p2(self):
         soc = [{"registration_number": REG, "dt": (DAY - timedelta(days=i)).isoformat(), "spv": "ultratech",
@@ -374,3 +374,139 @@ class PriorityTests(TestCase):
                        for r in temp_rows()])
         high.refresh_from_db()
         self.assertEqual(high.priority, "p1")
+
+
+def scan_day(day, **feeds):
+    """Run the scan for one day; each feed is a function(day) -> API rows for that day's window."""
+    data = {"high-temperature": [], "soc-jump-drop": [], "voltage-differential": [], "soc-imbalance": []}
+    for endpoint, make in feeds.items():
+        data[endpoint.replace("_", "-")] = make(day)
+    out = StringIO()
+    with mock.patch.object(gen, "SPV_VENDOR_MAP", {"ultratech": "eka"}), \
+            mock.patch.object(gen, "_fetch_all", side_effect=lambda ep, *a, **k: data[ep]):
+        call_command("generate_auto_battery_interventions", start=day.isoformat(), end=day.isoformat(),
+                     skip_email=True, stdout=out)
+    return out.getvalue()
+
+
+def hot_window(day, reg=REG, session=30.0):
+    return [{"registration_number": reg, "dt": (day - timedelta(days=i)).isoformat(), "status": "SEVERE",
+             "max_temperature": 45.0 + i, "high_temp_longest_session_min": session, "spv": "ultratech"}
+            for i in range(3)]
+
+
+class ReviewFixTests(TestCase):
+    """Fixes from the PR #28 review."""
+
+    # M1 -------------------------------------------------------------------------------------
+    def test_repeat_lists_only_that_days_readings(self):
+        log = make_log()
+        scan_day(DAY, high_temperature=hot_window)
+        log.refresh_from_db()
+        self.assertEqual(log.observation.count("max temperature"), 1)
+        self.assertIn(f"{DAY.isoformat()}", log.observation)
+        self.assertNotIn((DAY - timedelta(days=1)).isoformat() + " ", log.observation)
+
+    def test_long_running_fault_keeps_only_the_newest_blocks(self):
+        log = make_log(issue_reported_date=DAY - timedelta(days=40), observation="Engineer: coolant topped up.")
+        for n in range(30):
+            scan_day(DAY - timedelta(days=29 - n), high_temperature=hot_window)
+        log.refresh_from_db()
+        self.assertTrue(log.observation.startswith("Engineer: coolant topped up.\n\n--- 23 earlier"))
+        self.assertEqual(log.observation.count("--- New occurrence on"), gen.MAX_OCCURRENCE_BLOCKS)
+        self.assertIn(f"New occurrence on {DAY:%d %b %Y}", log.observation)
+        self.assertLess(len(log.observation), 3000)
+        self.assertEqual(log.status_history.exclude(note="").count(), 30)   # every day still on record
+
+    def test_text_typed_after_an_auto_block_is_never_trimmed(self):
+        log = make_log(issue_reported_date=DAY - timedelta(days=40))
+        first = DAY - timedelta(days=9)
+        scan_day(first, high_temperature=hot_window)
+        log.refresh_from_db()
+        BatteryInterventionLog.objects.filter(pk=log.pk).update(
+            observation=log.observation + "\nEngineer: sensor replaced.")
+        for n in range(1, 10):
+            scan_day(first + timedelta(days=n), high_temperature=hot_window)
+        log.refresh_from_db()
+        self.assertIn("Engineer: sensor replaced.", log.observation)     # the person's note stays
+        self.assertNotIn(f"New occurrence on {first:%d %b %Y}", log.observation)   # the scan's block goes
+
+    def test_an_auto_block_someone_edited_is_kept(self):
+        log = make_log(issue_reported_date=DAY - timedelta(days=40))
+        first = DAY - timedelta(days=9)
+        scan_day(first, high_temperature=hot_window)
+        log.refresh_from_db()
+        BatteryInterventionLog.objects.filter(pk=log.pk).update(
+            observation=log.observation.replace("(SEVERE)", "(SEVERE, confirmed on site)"))
+        for n in range(1, 10):
+            scan_day(first + timedelta(days=n), high_temperature=hot_window)
+        log.refresh_from_db()
+        self.assertIn("confirmed on site", log.observation)
+        self.assertIn(f"New occurrence on {first:%d %b %Y}", log.observation)
+
+    def test_jump_drop_repeat_lists_only_that_days_events(self):
+        def events(day):
+            return [{"registration_number": REG, "dt": (day - timedelta(days=i % 3)).isoformat(),
+                     "event_type": "jump", "spv": "ultratech", "soc_change": 3,
+                     "time_before": f"{day - timedelta(days=i % 3)} 0{i}:00:00.000"} for i in range(9)]
+        log = make_log(alarm_type="soc_jump_drop")
+        scan_day(DAY, soc_jump_drop=events)
+        log.refresh_from_db()
+        self.assertIn("3 jump/drop event(s):", log.observation)
+
+    # M2 -------------------------------------------------------------------------------------
+    def test_status_history_keeps_real_changes_when_notes_pile_up(self):
+        from vehicle.views.battery_intervention_logs import HISTORY_NOTES_SHOWN, _status_history
+        log = make_log(issue_reported_date=DAY - timedelta(days=40))
+        for n in range(30):
+            scan_day(DAY - timedelta(days=29 - n), high_temperature=hot_window)
+        rows = _status_history(log, dict(BatteryInterventionLog.STATUS_CHOICES))
+        self.assertTrue(any(r["to"] == "Open" and not r["note"] for r in rows))      # "Created as Open"
+        self.assertEqual(sum(1 for r in rows if r["note"].startswith("Temperature")), HISTORY_NOTES_SHOWN)
+        self.assertEqual(rows[-1]["note"], f"{30 - HISTORY_NOTES_SHOWN} earlier auto-recorded occurrence(s) not shown")
+
+    # L1 -------------------------------------------------------------------------------------
+    def test_backfill_before_the_ticket_date_is_not_added(self):
+        log = make_log(issue_reported_date=DAY)
+        scan_day(DAY - timedelta(days=2), high_temperature=hot_window)
+        log.refresh_from_db()
+        self.assertIsNone(log.observation)
+        self.assertFalse(log.status_history.exclude(note="").exists())
+
+    # L3 -------------------------------------------------------------------------------------
+    def test_older_auto_ticket_gets_a_priority_on_its_first_repeat(self):
+        log = make_log(source="auto", priority=None)
+        scan_day(DAY, high_temperature=hot_window)
+        log.refresh_from_db()
+        self.assertEqual(log.priority, "p1")
+        self.assertTrue(log.status_history.filter(note__endswith="priority set to P1").exists())
+
+    # L4 -------------------------------------------------------------------------------------
+    def test_repeat_is_recorded_for_a_vehicle_outside_the_top_n(self):
+        InterventionDetectionRule.objects.create(top_n_per_alarm=1)
+        cool = make_log(vehicle_number="MH01AA0002")
+        def two_vehicles(day):
+            hot = [dict(r, max_temperature=60.0) for r in hot_window(day, reg="MH01AA0001")]
+            return hot + hot_window(day, reg="MH01AA0002")
+        out = scan_day(DAY, high_temperature=two_vehicles)
+        cool.refresh_from_db()
+        self.assertIn("New occurrence on", cool.observation)
+        self.assertEqual(BatteryInterventionLog.objects.filter(vehicle_number="MH01AA0001").count(), 1)
+        self.assertIn("1 created, 1 added to an open ticket", out)
+
+    def test_top_n_still_limits_new_tickets(self):
+        InterventionDetectionRule.objects.create(top_n_per_alarm=1)
+        def two_vehicles(day):
+            return hot_window(day, reg="MH01AA0001") + hot_window(day, reg="MH01AA0002")
+        out = scan_day(DAY, high_temperature=two_vehicles)
+        self.assertEqual(BatteryInterventionLog.objects.count(), 1)
+        self.assertIn("1 skipped (beyond top 1)", out)
+
+    # L5 -------------------------------------------------------------------------------------
+    def test_issue_summary_is_the_headline(self):
+        scan_day(DAY, high_temperature=hot_window)
+        log = BatteryInterventionLog.objects.get()
+        self.assertGreater(len(log.issue.splitlines()), 1)
+        self.assertEqual(log.issue_summary, log.issue.splitlines()[0])
+        from reports.incidence_tracker import _tracker_row
+        self.assertEqual(_tracker_row(log)[0][2], log.issue_summary)

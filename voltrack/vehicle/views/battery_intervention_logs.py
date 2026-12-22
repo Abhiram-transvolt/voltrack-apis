@@ -469,7 +469,7 @@ def battery_intervention_suggestions(request):
                 'vehicle_number': log.vehicle_number,
                 'project': log.depot or '',
                 'depot': log.project_depot or '',
-                'issue': (log.issue or '')[:240],
+                'issue': log.issue_summary[:240],
                 'cause': log.cause or '',
                 'solution': log.solution or '',
                 'preventive_measures': log.preventive_measures or '',
@@ -1177,6 +1177,35 @@ def battery_intervention_log_attachments(request, log_id):
     })
 
 
+HISTORY_NOTES_SHOWN = 5   # newest auto-recorded occurrence notes listed in a ticket's status history
+
+
+def _status_history(log, status_names):
+    """Every real status change plus the newest few auto-recorded occurrence notes, newest first.
+    Daily notes on a long-running fault would otherwise push the status changes out of view."""
+    def entry(change):
+        return {
+            'from': status_names.get(change.from_status, change.from_status) if change.from_status else '',
+            'to': status_names.get(change.to_status, change.to_status),
+            'by': (change.changed_by.get_full_name() or change.changed_by.username) if change.changed_by else 'System',
+            'at': timezone.localtime(change.changed_at).strftime('%d %b %Y, %I:%M %p'),
+            'note': change.note,
+        }
+
+    history = log.status_history.select_related('changed_by')
+    changes = list(history.filter(note=''))
+    notes = history.exclude(note='')
+    latest_notes = list(notes[:HISTORY_NOTES_SHOWN])
+    merged = sorted(changes + latest_notes, key=lambda c: (c.changed_at, c.id), reverse=True)
+    rows = [entry(c) for c in merged]
+    hidden = notes.count() - len(latest_notes)
+    if hidden > 0:
+        rows.append({'from': '', 'to': '', 'by': '', 'at': '',
+                     'note': f'{hidden} earlier auto-recorded occurrence(s) not shown'})
+    return rows
+
+
+
 @login_required
 def battery_intervention_log_details_api(request, log_id):
     """Fetch full log details as JSON for modal"""
@@ -1220,16 +1249,7 @@ def battery_intervention_log_details_api(request, log_id):
             'owner': log.owner or '—',
             'reinspection_date': log.reinspection_date.strftime('%b %d, %Y') if log.reinspection_date else '—',
             'vehicle_history': _vehicle_history(log),
-            'status_history': [
-                {
-                    'from': status_names.get(change.from_status, change.from_status) if change.from_status else '',
-                    'to': status_names.get(change.to_status, change.to_status),
-                    'by': (change.changed_by.get_full_name() or change.changed_by.username) if change.changed_by else 'System',
-                    'at': timezone.localtime(change.changed_at).strftime('%d %b %Y, %I:%M %p'),
-                    'note': change.note,
-                }
-                for change in log.status_history.select_related('changed_by')[:20]
-            ],
+            'status_history': _status_history(log, status_names),
         }
     })
 

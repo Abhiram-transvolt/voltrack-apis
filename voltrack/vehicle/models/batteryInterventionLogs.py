@@ -471,6 +471,12 @@ class BatteryInterventionLog(models.Model):
             if self.target_closure_date == old_default:
                 self.target_closure_date = new_default
 
+    @property
+    def issue_summary(self):
+        """First line of the issue. Automatic tickets put a one-line headline there and the
+        day-by-day readings below it; use this wherever a short summary is wanted."""
+        return (self.issue or '').strip().split('\n', 1)[0]
+
     def apply_resolution_defaults(self):
         """Fill the resolved date and the 7 / 30 / 60-day review dates when blank."""
         if not self.issue_resolved_date:
