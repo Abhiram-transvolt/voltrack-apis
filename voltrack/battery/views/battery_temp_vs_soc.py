@@ -18,7 +18,7 @@ from battery.config.config import (
     columns_for as _columns_for,
 )
 from dashboard.services.rbacService import RBACService
-from dashboard.spv_registry import bms_api_for, twins_spv_for
+from dashboard.spv_registry import bms_api_for, projects_where, twins_spv_for
 from vehicle.alarm_types import alarm_label
 
 logger = logging.getLogger(__name__)
@@ -294,6 +294,7 @@ def _empty_ctx(vendor, reg, spv, date):
         "vendor":                  vendor,
         "registration_number":     reg,
         "spv":                     spv,
+        "multi_pack":              spv in projects_where("multi_pack"),
         "selected_date":           date,
         "vehicle":                 None,
         "stats":                   None,

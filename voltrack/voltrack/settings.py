@@ -172,9 +172,11 @@ MIDDLEWARE = [
     "dashboard.middleware.SingleSessionMiddleware",   # <-- comma added here
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "dashboard.project_registry_middleware.ProjectRegistryMiddleware",
     "dashboard.middleware.ProjectURLMiddleware",
     "dashboard.middleware.UserActionLoggerMiddleware",
     "dashboard.middleware.ProjectRBACMiddleware",
+    "dashboard.coming_soon.ComingSoonMiddleware",
 ]
 
 if os.getenv("AWS_STATIC_BUCKET_NAME"):

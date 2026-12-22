@@ -4,12 +4,14 @@ from dashboard.services.dashboard_cache_service import (
     refresh_dashboard_cache,
     get_cached_dashboard_kpis,
 )
+from dashboard.services.project_onboarding import refresh_projects
 
 
 class Command(BaseCommand):
     help = "Refresh dashboard KPI cache"
 
     def handle(self, *args, **options):
+        refresh_projects(force=True)
         self.stdout.write("Refreshing dashboard KPI cache...")
 
         try:

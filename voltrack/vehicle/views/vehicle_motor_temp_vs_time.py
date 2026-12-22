@@ -1,12 +1,14 @@
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import requests
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import render
 
+from dashboard import spv_registry
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
 from battery.views.battery_temp_vs_soc import (
     _ACCESS_DENIED,
@@ -20,6 +22,30 @@ from battery.views.battery_temp_vs_soc import (
 )
 
 logger = logging.getLogger(__name__)
+
+DAILY_WINDOW_DAYS = 14      # projects without raw readings: one point per day, this many days up to the date
+
+
+def fetch_daily_motor_temperature(vendor, spv, reg, date):
+    """Daily maximum motor temperature (analytics service), shaped like the raw readings the page expects."""
+    end = datetime.strptime(date, "%Y-%m-%d")
+    params = {"vendor": vendor, "spv": spv, "registration_number": reg,
+              "start_date": (end - timedelta(days=DAILY_WINDOW_DAYS - 1)).strftime("%Y-%m-%d"), "end_date": date}
+    base = settings.VOLTRACK_API_BASE_URL.rstrip("/")
+    response = requests.get(f"{base}/analytics/motor-temperature", params=params,
+                            headers={"x-api-key": settings.PROCESSED_API_TOKEN}, timeout=30)
+    response.raise_for_status()
+    records = []
+    for row in response.json().get("data", []):
+        if (row.get("registration_number") or "").strip().upper() != reg:
+            continue
+        stamp = str(row.get("timestamp") or row.get("dt") or "")[:19].replace(" ", "T")
+        if len(stamp) == 10:
+            stamp += "T00:00:00"
+        records.append({"event_datetime": stamp.replace("T", " "), "motor_temperature": row.get("max_motor_temperature"),
+                        "motor_power": row.get("motor_power"), "motor_torque": row.get("motor_torque")})
+    return {"data": records, "pagination": {}}
+
 
 LOAD_ERROR = "We couldn't load the motor temperature data right now. Please try again in a few minutes."
 
@@ -81,23 +107,27 @@ def vehicle_motor_temp_vs_time_api(request):
         return JsonResponse({"error": "No vendor configured for this project"}, status=400)
 
     try:
-        mcu_raw = fetch_mcu_raw_parsed(
-            vendor,
-            spv,
-            reg,
-            date,
-            columns=[
-                "registration_number",
-                "gps_time",
-                "event_datetime",
-                "vendor",
-                "spv",
-                "motor_temperature",
-                "motor_power",
-                "motor_torque",
-            ],
-            cursor=cursor,
-        )
+        config = spv_registry.config_for(spv)
+        if config and config.motor_temp_daily:
+            mcu_raw = fetch_daily_motor_temperature(vendor, spv, reg, date)
+        else:
+            mcu_raw = fetch_mcu_raw_parsed(
+                vendor,
+                spv,
+                reg,
+                date,
+                columns=[
+                    "registration_number",
+                    "gps_time",
+                    "event_datetime",
+                    "vendor",
+                    "spv",
+                    "motor_temperature",
+                    "motor_power",
+                    "motor_torque",
+                ],
+                cursor=cursor,
+            )
 
         mcu_records = mcu_raw.get("data", [])
         mcu_records = sorted(

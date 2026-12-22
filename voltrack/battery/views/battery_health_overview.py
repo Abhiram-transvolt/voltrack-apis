@@ -13,6 +13,7 @@ import logging
 import math
 
 import requests
+from dashboard.spv_registry import derived, SPV_REGISTRY, projects_where, projects_with
 
 logger = logging.getLogger(__name__)
 
@@ -56,13 +57,13 @@ DEGRADATION_MIN_BUCKET_SHARE = 0.2
 
 # Projects that use the new /analytics/daily-soh endpoint. The vendor paired with
 # each SPV lives in SOH_PROJECT_VENDOR_MAP (intangles / eka / propel).
-NEW_API_PROJECTS = {'ULTRATECH', 'NAGPUR', 'MBMT', 'UMT', 'STAR_CEMENT'}
+NEW_API_PROJECTS = derived(lambda: projects_where('soh_new_api'))
 # Projects that need a wider lookback because their SOH data is not updated regularly.
-STALE_API_PROJECTS = {'MBMT', 'UMT'}
+STALE_API_PROJECTS = derived(lambda: projects_where('soh_stale'))
 
 # Fleets whose telematics don't report SoH yet: the page shows "Coming soon" and
 # none of its data endpoints call the SOH API.
-COMING_SOON_PROJECTS = {'VECV', 'GTI', 'JM_BAXI', 'JINDAL_STEEL_CEMENT'}
+COMING_SOON_PROJECTS = derived(lambda: set(SPV_REGISTRY) - projects_with('soh'))
 
 
 def _is_coming_soon(project):
@@ -71,10 +72,7 @@ def _is_coming_soon(project):
 # Odometer floors. MBMT/UMT report odometer values that only become trustworthy
 # once the vehicle has real distance on it, so anything at or below the floor is
 # treated as "not reported" instead of being shown or plotted.
-ODOMETER_MIN_BY_PROJECT = {
-    'MBMT': 80000,
-    'UMT': 80000,
-}
+ODOMETER_MIN_BY_PROJECT = derived(lambda: {spv: c.odometer_floor for spv, c in SPV_REGISTRY.items() if c.odometer_floor})
 
 
 def _get_history_lookback_days(selected_project):

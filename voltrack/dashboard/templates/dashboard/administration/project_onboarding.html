@@ -1,0 +1,288 @@
+{% extends 'dashboard/base/base.html' %}
+
+{% block title %}Onboard Project - Voltrack{% endblock %}
+
+{% block content %}
+<div class="max-w-5xl mx-auto space-y-6">
+    <div>
+        <h1 class="text-2xl font-bold text-gray-800">Onboard Project</h1>
+        <p class="text-sm text-gray-500">Add a new project without changing code. Built-in projects are listed for reference.</p>
+    </div>
+
+    {% if not ready %}
+    <div class="p-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm">
+        Saving is off: the database table does not exist yet. Run <code>python manage.py migrate dashboard</code>.
+    </div>
+    {% endif %}
+    {% for message in messages %}
+    <div class="p-3 rounded-lg text-sm {% if message.tags == 'error' %}bg-red-50 border border-red-200 text-red-800{% else %}bg-green-50 border border-green-200 text-green-800{% endif %}">{{ message }}</div>
+    {% endfor %}
+
+    {% if wizard %}
+    <a href="{{ request.path }}" class="inline-block text-sm text-blue-600">&larr; All projects</a>
+    <form method="post" id="wizard" data-step="{{ step }}" data-error-step="{% if errors %}{{ step }}{% endif %}" class="bg-white border border-gray-200 rounded-xl p-5 space-y-5">
+        {% csrf_token %}
+        {% if pages_for %}
+        <h2 class="font-semibold text-gray-800">Pages for {{ pages_for }}</h2>
+        {% include 'dashboard/partials/_coming_soon_choices.html' %}
+        <div class="flex items-center gap-3">
+            <button name="action" value="pages" class="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium">Save pages</button>
+            <a href="{{ request.path }}" class="text-sm text-gray-500">Cancel</a>
+        </div>
+        {% elif setup %}
+        <h2 class="font-semibold text-gray-800">Set up {{ setup }}</h2>
+        <fieldset class="text-sm">
+            <legend class="text-gray-700 font-medium mb-1">User groups that can open this project</legend>
+            <div class="flex flex-wrap gap-4">
+                {% for access in groups %}
+                <label class="inline-flex items-center gap-2"><input type="checkbox" name="groups" value="{{ access.pk }}" {% if access.pk|stringformat:'s' in selected_groups %}checked{% endif %}> {{ access.group.name }}</label>
+                {% empty %}<span class="text-gray-400">No groups yet. Create them in Manage Group Access.</span>{% endfor %}
+            </div>
+            <span class="text-xs text-gray-400">Include your own group, or you will not be able to open the project. To take access away, use Manage Group Access.</span>
+        </fieldset>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+            <label class="block"><span class="text-gray-700 font-medium">Depots, one per line</span>
+                <textarea name="depots" rows="5" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">{{ typed_depots }}</textarea></label>
+            <label class="block"><span class="text-gray-700 font-medium">Vehicle numbers, one per line</span>
+                <textarea name="vehicles" rows="5" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">{{ typed_vehicles }}</textarea></label>
+        </div>
+
+        {% include 'dashboard/partials/_onboard_upload.html' %}
+        <div class="flex items-center gap-3">
+            <button name="action" value="setup" class="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium">Save set-up</button>
+            <a href="{{ request.path }}" class="text-sm text-gray-500">Cancel</a>
+        </div>
+        {% else %}
+        <h2 class="font-semibold text-gray-800">{% if editing %}Edit {{ editing }}{% else %}New project{% endif %}</h2>
+        <input type="hidden" name="step" value="{{ step }}">
+        <ol class="flex flex-wrap gap-2 border-b border-gray-100 pb-3">
+            {% for title in steps %}
+            <li><button type="button" data-go="{{ forloop.counter }}" class="flex items-center gap-2 px-3 py-1.5 rounded-full border text-sm">
+                <span class="font-semibold" data-badge>{{ forloop.counter }}</span>{{ title }}</button></li>
+            {% endfor %}
+        </ol>
+
+        {% if not editing %}
+        <div data-draft-banner hidden class="p-3 rounded-lg bg-blue-50 border border-blue-200 text-sm text-blue-900">
+            You have a saved draft for <b data-draft-name></b>.
+            <button type="button" data-draft-use class="ml-2 font-semibold underline">Continue it</button>
+            <button type="button" data-draft-drop class="ml-2 underline">Discard</button>
+        </div>
+        {% endif %}
+
+        <section data-panel="1" class="space-y-4">
+        {% if not editing %}
+        <label class="block text-sm md:w-1/2">
+            <span class="text-gray-700 font-medium">Copy settings from an existing project (optional)</span>
+            <select data-copy-from class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
+                <option value="">Start empty</option>
+                {% for key in presets %}<option value="{{ key }}">{{ key|project_label }}</option>{% endfor %}
+            </select>
+            <span class="text-xs text-gray-400">Fills the vendor and features. Name, code and vehicles stay yours to enter.</span>
+        </label>
+        {% endif %}
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+            <label class="block">
+                <span class="text-gray-700 font-medium">Project name</span>
+                <input name="name" value="{{ form.name|default:'' }}" {% if editing %}readonly{% endif %} required maxlength="50" placeholder="Acme Cement" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 {% if editing %}bg-gray-100{% endif %}">
+                <span class="text-xs text-gray-400">Sent to the APIs as <b data-key-preview>ACME_CEMENT</b>.</span>
+                <span class="block text-xs text-red-600" data-problem="name"></span>
+                {% if errors.name %}<span class="block text-xs text-red-600">{{ errors.name }}</span>{% endif %}
+            </label>
+            <label class="block">
+                <span class="text-gray-700 font-medium">3-letter code</span>
+                <input name="code" value="{{ form.code|default:'' }}" {% if editing %}readonly{% endif %} required maxlength="3" placeholder="ACM" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 uppercase {% if editing %}bg-gray-100{% endif %}">
+                <span class="text-xs text-gray-400">Used in ticket IDs.</span>
+                <span class="block text-xs text-red-600" data-problem="code"></span>
+                {% if errors.code %}<span class="block text-xs text-red-600">{{ errors.code }}</span>{% endif %}
+            </label>
+            <label class="block">
+                <span class="text-gray-700 font-medium">Vendor</span>
+                <input name="vendor" value="{{ form.vendor|default:'' }}" required maxlength="30" placeholder="intangles" list="known-vendors" autocomplete="off" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
+                <datalist id="known-vendors">{% for vendor in vendors %}<option value="{{ vendor }}">{% endfor %}</datalist>
+                <span class="text-xs text-gray-400">Pick one in use, or type a new one.</span>
+                {% if errors.vendor %}<span class="block text-xs text-red-600">{{ errors.vendor }}</span>{% endif %}
+            </label>
+            <label class="block">
+                <span class="text-gray-700 font-medium">Number of vehicles</span>
+                <input name="fleet_size" type="number" min="0" max="10000" value="{{ form.fleet_size|default:'' }}" required class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
+                {% if errors.fleet_size %}<span class="block text-xs text-red-600">{{ errors.fleet_size }}</span>{% endif %}
+            </label>
+            <label class="block">
+                <span class="text-gray-700 font-medium">Card colour</span>
+                <select name="color" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
+                    {% for color in colors %}<option value="{{ color }}" {% if form.color == color %}selected{% endif %}>{{ color|title }}</option>{% endfor %}
+                </select>
+            </label>
+        </div>
+
+        <label class="block text-sm">
+            <span class="text-gray-700 font-medium">{% if editing %}Add vehicle numbers{% else %}Vehicle numbers{% endif %}, one per line</span>
+            <textarea name="vehicles" rows="6" placeholder="CG04AB1234" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">{{ typed_vehicles }}</textarea>
+            <span class="text-xs text-gray-400">Optional. The number of vehicles is counted from this list, and the first one is used for the data check.</span>
+        </label>
+        {% include 'dashboard/partials/_onboard_upload.html' %}
+        </section>
+
+        <section data-panel="2" class="space-y-4">
+        <fieldset class="text-sm">
+            <legend class="text-gray-700 font-medium mb-1">Extra features that have data</legend>
+            <div class="flex flex-wrap gap-4">
+                {% for value, label in feature_labels %}
+                <label class="inline-flex items-center gap-2"><input type="checkbox" name="features" value="{{ value }}" {% if value in form.features %}checked{% endif %}> {{ label }}</label>
+                {% endfor %}
+            </div>
+            <span class="text-xs text-gray-400">Leave unticked what has no data yet.</span>
+        </fieldset>
+
+        <details class="text-sm" {% if errors %}open{% endif %}>
+            <summary class="cursor-pointer text-blue-600 font-medium">Advanced settings (leave blank if unsure)</summary>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-3">
+                <label class="block">Battery health vendor, if different
+                    <input name="soh_vendor" value="{{ form.soh_vendor|default:'' }}" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
+                    {% if errors.soh_vendor %}<span class="text-xs text-red-600">{{ errors.soh_vendor }}</span>{% endif %}
+                </label>
+                <label class="block">Name on the live data server (TWINS), if different
+                    <input name="twins_spv" value="{{ form.twins_spv|default:'' }}" placeholder="lowercase project name" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
+                    {% if errors.twins_spv %}<span class="text-xs text-red-600">{{ errors.twins_spv }}</span>{% endif %}
+                </label>
+                <label class="block">Energy target (kWh/km)
+                    <input name="energy_target" value="{{ form.energy_target|default:'' }}" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
+                    {% if errors.energy_target %}<span class="text-xs text-red-600">{{ errors.energy_target }}</span>{% endif %}
+                </label>
+                <label class="block">Battery data API
+                    <select name="bms_api" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
+                        <option value="">Standard</option>
+                        <option value="bms_raw_parsed" {% if form.bms_api == 'bms_raw_parsed' %}selected{% endif %}>Raw parsed</option>
+                    </select>
+                </label>
+                <label class="block">Full-day temperature report
+                    <select name="temperature_source" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
+                        <option value="">Coming soon</option>
+                        <option value="unified" {% if form.temperature_source == 'unified' %}selected{% endif %}>Unified data</option>
+                        <option value="raw_parsed" {% if form.temperature_source == 'raw_parsed' %}selected{% endif %}>Raw parsed data</option>
+                    </select>
+                </label>
+                <label class="block">Full-day voltage report
+                    <select name="voltage_source" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
+                        <option value="">Not available</option>
+                        <option value="unified" {% if form.voltage_source == 'unified' %}selected{% endif %}>Unified data</option>
+                        <option value="raw_parsed" {% if form.voltage_source == 'raw_parsed' %}selected{% endif %}>Raw parsed data</option>
+                    </select>
+                </label>
+                <label class="inline-flex items-center gap-2"><input type="checkbox" name="multi_pack" value="1" {% if form.multi_pack %}checked{% endif %}> Vehicles have more than one battery pack</label>
+                <label class="inline-flex items-center gap-2"><input type="checkbox" name="show_type_length" value="1" {% if form.show_type_length %}checked{% endif %}> Show vehicle type and length on Timestamps</label>
+            </div>
+        </details>
+
+        {% include 'dashboard/partials/_coming_soon_choices.html' %}
+        </section>
+
+        <section data-panel="3" class="space-y-4">
+        <label class="block text-sm md:w-1/2">
+            <span class="text-gray-700 font-medium">One vehicle number for the data check</span>
+            <input name="check_vehicle" value="{{ check_vehicle }}" maxlength="25" placeholder="CG04AB1234" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">
+            <span class="text-xs text-gray-400">Used for pages that show one vehicle. Pick one you know is running.</span>
+        </label>
+        <div class="flex flex-wrap items-center gap-3">
+            <button name="action" value="check_form" formnovalidate data-run-check class="px-4 py-2 rounded-lg border border-blue-600 text-blue-600 text-sm font-medium">Check which pages have data</button>
+        </div>
+        {% include 'dashboard/partials/_onboard_check_progress.html' %}
+        <p class="text-sm text-gray-600" data-check-status></p>
+        <div data-check-area>
+        {% if check %}
+{% include 'dashboard/partials/_onboard_check_results.html' %}
+        {% endif %}
+        </div>
+        </section>
+
+        <section data-panel="4" class="space-y-4">
+        <fieldset class="text-sm">
+            <legend class="text-gray-700 font-medium mb-1">User groups that can open this project</legend>
+            <div class="flex flex-wrap gap-4">
+                {% for access in groups %}
+                <label class="inline-flex items-center gap-2"><input type="checkbox" name="groups" value="{{ access.pk }}" {% if access.pk|stringformat:'s' in selected_groups %}checked{% endif %}> {{ access.group.name }}</label>
+                {% empty %}<span class="text-gray-400">No groups yet. Create them in Manage Group Access.</span>{% endfor %}
+            </div>
+            <span class="text-xs text-gray-400">Include your own group, or you will not be able to open the project. To take access away, use Manage Group Access.</span>
+        </fieldset>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+            <label class="block"><span class="text-gray-700 font-medium">Depots, one per line</span>
+                <textarea name="depots" rows="5" class="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2">{{ typed_depots }}</textarea></label>
+        </div>
+
+        </section>
+
+        <section data-panel="5" class="space-y-3">
+            <p class="text-sm text-gray-500">Check the details, then save. Click any step above to change something.</p>
+            <dl id="review" class="grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-2 text-sm"></dl>
+            <p class="text-sm text-gray-700 font-medium pt-2">Home page card preview</p>
+            <div id="card-preview" class="rounded-lg bg-gray-50 p-3"></div>
+        </section>
+
+        <div class="flex flex-wrap items-center gap-3 pt-3 border-t border-gray-100">
+            <button type="button" data-back class="px-4 py-2 rounded-lg border border-gray-300 text-gray-700 text-sm">Back</button>
+            <button type="button" data-next class="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium">Next</button>
+            <button name="action" value="save" formnovalidate data-save class="px-4 py-2 rounded-lg bg-green-600 text-white text-sm font-medium">{% if editing %}Save changes{% else %}Add project{% endif %}</button>
+            {% if not editing %}
+            <button type="button" data-save-draft class="px-4 py-2 rounded-lg border border-gray-300 text-gray-700 text-sm">Save draft</button>
+            {% endif %}
+            <a href="{{ request.path }}" class="text-sm text-gray-500">Cancel</a>
+            <span class="text-xs text-gray-500" data-draft-status></span>
+        </div>
+        {% endif %}
+    </form>
+    {% else %}
+    {% include 'dashboard/partials/_onboard_check_progress.html' %}
+    <p class="text-sm text-red-600" data-list-status></p>
+    <div data-list-results></div>
+    <p data-draft-link hidden class="text-sm text-blue-800">You have a saved draft. <a href="?new=1" class="font-semibold underline">Open it</a>.</p>
+    {% if check %}
+    {% include 'dashboard/partials/_onboard_check_results.html' %}
+    {% endif %}
+
+    <div class="bg-white border border-gray-200 rounded-xl p-4 overflow-x-auto">
+        <div class="flex items-center justify-between mb-2">
+            <h2 class="font-semibold text-gray-800">Projects</h2>
+            <div class="flex items-center gap-4">
+                <a href="{% url 'dashboard:email_recipients' %}" class="text-sm text-blue-600">Set email recipients</a>
+                <a href="?new=1" class="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium">Add project</a>
+            </div>
+        </div>
+        <form method="post" id="check-project" class="flex flex-wrap items-center gap-2 mb-3 text-sm">
+            {% csrf_token %}<input type="hidden" name="action" value="check_project">
+            <label for="check-vehicle" class="text-gray-700">Vehicle number for <b>Check data</b></label>
+            <input id="check-vehicle" name="check_vehicle" value="{{ check_vehicle }}" maxlength="25" placeholder="Type one from that project" class="border border-gray-300 rounded-lg px-3 py-1.5">
+        </form>
+        <table class="w-full text-sm">
+            <thead class="text-left text-gray-500">
+                <tr><th class="py-1">Project</th><th>Vendor</th><th>Groups</th><th>Depots</th><th>Vehicles</th><th></th></tr>
+            </thead>
+            <tbody>
+                {% for row in projects %}
+                <tr class="border-t border-gray-100">
+                    <td class="py-2 text-gray-800">{{ row.title }} <span class="text-xs text-gray-400">{% if row.added %}added here{% else %}built in{% endif %}</span></td>
+                    <td>{{ row.config.vendor }}</td>
+                    <td class="{% if not row.groups %}text-red-600{% endif %}">{{ row.groups }}</td>
+                    <td>{{ row.depots }}</td>
+                    <td>{{ row.vehicles }} of {{ row.config.fleet_size }}</td>
+                    <td class="text-right whitespace-nowrap">
+                        <button form="check-project" name="key" value="{{ row.key }}" class="text-blue-600 mr-3">Check data</button>
+                        <a href="?setup={{ row.key }}" class="text-blue-600 mr-3">Set up</a>
+                        <a href="?pages={{ row.key }}" class="text-blue-600 mr-3">Pages{% if row.config.coming_soon %} ({{ row.config.coming_soon|length }} soon){% endif %}</a>
+                        {% if row.added %}
+                        <a href="?edit={{ row.key }}" class="text-blue-600 mr-3">Edit</a>
+                        <form method="post" class="inline" data-confirm="Remove {{ row.title }} from the app? Its depots and vehicles are kept.">{% csrf_token %}<input type="hidden" name="key" value="{{ row.key }}">
+                            <button name="action" value="remove" class="text-red-600">Remove</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</div>
+{% include 'dashboard/partials/_onboard_script.html' %}
+{% endblock %}

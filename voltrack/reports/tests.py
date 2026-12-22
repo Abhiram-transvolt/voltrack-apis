@@ -65,6 +65,25 @@ class BatteryInterventionReportOrderingTests(TestCase):
             severity="low", depot="Pune Depot",
         )
 
+    def test_project_filter_shows_only_that_projects_interventions(self):
+        BatteryInterventionLog.objects.create(
+            issue_reported_date=date(2026, 1, 5), vehicle_number="OD19AE0001", severity="low", depot="JINDAL_STEEL_CEMENT")
+        captured = {}
+
+        def on_render(sender, template, context, **kwargs):
+            if "page_obj" in context and "page_obj" not in captured:
+                captured.update(page_obj=list(context["page_obj"]), choices=context["project_choices"])
+
+        template_rendered.connect(on_render)
+        try:
+            response = self.client.get("/ultratech/reports/battery-intervention/?project=jindal_steel_cement")
+        finally:
+            template_rendered.disconnect(on_render)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([log.vehicle_number for log in captured["page_obj"]], ["OD19AE0001"])
+        self.assertEqual(captured["choices"], ["JINDAL_STEEL_CEMENT", "Pune Depot"])      # every project stays selectable
+        self.assertContains(response, 'name="project"')
+
     def test_main_report_table_sorted_by_date_then_criticality(self):
         captured = {}
 

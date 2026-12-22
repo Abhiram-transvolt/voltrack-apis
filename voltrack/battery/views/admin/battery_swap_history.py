@@ -2,10 +2,11 @@ from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q, Count
 from battery.models import BatterySwapHistory
+from dashboard.spv_registry import derived, projects_where
 
 # Projects running swappable batteries. Kept in sync with battery_master so both
 # pages classify a project the same way.
-SWAPPABLE_PROJECTS = {'GTI', 'JM_BAXI'}
+SWAPPABLE_PROJECTS = derived(lambda: projects_where('swappable_batteries'))
 
 
 @login_required

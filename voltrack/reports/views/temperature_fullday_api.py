@@ -8,12 +8,13 @@ from reports.services.high_temperature_differential_service import (
 from datetime import datetime, timedelta
 import logging
 from dashboard.vendor_spv_list import VENDOR_SPV_LIST
+from dashboard.spv_registry import derived, SPV_REGISTRY
 
 logger = logging.getLogger(__name__)
 
-UNIFIED_PROJECTS     = {'MBMT', 'UMT'}
-RAW_PARSED_PROJECTS  = {'NAGPUR', 'JM_BAXI', 'GTI'}
-COMING_SOON_PROJECTS = {'ULTRATECH', 'VECV', 'STAR_CEMENT', 'JINDAL_STEEL_CEMENT'}
+UNIFIED_PROJECTS = derived(lambda: {spv for spv, c in SPV_REGISTRY.items() if c.temperature_source == 'unified'})
+RAW_PARSED_PROJECTS = derived(lambda: {spv for spv, c in SPV_REGISTRY.items() if c.temperature_source == 'raw_parsed'})
+COMING_SOON_PROJECTS = derived(lambda: {spv for spv, c in SPV_REGISTRY.items() if c.temperature_source is None})
 
 
 def _fetch_temp_fullday_pages(spv, vendor, reg, date):

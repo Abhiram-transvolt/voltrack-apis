@@ -92,34 +92,12 @@
                      class="absolute right-0 mt-1 w-52 bg-white border border-slate-200 rounded-lg shadow-lg z-50 hidden">
                     <div class="py-1">
                         <div class="px-3 py-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Select Project</div>
-                        <button data-vendor="intangles" data-spv="UMT" data-label="UMT"
+                        {% for item in tracker_projects %}
+                        <button data-vendor="{{ item.vendor }}" data-spv="{{ item.spv }}" data-label="{{ item.label }}"
                             class="project-option w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2">
-                            <span class="w-2 h-2 rounded-full bg-blue-500 inline-block"></span> UMT
+                            <span class="w-2 h-2 rounded-full bg-{{ item.color }}-500 inline-block"></span> {{ item.label }}
                         </button>
-                        <button data-vendor="intangles" data-spv="MBMT" data-label="MBMT"
-                            class="project-option w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2">
-                            <span class="w-2 h-2 rounded-full bg-purple-500 inline-block"></span> MBMT
-                        </button>
-                        <button data-vendor="eka" data-spv="nagpur" data-label="Nagpur"
-                            class="project-option w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2">
-                            <span class="w-2 h-2 rounded-full bg-orange-500 inline-block"></span> Nagpur
-                        </button>
-                        <button data-vendor="intangles" data-spv="VECV" data-label="VECV"
-                            class="project-option w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2">
-                            <span class="w-2 h-2 rounded-full bg-cyan-500 inline-block"></span> VECV
-                        </button>
-                        <button data-vendor="propel" data-spv="STAR_CEMENT" data-label="STAR CEMENT"
-                            class="project-option w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2">
-                            <span class="w-2 h-2 rounded-full bg-teal-500 inline-block"></span> STAR CEMENT
-                        </button>
-                        <button data-vendor="eim" data-spv="GTI" data-label="GTI"
-                            class="project-option w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2">
-                            <span class="w-2 h-2 rounded-full bg-pink-500 inline-block"></span> GTI
-                        </button>
-                        <button data-vendor="eim" data-spv="JM_BAXI" data-label="JM BAXI"
-                            class="project-option w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2">
-                            <span class="w-2 h-2 rounded-full bg-amber-500 inline-block"></span> JM BAXI
-                        </button>
+                        {% endfor %}
                     </div>
                 </div>
             </div>
@@ -401,6 +379,8 @@
     </div>
 </div>
 
+{{ tracker_vendor_map|json_script:"tracker-vendor-map" }}
+{{ confined_projects|json_script:"confined-projects" }}
 <script type="module">
 // Global variables
 let map;
@@ -425,20 +405,7 @@ let isInitialLoad = !sessionStorage.getItem(MAP_STATE_KEY + '_loaded');
 
 // Active project (vendor + spv) - Get from Django context
 const djangoSelectedProject = '{{ selected_project|default:"UMT" }}';
-const PROJECT_VENDOR_MAP = {
-  'NAGPUR': 'eka',
-  'nagpur': 'eka',
-  'VECV': 'intangles',
-  'vecv': 'intangles',
-  'STAR_CEMENT': 'propel',
-  'star_cement': 'propel',
-  'starcement': 'propel',
-  'STARCEMENT': 'propel',
-  'GTI': 'eim',
-  'gti': 'eim',
-  'JM_BAXI': 'eim',
-  'jm_baxi': 'eim'
-};
+const PROJECT_VENDOR_MAP = JSON.parse(document.getElementById('tracker-vendor-map').textContent);
 const djangoVendor = PROJECT_VENDOR_MAP[djangoSelectedProject] || 'intangles';
 let activeProject = { vendor: djangoVendor, spv: djangoSelectedProject, label: djangoSelectedProject };
 window.activeProject = activeProject;
@@ -1257,7 +1224,7 @@ async function loadVehicles(options = {}) {
     // default — otherwise fitBounds leaves them at an overly "consolidated",
     // zoomed-out view even though every vehicle is close together.
     if (bounds.length > 0) {
-        const CONFINED_SPACE_PROJECTS = new Set(['GTI', 'JM_BAXI']);
+        const CONFINED_SPACE_PROJECTS = new Set(JSON.parse(document.getElementById('confined-projects').textContent));
         const boundsMaxZoom = CONFINED_SPACE_PROJECTS.has((activeProject.spv || '').toUpperCase()) ? 15 : 13;
         const majorityBounds = getMajorityVehicleBounds(bounds);
         map.fitBounds(majorityBounds, {

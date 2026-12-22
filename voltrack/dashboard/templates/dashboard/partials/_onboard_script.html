@@ -1,0 +1,432 @@
+{{ used_codes|json_script:"used-codes" }}
+{{ taken_names|json_script:"taken-names" }}
+{{ presets|json_script:"project-presets" }}
+<script{% if request.csp_nonce %} nonce="{{ request.csp_nonce }}"{% endif %}>
+(function () {
+    var DRAFT = 'voltrack.onboard.draft';
+    var read = function (id) { var node = document.getElementById(id); return node ? JSON.parse(node.textContent) : null; };
+    var used = read('used-codes') || [], taken = read('taken-names') || [], presets = read('project-presets') || {};
+
+    function each(list, fn) { Array.prototype.forEach.call(list, fn); }
+    function keyFrom(text) { return text.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, ''); }
+    function numbersIn(text) {
+        var list = text.split(/[\n,;]+/).map(function (v) { return v.toUpperCase().replace(/\s/g, ''); });
+        return Array.from(new Set(list.filter(Boolean)));
+    }
+    function savedDraft() {
+        try {
+            var draft = JSON.parse(localStorage.getItem(DRAFT));
+            // A project that exists by now has been saved, so its draft is finished with.
+            if (draft && taken.indexOf(keyFrom(draft.name || '')) !== -1) { localStorage.removeItem(DRAFT); return null; }
+            return draft;
+        } catch (e) { return null; }
+    }
+
+    each(document.querySelectorAll('form[data-confirm]'), function (form) {
+        form.addEventListener('submit', function (event) {
+            if (!window.confirm(form.dataset.confirm)) event.preventDefault();
+        });
+    });
+
+    each(document.querySelectorAll('[data-soon-all], [data-soon-none]'), function (button) {
+        button.addEventListener('click', function () {
+            var on = button.hasAttribute('data-soon-all');
+            each(button.closest('[data-soon]').querySelectorAll('input'), function (box) { box.checked = on; });
+        });
+    });
+
+    var note = document.querySelector('[data-draft-link]');
+    if (note && savedDraft()) note.hidden = false;
+
+    // ---- Data check: fetched in place, so the page never sits loading and a refresh is harmless ----
+    var panel = document.querySelector('[data-progress]'), stopCheck = null;
+    var OUTCOME = { data: ['Has data', 'text-green-600'], partial: ['Partly', 'text-amber-600'],
+                    empty: ['No records', 'text-amber-600'], rejected: ['No data', 'text-red-600'],
+                    unreachable: ['Not checked', 'text-red-600'] };
+
+    function progressPart(name) { return panel.querySelector('[data-progress-' + name + ']'); }
+    function startProgress(title) {             // -> a function that takes each line the server sends
+        var list = progressPart('pages'), bar = progressPart('bar'), rows = {}, done = 0, total = 0;
+        list.replaceChildren();
+        bar.removeAttribute('value');           // moving, until we know how many pages there are
+        progressPart('title').textContent = title;
+        progressPart('count').textContent = 'Starting the check...';
+        panel.hidden = false;
+        panel.scrollIntoView({ block: 'nearest' });
+        return function (line) {
+            if (line.pages) {
+                total = line.pages.length;
+                bar.max = total;
+                line.pages.forEach(function (page) {
+                    var row = el('li', 'flex justify-between gap-3 border-b border-gray-100 py-1');
+                    rows[page] = el('span', 'whitespace-nowrap text-gray-400 animate-pulse', 'Checking...');
+                    row.append(el('span', 'text-gray-700', page), rows[page]);
+                    list.appendChild(row);
+                });
+            } else if (rows[line.page]) {
+                var outcome = OUTCOME[line.status];
+                rows[line.page].textContent = outcome[0];
+                rows[line.page].className = 'whitespace-nowrap font-semibold ' + outcome[1];
+                done += 1;
+            }
+            bar.value = done;
+            progressPart('count').textContent = done + ' of ' + total + ' pages checked.';
+        };
+    }
+
+    function fetchCheck(body, title) {          // -> the results block
+        var control = new AbortController(), timer = setTimeout(function () { control.abort(); }, 60000);
+        var started = Date.now(), update = startProgress(title), found = null;
+        function tick() { progressPart('time').textContent = Math.round((Date.now() - started) / 1000) + 's'; }
+        var clock = setInterval(tick, 1000);
+        tick();
+        stopCheck = function () { control.abort(); };
+        function take(text) {
+            if (!text.trim()) return;
+            var line = JSON.parse(text);
+            if (line.html === undefined) return update(line);
+            found = new DOMParser().parseFromString(line.html, 'text/html').querySelector('[data-check-results]');
+        }
+        return fetch(window.location.href, { method: 'POST', body: body, credentials: 'same-origin',
+                                             signal: control.signal, headers: { 'X-Requested-With': 'fetch' } })
+            .then(function (response) {
+                // A whole page instead of lines: a bad vehicle number, or signed out.
+                var type = response.headers.get('Content-Type') || '';
+                if (!response.ok || type.indexOf('ndjson') === -1) throw new Error('no results');
+                var reader = response.body.getReader(), decoder = new TextDecoder(), rest = '';
+                return reader.read().then(function next(chunk) {
+                    rest += decoder.decode(chunk.value || new Uint8Array(), { stream: !chunk.done });
+                    var lines = rest.split('\n');
+                    rest = lines.pop();
+                    lines.forEach(take);
+                    if (!chunk.done) return reader.read().then(next);
+                    take(rest);
+                    if (!found) throw new Error('no results');
+                    return found;
+                });
+            })
+            .finally(function () { clearTimeout(timer); clearInterval(clock); panel.hidden = true; });
+    }
+    function failure(error) {
+        return error.name === 'AbortError' ? 'The check was stopped.'
+            : 'The check could not be run. Look at the name, vendor and vehicle number, then try again.';
+    }
+    function el(tag, classes, text) {
+        var node = document.createElement(tag);
+        node.className = classes;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    }
+    function busy(button, on) {                 // greyed out and saying why, while a check runs
+        if (on) button.dataset.label = button.textContent;
+        button.textContent = on ? 'Checking...' : button.dataset.label;
+    }
+    each(document.querySelectorAll('[data-cancel-check]'), function (button) {
+        button.addEventListener('click', function () { if (stopCheck) stopCheck(); });
+    });
+
+    var listForm = document.getElementById('check-project');
+    if (listForm) {
+        var listButtons = document.querySelectorAll('button[form="check-project"]');
+        var lock = function (on) {
+            each(listButtons, function (b) { b.disabled = on; b.classList.toggle('opacity-50', on); });
+        };
+        each(listButtons, function (button) {
+            button.addEventListener('click', function (event) {
+                event.preventDefault();
+                var body = new FormData(listForm), place = document.querySelector('[data-list-results]');
+                var said = document.querySelector('[data-list-status]');
+                var project = button.closest('tr').cells[0].firstChild.textContent.trim();
+                body.set('key', button.value);
+                lock(true);
+                busy(button, true);
+                said.textContent = '';
+                place.replaceChildren();
+                fetchCheck(body, 'Checking ' + project)
+                    .then(function (found) { place.replaceChildren(found); found.scrollIntoView({ block: 'nearest' }); })
+                    .catch(function (error) { said.textContent = failure(error); })
+                    .finally(function () { lock(false); busy(button, false); });
+            });
+        });
+    }
+
+    var form = document.getElementById('wizard');
+    if (!form) return;
+    var field = function (name) { var f = form.elements[name]; return f ? String(f.value).trim() : ''; };
+
+    // Excel / CSV upload: the server reads the file and the numbers are added to the list.
+    var file = form.querySelector('[data-vehicle-file]');
+    if (file) file.addEventListener('change', function () {
+        if (!file.files.length) return;
+        var result = form.querySelector('[data-vehicle-file-result]'), body = new FormData();
+        body.append('csrfmiddlewaretoken', field('csrfmiddlewaretoken'));
+        body.append('action', 'read_file');
+        body.append('file', file.files[0]);
+        result.textContent = 'Reading the file...';
+        fetch(window.location.href, { method: 'POST', body: body, credentials: 'same-origin' })
+            .then(function (response) { return response.json(); })
+            .then(function (data) {
+                if (data.error) { result.textContent = data.error; return; }
+                var box = form.elements.vehicles, before = numbersIn(box.value);
+                var all = Array.from(new Set(before.concat(data.numbers)));
+                box.value = all.join('\n');
+                box.dispatchEvent(new Event('input'));
+                result.textContent = (all.length - before.length) + ' vehicle number(s) added from the file.';
+            })
+            .catch(function () { result.textContent = 'The file could not be uploaded.'; });
+        file.value = '';
+    });
+
+    var panels = form.querySelectorAll('[data-panel]');
+    if (!panels.length) return;                 // the short set-up form has no steps
+
+    var name = form.elements.name, code = form.elements.code, fleet = form.elements.fleet_size;
+    var vehicles = form.elements.vehicles, checkWith = form.elements.check_vehicle;
+    var editing = name.readOnly, current = Number(form.dataset.step) || 1;
+    var visited = {}, errorStep = Number(form.dataset.errorStep) || 0;
+
+    // ---- Suggestions: a box the user has typed in is left alone --------------------------
+    function suggestCode(text) {
+        var words = text.toUpperCase().replace(/[^A-Z ]+/g, ' ').split(' ').filter(Boolean);
+        if (!words.length) return '';
+        var first = words[0], second = words[1] || '', tries = [];
+        if (words.length > 2) tries.push(first[0] + second[0] + words[2][0]);
+        if (second) tries.push(first[0] + second.slice(0, 2), first.slice(0, 2) + second[0]);
+        tries.push(first.slice(0, 3));
+        'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach(function (letter) { tries.push(first.slice(0, 2) + letter); });
+        return tries.find(function (t) { return t.length === 3 && used.indexOf(t) === -1; }) || '';
+    }
+    function suggest(input, value) {            // "auto" marks a box still holding our suggestion
+        if (input.readOnly || (input.value && input.dataset.auto !== input.value)) return;
+        input.value = value;
+        input.dataset.auto = value;
+    }
+    function problem(input, message) {          // shown under the box, and stops Next
+        input.setCustomValidity(message);
+        var out = form.querySelector('[data-problem="' + input.name + '"]');
+        if (out) out.textContent = message;
+    }
+    function update() {
+        var list = numbersIn(vehicles.value);
+        form.querySelector('[data-key-preview]').textContent = keyFrom(name.value) || 'ACME_CEMENT';
+        suggest(code, suggestCode(name.value));
+        if (!editing) suggest(fleet, list.length ? String(list.length) : '');
+        suggest(checkWith, list.length ? list[0] : '');
+        if (editing) return;
+        var key = keyFrom(name.value);
+        problem(name, taken.indexOf(key) !== -1 ? key + ' already exists or cannot be used.' : '');
+        var typed = code.value.toUpperCase().trim();
+        problem(code, used.indexOf(typed) !== -1 ? typed + ' is already used.' : '');
+    }
+    if (code.value === suggestCode(name.value)) code.dataset.auto = code.value;
+    if (!editing && String(numbersIn(vehicles.value).length) === fleet.value) fleet.dataset.auto = fleet.value;
+    [name, code, vehicles].forEach(function (input) { input.addEventListener('input', update); });
+
+    // ---- Copy settings from an existing project ------------------------------------------
+    var copy = form.querySelector('[data-copy-from]');
+    if (copy) copy.addEventListener('change', function () {
+        var preset = presets[copy.value];
+        if (!preset) return;
+        ['vendor', 'soh_vendor', 'bms_api', 'energy_target', 'temperature_source', 'voltage_source'].forEach(function (key) {
+            form.elements[key].value = preset[key];
+        });
+        form.elements.multi_pack.checked = preset.multi_pack;
+        form.elements.show_type_length.checked = preset.show_type_length;
+        each(form.querySelectorAll('input[name="features"]'), function (box) {
+            box.checked = preset.features.indexOf(box.value) !== -1;
+        });
+        update();
+    });
+
+    // ---- Data check without leaving the step ---------------------------------------------
+    var results = form.querySelector('[data-check-area]'), status = form.querySelector('[data-check-status]');
+    var runButton = form.querySelector('[data-run-check]'), lastChecked = '', running = false;
+    function checkedValues() {
+        return ['name', 'vendor', 'soh_vendor', 'twins_spv', 'bms_api', 'check_vehicle'].map(field).join('|');
+    }
+    function tickFromResults() {
+        var ticked = [];
+        each(results.querySelectorAll('tr[data-feature]'), function (row) {
+            if (!row.dataset.feature || (row.dataset.status !== 'data' && row.dataset.status !== 'partial')) return;
+            var box = form.querySelector('input[name="features"][value="' + row.dataset.feature + '"]');
+            if (!box || box.checked || box.dataset.touched) return;
+            box.checked = true;
+            ticked.push(box.parentElement.textContent.trim());
+        });
+        status.textContent = ticked.length ? 'Ticked in Features from these results: ' + ticked.join(', ') + '.' : '';
+    }
+    function runCheck() {
+        if (running) return;
+        if (!field('name') || !field('vendor')) {
+            status.textContent = 'Enter the project name and vendor in step 1 first.';
+            return;
+        }
+        var body = new FormData(form);
+        body.set('action', 'check_form');
+        running = true;
+        lastChecked = checkedValues();
+        runButton.disabled = true;
+        runButton.classList.add('opacity-50');
+        busy(runButton, true);
+        results.replaceChildren();              // old results would read as the new ones
+        status.textContent = '';
+        fetchCheck(body, 'Checking ' + field('name'))
+            .then(function (found) {
+                results.replaceChildren(found);
+                tickFromResults();
+            })
+            .catch(function (error) {
+                // A stopped check is not started again by itself; a failed one is.
+                if (error.name !== 'AbortError') lastChecked = '';
+                status.textContent = failure(error);
+            })
+            .finally(function () {
+                running = false;
+                runButton.disabled = false;
+                runButton.classList.remove('opacity-50');
+                busy(runButton, false);
+                mark();
+            });
+    }
+    each(form.querySelectorAll('input[name="features"]'), function (box) {
+        box.addEventListener('change', function () { box.dataset.touched = '1'; });
+    });
+    if (results.querySelector('[data-check-results]')) lastChecked = checkedValues();
+
+    // ---- Step marks ----------------------------------------------------------------------
+    function stepDone(step) {
+        if (step === errorStep) return false;
+        if (step === 1) return Array.prototype.every.call(panels[0].querySelectorAll('input, select'),
+            function (input) { return input.validity.valid; });
+        if (step === 3) return !!results.querySelector('[data-check-results]');
+        if (step === 4) return !!form.querySelector('input[name="groups"]:checked');
+        return step === 2;
+    }
+    function mark() {
+        each(form.querySelectorAll('[data-go]'), function (button) {
+            var step = Number(button.dataset.go), badge = button.querySelector('[data-badge]');
+            var seen = step !== 5 && step !== current && (editing || visited[step] || step === errorStep);
+            var done = seen && stepDone(step);
+            badge.textContent = seen ? (done ? '✓' : '!') : step;
+            button.title = seen && !done ? 'Something is missing on this step' : '';
+            badge.classList.toggle('text-green-600', done);
+            badge.classList.toggle('text-amber-600', seen && !done);
+        });
+    }
+
+    // ---- Home page card preview ----------------------------------------------------------
+    function preview() {
+        var color = field('color') || 'indigo';
+        var title = (keyFrom(field('name')) || 'NEW_PROJECT').split('_')
+            .map(function (w) { return w.charAt(0) + w.slice(1).toLowerCase(); }).join(' ');
+        var soh = !!form.querySelector('input[name="features"][value="soh"]:checked');
+        var box = document.getElementById('card-preview');
+        box.replaceChildren(el('h3', 'text-lg font-bold text-gray-800 mb-2 border-l-4 pl-3 border-' + color + '-500', title));
+        var grid = el('div', 'grid grid-cols-2 md:grid-cols-4 gap-3');
+        [['-/' + (field('fleet_size') || '0'), 'Active / Total vehicles', 'text-blue-600'],
+         [soh ? 'N/A' : 'Coming soon', 'Average battery health', 'text-gray-400'],
+         ['N/A', 'Energy consumption rate', 'text-gray-400'],
+         ['N/A | N/A', 'Average / Max fleet temperature', 'text-gray-400']].forEach(function (tile) {
+            var card = el('div', 'bg-white rounded-lg shadow border p-3 text-right');
+            card.append(el('div', 'text-xl font-bold ' + tile[2], tile[0]), el('p', 'text-xs text-gray-500', tile[1]));
+            grid.appendChild(card);
+        });
+        box.appendChild(grid);
+    }
+
+    function ticked(group) {
+        return Array.prototype.map.call(form.querySelectorAll('input[name="' + group + '"]:checked'),
+            function (box) { return box.parentElement.textContent.trim(); }).join(', ');
+    }
+    function review() {
+        var list = document.getElementById('review');
+        list.textContent = '';
+        [['Project name', field('name')], ['Code', field('code').toUpperCase()], ['Vendor', field('vendor')],
+         ['Number of vehicles', field('fleet_size')], ['Features', ticked('features') || 'None'],
+         ['Coming soon pages', ticked('coming_soon') || 'None'],
+         ['User groups', ticked('groups') || 'None selected'],
+         ['Depots to add', String(field('depots').split(/[\n,;]+/).filter(function (v) { return v.trim(); }).length)],
+         ['Vehicle numbers to add', String(numbersIn(vehicles.value).length)]
+        ].forEach(function (row) {
+            var box = el('div', '');
+            box.append(el('dt', 'text-gray-400 text-xs', row[0]), el('dd', 'text-gray-800', row[1] || 'Not filled in'));
+            list.appendChild(box);
+        });
+        preview();
+    }
+
+    // ---- Moving between steps ------------------------------------------------------------
+    function show(step) {
+        current = Math.min(Math.max(step, 1), panels.length);
+        visited[current] = true;
+        each(panels, function (panel) { panel.hidden = Number(panel.dataset.panel) !== current; });
+        each(form.querySelectorAll('[data-go]'), function (button) {
+            var active = Number(button.dataset.go) === current;
+            ['bg-blue-600', 'text-white', 'border-blue-600'].forEach(function (c) { button.classList.toggle(c, active); });
+            button.classList.toggle('text-gray-600', !active);
+        });
+        form.elements.step.value = current;
+        form.querySelector('[data-back]').hidden = current === 1;
+        form.querySelector('[data-next]').hidden = current === panels.length;
+        // Editing can be saved from any step; a new project is added from the last one.
+        form.querySelector('[data-save]').hidden = current !== panels.length && !editing;
+        mark();
+        if (current === panels.length) review();
+        if (current === 3 && field('name') && field('vendor') && checkedValues() !== lastChecked) runCheck();
+    }
+
+    form.addEventListener('click', function (event) {
+        var go = event.target.closest('[data-go]');
+        if (go) return show(Number(go.dataset.go));
+        if (event.target.closest('[data-back]')) return show(current - 1);
+        if (event.target.closest('[data-run-check]')) { event.preventDefault(); return runCheck(); }
+        if (event.target.closest('[data-next]')) {
+            var missing = Array.prototype.find.call(panels[current - 1].querySelectorAll('input, select'),
+                function (input) { return !input.checkValidity(); });
+            if (missing) return missing.reportValidity();
+            show(current + 1);
+        }
+    });
+    form.addEventListener('keydown', function (event) {
+        // Enter in a box must not submit the whole form from a middle step.
+        if (event.key === 'Enter' && event.target.tagName === 'INPUT') event.preventDefault();
+    });
+
+    // ---- Draft, kept in this browser -----------------------------------------------------
+    var BOXES = ['name', 'code', 'vendor', 'fleet_size', 'color', 'soh_vendor', 'twins_spv', 'energy_target',
+                 'bms_api', 'temperature_source', 'voltage_source', 'vehicles', 'depots', 'check_vehicle'];
+    var saveButton = form.querySelector('[data-save-draft]'), banner = form.querySelector('[data-draft-banner]');
+    if (saveButton) saveButton.addEventListener('click', function () {
+        var said = form.querySelector('[data-draft-status]');
+        if (!field('name')) { said.textContent = 'Enter a project name first.'; return; }
+        var draft = { step: current, name: field('name'), values: {}, checked: [] };
+        BOXES.forEach(function (key) { draft.values[key] = form.elements[key].value; });
+        each(form.querySelectorAll('input[type="checkbox"]:checked'), function (box) {
+            draft.checked.push(box.name + ':' + box.value);
+        });
+        try { localStorage.setItem(DRAFT, JSON.stringify(draft)); said.textContent = 'Draft saved in this browser.'; }
+        catch (e) { said.textContent = 'This browser does not allow saving drafts.'; }
+    });
+    var draft = !editing && !name.value && savedDraft();
+    if (draft && banner) {
+        banner.hidden = false;
+        banner.querySelector('[data-draft-name]').textContent = draft.name;
+        banner.querySelector('[data-draft-use]').addEventListener('click', function () {
+            BOXES.forEach(function (key) { form.elements[key].value = draft.values[key] || ''; });
+            each(form.querySelectorAll('input[type="checkbox"]'), function (box) {
+                box.checked = draft.checked.indexOf(box.name + ':' + box.value) !== -1;
+            });
+            banner.hidden = true;
+            update();
+            show(draft.step);
+        });
+        banner.querySelector('[data-draft-drop]').addEventListener('click', function () {
+            localStorage.removeItem(DRAFT);
+            banner.hidden = true;
+        });
+    }
+
+    update();
+    show(current);
+})();
+</script>

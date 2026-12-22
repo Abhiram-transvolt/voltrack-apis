@@ -263,7 +263,7 @@
                 </div>
             </div>
 
-            {% if spv == "NAGPUR" or spv == "UMT" or spv == "MBMT" %}
+            {% if multi_pack %}
                 <!-- Pack Data button -->
                 <div class="ml-auto">
                     <button id="packDataBtn"
@@ -289,7 +289,7 @@
         <div id="highlightSummaryContainer" class="flex flex-wrap gap-2"></div>
     </div>
 
-    {% if spv == "NAGPUR" or spv == "UMT" or spv == "MBMT" %}
+    {% if multi_pack %}
     <!-- ── Pack-wise Charts (initially hidden dropdown) ── -->
     <div id="packSection"
         class="hidden bg-white rounded-xl border shadow-lg p-4 space-y-4 transition-all duration-300 ease-out opacity-0"
@@ -568,7 +568,7 @@
         </div>
     </div>
 
-    {% if spv == "NAGPUR" or spv == "UMT" or spv == "MBMT" %}
+    {% if multi_pack %}
     <!-- ── Pack-wise V/C Charts (initially hidden dropdown) ── -->
     <div id="packVCSection"
         class="hidden bg-white rounded-xl border shadow-lg p-4 space-y-4 transition-all duration-300 ease-out opacity-0"

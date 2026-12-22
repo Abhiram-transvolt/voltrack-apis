@@ -12,6 +12,7 @@ from collections import Counter
 import math
 
 from dashboard.export_safety import download_unavailable, safe_text
+from dashboard.spv_registry import DEFAULT_VOLTAGE_LIMITS, config_for
 
 logger = logging.getLogger(__name__)
 
@@ -33,16 +34,12 @@ def get_voltage_thresholds(spv):
     Returns:
         dict: Contains 'over_threshold' and 'under_threshold' voltages
     """
-    if spv == 'STAR_CEMENT':
-        return {
-            'over_threshold': 675,
-            'under_threshold': 565
-        }
-    else:
-        return {
-            'over_threshold': 700,
-            'under_threshold': 614
-        }
+    config = config_for(spv)
+    over, under = config.voltage_limits if config else DEFAULT_VOLTAGE_LIMITS
+    return {
+        'over_threshold': over,
+        'under_threshold': under
+    }
 
 
 def classify_vehicle_voltage(record, thresholds):

@@ -2,20 +2,14 @@ import requests
 from django.conf import settings
 from typing import Optional, Dict, Any
 import logging
+from dashboard.spv_registry import derived, SPV_REGISTRY
 
 logger = logging.getLogger(__name__)
 
 
 # SPV -> vendor for the /analytics/daily-soh endpoints. Keys are upper-cased
 # project codes as stored in the session.
-SOH_PROJECT_VENDOR_MAP = {
-    'ULTRATECH': 'intangles',
-    'NAGPUR': 'eka',
-    'MBMT': 'eka',
-    'UMT': 'eka',
-    'STAR_CEMENT': 'propel',
-    'JINDAL_STEEL_CEMENT': 'qucev',
-}
+SOH_PROJECT_VENDOR_MAP = derived(lambda: {spv: c.soh_api_vendor or c.soh_vendor for spv, c in SPV_REGISTRY.items()})
 SOH_DEFAULT_VENDOR = 'intangles'
 
 

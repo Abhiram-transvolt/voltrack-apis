@@ -465,7 +465,7 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
                     <col style="width:170px">
                     <col style="width:96px">
                     <col style="width:96px">
-                    {% if spv == 'NAGPUR' %}<col style="width:104px">{% endif %}
+                    {% if dtc_extra_column %}<col style="width:104px">{% endif %}
                     <col style="width:144px">
                     <col style="width:144px">
                     <col style="width:108px">
@@ -478,7 +478,7 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
                         <th class="px-3 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide whitespace-nowrap" title="Unified DTC code from the DTC catalogue">DTC Code</th>
                         <th class="px-3 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('sev')">Severity <span class="sort-icon opacity-30">⇅</span></th>
                         <th class="px-3 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('system')">System <span class="sort-icon opacity-30">⇅</span></th>
-                        {% if spv == 'NAGPUR' %}<th class="px-3 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide whitespace-nowrap">Subsystem</th>{% endif %}
+                        {% if dtc_extra_column %}<th class="px-3 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide whitespace-nowrap">Subsystem</th>{% endif %}
                         <th class="px-3 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('first')">First Occ <span class="sort-icon opacity-30">⇅</span></th>
                         <th class="px-3 py-2 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('last')">Last Occ <span class="sort-icon opacity-30">⇅</span></th>
                         <th class="px-3 py-2 text-center text-[11px] font-medium text-gray-500 uppercase tracking-wide cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap" onclick="sortTable('count')"><span id="occHeaderLabel" title="Each session is one continuous run of the alarm">Sessions</span> <span class="sort-icon opacity-30">⇅</span></th>
@@ -486,7 +486,7 @@ body.theme-dark .chart-loading{background:rgba(15,23,42,.65);}
                 </thead>
                 <tbody class="divide-y divide-gray-100" id="alertsTbody">
                     <tr id="loadingRow">
-                        <td colspan="{% if spv == 'NAGPUR' %}10{% else %}9{% endif %}" class="px-6 py-10 text-center text-blue-500 text-sm animate-pulse">Building alarm summary…</td>
+                        <td colspan="{% if dtc_extra_column %}10{% else %}9{% endif %}" class="px-6 py-10 text-center text-blue-500 text-sm animate-pulse">Building alarm summary…</td>
                     </tr>
                 </tbody>
             </table>
@@ -710,7 +710,7 @@ const NO_DATA = {{ no_data|yesno:"true,false" }};
 // Every project shows the unified DTC code (from the DTC catalogue). NAGPUR gets one extra
 // column (Subsystem); every other project has none. The vendor's own code is never shown.
 const SPV = "{{ spv|escapejs }}";
-const IS_NAGPUR = SPV === 'NAGPUR';
+const IS_NAGPUR = {{ dtc_extra_column|yesno:'true,false' }};   // projects with the extra column
 // Rows, the alarm filter cards and the events request are keyed by `code` (the unified DTC code). The
 // vendor's own code is not even sent to the browser. (HIDE_DTC_COL really means "no Subsystem column".)
 const HIDE_DTC_COL = !IS_NAGPUR;

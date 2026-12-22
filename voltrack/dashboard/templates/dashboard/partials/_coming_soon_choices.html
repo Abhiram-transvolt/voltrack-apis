@@ -1,0 +1,13 @@
+<fieldset class="text-sm" data-soon>
+    <legend class="text-gray-700 font-medium mb-1">Pages to show as "Coming soon"</legend>
+    <p class="text-xs text-gray-400 mb-2">
+        A ticked page shows "Coming soon" for this project only.
+        <button type="button" data-soon-all class="ml-2 text-blue-600 underline">Tick all</button>
+        <button type="button" data-soon-none class="ml-2 text-blue-600 underline">Clear</button>
+    </p>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+        {% for value, label in soon_pages %}
+        <label class="inline-flex items-center gap-2"><input type="checkbox" name="coming_soon" value="{{ value }}" {% if value in form.coming_soon %}checked{% endif %}> {{ label }}</label>
+        {% endfor %}
+    </div>
+</fieldset>

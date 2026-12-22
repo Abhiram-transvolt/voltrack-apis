@@ -12,6 +12,7 @@ from django.http import HttpResponse
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
 
+from dashboard.spv_registry import config_for
 from vehicle.alarm_types import alarm_label
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
 
@@ -218,11 +219,12 @@ def fetch_intervention_logs_by_vehicle(start_date_str, end_date_str):
 
 @login_required
 def vehicle_soc_jumps_and_drops(request):
-    vendor = "intangles"
+    spv = request.session.get("selected_project", "ULTRATECH")
+    config = config_for(spv)
+    vendor = (config and config.soc_jumps_vendor) or "intangles"
     start_date = request.GET.get("start_date", "").strip()
     end_date = request.GET.get("end_date", "").strip()
     registration_number = request.GET.get("registration_number", "").strip()
-    spv = request.session.get("selected_project", "ULTRATECH")
     event_type = request.GET.get("event_type", "").strip()
     export_csv = request.GET.get("export_csv", "")
 

@@ -39,16 +39,17 @@ from typing import IO, Iterable
 
 import requests
 from django.conf import settings
+from dashboard.spv_registry import derived, SPV_REGISTRY, projects_with
 
 logger = logging.getLogger(__name__)
 
 # ── Contract constants ──────────────────────────────────────────────────────
 DATASETS = ("location", "bms")
 
-VENDORS = frozenset({"eka", "intangles", "propel", "iplt", "eim"})
-SPVS = frozenset({
-    "nagpur", "mbmt", "umt", "ultratech", "vecv", "star_cement", "jm_baxi", "gti",
-})
+SPVS = derived(lambda: set(spv.lower() for spv in projects_with("raw_data_dump")))
+# "iplt" is a second Ultratech feed that no project lists as its main vendor.
+VENDORS = derived(lambda: set({"iplt"} | {SPV_REGISTRY[spv].vendor for spv in projects_with("raw_data_dump")}
+                    | {SPV_REGISTRY[spv].soh_vendor for spv in projects_with("raw_data_dump")}))
 
 # Job lifecycle. Anything not terminal = still running (keep polling).
 RUNNING_STATES = frozenset({"QUEUED", "RUNNING"})

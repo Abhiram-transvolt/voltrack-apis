@@ -12,6 +12,7 @@ from django.conf import settings
 from django.core.cache import cache
 
 from ..vendor_spv_list import VENDOR_SPV_LIST
+from dashboard.spv_registry import SPV_REGISTRY
 
 logger = logging.getLogger(__name__)
 
@@ -226,17 +227,7 @@ def fetch_active_vehicle_kpi(**params):
     vendors = api_response.get("vendors", {})
 
     # Initialize all required keys
-    result = {
-        "mbmt": 0,
-        "umt": 0,
-        "vecv": 0,
-        "ultratech": 0,
-        "star_cement": 0,
-        "nagpur": 0,
-        "gti": 0,
-        "jm_baxi": 0,
-        "jindal_steel_cement": 0,
-    }
+    result = {spv.lower(): 0 for spv in SPV_REGISTRY}
 
     # One authoritative vendor per project (VENDOR_SPV_LIST, same mapping
     # already used for the SOH/efficiency KPIs) rather than summing or

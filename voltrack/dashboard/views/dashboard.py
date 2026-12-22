@@ -11,16 +11,53 @@ from ..services.dashboard_cache_service import (
     format_display_ts,
     TOTAL_VEHICLE_COUNTS,
 )
+from dashboard.spv_registry import derived, SPV_REGISTRY, display_title, has_feature, home_order
+from dashboard.project_routing import project_to_slug
 
 
 logger = logging.getLogger(__name__)
 
-PROJECTS = ["ULTRATECH", "MBMT", "UMT", "NAGPUR", "VECV", "STAR_CEMENT", "GTI", "JM_BAXI", "JINDAL_STEEL_CEMENT"]
+PROJECTS = derived(lambda: home_order())
 
 # Only one on-demand refresh in flight per worker process at a time - avoids
 # piling up N parallel Twins/SOH/efficiency API fan-outs if several requests
 # land in the same empty-cache window.
 _refresh_lock = threading.Lock()
+
+
+def project_cards(context):
+    """One entry per project for the home page, built from the registry and the cached KPIs."""
+    stale = context.get("stale_since") or {}
+    cards = []
+    for spv in home_order():
+        config = SPV_REGISTRY[spv]
+
+        def value(field):
+            return (context.get(field) or {}).get(spv)
+
+        def stale_at(field):
+            return (stale.get(field) or {}).get(spv)
+
+        cards.append({
+            "key": spv,
+            "slug": project_to_slug(spv),
+            "title": display_title(spv),
+            "side_label": config.side_label or spv.replace("_", " "),
+            "color": config.color,
+            "has_soh": has_feature(spv, "soh") and "soh" not in config.coming_soon,
+            "has_temperature": config.temperature_reported,
+            "soon": {page: True for page in config.coming_soon},
+            "active": value("active_vehicle_counts"),
+            "total": value("total_vehicle_counts"),
+            "soh": value("average_soh_values"),
+            "efficiency": value("average_efficiency_values"),
+            "temperature": value("project_temperatures") or {},
+            "stale_active": stale_at("active_vehicle_counts"),
+            "stale_soh": stale_at("average_soh_values"),
+            "stale_efficiency": stale_at("average_efficiency_values"),
+            "stale_temperature": stale_at("project_temperatures"),
+        })
+    return cards
 
 
 @login_required
@@ -65,6 +102,7 @@ def dashboard(request):
     context = dict(context)
     context["last_updated_display"] = format_display_ts(context.get("last_updated"))
     context["stale_count"] = len(context.get("stale_fields") or [])
+    context["project_cards"] = project_cards(context)
 
     return render(request, "dashboard/dashboard.html", context)
 

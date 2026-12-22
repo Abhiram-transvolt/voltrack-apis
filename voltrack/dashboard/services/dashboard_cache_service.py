@@ -11,27 +11,18 @@ from ..services.dashboard_kpi_services import (
     fetch_average_soh_kpi,
     fetch_avg_efficiency_kpi,
 )
+from dashboard.spv_registry import derived, SPV_REGISTRY
 
 logger = logging.getLogger(__name__)
 
-projects = ['ULTRATECH', 'MBMT', 'UMT', 'NAGPUR', 'VECV', 'STAR_CEMENT', 'GTI', 'JM_BAXI', 'JINDAL_STEEL_CEMENT']
+projects = derived(lambda: list(SPV_REGISTRY))
 
 # Total fleet size per project — the denominator shown in the "Active / Total
 # vehicles" KPI card. This is fixed fleet capacity (contracted/rostered
 # vehicle count), not something any live API reports, so it lives here as a
 # single source of truth instead of being hardcoded per-project in the
-# dashboard template. Update here when a project's fleet size changes.
-TOTAL_VEHICLE_COUNTS = {
-    'ULTRATECH': 70,
-    'MBMT': 57,
-    'UMT': 20,
-    'NAGPUR': 250,
-    'VECV': 65,
-    'STAR_CEMENT': 5,
-    'JM_BAXI': 36,
-    'GTI': 30,
-    'JINDAL_STEEL_CEMENT': 25,
-}
+# dashboard template. Set a project's fleet_size in dashboard/spv_registry.py.
+TOTAL_VEHICLE_COUNTS = derived(lambda: {spv: c.fleet_size for spv, c in SPV_REGISTRY.items()})
 
 
 # Live cache key timeout: 3 hours (10800s) — comfortably longer than the 2-hour

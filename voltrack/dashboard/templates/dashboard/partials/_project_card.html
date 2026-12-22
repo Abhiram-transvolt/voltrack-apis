@@ -1,0 +1,161 @@
+{% comment %}One project's row on the home page. `card` comes from views.dashboard.project_cards;
+which projects appear, their order and colour are set in dashboard/spv_registry.py.{% endcomment %}
+  <div class="mb-6 flex items-stretch gap-4">
+    <div class="hidden md:flex w-10 rounded-lg bg-{{ card.color }}-50 border border-{{ card.color }}-200 items-center justify-center p-1">
+      <span class="text-sm font-bold tracking-[0.14em] text-{{ card.color }}-700"
+        style="writing-mode: vertical-rl; transform: rotate(180deg);">{{ card.side_label }}</span>
+    </div>
+    <div class="flex-1">
+      <h2 class="md:hidden text-2xl font-bold text-gray-800 mb-3 border-l-4 border-{{ card.color }}-500 pl-3">
+        {{ card.title }}
+      </h2>
+      <div class="grid grid-cols-1 {% if show_efficiency_kpi %}md:grid-cols-4{% else %}md:grid-cols-3{% endif %} gap-4">
+
+        <!-- Total Count -->
+        <a href="/{{ card.slug }}{% url 'vehicle:vehicle_timestamps' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          {% if card.soon.timestamps %}{% include 'dashboard/partials/_soon_tile.html' %}{% else %}
+          <div class="text-right text-blue-600 mb-1">
+            {% if card.active %}<span class="text-4xl font-bold">{{ card.active }}</span><span
+              class="text-2xl font-normal text-gray-400">/{{ card.total }}</span>{% else %}<span class="text-4xl font-bold text-gray-400">N/A</span>{% endif %}
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Active / Total vehicles
+          </p>
+          {% endif %}
+          {% include "dashboard/partials/_stale_marker.html" with stale_at=card.stale_active %}
+        </a>
+
+        <!-- Average SOH -->
+        <a href="/{{ card.slug }}{% url 'battery:health_overview' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          {% if card.soon.soh %}{% include 'dashboard/partials/_soon_tile.html' %}{% elif card.soh %}
+          <div class="text-3xl font-bold text-green-600 mb-1 text-right">
+            {{ card.soh|floatformat:-1 }}%
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Average battery health
+          </p>
+          {% elif card.has_soh %}
+          <div class="text-3xl font-bold text-gray-400 mb-1 text-right">N/A</div>
+          <p class="text-xs text-gray-500 text-right">
+            Average battery health
+          </p>
+          {% else %}
+          <!-- SoH is not reported by the vendor telematics for this fleet yet, so
+               explain the gap instead of showing a bare N/A. -->
+          <div class="flex justify-end mb-1">
+            <span
+              class="text-[10px] font-semibold uppercase tracking-wide text-blue-600 bg-blue-50 border border-blue-200 rounded-full px-2 py-0.5">Coming
+              soon</span>
+          </div>
+          <div class="text-sm font-semibold text-gray-400 mb-1 text-right">
+            Parameter not available
+          </div>
+          <p class="text-xs text-gray-400 text-right">
+            Battery health is not reported for this fleet yet
+          </p>
+          {% endif %}
+          {% include "dashboard/partials/_stale_marker.html" with stale_at=card.stale_soh %}
+        </a>
+
+        {% if show_efficiency_kpi %}
+        <!-- Average Energy Efficiency -->
+        <a href="/{{ card.slug }}{% url 'battery:energy_consumption' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          {% if card.soon.energy %}{% include 'dashboard/partials/_soon_tile.html' %}{% else %}
+          <div class="text-3xl font-bold {% if card.efficiency %}text-purple-600{% else %}text-gray-400{% endif %} mb-1 text-right">
+            {% if card.efficiency %}{{ card.efficiency|floatformat:-2 }}
+            <span class="text-base font-medium">kWh/km</span>{% else %}N/A{% endif %}
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Energy consumption rate
+          </p>
+          {% endif %}
+          {% include "dashboard/partials/_stale_marker.html" with stale_at=card.stale_efficiency %}
+        </a>
+        {% endif %}
+
+        <!-- Average Fleet Temperature -->
+        <a href="/{{ card.slug }}{% url 'vehicle:vehicle_fleet_high_temperature' %}"
+          class="group block bg-white rounded-lg shadow border p-4 hover:shadow-md transition-shadow">
+          <div class="kpi-card-loader" aria-hidden="true">
+            <div class="kpi-card-loader-spinner"></div>
+          </div>
+          <i data-lucide="arrow-up-right"
+            class="absolute top-2 right-2 w-4 h-4 text-slate-400 opacity-0 translate-x-0.5 -translate-y-0.5 transition-all duration-200 group-hover:opacity-100 group-hover:text-blue-600 group-hover:translate-x-0 group-hover:translate-y-0"></i>
+          <div class="flex justify-end mb-2">
+            <span class="text-xs text-slate-500 group-hover:text-blue-600 transition-colors">Details</span>
+          </div>
+          {% if not card.has_temperature %}
+          <!-- The vendor sends no battery temperature for this fleet yet; explain it like battery health. -->
+          <div class="flex justify-end mb-1">
+            <span
+              class="text-[10px] font-semibold uppercase tracking-wide text-blue-600 bg-blue-50 border border-blue-200 rounded-full px-2 py-0.5">Coming
+              soon</span>
+          </div>
+          <div class="text-sm font-semibold text-gray-400 mb-1 text-right">
+            Parameter not available
+          </div>
+          <p class="text-xs text-gray-400 text-right">
+            Temperature is not reported for this fleet yet
+          </p>
+          {% elif card.soon.high_temp %}{% include 'dashboard/partials/_soon_tile.html' %}{% else %}
+          <div class="text-[25px] font-bold mb-1 text-right">
+            <!-- AVG -->
+            <span class="
+        {% if not card.temperature.avg %}text-gray-400
+        {% elif card.temperature.avg > 50 %}text-red-700
+        {% elif card.temperature.avg > 40 %}text-red-600
+        {% elif card.temperature.avg > 35 %}text-amber-500
+        {% else %}text-blue-500
+        {% endif %}
+    ">
+              {% if card.temperature.avg %}{{ card.temperature.avg|floatformat:1 }}{% else %}N/A{% endif %}
+            </span>
+            <span class="text-gray-400 mx-1">|</span>
+            <!-- MAX -->
+            <span class="
+        {% if not card.temperature.max %}text-gray-400
+        {% elif card.temperature.max > 50 %}text-red-700
+        {% elif card.temperature.max > 40 and card.temperature.max <= 50 %}text-red-600
+        {% elif card.temperature.max > 35 and card.temperature.max <= 40 %}text-amber-500
+        {% else %}text-blue-500
+        {% endif %}
+    ">
+              {% if card.temperature.max %}{{ card.temperature.max|floatformat:1 }}{% else %}N/A{% endif %}
+            </span>
+          </div>
+          <p class="text-xs text-gray-500 text-right">
+            Average / Max fleet temperature
+          </p>
+          {% endif %}
+          {% include "dashboard/partials/_stale_marker.html" with stale_at=card.stale_temperature %}
+        </a>
+      </div>
+    </div>
+  </div>

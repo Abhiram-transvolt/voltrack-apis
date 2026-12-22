@@ -9,6 +9,7 @@ from .views.api_vehicle_info import vehicle_info
 from .views.administration.active_users import active_users
 from .views.administration.action_log import user_action_log
 from .views.administration.email_recipients import email_recipients
+from .views.administration.project_onboarding import project_onboarding
 from .views.administration.manage_users import (
     manage_users,
     toggle_user_active,
@@ -154,6 +155,7 @@ urlpatterns = [
     # Administration
     path("administration/active-users/", active_users, name="active_users"),
     path("administration/email-recipients/", email_recipients, name="email_recipients"),
+    path("administration/onboard-project/", project_onboarding, name="project_onboarding"),
     path("administration/manage-users/", manage_users, name="manage_users"),
     path("administration/manage-users/<int:user_id>/update-profile/", update_user_profile, name="update_user_profile"),
     path("administration/manage-users/<int:user_id>/set-group/", set_user_group, name="set_user_group"),

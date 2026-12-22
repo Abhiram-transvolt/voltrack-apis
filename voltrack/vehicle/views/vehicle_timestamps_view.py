@@ -9,6 +9,7 @@ from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 
 from dashboard.models import Vehicle
+from dashboard.spv_registry import config_for, twins_spv_for
 
 logger = logging.getLogger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
@@ -24,23 +25,11 @@ def vehicle_timestamps_view(request):
     # Vehicle Type / Length are only meaningful (and only populated in the
     # Vehicle master) for these projects -- hide the columns entirely rather
     # than show them full of "-" everywhere else.
-    show_type_length_columns = bool(selected_spv) and selected_spv.upper() in {"MBMT", "UMT", "NAGPUR", "VECV"}
+    config = config_for(selected_spv)
+    show_type_length_columns = bool(config and config.show_type_length)
 
-    # Map SPV to Vendor
-    vendor_spv_map = {
-        'eka': ['MBMT', 'UMT', 'NAGPUR'],
-        'intangles': ['MBMT', 'UMT', 'ULTRATECH', 'VECV'],
-        'propel': ['STAR_CEMENT'],
-        'eim': ['JM_BAXI', 'GTI'],
-        'qucev': ['JINDAL_STEEL_CEMENT'],
-    }
-    
-    possible_vendors = []
-    if selected_spv:
-        spv_upper = selected_spv.upper()
-        for v, spvs in vendor_spv_map.items():
-            if spv_upper in spvs:
-                possible_vendors.append(v)
+    # Which vendors report this project (dashboard/spv_registry.py)
+    possible_vendors = list(config.timestamp_vendors or (config.vendor,)) if config else []
     
     # Get filter parameters
     filter_reg_no = request.GET.get("registration_number", "").strip()
@@ -49,7 +38,7 @@ def vehicle_timestamps_view(request):
     
     selected_vendor = request.GET.get("vendor", "").strip()
     if not selected_vendor:
-        if selected_spv and selected_spv.upper() in ['MBMT', 'UMT']:
+        if config and len(config.timestamp_vendors) > 1:    # several feeds: start on one
             selected_vendor = "intangles"
         else:
             selected_vendor = "both"
@@ -78,7 +67,7 @@ def vehicle_timestamps_view(request):
             api_params = {}
             api_params['vendor'] = v
             if selected_spv:
-                api_params['spv'] = selected_spv.lower()
+                api_params['spv'] = twins_spv_for(selected_spv)
                 
             # settings.TWINS_API_URL is always *present* (set from an env var
             # in settings.py) but is None whenever that env var isn't set --

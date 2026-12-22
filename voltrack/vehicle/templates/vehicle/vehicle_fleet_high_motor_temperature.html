@@ -314,7 +314,8 @@
         const canvas = document.getElementById('tempChart');
         if (!canvas || !chartLabels.length) return;
 
-        const width = Math.max(500, chartLabels.length * 44);
+        // At least as wide as the card; wider (and scrollable) only when there are many bars.
+        const width = Math.max(500, chartLabels.length * 44, Math.floor(canvas.closest('[style*="overflow-x"]').clientWidth));
         canvas.width = width;
         canvas.style.width = width + 'px';
         canvas.height = 340;
