@@ -18,7 +18,7 @@ from battery.config.config import (
     columns_for as _columns_for,
 )
 from dashboard.services.rbacService import RBACService
-from dashboard.spv_registry import bms_api_for, projects_where, twins_spv_for
+from dashboard.spv_registry import bms_api_for, config_for, projects_where, twins_spv_for
 from vehicle.alarm_types import alarm_label
 
 logger = logging.getLogger(__name__)
@@ -682,10 +682,15 @@ def battery_temp_vs_soc_api(request):
         motor_torque      = []
         if not pack_chart_mode:
             try:
-                mcu_raw = fetch_mcu_raw_parsed(vendor, spv, reg, date, columns=[
-                    "registration_number", "gps_time", "event_datetime", "vendor", "spv",
-                    "motor_temperature", "motor_power", "motor_torque",
-                ], cursor=cursor)
+                if config_for(spv) and config_for(spv).motor_temp_daily:
+                    # No raw motor readings for this fleet: same daily-maximum source as the Motor Temp vs Time page.
+                    from vehicle.views.vehicle_motor_temp_vs_time import fetch_daily_motor_temperature
+                    mcu_raw = fetch_daily_motor_temperature(vendor, spv, reg, date)
+                else:
+                    mcu_raw = fetch_mcu_raw_parsed(vendor, spv, reg, date, columns=[
+                        "registration_number", "gps_time", "event_datetime", "vendor", "spv",
+                        "motor_temperature", "motor_power", "motor_torque",
+                    ], cursor=cursor)
                 mcu_records = mcu_raw.get("data", [])
                 mcu_records = sorted(
                     mcu_records,
@@ -760,7 +765,9 @@ def battery_temp_vs_soc_api(request):
         chart_current    = series["chart_current"]
 
         if not chart_timestamps:
-            return JsonResponse({"error": "No valid timestamps in data"}, status=404)
+            # Rows came back but none can be placed on a timeline: the same as having no data that day.
+            return JsonResponse({"success": True, "stats": None, "has_more": False, "next_cursor": None,
+                                 "chart_timestamps": []})
 
         valid_temps = [t for t in chart_temp_high if t is not None]
         valid_soc   = [s for s in chart_soc       if s is not None]

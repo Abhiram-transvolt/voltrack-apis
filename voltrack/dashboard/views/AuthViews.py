@@ -7,6 +7,7 @@ from django.views.decorators.csrf import csrf_protect
 from django.contrib.auth.models import User
 from django.conf import settings
 from django.core.cache import cache
+from django.utils.http import url_has_allowed_host_and_scheme
 import logging
 import time
 from ..services.microsoftAuth import microsoft_auth_service
@@ -269,7 +270,8 @@ def login_view(request):
                 )
 
                 next_url = request.GET.get("next")
-                if next_url:
+                if next_url and url_has_allowed_host_and_scheme(
+                        next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
                     return redirect(next_url)
                 else:
                     return redirect("dashboard:dashboard")
