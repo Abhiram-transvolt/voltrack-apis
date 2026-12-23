@@ -20,6 +20,9 @@ class VehicleSuggester {
             apiEndpoint: `${basePath}api/vehicle-suggestions/`,
             validationEndpoint: `${basePath}api/validate-vehicle-number/`,
             vehicleInfoEndpoint: `${basePath}api/vehicle-info/`,
+            otherProjectsEndpoint: `${basePath}api/vehicle-other-projects/`,
+            otherProjectsMinChars: 6,
+            otherProjectsCacheMs: 60000,
             minChars: 1,
             debounceMs: 150,
             maxSuggestions: 10,
@@ -328,9 +331,85 @@ class VehicleSuggester {
             }
             // No match at all.
             this.setInputValid(input, false);
-            this.showInvalidMessage(input, `"${val}" is not a valid vehicle in this project.`);
-            return false;
+            return this.offerOtherProject(input, val).then(found => {
+                if (!found) this.showInvalidMessage(input, `"${val}" is not a valid vehicle in this project.`);
+                return false;
+            });
         });
+    }
+
+    // The number may belong to another project the user can open: offer a one-click switch.
+    // Returns Promise<boolean>: true when the offer is shown (so no plain "not valid" message).
+    offerOtherProject(input, val) {
+        if (input.getAttribute('data-project')) return Promise.resolve(false);   // pinned to one project
+        // Only a complete number can match another project's vehicle; skip half-typed values.
+        if (val.length < this.options.otherProjectsMinChars) return Promise.resolve(false);
+
+        // One call per number: blur and submit often ask for the same value within moments.
+        this._otherProjectsCache = this._otherProjectsCache || new Map();
+        const cached = this._otherProjectsCache.get(val);
+        let lookup;
+        if (cached && Date.now() - cached.at < this.options.otherProjectsCacheMs) {
+            lookup = cached.promise;
+        } else {
+            const params = new URLSearchParams({ registration_number: val });
+            lookup = fetch(`${this.options.otherProjectsEndpoint}?${params}`, { credentials: 'same-origin', cache: 'no-store' })
+                .then(r => {
+                    if (!r.ok) console.warn('[vehicle switch] lookup failed with HTTP', r.status, '- is the server running the latest code?');
+                    return r.json();
+                })
+                .then(data => (data && data.success && data.projects) || [])
+                .catch(() => { this._otherProjectsCache.delete(val); return []; });   // a failure is not remembered
+            this._otherProjectsCache.set(val, { at: Date.now(), promise: lookup });
+        }
+        return lookup.then(projects => {
+            if ((input.value || '').trim().toUpperCase() !== val) return false;   // edited meanwhile
+            if (!projects.length) return false;
+            this.showSwitchOffer(input, val, projects);
+            return true;
+        });
+    }
+
+    showSwitchOffer(input, val, projects) {
+        this.showInvalidMessage(input, '');
+        const msg = input._vsErrorEl;
+        msg.textContent = '';
+        const lead = document.createElement('span');
+        lead.textContent = `${val} is not in this project. It is in `;
+        msg.appendChild(lead);
+        projects.forEach((p, i) => {
+            if (i) msg.appendChild(document.createTextNode(' '));
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = `Switch to ${p.label}`;
+            btn.style.cssText = 'margin-left:4px;padding:2px 8px;border-radius:6px;border:1px solid #2563eb;' +
+                'background:#2563eb;color:#fff;font-size:12px;font-weight:600;cursor:pointer;';
+            btn.addEventListener('mousedown', e => e.preventDefault());   // keep the input from losing focus first
+            btn.addEventListener('click', () => this.switchProjectAndRun(input, val, p));
+            msg.appendChild(btn);
+        });
+    }
+
+    // Open this same page in the other project, with the form's values (the vehicle included).
+    switchProjectAndRun(input, val, project) {
+        const base = this.getApiBasePath();                       // e.g. "/ultratech/"
+        const target = `/${project.slug}/`;
+        const form = input.closest('form');
+        let path = (form && form.getAttribute('action')) || window.location.pathname;
+        if (path.startsWith('http')) { try { path = new URL(path).pathname; } catch (_) {} }
+        if (base !== '/' && path.startsWith(base)) path = target + path.slice(base.length);
+        else if (base === '/') path = target + path.replace(/^\//, '');
+
+        const params = new URLSearchParams();
+        if (form) {
+            new FormData(form).forEach((v, k) => {
+                if (typeof v === 'string' && k !== 'csrfmiddlewaretoken' && v !== '') params.set(k, v);
+            });
+        } else {
+            new URLSearchParams(window.location.search).forEach((v, k) => params.set(k, v));
+        }
+        params.set(input.getAttribute('name') || 'registration_number', val);
+        window.location.href = path + (params.toString() ? '?' + params.toString() : '');
     }
 
     validateOnBlur(input) {
@@ -345,6 +424,11 @@ class VehicleSuggester {
             const upper = matches.map(m => (m || '').toUpperCase());
             const ok = upper.includes(val) || matches.length === 1;
             this.setInputValid(input, ok);
+            if (!ok && matches.length === 0) {
+                // Say why the field is red, then upgrade the message if another project has it.
+                this.showInvalidMessage(input, `"${val}" is not a valid vehicle in this project.`);
+                this.offerOtherProject(input, val);
+            }
         });
     }
 

@@ -4,7 +4,7 @@ from . import views
 from .views.vehicleMaster import vehicles as vehicle_views
 from .views import rbac as rbac_views
 from .views.feedback_page import update_feedback_status
-from .views.api_vehicle_suggestions import vehicle_number_suggestions, validate_vehicle_number
+from .views.api_vehicle_suggestions import vehicle_number_suggestions, validate_vehicle_number, vehicle_other_projects
 from .views.api_vehicle_info import vehicle_info
 from .views.administration.active_users import active_users
 from .views.administration.action_log import user_action_log
@@ -130,6 +130,7 @@ urlpatterns = [
     # Vehicle API
     path("api/vehicle-suggestions/", vehicle_number_suggestions, name="api_vehicle_suggestions"),
     path("api/validate-vehicle-number/", validate_vehicle_number, name="api_validate_vehicle_number"),
+    path("api/vehicle-other-projects/", vehicle_other_projects, name="api_vehicle_other_projects"),
     path("api/vehicle-info/", vehicle_info, name="api_vehicle_info"),
     # RBAC - Project Management
    

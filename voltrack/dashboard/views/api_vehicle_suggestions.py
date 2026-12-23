@@ -126,3 +126,46 @@ def validate_vehicle_number(request):
             'valid': False,
             'error': str(e)
         }, status=500)
+
+
+@login_required
+@require_http_methods(["GET"])
+def vehicle_other_projects(request):
+    """
+    Which OTHER projects the vehicle belongs to, limited to projects the user may open.
+
+    Lets a page say "this vehicle is in Ultratech - switch and run" when a number from
+    another project is typed. Projects the user has no access to are never revealed.
+
+    Query Parameters:
+        - registration_number: the full registration number
+    """
+    from ..models import Vehicle
+    from ..project_routing import project_to_slug
+    from ..services.rbacService import RBACService
+    from ..spv_registry import display_title
+
+    number = request.GET.get('registration_number', '').strip().upper().replace(' ', '')
+    if not number:
+        return JsonResponse({'success': False, 'error': 'Registration number is required', 'projects': []}, status=400)
+
+    current = (
+        normalize_project_code(request.GET.get('project', '').strip())
+        or normalize_project_code(request.session.get("selected_project"))
+        or get_default_project_code()
+    )
+
+    found = (
+        Vehicle.objects.filter(registration_number__iexact=number)
+        .values_list('project_name', flat=True).distinct()[:10]
+    )
+    projects = []
+    for name in found:
+        code = normalize_project_code(name)
+        if not code or code == current:
+            continue
+        if not RBACService.can_access_project_url(request.user, code):
+            continue
+        projects.append({'project': code, 'label': display_title(code), 'slug': project_to_slug(code)})
+
+    return JsonResponse({'success': True, 'registration_number': number, 'projects': projects})

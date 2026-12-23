@@ -627,5 +627,6 @@ class SingleSessionMiddleware:
                     f"Session mismatch detected → logging out user {request.user.id}"
                 )
                 logout(request)
+                request.session_replaced = True     # lets the "session ended" message say why
 
         return self.get_response(request)

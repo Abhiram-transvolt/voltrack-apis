@@ -445,7 +445,7 @@
 <!-- Plotly from jsDelivr (whitelisted CDN) -->
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist@4.3.1/plotly.js" integrity="sha384-ZN4vYBqb0XqEE4WPfPslc79PvZEUn4FpBVHRSiB0Ee+jCTxsHdQXtO01Mig94FoH" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js" integrity="sha384-HGmnkDZJy7mRkoARekrrj0VjEFSh9a0Z8qxGri/kTTAJkgR8hqD1lHsYSh3JdzRi" crossorigin="anonymous"></script>
-<script src="{% static 'js/vehicle-suggester.js' %}"></script>
+<script src="{% static 'js/vehicle-suggester.js' %}?v=20261223d"></script>
 <script>
     const chartQrUserName = '{{ request.user.username|default:"user"|escapejs }}';
     const chartQrEmail = '{{ request.user.email|default:""|escapejs }}';

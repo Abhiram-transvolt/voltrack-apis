@@ -170,6 +170,7 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "dashboard.middleware.SingleSessionMiddleware",   # <-- comma added here
+    "dashboard.session_expiry.SessionExpiryMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "dashboard.project_registry_middleware.ProjectRegistryMiddleware",
@@ -261,6 +262,7 @@ NO_ACCESS_LOGIN_ALERT_RECIPIENTS = [
 ]
 VOLTRACK_API_BASE_URL = os.getenv("VOLTRACK_API_BASE_URL")
 VOLTRACK_API_TOKEN = os.getenv("VOLTRACK_API_TOKEN")
+CSRF_FAILURE_VIEW = "dashboard.session_expiry.csrf_failure"
 SESSION_COOKIE_AGE = 24 * 60 * 60
 # Session cookie is never readable from JavaScript. (CSRF cookie stays readable: the front-end JS sends it as a header.)
 SESSION_COOKIE_HTTPONLY = True

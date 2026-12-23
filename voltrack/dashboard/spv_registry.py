@@ -137,7 +137,7 @@ SPV_REGISTRY = {
         twins_spv="JINDAL_STEEL_CEMENT", soc_jumps_vendor="qucev",
         motor_temp_daily=True,                 # no raw motor readings for this fleet, only a daily maximum
         temperature_reported=False,            # the vendor sends no battery temperature yet
-        coming_soon=frozenset({"temp_soc", "high_temp", "high_temp_events", "temp_diff", "high_temp_alarms"}),
+        coming_soon=frozenset({"high_temp", "high_temp_events", "temp_diff", "high_temp_alarms"}),
         home_order=80, side_label="JINDAL"),
 }
 
