@@ -207,6 +207,7 @@ PAGE_RBAC_ALLOWLIST = {
     ("dashboard", "api_clear_all_notifications"),
     ("dashboard", "api_vehicle_suggestions"),
     ("dashboard", "api_validate_vehicle_number"),
+    ("dashboard", "api_vehicle_other_projects"),
     ("dashboard", "api_vehicle_info"),
 
     # Battery pack dashboards -- sidebar shows these with no code gate

@@ -947,7 +947,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" integrity="sha384-e6nUZLBkQ86NJ6TVVKAeSaK8jWa3NhkYWZFomE39AvDbQWeie9PlQqM3pmYW5d1g" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js" integrity="sha384-HGmnkDZJy7mRkoARekrrj0VjEFSh9a0Z8qxGri/kTTAJkgR8hqD1lHsYSh3JdzRi" crossorigin="anonymous"></script>
 <!-- Vehicle Registration Number Suggester -->
-<script src="{% static 'js/vehicle-suggester.js' %}"></script>
+<script src="{% static 'js/vehicle-suggester.js' %}?v=20261223d"></script>
 <script>
     function isDarkThemePage() {
         return document.body.classList.contains('theme-dark');
@@ -1227,6 +1227,15 @@
     if (!toggleBtn || !section) return;
 
     const LIVE_API_URL = window.location.pathname.replace(/low-soc\/?$/, 'low-soc/api/live/');
+    // A live request that never answers must not leave the spinner up forever.
+    function fetchJsonWithTimeout(url, ms) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), ms);
+        return fetch(url, { signal: ctrl.signal, credentials: 'same-origin' })
+            .then(r => r.json())
+            .finally(() => clearTimeout(timer));
+    }
+    window.fetchJsonWithTimeout = fetchJsonWithTimeout;
     let liveLoaded = false;
     let liveChart = null;
     let liveVehicles = [];
@@ -1391,8 +1400,7 @@
     function loadLive() {
         hide('liveError'); hide('liveEmpty'); hide('liveContent');
         show('liveLoading');
-        fetch(LIVE_API_URL)
-            .then(r => r.json())
+        fetchJsonWithTimeout(LIVE_API_URL, 60000)
             .then(data => {
                 hide('liveLoading');
                 if (!data.success) {
@@ -1409,10 +1417,12 @@
                 renderTable();
                 liveLoaded = true;
             })
-            .catch(() => {
+            .catch((err) => {
                 hide('liveLoading');
                 const el = document.getElementById('liveError');
-                el.textContent = 'Unable to load live alerts right now. Please try again.';
+                el.textContent = err && err.name === 'AbortError'
+                    ? 'Live alerts are taking too long to load. Use the refresh button to try again.'
+                    : 'Unable to load live alerts right now. Please try again.';
                 el.classList.remove('hidden');
             });
     }
@@ -1458,7 +1468,7 @@
 // the new /reports/low-soc/api/live-obd/ endpoint every 5 minutes.
 document.addEventListener('DOMContentLoaded', function () {
     const card = document.getElementById('liveObdCard');
-    if (!card || typeof Chart === 'undefined') return;
+    if (!card) return;
 
     const OBD_API_URL = window.location.pathname.replace(/low-soc\/?$/, 'low-soc/api/live-obd/');
     const REFRESH_MS = 5 * 60 * 1000;
@@ -1486,6 +1496,16 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         const dark = document.body.classList.contains('theme-dark');
         return { text: dark ? '#cbd5e1' : '#374151', grid: dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)' };
+    }
+
+    // The chart library normally comes with the page; load it here if it did not, instead of stalling.
+    function withChartJs(ok, failed) {
+        if (typeof Chart !== 'undefined') { ok(); return; }
+        const s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
+        s.onload = () => (typeof Chart !== 'undefined' ? ok() : failed());
+        s.onerror = failed;
+        document.head.appendChild(s);
     }
 
     function renderChart(rows) {
@@ -1573,8 +1593,7 @@ document.addEventListener('DOMContentLoaded', function () {
     function load(silent) {
         hide('obdError');
         if (!silent) { hide('obdEmpty'); hide('obdContent'); show('obdLoading'); }
-        fetch(OBD_API_URL)
-            .then(r => r.json())
+        (window.fetchJsonWithTimeout || (u => fetch(u).then(r => r.json())))(OBD_API_URL, 60000)
             .then(data => {
                 hide('obdLoading');
                 if (!data.success) {
@@ -1590,11 +1609,21 @@ document.addEventListener('DOMContentLoaded', function () {
                     hide('obdContent'); show('obdEmpty'); loaded = true; return;
                 }
                 hide('obdEmpty'); show('obdContent');
-                renderChart(snapshot); renderTable(); loaded = true;
+                renderTable(); loaded = true;
+                withChartJs(() => renderChart(snapshot), () => {
+                    hide('obdContent');
+                    const e = $('obdError'); e.textContent = 'The chart library could not be loaded. Check your connection and use refresh to try again.'; e.classList.remove('hidden');
+                });
             })
-            .catch(() => {
+            .catch((err) => {
                 hide('obdLoading');
-                if (!silent) { const e = $('obdError'); e.textContent = 'Unable to load live data right now. Please try again.'; e.classList.remove('hidden'); }
+                if (!silent) {
+                    const e = $('obdError');
+                    e.textContent = err && err.name === 'AbortError'
+                        ? 'Live data is taking too long to load. Use the refresh button to try again.'
+                        : 'Unable to load live data right now. Please try again.';
+                    e.classList.remove('hidden');
+                }
             });
     }
 
