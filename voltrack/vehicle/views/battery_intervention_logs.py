@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Case, Count, DateField, F, IntegerField, Max, Q, Value, When
 from django.db.models.functions import Length, Lower, Trim
 from django.http import JsonResponse, HttpResponse
@@ -28,8 +29,12 @@ from vehicle.forms import (
     depot_choices_for,
     model_type_choices,
 )
-from vehicle.models.batteryInterventionLogs import BatteryInterventionLog, BatteryInterventionAttachment
+from vehicle.models.batteryInterventionLogs import (
+    BatteryInterventionLog, BatteryInterventionAttachment, InterventionWorkLog, work_hours_totals,
+)
 from vehicle.models.risk_assesment import RiskAssessment
+from vehicle.service import intervention_export as export_columns
+from vehicle.service.intervention_teams import clean_team, parse_hours, truthy
 from vehicle.models.capa_action import CAPAAction
 from vehicle.models.lesson_learned import LessonsLearned
 from vehicle.service.intervention_rules import (
@@ -71,7 +76,7 @@ SORTABLE_COLUMNS = {
 }
 # Severity and status sort by meaning, not alphabetically.
 SEVERITY_ORDER = ['low', 'medium', 'high', 'critical']
-STATUS_ORDER = ['open', 'in_progress', 'under_review', 'resolved', 'closed']
+STATUS_ORDER = ['open', 'acknowledged', 'in_progress', 'under_review', 'resolved', 'closed']
 
 
 def _rank_case(field, order):
@@ -91,6 +96,10 @@ __all__ = [
     'battery_intervention_log_details_api',
     'battery_intervention_suggestions',
     'battery_intervention_resolve',
+    'battery_intervention_acknowledge',
+    'battery_intervention_external_team',
+    'battery_intervention_work_log_add',
+    'battery_intervention_work_log_delete',
     'battery_intervention_field_suggestions',
     'battery_intervention_first_notice_create',
     'battery_intervention_first_notice_update',
@@ -98,6 +107,7 @@ __all__ = [
     'battery_intervention_intervention_update',
     'battery_intervention_risk_assessment_save',
     'battery_intervention_capa_save',
+    'battery_intervention_capa_delete',
     'battery_intervention_lessons_save',
     'battery_intervention_wizard_data',
     'battery_intervention_add_resolver',
@@ -150,6 +160,9 @@ def battery_intervention_wizard_data(request, log_id):
                 'remarks': log.remarks or '',
                 'downtime_hours': log.downtime_hours if log.downtime_hours is not None else '',
                 'resolved_by': log.resolved_by or '',
+                'external_team_involved': log.external_team_involved,
+                'external_team_name': log.external_team_name or '',
+                'resolver_type': log.resolver_type or '',
                 'effectiveness_check': log.effectiveness_check or '',
                 'effectiveness_review_date': log.effectiveness_review_date.isoformat() if log.effectiveness_review_date else '',
                 'review_date_30': log.review_date_30.isoformat() if log.review_date_30 else '',
@@ -173,20 +186,8 @@ def battery_intervention_wizard_data(request, log_id):
                 'regulatory_notification_required': risk.regulatory_notification_required if risk else False,
                 'insurance_notification_required': risk.insurance_notification_required if risk else False,
             },
-            'capa': {
-                'id': capa.id if capa else '',
-                'action_type': capa.action_type if capa else '',
-                'action_description': capa.action_description if capa else '',
-                'owner': capa.owner if capa else '',
-                'due_date': capa.due_date.isoformat() if capa and capa.due_date else '',
-                'completion_date': capa.completion_date.isoformat() if capa and capa.completion_date else '',
-                'status': capa.status if capa else '',
-                'verification_30_day': capa.verification_30_day if capa else '',
-                'verification_60_day': capa.verification_60_day if capa else '',
-                'verification_90_day': capa.verification_90_day if capa else '',
-                'verification_notes': capa.verification_notes if capa else '',
-                'requires_change_control': capa.requires_change_control if capa else False,
-            },
+            'capa': _capa_payload(capa),
+            'capa_actions': _capa_list_payload(log),
             'lessons': {
                 'summary': lessons.summary if lessons else '',
                 'what_worked_well': lessons.what_worked_well if lessons else '',
@@ -483,6 +484,43 @@ def battery_intervention_suggestions(request):
     return JsonResponse({'success': True, 'repeat': repeat, 'similar': similar})
 
 
+MAX_RESOLVE_HOUR_ROWS = 20
+
+
+def _resolve_hour_entries(request, involved):
+    """Read the man-hour rows posted by the resolve dialog. Returns (entries, error messages)."""
+    teams = request.POST.getlist('wl_team')
+    persons = request.POST.getlist('wl_person')
+    hours = request.POST.getlist('wl_hours')
+    total = max(len(teams), len(persons), len(hours))
+    if total > MAX_RESOLVE_HOUR_ROWS:
+        return [], [f'Add at most {MAX_RESOLVE_HOUR_ROWS} man-hour entries at a time.']
+
+    entries, problems = [], []
+    for i in range(total):
+        team = (teams[i] if i < len(teams) else '').strip() or InterventionWorkLog.TEAM_FIELD
+        person = (persons[i] if i < len(persons) else '').strip()
+        raw_hours = (hours[i] if i < len(hours) else '').strip()
+        if not person and not raw_hours:
+            continue                                     # an untouched row
+        label = f'Entry {i + 1}'
+        if team not in dict(InterventionWorkLog.TEAM_CHOICES):
+            problems.append(f'{label}: choose Field Team or External Team.')
+            continue
+        if team == InterventionWorkLog.TEAM_EXTERNAL and not involved:
+            problems.append(f'{label}: tick "external team" to record their hours.')
+            continue
+        if len(person) > 150:
+            problems.append(f'{label}: keep the name under 150 characters.')
+            continue
+        value, err = parse_hours(raw_hours)
+        if err:
+            problems.append(f'{label}: {err}')
+            continue
+        entries.append({'team': team, 'person': person, 'hours': value})
+    return entries, problems
+
+
 @login_required
 @require_POST
 def battery_intervention_resolve(request, log_id):
@@ -504,6 +542,23 @@ def battery_intervention_resolve(request, log_id):
     resolved_by = (request.POST.get('resolved_by') or '').strip()
     if not resolved_by or resolved_by == '__other__':
         errors['resolved_by'] = ['Resolved By is required.']
+
+    # The dialog sends ``team_section`` along with the external-team fields. Without it (older callers)
+    # the ticket's own external-team state is kept.
+    if request.POST.get('team_section'):
+        involved = truthy(request.POST.get('external_team_involved'))
+        team_name = request.POST.get('external_team_name')
+    else:
+        involved, team_name = log.external_team_involved, log.external_team_name
+    resolver_type = (request.POST.get('resolver_type') or BatteryInterventionLog.RESOLVER_FIELD_TEAM).strip()
+    team_name, team_errors = clean_team(log, involved, team_name, resolver_type)
+    errors.update(team_errors)
+
+    # Man-hours are optional: any number of entries for the field team and the external team, each with
+    # the person's name and the hours, dated the day it was resolved. Fully empty rows are ignored.
+    entries, hour_errors = _resolve_hour_entries(request, involved)
+    if hour_errors:
+        errors['man_hours'] = hour_errors
 
     downtime = None
     try:
@@ -527,11 +582,23 @@ def battery_intervention_resolve(request, log_id):
 
     log.solution = solution
     log.resolved_by = resolved_by
+    log.resolver_type = resolver_type
+    log.external_team_involved = involved
+    log.external_team_name = team_name
     log.downtime_hours = downtime
     if resolved_date:
         log.issue_resolved_date = resolved_date
     log.status = status
-    log.save(user=request.user)
+    with transaction.atomic():
+        log.save(user=request.user)
+        work_date = min(resolved_date or timezone.localdate(), timezone.localdate())
+        if log.issue_reported_date and work_date < log.issue_reported_date:
+            work_date = log.issue_reported_date
+        InterventionWorkLog.objects.bulk_create([
+            InterventionWorkLog(log=log, team=e['team'], hours=e['hours'], person=e['person'],
+                                work_date=work_date, note='Recorded when resolved', created_by=request.user)
+            for e in entries
+        ])
 
     return JsonResponse({
         'success': True,
@@ -541,6 +608,9 @@ def battery_intervention_resolve(request, log_id):
             'status_display': log.get_status_display(),
             'solution': log.solution,
             'resolved_by': log.resolved_by,
+            'resolver_type': log.resolver_type,
+            'resolver_type_display': log.get_resolver_type_display(),
+            **_work_log_payload(log),
             'downtime_hours': log.downtime_hours,
             'issue_resolved_date': log.issue_resolved_date.isoformat() if log.issue_resolved_date else '',
         },
@@ -554,6 +624,231 @@ def battery_intervention_resolve(request, log_id):
 
 def _current_user_display(user):
     return user.get_full_name() or user.get_username()
+
+
+def _duration_label(delta):
+    """'3 h 20 min', '2 d 4 h', 'under a minute'."""
+    minutes = int(delta.total_seconds() // 60)
+    if minutes < 1:
+        return 'under a minute'
+    days, rest = divmod(minutes, 1440)
+    hours, mins = divmod(rest, 60)
+    if days:
+        return f"{days} d {hours} h" if hours else f"{days} d"
+    if hours:
+        return f"{hours} h {mins} min" if mins else f"{hours} h"
+    return f"{mins} min"
+
+
+def _status_timeline(log, status_names):
+    """Every status change, oldest first, with the time since the step before it."""
+    changes = list(log.status_history.select_related('changed_by').order_by('changed_at', 'id'))
+    timeline = []
+    for i, change in enumerate(changes):
+        who = (change.changed_by.get_full_name() or change.changed_by.username) if change.changed_by else 'System'
+        timeline.append({
+            'from': status_names.get(change.from_status, change.from_status) if change.from_status else '',
+            'to': status_names.get(change.to_status, change.to_status),
+            'to_value': change.to_status,
+            'by': who,
+            'at': timezone.localtime(change.changed_at).strftime('%d %b %Y, %I:%M %p'),
+            'since_previous': _duration_label(change.changed_at - changes[i - 1].changed_at) if i else '',
+        })
+    return timeline
+
+
+def _capa_payload(capa):
+    """One CAPA action as the wizard needs it (blank values when there is none)."""
+    return {
+        'id': capa.id if capa else '',
+        'action_type': capa.action_type if capa else '',
+        'action_type_display': capa.get_action_type_display() if capa else '',
+        'action_description': capa.action_description if capa else '',
+        'owner': capa.owner if capa else '',
+        'due_date': capa.due_date.isoformat() if capa and capa.due_date else '',
+        'completion_date': capa.completion_date.isoformat() if capa and capa.completion_date else '',
+        'status': capa.status if capa else '',
+        'status_display': capa.get_status_display() if capa else '',
+        'verification_30_day': capa.verification_30_day if capa else '',
+        'verification_60_day': capa.verification_60_day if capa else '',
+        'verification_90_day': capa.verification_90_day if capa else '',
+        'verification_notes': capa.verification_notes if capa else '',
+        'requires_change_control': capa.requires_change_control if capa else False,
+        'needs_effectiveness_checks': capa.needs_effectiveness_checks if capa else True,
+    }
+
+
+def _capa_list_payload(log):
+    """Every CAPA action on the ticket, oldest first."""
+    return [_capa_payload(c) for c in log.capa_actions.order_by('created_at', 'id')]
+
+
+def _hours(value):
+    """Decimal hours as a plain number for JSON (2 places, no float noise)."""
+    return float(round(value, 2))
+
+
+def _work_log_payload(log):
+    """External-team details, the man-hour entries (oldest first) and the totals per team."""
+    rows = list(log.work_logs.select_related('created_by').all())
+    totals = work_hours_totals(log)
+    return {
+        'external_team_involved': log.external_team_involved,
+        'external_team_name': log.external_team_name or '',
+        'resolver_type': log.resolver_type,
+        'resolver_type_display': log.get_resolver_type_display() if log.resolver_type else '',
+        'work_logs': [{
+            'id': r.id,
+            'team': r.team,
+            'team_display': r.get_team_display(),
+            'hours': _hours(r.hours),
+            'work_date': r.work_date.strftime('%d %b %Y'),
+            'work_date_iso': r.work_date.isoformat(),
+            'person': r.person,
+            'note': r.note,
+            'added_by': _current_user_display(r.created_by) if r.created_by else '',
+        } for r in rows],
+        'hours_field_team': _hours(totals[InterventionWorkLog.TEAM_FIELD]),
+        'hours_external_team': _hours(totals[InterventionWorkLog.TEAM_EXTERNAL]),
+        'hours_total': _hours(totals['total']),
+    }
+
+
+def _acknowledgement_payload(log):
+    return {
+        'acknowledged_by': _current_user_display(log.acknowledged_by) if log.acknowledged_by else '',
+        'acknowledged_at': (
+            timezone.localtime(log.acknowledged_at).strftime('%d %b %Y, %I:%M %p') if log.acknowledged_at else ''),
+        'acknowledgement_note': log.acknowledgement_note or '',
+    }
+
+
+@login_required
+@require_POST
+def battery_intervention_acknowledge(request, log_id):
+    """The field team confirms they have seen the ticket (Open -> Acknowledged).
+
+    Who and when are recorded on the ticket and in the status history. An optional note can say, for
+    example, when someone will visit. A ticket can be acknowledged once, and only while it is Open.
+    """
+    log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+
+    if log.acknowledged_at:
+        info = _acknowledgement_payload(log)
+        who = info['acknowledged_by'] or 'someone'
+        return JsonResponse({
+            'success': False,
+            'errors': {'__all__': [f"Already acknowledged by {who} on {info['acknowledged_at']}."]},
+            'log': {'status': log.status, 'status_display': log.get_status_display(), **info},
+        }, status=409)
+
+    if log.status != 'open':
+        return JsonResponse({
+            'success': False,
+            'errors': {'__all__': [f"Only an Open ticket can be acknowledged. This one is {log.get_status_display()}."]},
+        }, status=400)
+
+    note = (request.POST.get('note') or '').strip()
+    if len(note) > 500:
+        return JsonResponse({'success': False, 'errors': {'note': ['Keep the note under 500 characters.']}}, status=400)
+
+    log.status = 'acknowledged'
+    log.acknowledgement_note = note
+    log.save(user=request.user)
+
+    return JsonResponse({
+        'success': True,
+        'message': f"Issue {log.issue_id} acknowledged.",
+        'log': {
+            'status': log.status,
+            'status_display': log.get_status_display(),
+            **_acknowledgement_payload(log),
+        },
+    })
+
+
+@login_required
+@require_POST
+def battery_intervention_external_team(request, log_id):
+    """Say whether an external team is working on this ticket, and which one.
+
+    Turning it off is refused while external man-hours are recorded, so no hours are left behind.
+    """
+    log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+    involved = truthy(request.POST.get('involved'))
+    name, errors = clean_team(log, involved, request.POST.get('name'), '')
+    if errors:
+        # Keep the popup's field names ("name") and its general-message slot.
+        shaped = {'name': errors.get('external_team_name', [])} if 'external_team_name' in errors else {}
+        if 'external_team_involved' in errors:
+            shaped['__all__'] = errors['external_team_involved']
+        return JsonResponse({'success': False, 'errors': shaped}, status=400)
+
+    log.external_team_involved = involved
+    log.external_team_name = name
+    if not involved and log.resolver_type == BatteryInterventionLog.RESOLVER_EXTERNAL_TEAM:
+        log.resolver_type = BatteryInterventionLog.RESOLVER_FIELD_TEAM
+    log.save(user=request.user)
+    return JsonResponse({'success': True, 'log': _work_log_payload(log)})
+
+
+def _clean_work_log(request, log):
+    """Validate one man-hours entry from POST. Returns (values, errors)."""
+    errors, values = {}, {}
+
+    team = (request.POST.get('team') or '').strip()
+    if team not in dict(InterventionWorkLog.TEAM_CHOICES):
+        errors['team'] = ['Choose Field Team or External Team.']
+    elif team == InterventionWorkLog.TEAM_EXTERNAL and not log.external_team_involved:
+        errors['team'] = ['No external team is on this ticket. Add the external team first.']
+    values['team'] = team
+
+    hours, err = parse_hours(request.POST.get('hours'))
+    if err:
+        errors['hours'] = [err]
+    else:
+        values['hours'] = hours
+
+    raw_date = (request.POST.get('work_date') or '').strip()
+    work_date = _parse_date(raw_date, None) if raw_date else timezone.localdate()
+    if work_date is None:
+        errors['work_date'] = ['Enter a valid date.']
+    elif work_date > timezone.localdate():
+        errors['work_date'] = ['The work date cannot be in the future.']
+    elif log.issue_reported_date and work_date < log.issue_reported_date:
+        errors['work_date'] = ['The work date cannot be before the reported date.']
+    values['work_date'] = work_date
+
+    person = (request.POST.get('person') or '').strip()
+    note = (request.POST.get('note') or '').strip()
+    if len(person) > 150:
+        errors['person'] = ['Keep the name under 150 characters.']
+    if len(note) > 300:
+        errors['note'] = ['Keep the note under 300 characters.']
+    values['person'], values['note'] = person, note
+    return values, errors
+
+
+@login_required
+@require_POST
+def battery_intervention_work_log_add(request, log_id):
+    """Record one entry of man-hours for the field team or the external team."""
+    log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+    values, errors = _clean_work_log(request, log)
+    if errors:
+        return JsonResponse({'success': False, 'errors': errors}, status=400)
+    InterventionWorkLog.objects.create(log=log, created_by=request.user, **values)
+    return JsonResponse({'success': True, 'message': 'Hours recorded.', 'log': _work_log_payload(log)})
+
+
+@login_required
+@require_POST
+def battery_intervention_work_log_delete(request, log_id, work_log_id):
+    """Remove a man-hours entry that was added by mistake."""
+    log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+    entry = get_object_or_404(InterventionWorkLog, pk=work_log_id, log=log)
+    entry.delete()
+    return JsonResponse({'success': True, 'message': 'Entry removed.', 'log': _work_log_payload(log)})
 
 
 def _attach_attachment_counts(logs):
@@ -987,10 +1282,20 @@ def battery_intervention_capa_save(request, log_id):
         if not capa.created_by:
             capa.created_by = request.user
         capa.save()
-        return JsonResponse({'success': True, 'message': 'CAPA saved.', 'capa_id': capa.id})
+        return JsonResponse({'success': True, 'message': 'CAPA saved.', 'capa_id': capa.id,
+                             'capa_actions': _capa_list_payload(log)})
 
     errors = {field: list(errs) for field, errs in form.errors.items()}
     return JsonResponse({'success': False, 'errors': errors}, status=400)
+
+
+@login_required
+@require_POST
+def battery_intervention_capa_delete(request, log_id, capa_id):
+    """Remove one CAPA action (for example one added by mistake)."""
+    log = get_object_or_404(BatteryInterventionLog, pk=log_id)
+    get_object_or_404(CAPAAction, pk=capa_id, intervention=log).delete()
+    return JsonResponse({'success': True, 'message': 'Action removed.', 'capa_actions': _capa_list_payload(log)})
 
 
 @login_required
@@ -1219,15 +1524,9 @@ def battery_intervention_log_details_api(request, log_id):
             'owner': log.owner or '—',
             'reinspection_date': log.reinspection_date.strftime('%b %d, %Y') if log.reinspection_date else '—',
             'vehicle_history': _vehicle_history(log),
-            'status_history': [
-                {
-                    'from': status_names.get(change.from_status, change.from_status) if change.from_status else '',
-                    'to': status_names.get(change.to_status, change.to_status),
-                    'by': (change.changed_by.get_full_name() or change.changed_by.username) if change.changed_by else 'System',
-                    'at': timezone.localtime(change.changed_at).strftime('%d %b %Y, %I:%M %p'),
-                }
-                for change in log.status_history.select_related('changed_by')[:20]
-            ],
+            **_acknowledgement_payload(log),
+            **_work_log_payload(log),
+            'status_history': _status_timeline(log, status_names),
         }
     })
 
@@ -1236,7 +1535,7 @@ def battery_intervention_log_details_api(request, log_id):
 def battery_intervention_logs_download_csv(request):
     """Download filtered battery intervention logs as CSV"""
     spv = request.session.get("selected_project")
-    qs = BatteryInterventionLog.objects.select_related('reported_by').all()
+    qs = BatteryInterventionLog.objects.select_related('reported_by', 'acknowledged_by').prefetch_related('work_logs')
 
     if spv:
         qs = qs.filter(depot=spv)
@@ -1312,6 +1611,7 @@ def battery_intervention_logs_download_csv(request):
         'Severity',
         'Status',
         'Reported By',
+        *export_columns.HEADERS,
         'Remarks'
     ])
 
@@ -1336,6 +1636,7 @@ def battery_intervention_logs_download_csv(request):
             log.get_severity_display(),
             log.get_status_display(),
             log.reported_by.get_full_name() if log.reported_by else '',
+            *export_columns.columns(log),
             log.remarks or ''
         ]])
 

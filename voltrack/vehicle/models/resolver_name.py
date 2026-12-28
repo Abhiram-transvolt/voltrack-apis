@@ -43,6 +43,17 @@ class ResolverName(models.Model):
         help_text="Designation or role of the resolver",
     )
 
+    KIND_FIELD = 'field_team'
+    KIND_EXTERNAL = 'external_team'
+    KIND_CHOICES = [(KIND_FIELD, 'Field Team'), (KIND_EXTERNAL, 'External Team')]
+
+    kind = models.CharField(
+        max_length=20,
+        choices=KIND_CHOICES,
+        default=KIND_FIELD,
+        help_text="Field Team (our own people) or External Team (vendor / OEM / contractor)",
+    )
+
     is_active = models.BooleanField(
         default=True,
         help_text="Inactive names are hidden from the dropdown but kept for history",

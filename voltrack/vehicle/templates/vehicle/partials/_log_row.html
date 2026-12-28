@@ -52,6 +52,9 @@
                             {% if log.status == 'open' %}
                             <span
                                 class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">Open</span>
+                            {% elif log.status == 'acknowledged' %}
+                            <span
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-sky-100 text-sky-800">Acknowledged</span>
                             {% elif log.status == 'in_progress' %}
                             <span
                                 class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">In Progress</span>
@@ -91,6 +94,13 @@
                                 </button>
                                 <div role="menu" class="row-menu hidden fixed z-40 w-44 bg-white border border-gray-200 rounded-md shadow-lg py-1 text-xs text-left"
                                     onclick="event.stopPropagation()">
+                                    {% if log.status == 'open' %}
+                                    <button type="button" role="menuitem" title="Acknowledge" class="w-full flex items-center gap-2 px-3 py-2 text-left text-sky-700 hover:bg-gray-100 transition"
+                                        data-log-id="{{ log.id }}" data-issue-id="{{ log.issue_id }}"
+                                        onclick="openAcknowledgeDialog(event, this)">
+                                        <i data-lucide="thumbs-up" class="w-3.5 h-3.5"></i> Acknowledge
+                                    </button>
+                                    {% endif %}
                                     {% if log.status != 'resolved' and log.status != 'closed' %}
                                     <button type="button" role="menuitem" title="Mark resolved" class="w-full flex items-center gap-2 px-3 py-2 text-left text-green-700 hover:bg-gray-100 transition"
                                         data-log-id="{{ log.id }}" data-issue-id="{{ log.issue_id }}"
@@ -140,5 +150,8 @@
                             data-reinspection-date="{{ log.reinspection_date|date:'Y-m-d' }}"
                             data-effectiveness-check="{{ log.effectiveness_check|default:'pending' }}"
                             data-log-id="{{ log.id }}"
+                            data-external-involved="{% if log.external_team_involved %}1{% endif %}"
+                            data-external-name="{{ log.external_team_name }}"
+                            data-resolver-type="{{ log.resolver_type }}"
                             data-attachments-url="{% url 'vehicle:battery_intervention_log_attachments' log.id %}"></td>
                     </tr>

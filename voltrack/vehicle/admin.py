@@ -348,8 +348,8 @@ class ResolverNameAdmin(admin.ModelAdmin):
       • Deactivating a name hides it from new entries but preserves history.
     """
 
-    list_display  = ('name', 'project', 'team', 'depot', 'designation', 'is_active', 'created_at')
-    list_filter   = ('is_active', 'project', 'team')
+    list_display  = ('name', 'kind', 'project', 'team', 'depot', 'designation', 'is_active', 'created_at')
+    list_filter   = ('is_active', 'kind', 'project', 'team')
     search_fields = ('name', 'project', 'team', 'depot', 'designation')
     list_editable = ('is_active',)
     ordering      = ('project', 'name')
@@ -357,7 +357,7 @@ class ResolverNameAdmin(admin.ModelAdmin):
 
     fieldsets = (
         ('Identity', {
-            'fields': ('name', 'designation'),
+            'fields': ('name', 'kind', 'designation'),
         }),
         ('Scope', {
             'description': (

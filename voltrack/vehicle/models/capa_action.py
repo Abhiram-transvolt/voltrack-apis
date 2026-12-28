@@ -7,7 +7,11 @@ class CAPAAction(models.Model):
     ACTION_TYPE_CHOICES = [
         ('corrective', 'Corrective'),
         ('preventive', 'Preventive'),
+        ('preventive_maintenance', 'Preventive Maintenance'),
     ]
+
+    # Planned upkeep is not a fix for a failure, so the 30/60/90 day "did it work" checks do not apply.
+    NO_EFFECTIVENESS_CHECK_TYPES = ('preventive_maintenance',)
 
     STATUS_CHOICES = [
         ('open', 'Open'),
@@ -24,7 +28,7 @@ class CAPAAction(models.Model):
     )
 
     action_type = models.CharField(
-        max_length=20,
+        max_length=30,
         choices=ACTION_TYPE_CHOICES
     )
 
@@ -82,3 +86,7 @@ class CAPAAction(models.Model):
     created_at = models.DateTimeField(
         auto_now_add=True
     )
+
+    @property
+    def needs_effectiveness_checks(self):
+        return self.action_type not in self.NO_EFFECTIVENESS_CHECK_TYPES
