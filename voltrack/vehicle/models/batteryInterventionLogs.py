@@ -59,6 +59,14 @@ class BatteryInterventionLog(models.Model):
         ('critical', 'Critical'),
     ]
 
+    # Set by the daily auto-scan from its readings (see generate_auto_battery_interventions);
+    # manual tickets leave it blank.
+    PRIORITY_CHOICES = [
+        ('p1', 'P1 · High'),
+        ('p2', 'P2 · Medium'),
+        ('p3', 'P3 · Low'),
+    ]
+
     STATUS_CHOICES = [
         ('open', 'Open'),
         ('acknowledged', 'Acknowledged'),
@@ -168,6 +176,14 @@ class BatteryInterventionLog(models.Model):
     severity = models.CharField(
         max_length=10,
         choices=SEVERITY_CHOICES
+    )
+
+    priority = models.CharField(
+        max_length=2,
+        choices=PRIORITY_CHOICES,
+        null=True,
+        blank=True,
+        help_text='Set by the daily auto-scan from its readings; blank on manual tickets.',
     )
 
     depot = models.CharField(
@@ -507,6 +523,12 @@ class BatteryInterventionLog(models.Model):
             if self.target_closure_date == old_default:
                 self.target_closure_date = new_default
 
+    @property
+    def issue_summary(self):
+        """First line of the issue. Automatic tickets put a one-line headline there and the
+        day-by-day readings below it; use this wherever a short summary is wanted."""
+        return (self.issue or '').strip().split('\n', 1)[0]
+
     def apply_resolution_defaults(self):
         """Fill the resolved date and the 7 / 30 / 60-day review dates when blank."""
         if not self.issue_resolved_date:
@@ -614,6 +636,9 @@ class InterventionStatusChange(models.Model):
         related_name='+',
     )
     changed_at = models.DateTimeField(default=timezone.now)
+    # Free-text entry for events that are not a status move, e.g. the daily scan
+    # recording a new occurrence on a ticket that is still open.
+    note = models.CharField(max_length=255, blank=True, default="", db_default="")
 
     class Meta:
         ordering = ['-changed_at', '-id']
@@ -621,6 +646,8 @@ class InterventionStatusChange(models.Model):
         verbose_name_plural = 'Status history'
 
     def __str__(self):
+        if self.note:
+            return f"{self.log.issue_id}: {self.note}"
         return f"{self.log.issue_id}: {self.from_status or 'new'} -> {self.to_status}"
 
 

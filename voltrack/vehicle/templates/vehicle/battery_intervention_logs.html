@@ -2024,6 +2024,12 @@
                 // Severity badge
                 const severityBadge = getSeverityBadge(log.severity_value);
                 document.getElementById('modalSeverity').innerHTML = severityBadge;
+                if (log.priority) {
+                    const priorityTag = document.createElement('span');
+                    priorityTag.className = 'ml-1 text-xs font-medium text-gray-600';
+                    priorityTag.textContent = log.priority;
+                    document.getElementById('modalSeverity').appendChild(priorityTag);
+                }
 
                 // Status badge
                 const statusBadge = getStatusBadge(log.status_value);
@@ -2051,19 +2057,35 @@
                 if (!history.length) {
                     historyEl.appendChild(mk('li', 'color:#6b7280', 'No status changes recorded yet'));
                 }
+                const routeCount = history.filter((h) => h.kind !== 'hidden').length;
+                let currentStop = -1;
+                history.forEach((h, i) => { if (h.kind === 'stop') currentStop = i; });
                 history.forEach((h, i) => {
-                    const last = i === history.length - 1;
-                    const color = STOP_COLORS[h.to_value] || '#64748b';
-                    const li = mk('li', 'position:relative;padding-left:34px;padding-bottom:' + (last ? '0' : '22px'));
-                    if (!last) {   // the route line down to the next stop
-                        li.appendChild(mk('span', 'position:absolute;left:8px;top:18px;bottom:-2px;width:3px;border-radius:2px;background:#cbd5e1'));
+                    if (h.kind === 'hidden') {   // older auto-recorded occurrences that are not listed
+                        historyEl.appendChild(mk('li', 'font-size:12px;color:#9ca3af;font-style:italic;padding:6px 0 0 34px', h.note));
+                        return;
+                    }
+                    const lastOnRoute = i === routeCount - 1;
+                    const isNote = h.kind === 'note';
+                    const isCurrent = i === currentStop;
+                    const color = isNote ? '#94a3b8' : (STOP_COLORS[h.to_value] || '#64748b');
+                    const li = mk('li', 'position:relative;padding-left:34px;padding-bottom:' + (lastOnRoute ? '0' : (isNote ? '14px' : '22px')));
+                    if (!lastOnRoute) {   // the route line down to the next stop
+                        li.appendChild(mk('span', 'position:absolute;left:8px;top:' + (isNote ? '12' : '18') + 'px;bottom:-2px;width:3px;border-radius:2px;background:#cbd5e1'));
+                    }
+                    if (isNote) {   // a small hollow dot: something recorded on the way, not a status change
+                        li.appendChild(mk('span', 'position:absolute;left:4px;top:3px;width:11px;height:11px;border-radius:50%;box-sizing:border-box;background:#fff;border:3px solid ' + color));
+                        li.appendChild(mk('div', 'font-size:13px;color:#475569', h.note));
+                        li.appendChild(mk('div', 'font-size:12px;color:#9ca3af', (h.by ? h.by + ' \u00b7 ' : '') + h.at));
+                        historyEl.appendChild(li);
+                        return;
                     }
                     li.appendChild(mk('span', 'position:absolute;left:0;top:2px;width:19px;height:19px;border-radius:50%;box-sizing:border-box;background:'
-                        + (last ? color : '#fff') + ';border:4px solid ' + color
-                        + (last ? ';box-shadow:0 0 0 3px ' + color + '33' : '')));
+                        + (isCurrent ? color : '#fff') + ';border:4px solid ' + color
+                        + (isCurrent ? ';box-shadow:0 0 0 3px ' + color + '33' : '')));
                     const head = mk('div', 'display:flex;flex-wrap:wrap;align-items:center;gap:8px');
                     head.appendChild(mk('span', 'font-weight:600;color:#111827', h.to));
-                    if (last) head.appendChild(mk('span', 'font-size:11px;font-weight:600;padding:1px 8px;border-radius:9999px;color:#fff;background:' + color, 'Current'));
+                    if (isCurrent) head.appendChild(mk('span', 'font-size:11px;font-weight:600;padding:1px 8px;border-radius:9999px;color:#fff;background:' + color, 'Current'));
                     li.appendChild(head);
                     li.appendChild(mk('div', 'font-size:12px;color:#6b7280;margin-top:1px',
                         (h.from ? 'from ' + h.from + ' \u00b7 ' : 'Ticket created \u00b7 ') + 'by ' + h.by));

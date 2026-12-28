@@ -101,3 +101,28 @@ class AutoTicketFlowTests(TestCase):
         self.assertNotIn('acknowledged', OPEN_STATUSES_EXCLUDED)
         existing = open_logs_for('MH12AB9999', 'bms_fault', include_closed=True)
         self.assertTrue(existing.exclude(status__in=OPEN_STATUSES_EXCLUDED).exists())
+
+
+class MergedTimelineTests(TestCase):
+    """Status stops and the auto-scan's occurrence notes share one oldest-first route."""
+
+    def test_notes_sit_between_stops_and_do_not_count_as_stops(self):
+        from vehicle.views.battery_intervention_logs import HISTORY_NOTES_SHOWN, _status_history, _status_timeline
+        log = auto_ticket()
+        base = timezone.now()
+        for day in range(HISTORY_NOTES_SHOWN + 3):
+            InterventionStatusChange.objects.create(
+                log=log, from_status='open', to_status='open', note=f'Recorded day {day}',
+                changed_at=base + timedelta(hours=day + 1))
+        names = dict(BatteryInterventionLog.STATUS_CHOICES)
+        timeline = _status_timeline(log, names)
+        kinds = [t['kind'] for t in timeline]
+        self.assertEqual(kinds[0], 'stop')                                  # created as Open
+        self.assertEqual(kinds.count('note'), HISTORY_NOTES_SHOWN)
+        self.assertEqual(kinds[-1], 'hidden')
+        self.assertIn('3 earlier auto-recorded', timeline[-1]['note'])
+        self.assertEqual(sum(1 for t in timeline if t['kind'] == 'stop' and t['since_previous']), 0)
+        # the older view keeps its newest-first shape and its marker row
+        rows = _status_history(log, names)
+        self.assertEqual(rows[-1]['note'], '3 earlier auto-recorded occurrence(s) not shown')
+        self.assertTrue(rows[-2]['to'] == 'Open' and not rows[-2]['note'])

@@ -195,7 +195,7 @@ def _tracker_row(log, playbook=PLAYBOOK):
     return [
         log.issue_reported_date,
         category,
-        (log.cause or log.issue or '').strip(),
+        (log.cause or log.issue_summary or '').strip(),
         log.vehicle_number,
         log.vehicle_model or '',
         log.project_depot or log.depot or '',

@@ -470,7 +470,7 @@ def battery_intervention_suggestions(request):
                 'vehicle_number': log.vehicle_number,
                 'project': log.depot or '',
                 'depot': log.project_depot or '',
-                'issue': (log.issue or '')[:240],
+                'issue': log.issue_summary[:240],
                 'cause': log.cause or '',
                 'solution': log.solution or '',
                 'preventive_measures': log.preventive_measures or '',
@@ -638,23 +638,6 @@ def _duration_label(delta):
     if hours:
         return f"{hours} h {mins} min" if mins else f"{hours} h"
     return f"{mins} min"
-
-
-def _status_timeline(log, status_names):
-    """Every status change, oldest first, with the time since the step before it."""
-    changes = list(log.status_history.select_related('changed_by').order_by('changed_at', 'id'))
-    timeline = []
-    for i, change in enumerate(changes):
-        who = (change.changed_by.get_full_name() or change.changed_by.username) if change.changed_by else 'System'
-        timeline.append({
-            'from': status_names.get(change.from_status, change.from_status) if change.from_status else '',
-            'to': status_names.get(change.to_status, change.to_status),
-            'to_value': change.to_status,
-            'by': who,
-            'at': timezone.localtime(change.changed_at).strftime('%d %b %Y, %I:%M %p'),
-            'since_previous': _duration_label(change.changed_at - changes[i - 1].changed_at) if i else '',
-        })
-    return timeline
 
 
 def _capa_payload(capa):
@@ -1482,6 +1465,67 @@ def battery_intervention_log_attachments(request, log_id):
     })
 
 
+HISTORY_NOTES_SHOWN = 5   # newest auto-recorded occurrence notes listed in a ticket's status history
+
+
+def _history_rows(log, status_names):
+    """The ticket's history as ``(change, entry)`` pairs, oldest first, plus how many occurrence notes are hidden.
+
+    Real status changes are always kept. The daily occurrence notes the auto-scan records on a long-running
+    fault would push those out of view, so only the newest few notes are listed.
+    """
+    def entry(change):
+        return {
+            'from': status_names.get(change.from_status, change.from_status) if change.from_status else '',
+            'to': status_names.get(change.to_status, change.to_status),
+            'to_value': change.to_status,
+            'by': (change.changed_by.get_full_name() or change.changed_by.username) if change.changed_by else 'System',
+            'at': timezone.localtime(change.changed_at).strftime('%d %b %Y, %I:%M %p'),
+            'note': change.note,
+        }
+
+    history = log.status_history.select_related('changed_by')
+    changes = list(history.filter(note=''))
+    notes = history.exclude(note='')
+    latest_notes = list(notes[:HISTORY_NOTES_SHOWN])
+    merged = sorted(changes + latest_notes, key=lambda c: (c.changed_at, c.id))
+    hidden = notes.count() - len(latest_notes)
+    return [(c, entry(c)) for c in merged], hidden
+
+
+def _hidden_notes_row(hidden):
+    return {'from': '', 'to': '', 'by': '', 'at': '', 'note': f'{hidden} earlier auto-recorded occurrence(s) not shown'}
+
+
+def _status_history(log, status_names):
+    """Every real status change plus the newest few auto-recorded occurrence notes, newest first."""
+    pairs, hidden = _history_rows(log, status_names)
+    rows = [{k: v for k, v in e.items() if k != 'to_value'} for _, e in reversed(pairs)]
+    if hidden > 0:
+        rows.append(_hidden_notes_row(hidden))
+    return rows
+
+
+def _status_timeline(log, status_names):
+    """The same history oldest first, for the route-style timeline in the details popup.
+
+    ``kind`` is ``stop`` for a status change and ``note`` for an auto-recorded occurrence. A stop carries
+    the time since the previous stop. A last ``hidden`` row says how many older notes are not listed.
+    """
+    pairs, hidden = _history_rows(log, status_names)
+    timeline, previous_stop = [], None
+    for change, entry in pairs:
+        if change.note:
+            timeline.append({**entry, 'kind': 'note', 'since_previous': ''})
+            continue
+        gap = _duration_label(change.changed_at - previous_stop.changed_at) if previous_stop else ''
+        timeline.append({**entry, 'kind': 'stop', 'since_previous': gap})
+        previous_stop = change
+    if hidden > 0:
+        timeline.append({**_hidden_notes_row(hidden), 'kind': 'hidden', 'since_previous': ''})
+    return timeline
+
+
 @login_required
 def battery_intervention_log_details_api(request, log_id):
     """Fetch full log details as JSON for modal"""
@@ -1502,6 +1546,7 @@ def battery_intervention_log_details_api(request, log_id):
             'alarm_type': alarm_label(log.alarm_type) or '—',
             'severity': log.get_severity_display(),
             'severity_value': log.severity,
+            'priority': log.get_priority_display() if log.priority else '',
             'status': log.get_status_display(),
             'status_value': log.status,
             'issue': log.issue or 'No description available',

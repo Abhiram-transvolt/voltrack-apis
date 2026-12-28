@@ -38,18 +38,24 @@ vehicles qualify (e.g. NAGPUR/eka).
 from __future__ import annotations
 
 import logging
+import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 
 import requests
 from django.conf import settings
 from django.core.management.base import BaseCommand
+from django.db import transaction
 from django.utils import timezone
 
 from dashboard.models.vehicleTypeMaster.vehicleMaster import Vehicle
 from dashboard.services.project_onboarding import refresh_projects
 from email_service.services.emailservice import cns_email_service
-from vehicle.models.batteryInterventionLogs import BatteryInterventionLog, InterventionDetectionRule
+from vehicle.models.batteryInterventionLogs import (
+    BatteryInterventionLog,
+    InterventionDetectionRule,
+    InterventionStatusChange,
+)
 from vehicle.service.intervention_rules import (
     alarm_label,
     flag_failed_fixes,
@@ -99,6 +105,42 @@ def _severity_for(alarm_type: str, detail: dict) -> tuple[str, str]:
     if critical:
         return "critical", f"{label} {worst:g}{unit} reached the critical level ({limit:g}{unit})"
     return "high", f"{label} {worst:g}{unit} is below the critical level ({limit:g}{unit})"
+
+# Priority of automatic tickets: P1 = high, P2 = medium, P3 = low.
+PRIORITY_BY_ALARM = {
+    ALARM_TEMPERATURE: "p1",
+    ALARM_JUMP_DROP: "p2",
+    ALARM_VOLTAGE_IMBALANCE: "p2",
+    ALARM_SOC_IMBALANCE: "p2",
+}
+PRIORITY_RANK = {"p1": 1, "p2": 2, "p3": 3}          # lower is more urgent
+TEMP_SHORT_SPIKE_MIN = 10.0     # longest spell above the limit shorter than this -> P3 (a spike)
+VOLTAGE_P2_MIN_V = 0.20         # worst pack gap below 200 mV -> P3
+
+
+def _priority_for(alarm_type: str, detail: dict) -> tuple[str, str]:
+    """Return (priority, reason) for an automatic ticket."""
+    base = PRIORITY_BY_ALARM.get(alarm_type, "p2")
+
+    if alarm_type == ALARM_TEMPERATURE:
+        sessions = [s for s in (_to_float(r.get("high_temp_longest_session_min"))
+                                for r in detail.get("rows", {}).values()) if s is not None]
+        if not sessions:
+            return base, "temperature alarm; the API gave no session length"
+        longest = max(sessions)
+        if longest < TEMP_SHORT_SPIKE_MIN:
+            return "p3", (f"longest spell above the limit was {longest:g} min, under "
+                          f"{TEMP_SHORT_SPIKE_MIN:g} min (short spike)")
+        return base, f"longest spell above the limit was {longest:g} min"
+
+    if alarm_type == ALARM_VOLTAGE_IMBALANCE:
+        worst_mv = _severity_rank(alarm_type, detail) * 1000
+        if worst_mv < VOLTAGE_P2_MIN_V * 1000:
+            return "p3", f"worst pack gap {worst_mv:g} mV is under {VOLTAGE_P2_MIN_V * 1000:g} mV"
+        return base, f"worst pack gap {worst_mv:g} mV is {VOLTAGE_P2_MIN_V * 1000:g} mV or more"
+
+    return base, "default for this alarm type"
+
 
 OPEN_STATUSES_EXCLUDED = ["resolved", "closed"]
 
@@ -153,6 +195,7 @@ def _detect_high_temperature(rows: list[dict], target_date, window_days: int = W
     Returns {reg: {'depot': ..., 'daily': {date: (max_temperature, max_temp_time, high_temp_duration)}}}.
     """
     dates_by_vehicle: dict[str, dict] = defaultdict(dict)
+    rows_by_vehicle: dict[str, dict] = defaultdict(dict)
     depot_by_vehicle: dict[str, str] = {}
     for row in rows:
         if row.get("status") != "SEVERE":
@@ -170,10 +213,11 @@ def _detect_high_temperature(rows: list[dict], target_date, window_days: int = W
         except (TypeError, ValueError):
             duration = None
         dates_by_vehicle[reg][dt] = (max_temp, row.get("max_temp_time"), duration)
+        rows_by_vehicle[reg][dt] = row
         depot_by_vehicle[reg] = row.get("spv") or row.get("depot")
 
     return {
-        reg: {"depot": depot_by_vehicle[reg], "daily": daily}
+        reg: {"depot": depot_by_vehicle[reg], "daily": daily, "rows": rows_by_vehicle[reg]}
         for reg, daily in dates_by_vehicle.items()
         if _consecutive_window(set(daily.keys()), target_date, window_days)
     }
@@ -218,6 +262,7 @@ def _detect_voltage_imbalance(
     if diff_threshold is None:
         diff_threshold = VOLTAGE_DIFF_THRESHOLD
     dates_by_vehicle: dict[str, dict] = defaultdict(dict)
+    rows_by_vehicle: dict[str, dict] = defaultdict(dict)
     depot_by_vehicle: dict[str, str] = {}
     for row in rows:
         best_pack, best_diff = None, 0.0
@@ -241,10 +286,11 @@ def _detect_voltage_imbalance(
         existing = dates_by_vehicle[reg].get(dt)
         if existing is None or best_diff > existing[1]:
             dates_by_vehicle[reg][dt] = (best_pack, best_diff, row.get("diff_time"), duration)
+            rows_by_vehicle[reg][dt] = row
         depot_by_vehicle[reg] = row.get("spv")
 
     return {
-        reg: {"depot": depot_by_vehicle[reg], "daily": daily}
+        reg: {"depot": depot_by_vehicle[reg], "daily": daily, "rows": rows_by_vehicle[reg]}
         for reg, daily in dates_by_vehicle.items()
         if _consecutive_window(set(daily.keys()), target_date, window_days)
     }
@@ -357,9 +403,9 @@ def _severity_rank(alarm_type: str, detail: dict) -> float:
     return 0.0
 
 
-def _observation_text(alarm_type: str, detail: dict, voltage_threshold: float = None) -> str:
+def _readings_text(alarm_type: str, detail: dict, voltage_threshold: float = None) -> str:
     """Build a human-readable line-per-day/event breakdown of the actual
-    readings that triggered this intervention, for the observation field."""
+    readings that triggered this intervention. Stored under the headline in the issue field."""
     if alarm_type == ALARM_TEMPERATURE:
         lines = []
         for dt, (temp, temp_time, duration) in sorted(detail["daily"].items()):
@@ -409,11 +455,229 @@ def _observation_text(alarm_type: str, detail: dict, voltage_threshold: float = 
     return ""
 
 
-def _evidence(alarm_type: str, detail: dict, cfg: dict, severity_reason: str) -> dict:
+def _fmt_number(value, unit: str = "") -> str | None:
+    number = _to_float(value)
+    return None if number is None else f"{number:g}{unit}"
+
+
+def _clock(value, seconds: bool = False) -> str:
+    """'2026-12-09T03:38:13' or '2026-12-09 03:38:13.000' -> '03:38' (or '03:38:13'); anything else as given."""
+    text = str(value or "")
+    for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(text, fmt).strftime("%H:%M:%S" if seconds else "%H:%M")
+        except ValueError:
+            continue
+    return text
+
+
+def _longest_session_text(row: dict, prefix: str) -> str | None:
+    """'longest continuous session 110 min (03:38–05:28, not charging)' from the API's
+    {prefix}_longest_session_* columns, or None when the API gave no session."""
+    minutes = _fmt_number(row.get(f"{prefix}_longest_session_min"), " min")
+    if minutes is None:
+        return None
+    extras = []
+    start, end = row.get(f"{prefix}_longest_session_start"), row.get(f"{prefix}_longest_session_end")
+    if start or end:
+        extras.append(f"{_clock(start) or '?'}–{_clock(end) or '?'}")
+    status = row.get(f"{prefix}_longest_session_status")
+    if status:
+        extras.append(str(status).replace("_", " "))
+    return f"longest continuous session {minutes}" + (f" ({', '.join(extras)})" if extras else "")
+
+
+def _observation_text(alarm_type: str, detail: dict) -> str:
+    """The extra context the analytics API returns beyond the readings that raised the
+    alarm (session lengths, charging state, pack-wise values), for the observation field."""
+    lines = []
+
+    if alarm_type == ALARM_TEMPERATURE:
+        for dt, row in sorted(detail.get("rows", {}).items()):
+            parts = []
+            min_temp = _fmt_number(row.get("min_temperature"), "°C")
+            if min_temp:
+                parts.append(f"min temperature {min_temp}")
+            count = _fmt_number(row.get("high_temp_readings_count"))
+            if count:
+                parts.append(f"{count} high-temperature readings")
+            session = _longest_session_text(row, "high_temp")
+            if session:
+                parts.append(session)
+            packs = []
+            for pack in ("a", "b", "c"):
+                peak = _fmt_number(row.get(f"max_temp_pack_{pack}"), "°C")
+                if peak is None:
+                    continue
+                low = _fmt_number(row.get(f"min_temp_pack_{pack}"), "°C")
+                when = row.get(f"max_temp_time_pack_{pack}")
+                text = f"{pack.upper()} max {peak}" + (f" at {_clock(when)}" if when else "")
+                packs.append(text + (f", min {low}" if low else ""))
+            if packs:
+                parts.append("pack-wise: " + "; ".join(packs))
+            if row.get("battery_id"):
+                parts.append(f"battery {row['battery_id']}")
+            if parts:
+                lines.append(f"{dt.isoformat()}: " + ", ".join(parts))
+
+    elif alarm_type == ALARM_JUMP_DROP:
+        events = sorted(detail["events"], key=lambda r: (r.get("dt") or "", r.get("time_before") or ""))
+        by_status = defaultdict(int)
+        for ev in events:
+            by_status[str(ev.get("charging_status") or "unknown").replace("_", " ")] += 1
+        if by_status:
+            lines.append("Charging status: " + ", ".join(f"{k} ×{v}" for k, v in sorted(by_status.items())))
+        for ev in events:
+            parts = []
+            rate = _fmt_number(ev.get("rate_per_minute"), "%/min")
+            if rate:
+                parts.append(f"rate {rate}")
+            seconds = _fmt_number(ev.get("time_delta_seconds"), "s")
+            if seconds:
+                parts.append(f"over {seconds}")
+            if ev.get("charging_status"):
+                parts.append(str(ev["charging_status"]).replace("_", " "))
+            if not parts:
+                continue
+            start = ev.get("time_before") or ev.get("dt")
+            span = f"{start} → {_clock(ev['time_after'], seconds=True)}" if ev.get("time_after") else f"{start}"
+            lines.append(f"  {span}: {ev.get('event_type')}, " + ", ".join(parts))
+
+    elif alarm_type == ALARM_VOLTAGE_IMBALANCE:
+        for dt, row in sorted(detail.get("rows", {}).items()):
+            parts = []
+            packs = []
+            for pack in ("a", "b", "c"):
+                high = _fmt_number(row.get(f"pack_{pack}_max_cell_volt"), "V")
+                low = _fmt_number(row.get(f"pack_{pack}_min_cell_volt"), "V")
+                if high is None and low is None:
+                    continue
+                text = f"{pack.upper()} cells {low or '?'}–{high or '?'}"
+                when = row.get(f"pack_{pack}_diff_time")
+                packs.append(text + (f" at {_clock(when)}" if when else ""))
+            if packs:
+                parts.append("pack-wise: " + "; ".join(packs))
+            if row.get("max_imbalance_pack"):
+                parts.append(f"worst pack per API {str(row['max_imbalance_pack']).upper()}")
+            count = _fmt_number(row.get("high_diff_count"))
+            if count:
+                parts.append(f"{count} high-diff readings")
+            session = _longest_session_text(row, "high_diff")
+            if session:
+                parts.append(session)
+            if parts:
+                lines.append(f"{dt.isoformat()}: " + ", ".join(parts))
+
+    elif alarm_type == ALARM_SOC_IMBALANCE:
+        for dt, row in sorted(detail["daily"].items()):
+            parts = []
+            socs = [f"{pack.upper()} {value}" for pack in ("a", "b", "c")
+                    if (value := _fmt_number(row.get(f"pack_{pack}_soc"), "%"))]
+            if socs:
+                parts.append("pack SOC " + ", ".join(socs))
+            duration = _fmt_number(row.get("imbalance_duration_min"), " min")
+            if duration:
+                parts.append(f"imbalanced for {duration} in total")
+            session = _longest_session_text(row, "imbalance")
+            if session:
+                parts.append(session)
+            if parts:
+                lines.append(f"{dt.isoformat()}: " + ", ".join(parts))
+
+    return "\n".join(lines)
+
+
+def _occurrence_note(alarm_type: str, target_date) -> str:
+    """Status-history line for a repeat on an open ticket: 'Temperature/Overheating recorded on 09 Dec 2026 · Auto-generated'."""
+    return f"{alarm_label(alarm_type) or alarm_type} recorded on {target_date:%d %b %Y} · Auto-generated"
+
+
+MAX_OCCURRENCE_BLOCKS = 7   # newest auto-added occurrence blocks kept in a ticket's observation
+
+
+def _day_only(alarm_type: str, detail: dict, target_date) -> dict:
+    """The part of a detection that belongs to target_date alone. The detection window overlaps
+    the previous days, so a repeat would otherwise list the same readings up to 3 times."""
+    if alarm_type == ALARM_JUMP_DROP:
+        return {**detail, "events": [e for e in detail["events"] if _parse_date(e.get("dt")) == target_date]}
+    return {
+        **detail,
+        "daily": {d: v for d, v in detail.get("daily", {}).items() if d == target_date},
+        "rows": {d: v for d, v in detail.get("rows", {}).items() if d == target_date},
+    }
+
+
+def _trim_line(count: int) -> str:
+    return f"--- {count} earlier auto-detected occurrence(s) not shown; see the status history ---"
+
+
+def _record_occurrence(log, alarm_type: str, target_date, detail: dict, voltage_threshold: float) -> bool:
+    """Add a new occurrence to a ticket that is still open instead of raising a duplicate: append
+    that day's readings to its observation and note it in the status history. Returns False when
+    the ticket already covers this date (raised that day or later, or recorded by an earlier run)."""
+    note = _occurrence_note(alarm_type, target_date)
+    if (log.issue_reported_date and target_date <= log.issue_reported_date) \
+            or log.status_history.filter(note__startswith=note).exists():
+        return False
+
+    day = _day_only(alarm_type, detail, target_date)
+    block = "\n".join(filter(None, [
+        f"--- New occurrence on {target_date:%d %b %Y} (auto-detected) ---",
+        _readings_text(alarm_type, day, voltage_threshold) if (day.get("daily") or day.get("events")) else
+        "Still detected over the window; no new readings on this day.",
+        _observation_text(alarm_type, day),
+    ]))
+
+    # Keep only the newest MAX_OCCURRENCE_BLOCKS blocks. Only text that still exactly matches what
+    # the scan wrote is removed, so anything a person typed into the observation is never cut.
+    evidence = dict(log.evidence or {})
+    blocks = list(evidence.get("occurrence_blocks", []))
+    trimmed = int(evidence.get("occurrences_trimmed", 0))
+    observation = (log.observation or "").rstrip()
+    if trimmed:
+        observation = observation.replace(_trim_line(trimmed), "", 1)
+    observation = f"{observation.rstrip()}\n\n{block}" if observation.strip() else block
+    blocks.append(block)
+    while len(blocks) > MAX_OCCURRENCE_BLOCKS:
+        oldest = blocks.pop(0)
+        trimmed += 1
+        observation = observation.replace(oldest, "", 1)
+    if trimmed:
+        first = observation.find(blocks[0]) if blocks else -1
+        line = _trim_line(trimmed)
+        observation = (f"{observation[:first]}{line}\n\n{observation[first:]}" if first >= 0
+                       else f"{observation}\n\n{line}")
+    observation = re.sub(r"\n{3,}", "\n\n", observation).strip()   # tidy gaps left by removed blocks
+    evidence.update(occurrence_blocks=blocks, occurrences_trimmed=trimmed)
+    changes = {"observation": observation, "evidence": evidence, "updated_at": timezone.now()}
+
+    # A repeat can make an automatic ticket more urgent, never less. Automatic tickets raised before
+    # priority existed get one on their first repeat. Manual tickets keep no priority.
+    priority, _ = _priority_for(alarm_type, detail)
+    if log.priority and PRIORITY_RANK[priority] < PRIORITY_RANK.get(log.priority, 99):
+        changes["priority"] = priority
+        note += f" · priority raised to {priority.upper()}"
+    elif not log.priority and log.source == "auto":
+        changes["priority"] = priority
+        note += f" · priority set to {priority.upper()}"
+
+    with transaction.atomic():
+        # update() rather than save(): this is not an edit by a person, so none of the
+        # save-time side effects (status trail, closure defaults, emails) should fire.
+        BatteryInterventionLog.objects.filter(pk=log.pk).update(**changes)
+        InterventionStatusChange.objects.create(
+            log=log, from_status=log.status, to_status=log.status, changed_by=None, note=note,
+        )
+    return True
+
+
+def _evidence(alarm_type: str, detail: dict, cfg: dict, severity_reason: str,
+              priority_reason: str = None) -> dict:
     """What triggered a log and the thresholds in force, stored on the log for later audit."""
     evidence = {
         "rule": cfg,
         "severity_reason": severity_reason,
+        "priority_reason": priority_reason,
         "worst_reading": _severity_rank(alarm_type, detail),
     }
     if alarm_type == ALARM_JUMP_DROP:
@@ -477,16 +741,18 @@ class Command(BaseCommand):
         }
         self.stdout.write(f"Detection rule in force: {cfg}")
 
-        total_created = total_skipped = total_beyond_top_n = 0
+        total_created = total_updated = total_skipped = total_beyond_top_n = 0
         self.not_in_master: set[str] = set()
         day = range_start
         while day <= range_end:
-            created, skipped, beyond_top_n = self._process_day(day, vehicle_lookup, skip_email, include_open, cfg)
+            created, updated, skipped, beyond_top_n = self._process_day(
+                day, vehicle_lookup, skip_email, include_open, cfg)
             total_created += created
+            total_updated += updated
             total_skipped += skipped
             total_beyond_top_n += beyond_top_n
             self.stdout.write(
-                f"{day}: {created} created, {skipped} skipped (already open), "
+                f"{day}: {created} created, {updated} added to an open ticket, {skipped} skipped (already recorded), "
                 f"{beyond_top_n} skipped (beyond top {cfg['top_n_per_alarm']})."
             )
             day += timedelta(days=1)
@@ -504,7 +770,8 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 f"Auto intervention scan complete for {range_start} to {range_end}: "
-                f"{total_created} created, {total_skipped} skipped (already open), "
+                f"{total_created} created, {total_updated} added to an open ticket, "
+                f"{total_skipped} skipped (already recorded), "
                 f"{total_beyond_top_n} skipped (beyond top {cfg['top_n_per_alarm']})."
             )
         )
@@ -523,6 +790,7 @@ class Command(BaseCommand):
         start_date = target_date - timedelta(days=window_days - 1)
 
         created_count = 0
+        updated_count = 0
         skipped_count = 0
         beyond_top_n_count = 0
 
@@ -551,21 +819,39 @@ class Command(BaseCommand):
                     key=lambda item: _severity_rank(alarm_type, item[1]),
                     reverse=True,
                 )
-                top_vehicles = ranked[:top_n]
-                beyond_top_n_count += max(0, len(ranked) - top_n)
-
-                for vehicle_number, detail in top_vehicles:
+                # Every flagged vehicle is checked for an open ticket, so a repeat is recorded even when
+                # the vehicle has dropped out of the top N; only new tickets are limited to the top N.
+                for rank, (vehicle_number, detail) in enumerate(ranked):
                     depot = detail["depot"]
                     # Match the whole alarm family, not just the exact name: a manually opened
                     # "temperature_overheating" is the same problem as an auto "temperature".
                     existing = open_logs_for(vehicle_number, alarm_type, include_closed=True)
                     if include_open:
-                        already_open = existing.filter(issue_reported_date=target_date).exists()
+                        if rank >= top_n:
+                            beyond_top_n_count += 1
+                            continue
+                        if existing.filter(issue_reported_date=target_date).exists():
+                            skipped_count += 1
+                            continue
                     else:
-                        already_open = existing.exclude(status__in=OPEN_STATUSES_EXCLUDED).exists()
+                        # Still open for the same problem: record the new occurrence on that ticket
+                        # instead of raising a duplicate.
+                        open_log = (existing.exclude(status__in=OPEN_STATUSES_EXCLUDED)
+                                    .order_by("-issue_reported_date", "-id").first())
+                        if open_log is not None:
+                            if _record_occurrence(open_log, alarm_type, target_date, detail,
+                                                  cfg["voltage_diff_threshold"]):
+                                updated_count += 1
+                                self.stdout.write(
+                                    f"Updated {open_log.issue_id} — new {alarm_type} occurrence for "
+                                    f"{vehicle_number} [{target_date}]"
+                                )
+                            else:
+                                skipped_count += 1
+                            continue
 
-                    if already_open:
-                        skipped_count += 1
+                    if rank >= top_n:
+                        beyond_top_n_count += 1
                         continue
 
                     vehicle_master = vehicle_lookup.get(vehicle_number)
@@ -575,6 +861,7 @@ class Command(BaseCommand):
                     vehicle_model = str(vehicle_master.model) if vehicle_master and vehicle_master.model else None
 
                     severity, severity_reason = _severity_for(alarm_type, detail)
+                    priority, priority_reason = _priority_for(alarm_type, detail)
                     previous = last_resolved_occurrence(vehicle_number, alarm_type, target_date)
 
                     log = BatteryInterventionLog(
@@ -582,17 +869,21 @@ class Command(BaseCommand):
                         vehicle_number=vehicle_number,
                         alarm_type=alarm_type,
                         severity=severity,
+                        priority=priority,
                         source="auto",
                         recurrence_of=previous,
                         detection_window_start=start_date,
                         detection_window_end=target_date,
-                        evidence=_evidence(alarm_type, detail, cfg, severity_reason),
+                        evidence=_evidence(alarm_type, detail, cfg, severity_reason, priority_reason),
                         depot=depot or spv,
                         project_depot=project_depot,
                         vehicle_model=vehicle_model,
                         status="open",
-                        issue=_issue_text(alarm_type, vehicle_number, start_date, target_date, detail),
-                        observation=_observation_text(alarm_type, detail, cfg["voltage_diff_threshold"]),
+                        issue="\n".join(filter(None, [
+                            _issue_text(alarm_type, vehicle_number, start_date, target_date, detail),
+                            _readings_text(alarm_type, detail, cfg["voltage_diff_threshold"]),
+                        ])),
+                        observation=_observation_text(alarm_type, detail) or None,
                     )
                     log.save()
                     created_count += 1
@@ -606,7 +897,8 @@ class Command(BaseCommand):
                         )
 
                     self.stdout.write(
-                        f"Created {log.issue_id} — {vehicle_number} / {alarm_type} [{severity}] ({depot or spv}) [{target_date}]"
+                        f"Created {log.issue_id} — {vehicle_number} / {alarm_type} [{severity}, {priority.upper()}] "
+                        f"({depot or spv}) [{target_date}]"
                     )
 
                     if not skip_email:
@@ -621,4 +913,4 @@ class Command(BaseCommand):
                                 f"[AutoIntervention] Exception sending alert email for {log.issue_id}: {exc}"
                             )
 
-        return created_count, skipped_count, beyond_top_n_count
+        return created_count, updated_count, skipped_count, beyond_top_n_count
