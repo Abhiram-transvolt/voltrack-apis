@@ -173,6 +173,27 @@ class BatteryInterventionLog(models.Model):
         blank=True
     )
 
+    # A ticket is either a fault (it has an alarm type) or planned Preventive Maintenance (no alarm;
+    # it is filed under a category instead).
+    TICKET_FAULT = 'fault'
+    TICKET_PM = 'preventive_maintenance'
+    TICKET_TYPE_CHOICES = [(TICKET_FAULT, 'Fault'), (TICKET_PM, 'Preventive Maintenance')]
+    PM_CATEGORY_CHOICES = [('bcs', 'BCS'), ('hv_lv', 'HV / LV')]
+
+    ticket_type = models.CharField(
+        max_length=30,
+        choices=TICKET_TYPE_CHOICES,
+        default=TICKET_FAULT,
+    )
+
+    pm_category = models.CharField(
+        max_length=10,
+        choices=PM_CATEGORY_CHOICES,
+        blank=True,
+        default='',
+        help_text='Category of a Preventive Maintenance ticket. Blank on fault tickets.',
+    )
+
     severity = models.CharField(
         max_length=10,
         choices=SEVERITY_CHOICES
@@ -490,6 +511,19 @@ class BatteryInterventionLog(models.Model):
         return missing
 
     @property
+    def is_preventive_maintenance(self):
+        return self.ticket_type == self.TICKET_PM
+
+    @property
+    def alarm_display(self):
+        """What the 'Alarm Type' column shows: the alarm's name, or 'Preventive Maintenance - BCS' for a PM ticket."""
+        if self.is_preventive_maintenance:
+            category = self.get_pm_category_display() if self.pm_category else ''
+            return f'Preventive Maintenance - {category}' if category else 'Preventive Maintenance'
+        from vehicle.alarm_types import alarm_label
+        return alarm_label(self.alarm_type)
+
+    @property
     def is_overdue(self):
         """Past the target closure date and not yet resolved or closed."""
         return bool(
@@ -558,6 +592,11 @@ class BatteryInterventionLog(models.Model):
             status_before_save = previous['status'] if previous else None
 
         self.apply_target_closure_default(previous)
+        # Preventive Maintenance has no alarm, and a fault has no PM category.
+        if self.ticket_type == self.TICKET_PM:
+            self.alarm_type = ''
+        else:
+            self.pm_category = ''
 
         if user:
 

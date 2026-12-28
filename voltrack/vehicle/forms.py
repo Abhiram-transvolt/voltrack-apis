@@ -327,6 +327,21 @@ class FirstNoticeForm(forms.ModelForm):
         label="Alarm Type",
     )
 
+    ticket_type = forms.ChoiceField(
+        choices=BatteryInterventionLog.TICKET_TYPE_CHOICES,
+        required=False,
+        initial=BatteryInterventionLog.TICKET_FAULT,
+        widget=forms.Select(attrs={"class": BASE_SELECT_CLASS}),
+        label="Ticket Type",
+    )
+
+    pm_category = forms.ChoiceField(
+        choices=[('', '— Select Category —')] + BatteryInterventionLog.PM_CATEGORY_CHOICES,
+        required=False,
+        widget=forms.Select(attrs={"class": BASE_SELECT_CLASS}),
+        label="Category",
+    )
+
     alarm_type_other = forms.CharField(
         required=False,
         label="Other Alarm Type",
@@ -398,8 +413,22 @@ class FirstNoticeForm(forms.ModelForm):
 
     def clean(self):
         cleaned_data = super().clean()
+        # A client that does not send the type must not turn an existing PM ticket into a fault.
+        ticket_type = cleaned_data.get('ticket_type') or (
+            self.instance.ticket_type if self.instance.pk else BatteryInterventionLog.TICKET_FAULT)
+        cleaned_data['ticket_type'] = ticket_type
         alarm_type = cleaned_data.get('alarm_type')
         alarm_type_other = (cleaned_data.get('alarm_type_other') or '').strip()
+
+        if ticket_type == BatteryInterventionLog.TICKET_PM:
+            # Preventive Maintenance is filed under a category, not an alarm.
+            if not cleaned_data.get('pm_category'):
+                self.add_error('pm_category', 'Choose a category: BCS or HV / LV.')
+            cleaned_data['alarm_type'] = ''
+            cleaned_data['alarm_type_other'] = ''
+            alarm_type = ''
+        else:
+            cleaned_data['pm_category'] = ''
 
         if alarm_type == 'other':
             if not alarm_type_other:
@@ -431,6 +460,8 @@ class FirstNoticeForm(forms.ModelForm):
             "issue_reported_date",
             "vehicle_number",
             "alarm_type",
+            "ticket_type",
+            "pm_category",
             "severity",
             "status",
             "project_depot",

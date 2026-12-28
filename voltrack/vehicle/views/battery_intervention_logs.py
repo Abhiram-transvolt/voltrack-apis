@@ -145,7 +145,9 @@ def battery_intervention_wizard_data(request, log_id):
                 'issue_resolved_date': log.issue_resolved_date.isoformat() if log.issue_resolved_date else '',
                 'vehicle_number': log.vehicle_number,
                 'alarm_type': normalise_alarm(log.alarm_type),   # the stored value, so the edit form can select it
-                'alarm_type_label': alarm_label(log.alarm_type),
+                'alarm_type_label': log.alarm_display,
+                'ticket_type': log.ticket_type,
+                'pm_category': log.pm_category,
                 'severity': log.severity,
                 'status': log.status,
                 'project_depot': log.project_depot or '',
@@ -238,7 +240,7 @@ def _brief(log, group=None):
         'id': log.id,
         'issue_id': log.issue_id,
         'alarm_type': log.alarm_type or '',
-        'alarm_type_label': alarm_label(log.alarm_type),
+        'alarm_type_label': log.alarm_display,
         'status': log.status,
         'status_display': log.get_status_display(),
         'severity': log.severity,
@@ -1042,8 +1044,12 @@ def _find_duplicate_ticket(spv, cleaned):
     alarm = (cleaned.get('alarm_type') or '').strip()
     if not vehicle or not reported:
         return None
-    qs = BatteryInterventionLog.objects.filter(
-        vehicle_number__iexact=vehicle, issue_reported_date=reported).filter(alarm_filter_q(alarm))
+    qs = BatteryInterventionLog.objects.filter(vehicle_number__iexact=vehicle, issue_reported_date=reported)
+    if cleaned.get('ticket_type') == BatteryInterventionLog.TICKET_PM:
+        # Planned maintenance repeats only for the same category; it never clashes with a fault.
+        qs = qs.filter(ticket_type=BatteryInterventionLog.TICKET_PM, pm_category=cleaned.get('pm_category') or '')
+    else:
+        qs = qs.filter(alarm_filter_q(alarm)).exclude(ticket_type=BatteryInterventionLog.TICKET_PM)
     if spv:
         qs = qs.filter(depot=spv)
     return qs.order_by('-id').first()
@@ -1077,7 +1083,7 @@ def battery_intervention_first_notice_create(request):
                         'reported_date': existing.issue_reported_date.isoformat() if existing.issue_reported_date else '',
                         'vehicle_number': existing.vehicle_number,
                         'alarm_type': existing.alarm_type or '',
-                        'alarm_type_label': alarm_label(existing.alarm_type),
+                        'alarm_type_label': existing.alarm_display,
                     },
                 }, status=409)
 
@@ -1543,7 +1549,9 @@ def battery_intervention_log_details_api(request, log_id):
             'vehicle_model': log.vehicle_model or '—',
             'depot': log.depot,
             'project_depot': log.project_depot or '—',
-            'alarm_type': alarm_label(log.alarm_type) or '—',
+            'alarm_type': log.alarm_display or '—',
+            'ticket_type': log.ticket_type,
+            'pm_category': log.pm_category,
             'severity': log.get_severity_display(),
             'severity_value': log.severity,
             'priority': log.get_priority_display() if log.priority else '',
@@ -1667,7 +1675,7 @@ def battery_intervention_logs_download_csv(request):
             log.vehicle_number,
             log.depot,
             log.project_depot or '',
-            alarm_label(log.alarm_type),
+            log.alarm_display,
             log.battery_pack_id_serial_number or '',
             log.asset_tag or '',
             log.affected_quantity if log.affected_quantity is not None else '',

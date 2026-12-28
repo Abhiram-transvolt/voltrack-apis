@@ -7,8 +7,8 @@
                         <td class="px-2 py-2 font-medium text-gray-900 break-words" data-vehicle-number="{{ log.vehicle_number }}">{{ log.vehicle_number }}</td>
                         <td class="max-[1535px]:hidden px-2 py-2 text-gray-600 break-words">{{ log.depot }}</td>
                         <td class="max-[1279px]:hidden px-2 py-2 text-gray-600 break-words">{{ log.project_depot|default:"—" }}</td>
-                        <td class="px-2 py-2 text-gray-600 whitespace-normal break-words" title="{{ log.alarm_type|alarm_label|default:'—' }}" style="word-break: break-word;">
-                            {{ log.alarm_type|alarm_label|default:"—" }}
+                        <td class="px-2 py-2 text-gray-600 whitespace-normal break-words" title="{{ log.alarm_display|default:'—' }}" style="word-break: break-word;">
+                            {{ log.alarm_display|default:"—" }}
                         </td>
                         <td class="px-2 py-2 text-gray-600 break-words" title="{{ log.issue }}">
                             <span class="line-clamp-2">{{ log.issue|default:"—" }}</span>

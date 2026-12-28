@@ -750,7 +750,7 @@ def _serialize_logs(qs):
             'status':              log.get_status_display(),
             'status_key':          log.status,
             'alarm_type':          log.alarm_type or '',
-            'alarm_type_label':    alarm_label(log.alarm_type),
+            'alarm_type_label':    log.alarm_display,
             'issue':               log.issue or '',
             'cause':               log.cause or '',
             'solution':            log.solution or '',

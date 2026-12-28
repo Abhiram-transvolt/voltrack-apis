@@ -77,7 +77,7 @@ def build_full_detail_xlsx(qs):
             log.depot,
             log.get_severity_display(),
             log.get_status_display(),
-            alarm_label(log.alarm_type),
+            log.alarm_display,
             log.issue or '',
             log.cause or '',
             log.solution or '',

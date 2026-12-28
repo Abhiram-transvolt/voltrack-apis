@@ -295,7 +295,7 @@ def _intervention_row(idx, log):
     return [
         idx, log.issue_id, log.issue_reported_date, log.issue_resolved_date,
         log.vehicle_number, log.vehicle_model or '', _project_of(log), _depot_of(log),
-        log.alarm_type or '', categorize(log.alarm_type), log.get_severity_display(), log.get_status_display(),
+        log.alarm_display or log.alarm_type or '', categorize(log.alarm_type), log.get_severity_display(), log.get_status_display(),
         log.battery_pack_id_serial_number or '', log.asset_tag or '', log.affected_quantity,
         log.fault_code or '',
         log.get_rca_category_display() if log.rca_category else '', log.rca_methodology or '',
