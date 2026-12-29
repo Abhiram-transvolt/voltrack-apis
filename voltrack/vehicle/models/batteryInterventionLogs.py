@@ -69,6 +69,7 @@ class BatteryInterventionLog(models.Model):
 
     STATUS_CHOICES = [
         ('open', 'Open'),
+        ('acknowledged', 'Acknowledged'),
         ('in_progress', 'In Progress'),
         ('under_review', 'Under Review'),
         ('resolved', 'Resolved'),
@@ -172,6 +173,27 @@ class BatteryInterventionLog(models.Model):
         blank=True
     )
 
+    # A ticket is either a fault (it has an alarm type) or planned Preventive Maintenance (no alarm;
+    # it is filed under a category instead).
+    TICKET_FAULT = 'fault'
+    TICKET_PM = 'preventive_maintenance'
+    TICKET_TYPE_CHOICES = [(TICKET_FAULT, 'Fault'), (TICKET_PM, 'Preventive Maintenance')]
+    PM_CATEGORY_CHOICES = [('bcs', 'BCS'), ('hv_lv', 'HV / LV')]
+
+    ticket_type = models.CharField(
+        max_length=30,
+        choices=TICKET_TYPE_CHOICES,
+        default=TICKET_FAULT,
+    )
+
+    pm_category = models.CharField(
+        max_length=10,
+        choices=PM_CATEGORY_CHOICES,
+        blank=True,
+        default='',
+        help_text='Category of a Preventive Maintenance ticket. Blank on fault tickets.',
+    )
+
     severity = models.CharField(
         max_length=10,
         choices=SEVERITY_CHOICES
@@ -244,6 +266,29 @@ class BatteryInterventionLog(models.Model):
         max_length=20,
         choices=STATUS_CHOICES,
         default='open'
+    )
+
+    # Set when the field team acknowledges the ticket (status Open -> Acknowledged).
+    acknowledged_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='acknowledged_interventions',
+        editable=False,
+    )
+
+    acknowledged_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text='The moment the ticket was acknowledged.',
+    )
+
+    acknowledgement_note = models.CharField(
+        max_length=500,
+        blank=True,
+        help_text='Optional note left when acknowledging (for example an expected visit time).',
     )
 
     # =========================================================
@@ -371,6 +416,34 @@ class BatteryInterventionLog(models.Model):
         blank=True
     )
 
+    # Which team did the resolving. External is only valid while an external team is involved.
+    RESOLVER_FIELD_TEAM = 'field_team'
+    RESOLVER_EXTERNAL_TEAM = 'external_team'
+    RESOLVER_TYPE_CHOICES = [
+        (RESOLVER_FIELD_TEAM, 'Field Team'),
+        (RESOLVER_EXTERNAL_TEAM, 'External Team'),
+    ]
+
+    resolver_type = models.CharField(
+        max_length=20,
+        choices=RESOLVER_TYPE_CHOICES,
+        blank=True,
+        default='',
+        help_text='Field Team or External Team. Blank on tickets resolved before this was recorded.',
+    )
+
+    external_team_involved = models.BooleanField(
+        default=False,
+        help_text='Turn on when an outside team (vendor, OEM, contractor) works on this ticket.',
+    )
+
+    external_team_name = models.CharField(
+        max_length=150,
+        blank=True,
+        default='',
+        help_text='Name of the external team or company.',
+    )
+
     team = models.CharField(
         max_length=50,
         default='BFI',
@@ -436,6 +509,19 @@ class BatteryInterventionLog(models.Model):
             if value is None or (isinstance(value, str) and not value.strip()):
                 missing.append(label)
         return missing
+
+    @property
+    def is_preventive_maintenance(self):
+        return self.ticket_type == self.TICKET_PM
+
+    @property
+    def alarm_display(self):
+        """What the 'Alarm Type' column shows: the alarm's name, or 'Preventive Maintenance - BCS' for a PM ticket."""
+        if self.is_preventive_maintenance:
+            category = self.get_pm_category_display() if self.pm_category else ''
+            return f'Preventive Maintenance - {category}' if category else 'Preventive Maintenance'
+        from vehicle.alarm_types import alarm_label
+        return alarm_label(self.alarm_type)
 
     @property
     def is_overdue(self):
@@ -506,6 +592,11 @@ class BatteryInterventionLog(models.Model):
             status_before_save = previous['status'] if previous else None
 
         self.apply_target_closure_default(previous)
+        # Preventive Maintenance has no alarm, and a fault has no PM category.
+        if self.ticket_type == self.TICKET_PM:
+            self.alarm_type = ''
+        else:
+            self.pm_category = ''
 
         if user:
 
@@ -526,6 +617,12 @@ class BatteryInterventionLog(models.Model):
             and status_before_save not in self.RESOLUTION_STATUSES
         ):
             self.apply_resolution_defaults()
+
+        # Acknowledged by the field team: record who and when (whichever screen set the status).
+        if self.status == 'acknowledged' and not self.acknowledged_at:
+            self.acknowledged_at = timezone.now()
+            if user and not self.acknowledged_by_id:
+                self.acknowledged_by = user
 
         # Stamp the moment this log entered Resolved — the auto-close rule
         # (see InterventionAutoCloseRule) counts its configured day window
@@ -608,6 +705,46 @@ def _attachment_upload_path(instance, filename):
     """
     issue_id = instance.intervention.issue_id if instance.intervention_id else 'unknown'
     return f'battery_intervention_attachments/{issue_id}/{filename}'
+
+
+class InterventionWorkLog(models.Model):
+    """One entry of man-hours spent on a ticket, by the field team or the external team.
+
+    Each visit or work session is its own row, so hours are never lumped together and can be
+    totalled per team. External rows are only allowed while the ticket has an external team.
+    """
+
+    TEAM_FIELD = 'field_team'
+    TEAM_EXTERNAL = 'external_team'
+    TEAM_CHOICES = [(TEAM_FIELD, 'Field Team'), (TEAM_EXTERNAL, 'External Team')]
+    MAX_HOURS = 500
+
+    log = models.ForeignKey(BatteryInterventionLog, on_delete=models.CASCADE, related_name='work_logs')
+    team = models.CharField(max_length=20, choices=TEAM_CHOICES)
+    hours = models.DecimalField(max_digits=6, decimal_places=2, help_text='Man-hours spent in this session.')
+    work_date = models.DateField(help_text='The day the work was done.')
+    person = models.CharField(max_length=150, blank=True, default='', help_text='Who did the work (technician or vendor).')
+    note = models.CharField(max_length=300, blank=True, default='')
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+', editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['work_date', 'id']
+        indexes = [models.Index(fields=['log', 'team'])]
+
+    def __str__(self):
+        return f'{self.log_id} {self.get_team_display()} {self.hours}h on {self.work_date}'
+
+
+def work_hours_totals(log):
+    """``{'field_team': Decimal, 'external_team': Decimal, 'total': Decimal}`` for one ticket."""
+    from decimal import Decimal
+    totals = {InterventionWorkLog.TEAM_FIELD: Decimal('0'), InterventionWorkLog.TEAM_EXTERNAL: Decimal('0')}
+    for row in log.work_logs.all():
+        totals[row.team] = totals.get(row.team, Decimal('0')) + row.hours
+    totals['total'] = sum(totals.values(), Decimal('0'))
+    return totals
 
 
 class BatteryInterventionAttachment(models.Model):

@@ -786,9 +786,11 @@ class WizardViewTests(TestCase):
         log = self.log()
         self.resolve(log)
         data = self.client.get(f'{self.BASE}{log.pk}/details/').json()['log']
-        self.assertEqual([h['to'] for h in data['status_history']], ['Resolved', 'Open'])
-        self.assertEqual(data['status_history'][0]['by'], 'Wiz Ard')
-        self.assertEqual(data['status_history'][0]['from'], 'Open')
+        # Oldest first, so the popup reads as a timeline.
+        self.assertEqual([h['to'] for h in data['status_history']], ['Open', 'Resolved'])
+        self.assertEqual(data['status_history'][-1]['by'], 'Wiz Ard')
+        self.assertEqual(data['status_history'][-1]['from'], 'Open')
+        self.assertTrue(data['status_history'][-1]['since_previous'] is not None)
 
 
     # -- vehicle history in the details popup ---------------------------------------------------

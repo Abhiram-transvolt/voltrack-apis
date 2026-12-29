@@ -286,6 +286,35 @@ class CNSEmailService:
         payload = self._build_payload(recipients, cc_list, bcc_list, subject, content)
         return self._make_request(payload)
 
+    @staticmethod
+    def _intervention_team_rows_html(log) -> str:
+        """Table rows for who acknowledged the ticket, which team resolved it and the man-hours.
+        Rows with nothing to say are left out, and a failure here never stops the email."""
+        try:
+            from vehicle.service import intervention_export as ex
+            (ack_by, ack_at, _note, _hrs, team, external, field_h, external_h, total_h) = ex.columns(log)
+            rows = []
+            if ack_by or ack_at:
+                rows.append(("Acknowledged", f"{ack_by or 'Unknown'} on {ack_at}" if ack_at else ack_by))
+            if team:
+                rows.append(("Resolved By Team", team))
+            if external:
+                rows.append(("External Team", external))
+            if total_h != '':
+                parts = [f"Field team {field_h or 0} h"]
+                if external or external_h:
+                    parts.append(f"External team {external_h or 0} h")
+                parts.append(f"Total {total_h} h")
+                rows.append(("Man-hours", ", ".join(parts)))
+            return "".join(
+                f'<tr><td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">{escape(label)}</td>'
+                f'<td style="padding:10px; border:1px solid #e5e7eb;">{escape(str(value))}</td></tr>'
+                for label, value in rows
+            )
+        except Exception:
+            logger.exception("Could not add team and man-hour rows to the intervention email")
+            return ""
+
     def send_battery_intervention_closed_alert(
         self,
         intervention_log,
@@ -326,6 +355,7 @@ class CNSEmailService:
         closed_by_name = escape(closed_by_name)
         closed_on = self._format_datetime_ist(getattr(intervention_log, 'updated_at', None))
         subject = f"[Voltrack] Battery Intervention Closed - {intervention_log.issue_id}"
+        extra_rows_html = self._intervention_team_rows_html(intervention_log)
 
         content = f"""
             <div style="font-family: Arial, sans-serif; max-width: 720px; margin: 0 auto; padding: 20px;">
@@ -352,6 +382,7 @@ class CNSEmailService:
                         <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Resolved By</td>
                         <td style="padding:10px; border:1px solid #e5e7eb;">{resolved_by_name}</td>
                     </tr>
+                    {extra_rows_html}
                     <tr>
                         <td style="padding:10px; border:1px solid #e5e7eb; font-weight:600; background:#f9fafb;">Closed By</td>
                         <td style="padding:10px; border:1px solid #e5e7eb;">{closed_by_name}</td>

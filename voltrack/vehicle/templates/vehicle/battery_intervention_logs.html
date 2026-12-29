@@ -1108,10 +1108,42 @@
                     </div>
                 </div>
 
+                <!-- Section 5b: Team and man-hours (read-only; entered in the Mark resolved dialog) -->
+                <div class="border-b pb-5 hidden" id="modalHoursSection">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <h3 class="font-semibold text-gray-900 text-sm uppercase tracking-wide">Team &amp; Man-hours</h3>
+                        <p class="text-xs text-gray-500" id="modalHoursTotals"></p>
+                    </div>
+                    <div class="grid grid-cols-2 gap-5 mb-3">
+                        <div>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Resolved By Team</p>
+                            <p class="text-base text-gray-900" id="modalResolverType">&mdash;</p>
+                        </div>
+                        <div>
+                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">External Team</p>
+                            <p class="text-base text-gray-900" id="modalExternalTeam">&mdash;</p>
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto" id="workLogTableWrap">
+                        <table class="min-w-full text-sm">
+                            <thead><tr class="text-left text-xs text-gray-500 uppercase">
+                                <th class="py-1 pr-4">Date</th><th class="py-1 pr-4">Team</th><th class="py-1 pr-4">Person</th>
+                                <th class="py-1 pr-4 text-right">Hours</th><th class="py-1 pl-4">Note</th>
+                            </tr></thead>
+                            <tbody id="workLogRows"></tbody>
+                        </table>
+                    </div>
+                    <p id="workLogEmpty" class="text-sm text-gray-500 hidden">No man-hours were recorded.</p>
+                </div>
+
                 <!-- Section 6: Status history -->
                 <div>
                     <h3 class="font-semibold text-gray-900 text-sm uppercase tracking-wide mb-3">Status History</h3>
-                    <ol id="modalStatusHistory" class="space-y-1.5 text-sm"></ol>
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mb-3 text-sm">
+                        <button type="button" id="modalAcknowledgeBtn" class="hidden px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-medium hover:bg-sky-700"
+                            onclick="openAcknowledgeFromModal()">Acknowledge this ticket</button>
+                    </div>
+                    <ol id="modalStatusHistory" class="text-sm" style="list-style:none;margin:0;padding:0"></ol>
                 </div>
 
                 <!-- Section 7: Attachments -->
@@ -1227,6 +1259,14 @@
                                         <span id="vehicleAutoFillStatus" class="hidden absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 text-xs font-medium pointer-events-none">
                                         </span>
                                     </div>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Ticket Type</label>
+                                    {{ first_notice_form.ticket_type }}
+                                </div>
+                                <div id="pmCategoryWrap" class="hidden">
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Category<span class="text-red-500"> *</span></label>
+                                    {{ first_notice_form.pm_category }}
                                 </div>
                                 <div>
                                     <label class="block text-xs font-medium text-gray-700 mb-1">Alarm Type{% if first_notice_form.alarm_type.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
@@ -1450,6 +1490,19 @@
                                     {{ intervention_form.resolved_by }}
                                 </div>
                                 <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Resolved By Team</label>
+                                    {{ intervention_form.resolver_type }}
+                                </div>
+                                <div class="col-span-2 md:col-span-3">
+                                    <label class="inline-flex items-center gap-2 text-sm font-medium text-gray-800">
+                                        {{ intervention_form.external_team_involved }}
+                                        An external team is working on this ticket
+                                    </label>
+                                    <div id="wizardExternalNameRow" class="hidden mt-2 max-w-md">
+                                        {{ intervention_form.external_team_name }}
+                                    </div>
+                                </div>
+                                <div>
                                     <label class="block text-xs font-medium text-gray-700 mb-1">Effectiveness Check{% if intervention_form.effectiveness_check.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
                                     {{ intervention_form.effectiveness_check }}
                                 </div>
@@ -1508,7 +1561,12 @@
                     </div>
 
                     <div class="wizard-panel hidden" data-step="4">
-                        <h3 class="text-sm font-bold text-blue-600 mb-4">CAPA</h3>
+                        <h3 class="text-sm font-bold text-blue-600 mb-2">CAPA</h3>
+                        <p class="text-xs text-gray-500 mb-3">A ticket can have several actions: corrective, preventive and preventive maintenance. Pick one to edit it, or add another.</p>
+                        <div id="capaListBox" class="hidden mb-4 rounded-md border border-gray-200 divide-y divide-gray-100">
+                            <ul id="capaList"></ul>
+                        </div>
+                        <div id="capaEditingLabel" class="mb-2 text-xs font-semibold text-gray-600">New action</div>
                         <form id="capaForm" method="POST" data-action-template="./__ID__/capa/" class="space-y-4">
                             {% csrf_token %}
                             <input type="hidden" id="wizardCapaId" name="capa_id" value="">
@@ -1538,6 +1596,7 @@
                                 <label class="block text-xs font-medium text-gray-700 mb-1">Action Description{% if capa_form.action_description.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
                                 {{ capa_form.action_description }}
                             </div>
+                            <div id="capaVerificationBlock" class="space-y-4">
                             <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
                                 <div>
                                     <label class="block text-xs font-medium text-gray-700 mb-1">Verification 30 Day{% if capa_form.verification_30_day.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
@@ -1556,6 +1615,8 @@
                                 <label class="block text-xs font-medium text-gray-700 mb-1">Verification Notes{% if capa_form.verification_notes.field.required %}<span class="text-red-500"> *</span>{% endif %}</label>
                                 {{ capa_form.verification_notes }}
                             </div>
+                            </div>
+                            <p id="capaNoChecksNote" class="hidden text-xs text-gray-500">Preventive maintenance is planned upkeep, so the 30, 60 and 90 day effectiveness checks do not apply.</p>
                             <label class="inline-flex items-center gap-2 text-sm text-gray-700">
                                 {{ capa_form.requires_change_control }}
                                 Requires Change Control{% if capa_form.requires_change_control.field.required %}<span class="text-red-500"> *</span>{% endif %}
@@ -1568,6 +1629,7 @@
                                         <svg class="wizard-btn-spinner hidden w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
                                         <span class="wizard-btn-label">Save &amp; Next</span>
                                     </button>
+                                    <button type="submit" name="save_mode" value="another" class="bg-white border border-blue-600 text-blue-700 hover:bg-blue-50 px-4 py-2 rounded text-sm">Save &amp; add another</button>
                                 </div>
                             </div>
                         </form>
@@ -1639,6 +1701,31 @@
 
 <!-- Delete Confirmation Modal -->
 <!-- Mark resolved -->
+<!-- Acknowledge -->
+<dialog id="acknowledgeDialog" class="rounded-xl p-0 w-[calc(100%-2rem)] max-w-md shadow-2xl backdrop:bg-black/40">
+    <form id="acknowledgeForm" method="dialog" class="p-5">
+        <div class="flex items-start justify-between gap-4">
+            <div>
+                <h2 class="text-base font-semibold text-gray-900">Acknowledge ticket</h2>
+                <p id="acknowledgeIssueLabel" class="text-sm text-gray-500 mt-0.5"></p>
+            </div>
+            <button type="button" id="acknowledgeClose" class="text-gray-400 hover:text-gray-600" aria-label="Close">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
+        <p class="mt-3 text-sm text-gray-600">This records that you have seen the ticket. Your name and the time are saved on it.</p>
+        <label class="block text-xs font-medium text-gray-700 mt-3">Note (optional)
+            <textarea name="note" id="acknowledgeNote" rows="3" maxlength="500" placeholder="For example: technician will visit the depot tomorrow morning"
+                class="mt-1 w-full border border-gray-300 rounded px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500"></textarea>
+        </label>
+        <p id="acknowledgeError" class="hidden mt-2 text-xs text-red-600" role="alert"></p>
+        <div class="mt-5 flex justify-end gap-2">
+            <button type="button" id="acknowledgeCancel" class="px-4 py-2 text-sm rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50">Cancel</button>
+            <button type="submit" id="acknowledgeSubmit" class="px-4 py-2 text-sm rounded-lg bg-sky-600 text-white font-medium hover:bg-sky-700">Acknowledge</button>
+        </div>
+    </form>
+</dialog>
+
 <dialog id="resolveDialog" class="rounded-xl p-0 w-[calc(100%-2rem)] max-w-lg shadow-2xl backdrop:bg-black/40">
     <form id="resolveForm" method="dialog" class="p-5">
         <div class="flex items-start justify-between gap-4">
@@ -1654,6 +1741,32 @@
         <div class="mt-4 flex gap-4 text-sm">
             <label class="inline-flex items-center gap-2"><input type="radio" name="status" value="resolved" checked> Resolved</label>
             <label class="inline-flex items-center gap-2"><input type="radio" name="status" value="closed"> Closed</label>
+        </div>
+
+        <input type="hidden" name="team_section" value="1">
+        <div class="mt-3 rounded-md border border-gray-200 bg-gray-50 p-3 text-sm space-y-2">
+            <label class="inline-flex items-center gap-2 font-medium text-gray-800">
+                <input type="checkbox" name="external_team_involved" id="resolveExternal" value="1"> An external team worked on this
+            </label>
+            <div id="resolveExternalFields" class="hidden space-y-2">
+                <input type="text" name="external_team_name" id="resolveExternalName" maxlength="150" placeholder="External team or company name"
+                    class="w-full border border-gray-300 rounded px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500">
+                <div id="resolveTeamRow">
+                    <p class="text-xs font-medium text-gray-700 mb-1">Resolved by team</p>
+                    <div class="flex gap-4">
+                        <label class="inline-flex items-center gap-2"><input type="radio" name="resolver_type" value="field_team" checked> Field Team</label>
+                        <label class="inline-flex items-center gap-2"><input type="radio" name="resolver_type" value="external_team"> External Team</label>
+                    </div>
+                </div>
+            </div>
+            <div>
+                <div class="flex items-center justify-between">
+                    <p class="text-xs font-medium text-gray-700">Man-hours spent <span class="text-gray-400">(optional)</span></p>
+                    <button type="button" id="resolveAddHours" class="text-xs font-medium text-blue-700 hover:underline">+ Add entry</button>
+                </div>
+                <div id="resolveHoursRows" class="mt-1 space-y-2"></div>
+                <p class="mt-1 text-xs text-gray-500">One row per person or visit. Pick the team, enter the name and the hours spent.</p>
+            </div>
         </div>
 
         <div class="mt-4 grid grid-cols-2 gap-3">
@@ -1934,33 +2047,73 @@
                 if (window.renderVehicleHistory) window.renderVehicleHistory(log.vehicle_history);
                 if (window.updateLogModalBack) window.updateLogModalBack();
 
-                // Status history (who moved it to which status, and when)
+                // Status history drawn like a metro route: one stop per status, joined by a line,
+                // with the time taken between stops written on the line.
                 const historyEl = document.getElementById('modalStatusHistory');
                 historyEl.textContent = '';
                 const history = log.status_history || [];
+                const STOP_COLORS = {
+                    open: '#3b82f6', acknowledged: '#0ea5e9', in_progress: '#8b5cf6',
+                    under_review: '#f59e0b', resolved: '#22c55e', closed: '#64748b',
+                };
+                const mk = (tag, css, text) => {
+                    const el = document.createElement(tag);
+                    if (css) el.style.cssText = css;
+                    if (text != null) el.textContent = text;
+                    return el;
+                };
                 if (!history.length) {
-                    const empty = document.createElement('li');
-                    empty.className = 'text-gray-500';
-                    empty.textContent = 'No status changes recorded yet';
-                    historyEl.appendChild(empty);
+                    historyEl.appendChild(mk('li', 'color:#6b7280', 'No status changes recorded yet'));
                 }
-                history.forEach((h) => {
-                    const li = document.createElement('li');
-                    li.className = 'flex flex-wrap gap-x-2 text-gray-700';
-                    const move = document.createElement('span');
-                    move.className = 'font-medium';
-                    move.textContent = h.note || ((h.from ? h.from + ' \u2192 ' : 'Created as ') + h.to);
-                    const by = document.createElement('span');
-                    by.className = 'text-gray-500';
-                    by.textContent = 'by ' + h.by;
-                    const at = document.createElement('span');
-                    at.className = 'text-gray-400';
-                    at.textContent = '\u00b7 ' + h.at;
-                    li.append(move);
-                    if (h.by) li.append(by);
-                    if (h.at) li.append(at);
+                const routeCount = history.filter((h) => h.kind !== 'hidden').length;
+                let currentStop = -1;
+                history.forEach((h, i) => { if (h.kind === 'stop') currentStop = i; });
+                history.forEach((h, i) => {
+                    if (h.kind === 'hidden') {   // older auto-recorded occurrences that are not listed
+                        historyEl.appendChild(mk('li', 'font-size:12px;color:#9ca3af;font-style:italic;padding:6px 0 0 34px', h.note));
+                        return;
+                    }
+                    const lastOnRoute = i === routeCount - 1;
+                    const isNote = h.kind === 'note';
+                    const isCurrent = i === currentStop;
+                    const color = isNote ? '#94a3b8' : (STOP_COLORS[h.to_value] || '#64748b');
+                    const li = mk('li', 'position:relative;padding-left:34px;padding-bottom:' + (lastOnRoute ? '0' : (isNote ? '14px' : '22px')));
+                    if (!lastOnRoute) {   // the route line down to the next stop
+                        li.appendChild(mk('span', 'position:absolute;left:8px;top:' + (isNote ? '12' : '18') + 'px;bottom:-2px;width:3px;border-radius:2px;background:#cbd5e1'));
+                    }
+                    if (isNote) {   // a small hollow dot: something recorded on the way, not a status change
+                        li.appendChild(mk('span', 'position:absolute;left:4px;top:3px;width:11px;height:11px;border-radius:50%;box-sizing:border-box;background:#fff;border:3px solid ' + color));
+                        li.appendChild(mk('div', 'font-size:13px;color:#475569', h.note));
+                        li.appendChild(mk('div', 'font-size:12px;color:#9ca3af', (h.by ? h.by + ' \u00b7 ' : '') + h.at));
+                        historyEl.appendChild(li);
+                        return;
+                    }
+                    li.appendChild(mk('span', 'position:absolute;left:0;top:2px;width:19px;height:19px;border-radius:50%;box-sizing:border-box;background:'
+                        + (isCurrent ? color : '#fff') + ';border:4px solid ' + color
+                        + (isCurrent ? ';box-shadow:0 0 0 3px ' + color + '33' : '')));
+                    const head = mk('div', 'display:flex;flex-wrap:wrap;align-items:center;gap:8px');
+                    head.appendChild(mk('span', 'font-weight:600;color:#111827', h.to));
+                    if (isCurrent) head.appendChild(mk('span', 'font-size:11px;font-weight:600;padding:1px 8px;border-radius:9999px;color:#fff;background:' + color, 'Current'));
+                    li.appendChild(head);
+                    li.appendChild(mk('div', 'font-size:12px;color:#6b7280;margin-top:1px',
+                        (h.from ? 'from ' + h.from + ' \u00b7 ' : 'Ticket created \u00b7 ') + 'by ' + h.by));
+                    li.appendChild(mk('div', 'font-size:12px;color:#9ca3af', h.at));
+                    if (h.to_value === 'acknowledged' && log.acknowledgement_note) {
+                        li.appendChild(mk('div', 'font-size:12px;color:#0369a1;margin-top:2px;font-style:italic',
+                            '\u201c' + log.acknowledgement_note + '\u201d'));
+                    }
+                    if (h.since_previous) {
+                        li.appendChild(mk('div', 'font-size:11px;color:#6b7280;margin-top:3px;display:inline-block;padding:0 7px;border-radius:9999px;background:#f1f5f9',
+                            '+' + h.since_previous + ' after the previous stop'));
+                    }
                     historyEl.appendChild(li);
                 });
+
+                if (window.renderWorkLogs) window.renderWorkLogs(log);
+
+                // Acknowledgement now shows as a stop on the timeline; here only the button while still Open
+                const ackBtn = document.getElementById('modalAcknowledgeBtn');
+                ackBtn.classList.toggle('hidden', log.status_value !== 'open');
 
                 // Fetch and display attachments
                 await fetchAndDisplayAttachments(logId, 'modalAttachments');
@@ -2028,9 +2181,13 @@
         const vehicleModel = getSelectValue('id_first_notice-vehicle_model');
         const alarmTypeValue = getSelectValue('id_first_notice-alarm_type');
         // "Other" means the typed-in name; otherwise show the option's label, as the server-rendered row does.
-        const alarmType = alarmTypeValue === 'other'
-            ? (document.getElementById('id_first_notice-alarm_type_other')?.value || '').trim()
-            : getSelectLabel('id_first_notice-alarm_type');
+        const isPm = getSelectValue('id_first_notice-ticket_type') === 'preventive_maintenance';
+        const pmCategory = getSelectLabel('id_first_notice-pm_category');
+        const alarmType = isPm
+            ? 'Preventive Maintenance' + (getSelectValue('id_first_notice-pm_category') ? ' - ' + pmCategory : '')
+            : alarmTypeValue === 'other'
+                ? (document.getElementById('id_first_notice-alarm_type_other')?.value || '').trim()
+                : getSelectLabel('id_first_notice-alarm_type');
         const severity = getSelectValue('id_first_notice-severity');
         const status = getSelectValue('id_first_notice-status');
         const issue = (document.getElementById('id_first_notice-issue')?.value || '').trim();
@@ -2087,6 +2244,120 @@
         if (field) field.checked = Boolean(value);
     }
 
+    // ── Wizard: external team on the Intervention step ──────────────────────────────────
+    function syncWizardTeam() {
+        const box = document.getElementById('id_intervention-external_team_involved');
+        const row = document.getElementById('wizardExternalNameRow');
+        const type = document.getElementById('id_intervention-resolver_type');
+        if (!box) return;
+        row?.classList.toggle('hidden', !box.checked);
+        if (!box.checked) {
+            const name = document.getElementById('id_intervention-external_team_name');
+            if (name) name.value = '';
+        }
+        // External can only be picked while an external team is on the ticket.
+        if (type) {
+            const opt = type.querySelector('option[value="external_team"]');
+            if (opt) opt.disabled = !box.checked;
+            if (!box.checked && type.value === 'external_team') type.value = 'field_team';
+        }
+    }
+    window.syncWizardTeam = syncWizardTeam;
+    document.getElementById('id_intervention-external_team_involved')?.addEventListener('change', syncWizardTeam);
+
+    // ── CAPA: several actions per ticket ─────────────────────────────────────────────────
+    const CAPA_NO_CHECK_TYPES = ['preventive_maintenance'];
+    let capaActions = [];
+
+    function toggleCapaChecks() {
+        const type = (document.getElementById('id_capa-action_type') || {}).value;
+        const hide = CAPA_NO_CHECK_TYPES.includes(type);
+        document.getElementById('capaVerificationBlock')?.classList.toggle('hidden', hide);
+        document.getElementById('capaNoChecksNote')?.classList.toggle('hidden', !hide);
+    }
+
+    function fillCapaForm(c) {
+        const f = c || {};
+        setFieldValue('id_capa-action_type', f.action_type);
+        setFieldValue('id_capa-action_description', f.action_description);
+        setFieldValue('id_capa-owner', f.owner);
+        setFieldValue('id_capa-due_date', f.due_date);
+        setFieldValue('id_capa-completion_date', f.completion_date);
+        setFieldValue('id_capa-status', f.status || 'open');
+        setFieldValue('id_capa-verification_30_day', f.verification_30_day || 'pending');
+        setFieldValue('id_capa-verification_60_day', f.verification_60_day || 'pending');
+        setFieldValue('id_capa-verification_90_day', f.verification_90_day || 'pending');
+        setFieldValue('id_capa-verification_notes', f.verification_notes);
+        setCheckboxValue('id_capa-requires_change_control', f.requires_change_control);
+        const capaId = document.getElementById('wizardCapaId');
+        if (capaId) capaId.value = f.id || '';
+        const label = document.getElementById('capaEditingLabel');
+        if (label) label.textContent = f.id ? 'Editing: ' + (f.action_type_display || 'action') : 'New action';
+        toggleCapaChecks();
+    }
+
+    function renderCapaList(list, selectedId) {
+        capaActions = list || [];
+        const box = document.getElementById('capaListBox');
+        const ul = document.getElementById('capaList');
+        if (!box || !ul) return;
+        ul.textContent = '';
+        box.classList.toggle('hidden', capaActions.length === 0);
+        capaActions.forEach((c) => {
+            const li = document.createElement('li');
+            li.className = 'flex items-center justify-between gap-3 px-3 py-2 text-sm' + (String(c.id) === String(selectedId) ? ' bg-blue-50' : '');
+            const text = document.createElement('div');
+            text.className = 'min-w-0';
+            const head = document.createElement('p');
+            head.className = 'font-semibold text-gray-800';
+            head.textContent = (c.action_type_display || c.action_type) + ' · ' + (c.status_display || c.status);
+            const desc = document.createElement('p');
+            desc.className = 'text-xs text-gray-500 truncate';
+            desc.textContent = [c.owner, c.due_date && ('due ' + c.due_date), c.action_description].filter(Boolean).join(' · ');
+            text.append(head, desc);
+            const actions = document.createElement('div');
+            actions.className = 'flex gap-3 shrink-0';
+            const edit = document.createElement('button');
+            edit.type = 'button';
+            edit.className = 'text-xs text-blue-700 hover:underline';
+            edit.textContent = 'Edit';
+            edit.addEventListener('click', () => { fillCapaForm(c); renderCapaList(capaActions, c.id); });
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'text-xs text-red-600 hover:underline';
+            del.textContent = 'Remove';
+            del.addEventListener('click', () => removeCapa(c));
+            actions.append(edit, del);
+            li.append(text, actions);
+            ul.appendChild(li);
+        });
+        const add = document.createElement('li');
+        add.className = 'px-3 py-2';
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.className = 'text-xs font-medium text-blue-700 hover:underline';
+        addBtn.textContent = '+ Add another action';
+        addBtn.addEventListener('click', () => { fillCapaForm(null); renderCapaList(capaActions, null); });
+        add.appendChild(addBtn);
+        ul.appendChild(add);
+    }
+
+    async function removeCapa(c) {
+        const logId = getWizardLogId();
+        if (!logId || !window.confirm('Remove this ' + (c.action_type_display || 'action') + '?')) return;
+        const token = document.querySelector('#capaForm [name=csrfmiddlewaretoken]');
+        const resp = await fetch('./' + logId + '/capa/' + c.id + '/delete/', {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': token ? token.value : '' },
+        });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok || !json.success) return showToast('Could not remove the action.', 'error');
+        const wasEditing = String((document.getElementById('wizardCapaId') || {}).value) === String(c.id);
+        if (wasEditing) fillCapaForm(null);
+        renderCapaList(json.capa_actions, (document.getElementById('wizardCapaId') || {}).value);
+        showToast('Action removed.', 'success');
+    }
+
     const knownAlarmTypes = new Set([
         '',
         'thermal_runaway',
@@ -2116,6 +2387,31 @@
         otherInput.required = isOther;
         if (!isOther) otherInput.value = '';
     }
+
+    // Preventive Maintenance has no alarm: the alarm fields are switched off and a category is asked for instead.
+    function syncTicketType() {
+        const type = document.getElementById('id_first_notice-ticket_type');
+        const isPm = !!type && type.value === 'preventive_maintenance';
+        document.getElementById('pmCategoryWrap')?.classList.toggle('hidden', !isPm);
+        const category = document.getElementById('id_first_notice-pm_category');
+        if (category) {
+            category.required = isPm;
+            if (!isPm) category.value = '';
+        }
+        const alarm = document.getElementById('id_first_notice-alarm_type');
+        const other = document.getElementById('id_first_notice-alarm_type_other');
+        if (alarm) {
+            alarm.disabled = isPm;
+            alarm.title = isPm ? 'Not used for Preventive Maintenance' : '';
+            if (isPm) alarm.value = '';
+        }
+        if (other) {
+            other.disabled = isPm;
+            if (isPm) other.value = '';
+        }
+        syncAlarmTypeOtherInput();
+    }
+    window.syncTicketType = syncTicketType;
 
     function setAlarmTypeValue(value) {
         const select = document.getElementById('id_first_notice-alarm_type');
@@ -2223,6 +2519,9 @@
         document.getElementById('lessonsForm')?.reset();
         const capaId = document.getElementById('wizardCapaId');
         if (capaId) capaId.value = '';
+        renderCapaList([], null);
+        toggleCapaChecks();
+        syncWizardTeam();
     }
 
     function openWizardNew() {
@@ -2235,6 +2534,9 @@
         resetWizardForms();
         resetAllRatingWidgets();
         setAlarmTypeValue('');
+        setFieldValue('id_first_notice-ticket_type', 'fault');
+        setFieldValue('id_first_notice-pm_category', '');
+        syncTicketType();
         const firstNoticeForm = document.getElementById('firstNoticeForm');
         if (firstNoticeForm) {
             firstNoticeForm.action = "{% url 'vehicle:battery_intervention_first_notice_create' %}";
@@ -2292,6 +2594,9 @@
                 setFieldValue('id_first_notice-issue_reported_date', data.log.issue_reported_date);
                 setFieldValue('id_first_notice-vehicle_number', data.log.vehicle_number);
                 setAlarmTypeValue(data.log.alarm_type);
+                setFieldValue('id_first_notice-ticket_type', data.log.ticket_type || 'fault');
+                setFieldValue('id_first_notice-pm_category', data.log.pm_category || '');
+                syncTicketType();
                 setFieldValue('id_first_notice-severity', data.log.severity);
                 setFieldValue('id_first_notice-status', data.log.status);
                 setFieldValue('id_first_notice-project_depot', data.log.project_depot);
@@ -2319,6 +2624,10 @@
 
                 setFieldValue('id_intervention-downtime_hours', data.log.downtime_hours);
                 setFieldValue('id_intervention-resolved_by', data.log.resolved_by);
+                setCheckboxValue('id_intervention-external_team_involved', data.log.external_team_involved);
+                setFieldValue('id_intervention-external_team_name', data.log.external_team_name);
+                setFieldValue('id_intervention-resolver_type', data.log.resolver_type);
+                syncWizardTeam();
                 setFieldValue('id_intervention-effectiveness_check', data.log.effectiveness_check);
                 setFieldValue('id_intervention-effectiveness_review_date', data.log.effectiveness_review_date);
                 setFieldValue('id_intervention-target_closure_date', data.log.target_closure_date);
@@ -2329,19 +2638,9 @@
                 setFieldValue('id_intervention-affected_quantity', data.log.affected_quantity);
                 setFieldValue('id_intervention-fault_code', data.log.fault_code);
 
-                setFieldValue('id_capa-action_type', data.capa.action_type);
-                setFieldValue('id_capa-action_description', data.capa.action_description);
-                setFieldValue('id_capa-owner', data.capa.owner);
-                setFieldValue('id_capa-due_date', data.capa.due_date);
-                setFieldValue('id_capa-completion_date', data.capa.completion_date);
-                setFieldValue('id_capa-status', data.capa.status);
-                setFieldValue('id_capa-verification_30_day', data.capa.verification_30_day);
-                setFieldValue('id_capa-verification_60_day', data.capa.verification_60_day);
-                setFieldValue('id_capa-verification_90_day', data.capa.verification_90_day);
-                setFieldValue('id_capa-verification_notes', data.capa.verification_notes);
-                setCheckboxValue('id_capa-requires_change_control', data.capa.requires_change_control);
-                const capaId = document.getElementById('wizardCapaId');
-                if (capaId) capaId.value = data.capa.id || '';
+                // The latest action opens for editing; the list shows all of them.
+                fillCapaForm(data.capa && data.capa.id ? data.capa : null);
+                renderCapaList(data.capa_actions || [], data.capa && data.capa.id);
 
                 setFieldValue('id_lessons-summary', data.lessons.summary);
                 setFieldValue('id_lessons-what_worked_well', data.lessons.what_worked_well);
@@ -2517,6 +2816,7 @@
     function getStatusBadge(status) {
         const badges = {
             'open': '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">Open</span>',
+            'acknowledged': '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-sky-100 text-sky-800">Acknowledged</span>',
             'in_progress': '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">In Progress</span>',
             'under_review': '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Under Review</span>',
             'resolved': '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Resolved</span>',
@@ -2758,21 +3058,30 @@
     }
 
     const capaFormEl = document.getElementById('capaForm');
+    document.getElementById('id_capa-action_type')?.addEventListener('change', toggleCapaChecks);
     if (capaFormEl) {
         capaFormEl.addEventListener('submit', async function (e) {
             e.preventDefault();
             const logId = getWizardLogId();
             if (!logId) return showToast('Save First Notice to continue.', 'error');
             resolveWizardAction(this, logId);
+            const addAnother = !!(e.submitter && e.submitter.value === 'another');
             await ajaxSubmit({
                 form: this,
                 url: this.action,
                 onSuccess: (json) => {
+                    markStepComplete(4);
+                    if (addAnother) {
+                        showToast('Action saved. Add the next one.', 'success');
+                        fillCapaForm(null);
+                        renderCapaList(json.capa_actions || [], null);
+                        return;
+                    }
                     if (json.capa_id) {
                         const capaId = document.getElementById('wizardCapaId');
                         if (capaId) capaId.value = json.capa_id;
                     }
-                    markStepComplete(4);
+                    renderCapaList(json.capa_actions || [], json.capa_id);
                     showToast(wizardState.isEditMode ? 'CAPA updated.' : 'CAPA saved.', 'success');
                     setWizardStep(5);
                 },
@@ -2881,6 +3190,8 @@
             alarmTypeSelect.addEventListener('change', syncAlarmTypeOtherInput);
             syncAlarmTypeOtherInput();
         }
+        document.getElementById('id_first_notice-ticket_type')?.addEventListener('change', syncTicketType);
+        syncTicketType();
         
         const rangeFromDate = document.getElementById('rangeFromDate');
         const rangeToDate = document.getElementById('rangeToDate');
@@ -3273,6 +3584,7 @@
         'id_rca-issue_resolved_date',
         'id_intervention-resolved_by',
         'id_intervention-downtime_hours',
+        'id_intervention-resolver_type',
         'id_intervention-effectiveness_check',
         'id_intervention-effectiveness_review_date',
         'id_intervention-review_date_30',
@@ -3639,12 +3951,66 @@
         target.dataset.prevResolver = target.value;
     }
 
+    // Show the external-team fields only while the box is ticked; unticking resets them so nothing stale is sent.
+    function syncResolveTeam() {
+        const on = $('resolveExternal').checked;
+        $('resolveExternalFields').classList.toggle('hidden', !on);
+        if (!on) {
+            const field = document.querySelector('#resolveForm input[name="resolver_type"][value="field_team"]');
+            if (field) field.checked = true;
+        }
+        // Rows for the external team only make sense while an external team is on the ticket.
+        document.querySelectorAll('#resolveHoursRows select[name="wl_team"]').forEach((sel) => {
+            sel.querySelector('option[value="external_team"]').disabled = !on;
+            if (!on && sel.value === 'external_team') sel.value = 'field_team';
+        });
+    }
+
+    const RESOLVE_INPUT_CLASS = 'border border-gray-300 rounded px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500';
+
+    function addResolveHoursRow() {
+        const rows = $('resolveHoursRows');
+        if (rows.children.length >= 20) return;
+        const row = document.createElement('div');
+        row.className = 'grid grid-cols-12 gap-2 items-center';
+        const team = document.createElement('select');
+        team.name = 'wl_team';
+        team.className = RESOLVE_INPUT_CLASS + ' col-span-4';
+        [['field_team', 'Field Team'], ['external_team', 'External Team']].forEach(([v, t]) => {
+            const o = document.createElement('option');
+            o.value = v; o.textContent = t;
+            team.appendChild(o);
+        });
+        const person = document.createElement('input');
+        person.type = 'text'; person.name = 'wl_person'; person.maxLength = 150; person.placeholder = 'Name';
+        person.className = RESOLVE_INPUT_CLASS + ' col-span-4';
+        const hrs = document.createElement('input');
+        hrs.type = 'number'; hrs.name = 'wl_hours'; hrs.min = '0.25'; hrs.max = '500'; hrs.step = '0.25'; hrs.placeholder = 'Hours';
+        hrs.className = RESOLVE_INPUT_CLASS + ' col-span-3';
+        const del = document.createElement('button');
+        del.type = 'button'; del.textContent = '\u00d7'; del.title = 'Remove';
+        del.className = 'col-span-1 text-gray-400 hover:text-red-600 text-lg leading-none';
+        del.addEventListener('click', () => row.remove());
+        row.append(team, person, hrs, del);
+        rows.appendChild(row);
+        syncResolveTeam();
+        return row;
+    }
+
     function openResolve(ctx) {
         resolveContext = ctx;
         $('resolveIssueLabel').textContent = ctx.label || '';
         const radios = document.querySelectorAll('#resolveForm input[name="status"]');
         radios.forEach((r) => { r.checked = r.value === (ctx.target || 'resolved'); });
         fillResolverOptions(ctx.resolvedBy || '');
+        // External team, who resolved it, and optional man-hours, all in this one dialog.
+        $('resolveExternal').checked = !!ctx.externalInvolved;
+        $('resolveExternalName').value = ctx.externalName || '';
+        document.querySelectorAll('#resolveForm input[name="resolver_type"]').forEach((r) => {
+            r.checked = r.value === (ctx.resolverType === 'external_team' && ctx.externalInvolved ? 'external_team' : 'field_team');
+        });
+        $('resolveHoursRows').textContent = '';
+        syncResolveTeam();
         $('resolveDowntime').value = ctx.downtime == null ? '' : ctx.downtime;
         $('resolveDate').value = ctx.resolvedDate || todayIso();
         $('resolveSolution').value = ctx.solution || '';
@@ -3663,6 +4029,9 @@
             label: 'Issue ' + (button.dataset.issueId || ''),
             solution: data.solution || '',
             resolvedBy: data.resolvedBy || '',
+            externalInvolved: data.externalInvolved === '1',
+            externalName: data.externalName || '',
+            resolverType: data.resolverType || '',
             downtime: data.downtime || '',
             resolvedDate: data.issueResolvedDate || '',
             onDone: function (json) { window.afterListResolve(button, json); },
@@ -3676,6 +4045,9 @@
             label: 'Issue ' + (($('wizardIssueId') || {}).textContent || ''),
             solution: ($('id_rca-solution') || {}).value || '',
             resolvedBy: ($('id_intervention-resolved_by') || {}).value || '',
+            externalInvolved: !!($('id_intervention-external_team_involved') || {}).checked,
+            externalName: ($('id_intervention-external_team_name') || {}).value || '',
+            resolverType: ($('id_intervention-resolver_type') || {}).value || '',
             downtime: ($('id_intervention-downtime_hours') || {}).value || '',
             resolvedDate: ($(RESOLVED_ID) || {}).value || '',
             onDone: function (json) {
@@ -3686,6 +4058,11 @@
                 set('id_rca-solution', log.solution);
                 set('id_intervention-resolved_by', log.resolved_by);
                 set('id_intervention-downtime_hours', log.downtime_hours);
+                const ext = $('id_intervention-external_team_involved');
+                if (ext) ext.checked = !!log.external_team_involved;
+                set('id_intervention-external_team_name', log.external_team_name);
+                set('id_intervention-resolver_type', log.resolver_type);
+                if (window.syncWizardTeam) window.syncWizardTeam();
                 const resolvedEl = $(RESOLVED_ID);
                 if (resolvedEl && log.issue_resolved_date) { resolvedEl.value = log.issue_resolved_date; resolvedEl.dataset.auto = '0'; }
                 updateResolutionFields();
@@ -3732,6 +4109,123 @@
         } finally {
             submit.disabled = false;
             submit.textContent = 'Mark resolved';
+        }
+    }
+
+    // ── Team and man-hours (read-only in the popup; entered in the Mark resolved dialog) ─────
+    function renderWorkLogs(log) {
+        const entries = log.work_logs || [];
+        const hasTeam = !!(log.resolver_type || log.external_team_involved);
+        const section = document.getElementById('modalHoursSection');
+        section.classList.toggle('hidden', !(hasTeam || entries.length));
+        document.getElementById('modalResolverType').textContent = log.resolver_type_display || 'Not recorded';
+        document.getElementById('modalExternalTeam').textContent = log.external_team_involved
+            ? (log.external_team_name || 'Yes') : 'None';
+
+        const rows = document.getElementById('workLogRows');
+        rows.textContent = '';
+        entries.forEach((w) => {
+            const tr = document.createElement('tr');
+            tr.className = 'border-t border-gray-100';
+            [[w.work_date, ''], [w.team_display, ''], [w.person || '\u2014', ''],
+             [w.hours + ' h', ' text-right font-medium'], [w.note || '\u2014', ' pl-4 text-gray-500']].forEach(([text, extra]) => {
+                const td = document.createElement('td');
+                td.className = 'py-1 pr-4' + extra;
+                td.textContent = text;
+                tr.appendChild(td);
+            });
+            rows.appendChild(tr);
+        });
+        document.getElementById('workLogTableWrap').classList.toggle('hidden', entries.length === 0);
+        document.getElementById('workLogEmpty').classList.toggle('hidden', entries.length > 0);
+        const parts = ['Field team ' + (log.hours_field_team || 0) + ' h'];
+        if (log.external_team_involved || log.hours_external_team) parts.push('External team ' + (log.hours_external_team || 0) + ' h');
+        parts.push('Total ' + (log.hours_total || 0) + ' h');
+        document.getElementById('modalHoursTotals').textContent = parts.join('  \u00b7  ');
+    }
+    window.renderWorkLogs = renderWorkLogs;
+
+    // ── Acknowledge ───────────────────────────────────────────────────────────────────
+    let acknowledgeContext = null;
+
+    function openAcknowledge(ctx) {
+        acknowledgeContext = ctx;
+        $('acknowledgeIssueLabel').textContent = ctx.label || '';
+        $('acknowledgeNote').value = '';
+        $('acknowledgeError').classList.add('hidden');
+        $('acknowledgeDialog').showModal();
+    }
+
+    window.openAcknowledgeDialog = function (event, button) {
+        if (event) event.stopPropagation();
+        openAcknowledge({
+            logId: button.dataset.logId,
+            label: 'Issue ' + (button.dataset.issueId || ''),
+            onDone: function (json) { window.markRowAcknowledged(button.dataset.logId, json && json.log); },
+        });
+    };
+
+    window.openAcknowledgeFromModal = function () {
+        if (!currentDetailsLogId) return;
+        const id = currentDetailsLogId;
+        openAcknowledge({
+            logId: id,
+            label: 'Issue ' + (($('modalIssueId') || {}).textContent || ''),
+            onDone: function (json) {
+                window.markRowAcknowledged(id, json && json.log);
+                loadLogDetails(id);       // refresh the popup: new status, who and when, timeline
+            },
+        });
+    };
+
+    // The row in the list now shows Acknowledged, and the Acknowledge action goes away.
+    window.markRowAcknowledged = function (logId, log) {
+        const hidden = document.querySelector('td[data-log-id="' + logId + '"]');
+        if (!hidden) return false;
+        const row = hidden.parentElement;
+        const cells = row.querySelectorAll('td');
+        if (cells.length < 13) return false;
+        const slot = cells[10].querySelector('[data-overdue-slot]');
+        cells[10].innerHTML = '<div class="flex items-center gap-1.5">'
+            + '<span class="inline-flex shrink-0 w-[5.5rem]">' + getStatusBadge((log && log.status) || 'acknowledged') + '</span>'
+            + (slot ? slot.outerHTML : '<span class="inline-flex shrink-0 w-4 justify-center text-orange-500" data-overdue-slot></span>')
+            + '</div>';
+        hidden.dataset.status = (log && log.status) || 'acknowledged';
+        const btn = row.querySelector('button[title="Acknowledge"]');
+        if (btn) btn.remove();
+        return true;
+    };
+
+    async function submitAcknowledge(e) {
+        e.preventDefault();
+        const submit = $('acknowledgeSubmit');
+        const csrf = document.querySelector('[name=csrfmiddlewaretoken]');
+        const box = $('acknowledgeError');
+        submit.disabled = true;
+        submit.textContent = 'Saving...';
+        try {
+            const resp = await fetch('./' + acknowledgeContext.logId + '/acknowledge/', {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': csrf ? csrf.value : '' },
+                body: new FormData($('acknowledgeForm')),
+            });
+            const json = await resp.json().catch(() => ({}));
+            if (!resp.ok || !json.success) {
+                const msgs = Object.keys(json.errors || {}).map((k) => (json.errors[k] || []).join(' '));
+                box.textContent = msgs.join(' ') || 'Could not acknowledge the ticket. Please try again.';
+                box.classList.remove('hidden');
+                if (resp.status === 409 && acknowledgeContext.onDone) acknowledgeContext.onDone(json);   // someone else got there first
+                return;
+            }
+            $('acknowledgeDialog').close();
+            showToast(json.message, 'success');
+            if (acknowledgeContext.onDone) acknowledgeContext.onDone(json);
+        } catch (err) {
+            box.textContent = 'Could not acknowledge the ticket. Please try again.';
+            box.classList.remove('hidden');
+        } finally {
+            submit.disabled = false;
+            submit.textContent = 'Acknowledge';
         }
     }
 
@@ -3832,6 +4326,8 @@
             + '<span class="inline-flex shrink-0 w-4 justify-center text-orange-500" data-overdue-slot></span></div>';
         const resolveBtn = row.querySelector('button[title="Mark resolved"]');
         if (resolveBtn) resolveBtn.remove();
+        const ackBtn = row.querySelector('button[title="Acknowledge"]');
+        if (ackBtn) ackBtn.remove();
         const d = hidden.dataset;
         d.status = status;
         if (log) {
@@ -3839,6 +4335,9 @@
             d.resolvedBy = log.resolved_by || '';
             d.downtime = log.downtime_hours == null ? '' : String(log.downtime_hours);
             d.issueResolvedDate = log.issue_resolved_date || '';
+            d.externalInvolved = log.external_team_involved ? '1' : '';
+            d.externalName = log.external_team_name || '';
+            d.resolverType = log.resolver_type || '';
         }
         if (wasOverdue) {
             // keep the "Overdue only" count honest, and drop the row from an overdue-only view
@@ -3905,7 +4404,15 @@
         const resolveForm = $('resolveForm');
         if (resolveForm) {
             resolveForm.addEventListener('submit', submitResolve);
+            $('resolveExternal').addEventListener('change', syncResolveTeam);
+            $('resolveAddHours').addEventListener('click', () => { const r = addResolveHoursRow(); if (r) r.querySelector('input[name="wl_person"]').focus(); });
             ['resolveCancel', 'resolveClose'].forEach((id) => $(id).addEventListener('click', () => $('resolveDialog').close()));
+        }
+
+        const acknowledgeForm = $('acknowledgeForm');
+        if (acknowledgeForm) {
+            acknowledgeForm.addEventListener('submit', submitAcknowledge);
+            ['acknowledgeCancel', 'acknowledgeClose'].forEach((id) => $(id).addEventListener('click', () => $('acknowledgeDialog').close()));
         }
 
         // Ticket chips (the new-issue banner, similar-issue cards, and the vehicle history in the popup)

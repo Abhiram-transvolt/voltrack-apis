@@ -25,6 +25,7 @@ from reports.tasks import enqueue_report_export
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog
 from vehicle.service.intervention_rules import alarm_filter_options, alarm_filter_q, alarm_label, normalise_alarm
 from vehicle.models.capa_action import CAPAAction
+from vehicle.service import intervention_export as export_columns
 from vehicle.models.risk_assesment import RiskAssessment
 from vehicle.models.lesson_learned import LessonsLearned
 
@@ -197,6 +198,7 @@ def battery_intervention_report(request):
     # ── KPI Summary ────────────────────────────────────────────────────────
     total         = filtered_qs.count()
     open_count    = filtered_qs.filter(status='open').count()
+    acknowledged  = filtered_qs.filter(status='acknowledged').count()
     in_progress   = filtered_qs.filter(status='in_progress').count()
     resolved      = filtered_qs.filter(status='resolved').count()
     closed        = filtered_qs.filter(status='closed').count()
@@ -247,15 +249,16 @@ def battery_intervention_report(request):
     )
     status_map   = {d['status']: d['count'] for d in status_data}
     status_chart = {
-        'labels': ['Open', 'In Progress', 'Under Review', 'Resolved', 'Closed'],
+        'labels': ['Open', 'Acknowledged', 'In Progress', 'Under Review', 'Resolved', 'Closed'],
         'values': [
             status_map.get('open', 0),
+            status_map.get('acknowledged', 0),
             status_map.get('in_progress', 0),
             status_map.get('under_review', 0),
             status_map.get('resolved', 0),
             status_map.get('closed', 0),
         ],
-        'colors': ['#ef4444', '#f59e0b', '#a78bfa', '#22c55e', '#9ca3af'],
+        'colors': ['#ef4444', '#38bdf8', '#f59e0b', '#a78bfa', '#22c55e', '#9ca3af'],
     }
 
     # ── Monthly trend ──────────────────────────────────────────────────────
@@ -544,6 +547,7 @@ def battery_intervention_report(request):
         # KPIs
         'total': total,
         'open_count': open_count,
+        'acknowledged': acknowledged,
         'in_progress': in_progress,
         'under_review': under_review,
         'resolved': resolved,
@@ -623,7 +627,7 @@ def battery_intervention_vehicle_api(request):
     if not vehicle_number:
         return JsonResponse({'error': 'vehicle parameter required'}, status=400)
 
-    qs = BatteryInterventionLog.objects.select_related('reported_by').filter(
+    qs = BatteryInterventionLog.objects.select_related('reported_by', 'acknowledged_by').prefetch_related('capa_actions', 'work_logs').filter(
         vehicle_number__iexact=vehicle_number
     ).order_by('-issue_reported_date')
 
@@ -645,8 +649,8 @@ def battery_intervention_drilldown_api(request):
         return JsonResponse({'error': 'filter_type and filter_value required'}, status=400)
 
     qs = BatteryInterventionLog.objects.select_related(
-        'reported_by', 'last_updated_by'
-    ).prefetch_related('capa_actions')
+        'reported_by', 'last_updated_by', 'acknowledged_by'
+    ).prefetch_related('capa_actions', 'work_logs')
 
     if ftype == 'reporter':
         # fvalue = full name "First Last" or username
@@ -684,6 +688,7 @@ def battery_intervention_drilldown_api(request):
         # fvalue = chart label, e.g. "In Progress" — map back to the stored status code
         status_key_map = {
             'open': 'open',
+            'acknowledged': 'acknowledged',
             'in progress': 'in_progress',
             'under review': 'under_review',
             'resolved': 'resolved',
@@ -707,6 +712,7 @@ def _serialize_logs(qs):
     for log in qs:
         # CAPA summary
         capas = list(log.capa_actions.all())
+        ex = export_columns.columns(log)
         capa_list = [
             {
                 'action_type': ca.get_action_type_display(),
@@ -744,7 +750,7 @@ def _serialize_logs(qs):
             'status':              log.get_status_display(),
             'status_key':          log.status,
             'alarm_type':          log.alarm_type or '',
-            'alarm_type_label':    alarm_label(log.alarm_type),
+            'alarm_type_label':    log.alarm_display,
             'issue':               log.issue or '',
             'cause':               log.cause or '',
             'solution':            log.solution or '',
@@ -754,6 +760,13 @@ def _serialize_logs(qs):
             'rca_methodology':     log.rca_methodology or '',
             'reported_by':         log.reported_by.get_full_name() if log.reported_by else '',
             'resolved_by':         log.resolved_by or '',
+            'resolver_type':       log.get_resolver_type_display() if log.resolver_type else '',
+            'external_team':       (log.external_team_name or 'Yes') if log.external_team_involved else '',
+            'acknowledged_by':     export_columns.person_name(log.acknowledged_by),
+            'acknowledged_at':     export_columns.acknowledged_at_text(log),
+            'hours_field_team':    ex[6],
+            'hours_external_team': ex[7],
+            'hours_total':         ex[8],
             'remarks':             log.remarks or '',
             'capa_actions':        capa_list,
             'rca_info':            rca_info,
@@ -885,9 +898,19 @@ def battery_intervention_bulk_status_update(request):
 
     logs = BatteryInterventionLog.objects.filter(issue_id__in=issue_ids)
     updated = 0
+    skipped = []
     for log in logs:
+        # Resolved / Closed needs the same details as the Resolve button: solution, resolver, downtime.
+        # Setting the status alone would leave an issue "closed" with nothing recorded.
+        if new_status in BatteryInterventionLog.RESOLUTION_STATUSES and log.status not in BatteryInterventionLog.RESOLUTION_STATUSES:
+            missing = log.missing_resolution_details()
+            if missing:
+                skipped.append({'issue_id': log.issue_id, 'missing': missing})
+                continue
+        if log.status == new_status:
+            continue
         log.status = new_status
         log.save(user=request.user)
         updated += 1
 
-    return JsonResponse({'success': True, 'updated': updated, 'status': new_status})
+    return JsonResponse({'success': True, 'updated': updated, 'skipped': skipped, 'status': new_status})

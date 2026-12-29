@@ -19,6 +19,7 @@ from openpyxl.utils import get_column_letter
 from vehicle.models.capa_action import CAPAAction  # noqa: F401
 from vehicle.models.lesson_learned import LessonsLearned  # noqa: F401
 from vehicle.models.risk_assesment import RiskAssessment  # noqa: F401
+from vehicle.service import intervention_export
 
 from reports.xlsx_safe import append_row
 from reports.incidence_tracker import (
@@ -38,8 +39,8 @@ from reports.incidence_tracker import (
 )
 
 STATUS_ORDER = [
-    ('open', 'Open'), ('in_progress', 'In Progress'), ('under_review', 'Under Review'),
-    ('resolved', 'Resolved'), ('closed', 'Closed'),
+    ('open', 'Open'), ('acknowledged', 'Acknowledged'), ('in_progress', 'In Progress'),
+    ('under_review', 'Under Review'), ('resolved', 'Resolved'), ('closed', 'Closed'),
 ]
 SEVERITY_ORDER = [('critical', 'Critical'), ('high', 'High'), ('medium', 'Medium'), ('low', 'Low')]
 CLOSED_STATUSES = ('resolved', 'closed')
@@ -54,13 +55,14 @@ INTERVENTION_HEADERS = [
     'Downtime (hrs)', 'Effectiveness',
     'Target Closure Date', 'Owner', 'Re-inspection Date',
     'Reported By', 'Resolved By', 'Last Updated By',
+    *intervention_export.HEADERS,
     'CAPA Count', 'CAPA Open', 'CAPA Overdue',
     'RPN Score', 'Regulatory Notification',
     'Avg Detect (hrs)', 'Avg Resolve (hrs)', 'Recurrence',
     'Remarks',
 ]
 _DATE_COLUMNS = {'Reported Date', 'Resolved Date', 'Target Closure Date', 'Re-inspection Date'}
-_TEXT_COLUMNS = {'Issue Description': 50, 'Cause': 40, 'Solution': 40, 'Preventive Measures': 36, 'Remarks': 36}
+_TEXT_COLUMNS = {'Issue Description': 50, 'Cause': 40, 'Solution': 40, 'Preventive Measures': 36, 'Remarks': 36, 'Acknowledgement Note': 30}
 
 
 class _Bucket:
@@ -110,8 +112,10 @@ def _put(ws, row, values):
 
 # --- Overall Summary ---------------------------------------------------------
 
-_PROJECT_HEADERS = ['Project', 'Total', 'Open', 'In Progress', 'Under Review', 'Resolved', 'Closed',
+_PROJECT_HEADERS = ['Project', 'Total', 'Open', 'Acknowledged', 'In Progress', 'Under Review', 'Resolved', 'Closed',
                     'Critical', 'High', 'Closure Rate', 'Total Downtime (hrs)']
+# Column letters / numbers below follow the order above.
+_RESOLVED_COL, _CLOSED_COL, _RATE_COL, _DOWNTIME_COL = 'G', 'H', 11, 12
 
 
 def _project_table(ws, start_row, projects):
@@ -122,16 +126,16 @@ def _project_table(ws, start_row, projects):
         r += 1
         _put(ws, r, [name, b.total] + [b.status[k] for k, _ in STATUS_ORDER]
              + [b.severity['critical'], b.severity['high'], None, round(b.downtime, 1)])
-        ws.cell(row=r, column=10, value=f'=IF(B{r}=0,0,(F{r}+G{r})/B{r})')
+        ws.cell(row=r, column=_RATE_COL, value=f'=IF(B{r}=0,0,({_RESOLVED_COL}{r}+{_CLOSED_COL}{r})/B{r})')
     first, last = start_row + 1, r
     r += 1
     total_row = r
     _put(ws, r, ['Grand Total'] + [f'=SUM({get_column_letter(c)}{first}:{get_column_letter(c)}{last})'
-                                    for c in range(2, 10)] + [None, f'=SUM(K{first}:K{last})'])
-    ws.cell(row=r, column=10, value=f'=IF(B{r}=0,0,(F{r}+G{r})/B{r})')
-    _style_rows(ws, first, r, len(_PROJECT_HEADERS), bold_rows={total_row}, pct_col=10)
+                                    for c in range(2, _RATE_COL)] + [None, f'=SUM(L{first}:L{last})'])
+    ws.cell(row=r, column=_RATE_COL, value=f'=IF(B{r}=0,0,({_RESOLVED_COL}{r}+{_CLOSED_COL}{r})/B{r})')
+    _style_rows(ws, first, r, len(_PROJECT_HEADERS), bold_rows={total_row}, pct_col=_RATE_COL)
     for rr in range(first, r + 1):
-        ws.cell(row=rr, column=11).number_format = '0.0'
+        ws.cell(row=rr, column=_DOWNTIME_COL).number_format = '0.0'
     return r
 
 
@@ -291,7 +295,7 @@ def _intervention_row(idx, log):
     return [
         idx, log.issue_id, log.issue_reported_date, log.issue_resolved_date,
         log.vehicle_number, log.vehicle_model or '', _project_of(log), _depot_of(log),
-        log.alarm_type or '', categorize(log.alarm_type), log.get_severity_display(), log.get_status_display(),
+        log.alarm_display or log.alarm_type or '', categorize(log.alarm_type), log.get_severity_display(), log.get_status_display(),
         log.battery_pack_id_serial_number or '', log.asset_tag or '', log.affected_quantity,
         log.fault_code or '',
         log.get_rca_category_display() if log.rca_category else '', log.rca_methodology or '',
@@ -300,6 +304,7 @@ def _intervention_row(idx, log):
         log.target_closure_date, log.owner or '', log.reinspection_date,
         log.reported_by.get_full_name() if log.reported_by else '', log.resolved_by or '',
         log.last_updated_by.get_full_name() if log.last_updated_by else '',
+        *intervention_export.columns(log),
         len(capas), sum(1 for c in capas if c.status == 'open'), sum(1 for c in capas if c.status == 'overdue'),
         rpn, reg, detect, resolve, recur, log.remarks or '',
     ]
@@ -335,8 +340,8 @@ def _build_interventions(wb, name, logs):
 def build_summary_xlsx(queryset, period_label=''):
     """Return the Summary report workbook for ``queryset`` as .xlsx bytes."""
     logs = list(
-        queryset.select_related('reported_by', 'last_updated_by', 'risk_assessment', 'lessons_learned')
-        .prefetch_related('capa_actions')
+        queryset.select_related('reported_by', 'last_updated_by', 'acknowledged_by', 'risk_assessment', 'lessons_learned')
+        .prefetch_related('capa_actions', 'work_logs')
         .order_by('-issue_reported_date', '-id')
     )
     projects, depots = _collect(logs)

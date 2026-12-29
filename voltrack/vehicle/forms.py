@@ -6,6 +6,7 @@ from dashboard.models.vehicleTypeMaster.vehicleType import ModelType
 from vehicle.alarm_types import ALARM_TYPE_CHOICES, normalise_alarm
 from vehicle.models.batteryInterventionLogs import BatteryInterventionLog, BatteryInterventionAttachment
 from vehicle.models.resolver_name import ResolverName
+from vehicle.service.intervention_teams import clean_team
 from vehicle.models.risk_assesment import RiskAssessment
 from vehicle.models.capa_action import CAPAAction
 from vehicle.models.lesson_learned import LessonsLearned
@@ -54,20 +55,13 @@ def _get_resolver_choices(project_name=None, current_value=None):
 
     choices = [('', '— Select Resolver —')]
 
-    if project_name:
-        for row in curated_rows:
-            label = row.name
-            if row.designation:
-                label = f'{row.name} ({row.designation})'
-
-            choices.append((row.name, label))
-    else:
-        for row in curated_rows:
-            label = row.name
-            if row.designation:
-                label = f'{row.name} ({row.designation})'
-
-            choices.append((row.name, label))
+    for row in curated_rows:
+        label = row.name
+        if row.designation:
+            label = f'{row.name} ({row.designation})'
+        if row.kind == ResolverName.KIND_EXTERNAL:
+            label += ' - External'
+        choices.append((row.name, label))
 
     # If editing and the stored value is somehow missing, add it
     all_values = {value for value, _ in choices}
@@ -333,6 +327,21 @@ class FirstNoticeForm(forms.ModelForm):
         label="Alarm Type",
     )
 
+    ticket_type = forms.ChoiceField(
+        choices=BatteryInterventionLog.TICKET_TYPE_CHOICES,
+        required=False,
+        initial=BatteryInterventionLog.TICKET_FAULT,
+        widget=forms.Select(attrs={"class": BASE_SELECT_CLASS}),
+        label="Ticket Type",
+    )
+
+    pm_category = forms.ChoiceField(
+        choices=[('', '— Select Category —')] + BatteryInterventionLog.PM_CATEGORY_CHOICES,
+        required=False,
+        widget=forms.Select(attrs={"class": BASE_SELECT_CLASS}),
+        label="Category",
+    )
+
     alarm_type_other = forms.CharField(
         required=False,
         label="Other Alarm Type",
@@ -404,8 +413,22 @@ class FirstNoticeForm(forms.ModelForm):
 
     def clean(self):
         cleaned_data = super().clean()
+        # A client that does not send the type must not turn an existing PM ticket into a fault.
+        ticket_type = cleaned_data.get('ticket_type') or (
+            self.instance.ticket_type if self.instance.pk else BatteryInterventionLog.TICKET_FAULT)
+        cleaned_data['ticket_type'] = ticket_type
         alarm_type = cleaned_data.get('alarm_type')
         alarm_type_other = (cleaned_data.get('alarm_type_other') or '').strip()
+
+        if ticket_type == BatteryInterventionLog.TICKET_PM:
+            # Preventive Maintenance is filed under a category, not an alarm.
+            if not cleaned_data.get('pm_category'):
+                self.add_error('pm_category', 'Choose a category: BCS or HV / LV.')
+            cleaned_data['alarm_type'] = ''
+            cleaned_data['alarm_type_other'] = ''
+            alarm_type = ''
+        else:
+            cleaned_data['pm_category'] = ''
 
         if alarm_type == 'other':
             if not alarm_type_other:
@@ -437,6 +460,8 @@ class FirstNoticeForm(forms.ModelForm):
             "issue_reported_date",
             "vehicle_number",
             "alarm_type",
+            "ticket_type",
+            "pm_category",
             "severity",
             "status",
             "project_depot",
@@ -539,6 +564,9 @@ class InterventionOperationalForm(forms.ModelForm):
         fields = [
             "downtime_hours",
             "resolved_by",
+            "external_team_involved",
+            "external_team_name",
+            "resolver_type",
             "effectiveness_check",
             "effectiveness_review_date",
             "review_date_30",
@@ -555,6 +583,11 @@ class InterventionOperationalForm(forms.ModelForm):
             "downtime_hours": forms.NumberInput(
                 attrs={"class": BASE_INPUT_CLASS, "step": "0.1"}
             ),
+            "external_team_involved": forms.CheckboxInput(attrs={"data-external-toggle": "true"}),
+            "external_team_name": forms.TextInput(
+                attrs={"class": BASE_INPUT_CLASS, "maxlength": "150", "placeholder": "External team or company"}
+            ),
+            "resolver_type": forms.Select(attrs={"class": BASE_SELECT_CLASS}),
             "effectiveness_review_date": forms.DateInput(
                 attrs={"class": BASE_INPUT_CLASS, "type": "date"}
             ),
@@ -604,6 +637,12 @@ class InterventionOperationalForm(forms.ModelForm):
     def clean(self):
         cleaned_data = super().clean()
         instance = self.instance
+        name, team_errors = clean_team(
+            instance, bool(cleaned_data.get('external_team_involved')),
+            cleaned_data.get('external_team_name'), cleaned_data.get('resolver_type') or '')
+        for field, messages in team_errors.items():
+            self.add_error(field if field in self.fields else None, messages[0])
+        cleaned_data['external_team_name'] = name
         if instance.pk and instance.status in BatteryInterventionLog.RESOLUTION_STATUSES:
             if cleaned_data.get('resolved_by') in (None, '', '__other__'):
                 self.add_error('resolved_by', 'Resolved By is required once the issue is resolved.')
@@ -617,6 +656,8 @@ class InterventionOperationalForm(forms.ModelForm):
         if resolved_by == "__other__":
             resolved_by = ""
         instance.resolved_by = resolved_by
+        # The cleaned name is blank when the team is switched off, even if the field was not posted.
+        instance.external_team_name = self.cleaned_data.get('external_team_name', '')
         if commit:
             instance.save()
         return instance
@@ -747,6 +788,14 @@ class CAPAActionForm(forms.ModelForm):
             "verification_90_day": forms.Select(attrs={"class": BASE_SELECT_CLASS}),
             "verification_notes": forms.Textarea(attrs={"class": BASE_TEXTAREA_CLASS, "rows": 3}),
         }
+
+    def clean(self):
+        cleaned = super().clean()
+        # Preventive Maintenance has no effectiveness checks: keep them at Pending whatever was sent.
+        if cleaned.get('action_type') in CAPAAction.NO_EFFECTIVENESS_CHECK_TYPES:
+            for field in ('verification_30_day', 'verification_60_day', 'verification_90_day'):
+                cleaned[field] = 'pending'
+        return cleaned
 
 
 class LessonsLearnedForm(forms.ModelForm):

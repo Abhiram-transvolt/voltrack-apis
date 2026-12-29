@@ -17,6 +17,7 @@ from reports.incidence_tracker import _header_row, build_incidence_tracker_xlsx
 from reports.xlsx_safe import append_row
 from vehicle.alarm_types import alarm_label
 from reports.summary_report import build_summary_xlsx
+from vehicle.service import intervention_export
 from vehicle.models.capa_action import CAPAAction
 from vehicle.models.lesson_learned import LessonsLearned
 from vehicle.models.risk_assesment import RiskAssessment
@@ -57,7 +58,7 @@ def _write_xlsx_sheet(wb, title, headers, rows, autofilter=False):
 
 def build_full_detail_xlsx(qs):
     """Logs, CAPA actions, risk assessments and vehicle summary, one sheet each; returns .xlsx bytes."""
-    qs = qs.select_related('reported_by').prefetch_related('capa_actions').order_by('-issue_reported_date')
+    qs = qs.select_related('reported_by', 'acknowledged_by').prefetch_related('capa_actions', 'work_logs').order_by('-issue_reported_date')
 
     wb = Workbook()
     wb.remove(wb.active)  # drop the default blank sheet
@@ -76,20 +77,21 @@ def build_full_detail_xlsx(qs):
             log.depot,
             log.get_severity_display(),
             log.get_status_display(),
-            alarm_label(log.alarm_type),
+            log.alarm_display,
             log.issue or '',
             log.cause or '',
             log.solution or '',
             log.downtime_hours or '',
             log.reported_by.get_full_name() if log.reported_by else '',
             log.resolved_by or '',
+            *intervention_export.columns(log),
             rpn,
             log.remarks or '',
         ])
     _write_xlsx_sheet(wb, 'Intervention Logs', [
         'Issue ID', 'Reported Date', 'Vehicle', 'Depot', 'Severity', 'Status',
         'Alarm Type', 'Issue', 'Cause', 'Solution', 'Downtime (hrs)',
-        'Reported By', 'Resolved By', 'RPN Score', 'Remarks',
+        'Reported By', 'Resolved By', *intervention_export.HEADERS, 'RPN Score', 'Remarks',
     ], log_rows)
 
     # Sheet 2 — CAPA Actions
@@ -104,9 +106,9 @@ def build_full_detail_xlsx(qs):
             capa.due_date.strftime('%Y-%m-%d') if capa.due_date else '',
             capa.completion_date.strftime('%Y-%m-%d') if capa.completion_date else '',
             capa.get_status_display(),
-            capa.get_verification_30_day_display(),
-            capa.get_verification_60_day_display(),
-            capa.get_verification_90_day_display(),
+            capa.get_verification_30_day_display() if capa.needs_effectiveness_checks else 'N/A',
+            capa.get_verification_60_day_display() if capa.needs_effectiveness_checks else 'N/A',
+            capa.get_verification_90_day_display() if capa.needs_effectiveness_checks else 'N/A',
             'Yes' if capa.requires_change_control else 'No',
             capa.verification_notes or '',
         ]

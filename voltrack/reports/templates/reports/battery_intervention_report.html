@@ -39,11 +39,13 @@ body.theme-dark .badge-medium   { background: rgba(217,119,6,.15);  color:#fcd34
 body.theme-dark .badge-low      { background: rgba(22,163,74,.15);  color:#86efac; border-color:rgba(22,163,74,.3); }
 
 .badge-open        { background:#fef2f2; color:#dc2626; }
+.badge-acknowledged{ background:#f0f9ff; color:#0284c7; }
 .badge-in_progress { background:#fffbeb; color:#d97706; }
 .badge-under_review{ background:#f5f3ff; color:#7c3aed; }
 .badge-resolved    { background:#f0fdf4; color:#16a34a; }
 .badge-closed      { background:#f8fafc; color:#6b7280; }
 body.theme-dark .badge-open        { background:rgba(220,38,38,.15);  color:#fca5a5; }
+body.theme-dark .badge-acknowledged{ background:rgba(2,132,199,.15);  color:#7dd3fc; }
 body.theme-dark .badge-in_progress { background:rgba(217,119,6,.15);  color:#fcd34d; }
 body.theme-dark .badge-under_review{ background:rgba(124,58,237,.15); color:#c4b5fd; }
 body.theme-dark .badge-resolved    { background:rgba(22,163,74,.15);  color:#86efac; }
@@ -676,6 +678,10 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
                 Open <span class="opacity-70">({{ open_count }})</span>
             </button>
             <button type="button" class="quick-filter-btn pill-btn px-3 py-1.5 rounded-full text-xs font-medium border transition"
+                    data-status="acknowledged" data-active-class="badge-acknowledged border-sky-300">
+                Acknowledged <span class="opacity-70">({{ acknowledged }})</span>
+            </button>
+            <button type="button" class="quick-filter-btn pill-btn px-3 py-1.5 rounded-full text-xs font-medium border transition"
                     data-status="in_progress" data-active-class="badge-in_progress border-amber-300">
                 In Progress <span class="opacity-70">({{ in_progress }})</span>
             </button>
@@ -920,7 +926,14 @@ body.theme-dark .pt-sortable:hover { color: #60a5fa; background: #1e3a5f !import
                 if (!resp.ok || !data.success) {
                     throw new Error(data.error || 'Update failed');
                 }
-                msgEl.textContent = `Updated ${data.updated} log(s).`;
+                const skipped = data.skipped || [];
+                let note = `Updated ${data.updated} log(s).`;
+                if (skipped.length) {
+                    const names = skipped.slice(0, 5).map(s => `${s.issue_id} (needs ${s.missing.join(', ')})`).join('; ');
+                    note += ` Skipped ${skipped.length}: ${names}${skipped.length > 5 ? '…' : ''}. `
+                        + 'Resolved and Closed need the solution, resolver and downtime filled in first.';
+                }
+                msgEl.textContent = note;
                 checkboxes().forEach(cb => { cb.checked = false; });
                 if (selectAll) selectAll.checked = false;
                 refreshBulkBar();
@@ -1612,6 +1625,11 @@ function openIncidentDetail(idx) {
             ${field('Downtime', log.downtime_hours !== null && log.downtime_hours !== undefined ? log.downtime_hours + ' hrs' : '')}
             ${field('Reported By', log.reported_by)}
             ${field('Resolved By', log.resolved_by)}
+            ${field('Resolved By Team', escHtml(log.resolver_type || ''))}
+            ${field('External Team', escHtml(log.external_team || ''))}
+            ${field('Acknowledged', log.acknowledged_at ? escHtml(log.acknowledged_by + ' on ' + log.acknowledged_at) : '')}
+            ${field('Man-hours', (log.hours_total !== '' && log.hours_total !== null && log.hours_total !== undefined)
+                ? escHtml('Field ' + (log.hours_field_team || 0) + ' h, External ' + (log.hours_external_team || 0) + ' h, Total ' + log.hours_total + ' h') : '')}
             ${field('RCA Category', log.rca_category)}
             ${field('RCA Methodology', log.rca_methodology)}
             ${richField('Issue Description', log.issue)}
@@ -1693,7 +1711,7 @@ function sevBadgeHtml(key, label) {
     return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${cls}">${label}</span>`;
 }
 function statusBadgeHtml(key, label) {
-    const cls = { open:'badge-open', in_progress:'badge-in_progress', under_review:'badge-under_review', resolved:'badge-resolved', closed:'badge-closed' }[key] || '';
+    const cls = { open:'badge-open', acknowledged:'badge-acknowledged', in_progress:'badge-in_progress', under_review:'badge-under_review', resolved:'badge-resolved', closed:'badge-closed' }[key] || '';
     return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${cls}">${label}</span>`;
 }
 
