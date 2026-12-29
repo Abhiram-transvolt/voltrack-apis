@@ -319,7 +319,7 @@ VENDOR_SPV_SOURCE_MAPPING = {
     ("iplt", "ultratech"): "translated",
     ("eim", "jm_baxi"): "translated",
     ("eim", "gti"): "translated",
-    ("qucev","JINDAL_STEEL_CEMENT"): "translated",
+    ("qucev","jindal_steel_cement"): "translated",
 }
 VENDOR_SPV_SOURCE_MAPPING_soc = {
     ("eka", "nagpur"): "raw_parsed",
@@ -333,7 +333,7 @@ VENDOR_SPV_SOURCE_MAPPING_soc = {
     ("iplt", "ultratech"): "translated",
     ("eim", "jm_baxi"): "translated",
     ("eim", "gti"): "translated",
-    ("qucev","JINDAL_STEEL_CEMENT"): "translated",
+    ("qucev","jindal_steel_cement"): "translated",
 }
 SPV_SOURCE_MAPPING = {
     "jm_baxi": "translated",
@@ -344,7 +344,7 @@ SPV_SOURCE_MAPPING = {
     "vecv": "translated",
     "nagpur": "raw_parsed",
     "star_cement": "translated",
-    "JINDAL_STEEL_CEMENT": "translated",
+    "jindal_steel_cement": "translated",
 }
 
 SPV_SOURCE_MAPPING_soc = {
@@ -356,7 +356,7 @@ SPV_SOURCE_MAPPING_soc = {
     "vecv": "translated",
     "nagpur": "raw_parsed",
     "star_cement": "translated",
-    "JINDAL_STEEL_CEMENT": "translated",
+    "jindal_steel_cement": "translated",
 }
 
 def get_default_source(vendor: Optional[str] = None, spv: Optional[str] = None) -> Optional[str]:
